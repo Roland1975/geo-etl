@@ -105,7 +105,7 @@ class BatchGitCommitMixin:
             )
         bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
         ign_res = subprocess.run(
-            ["git", "check-ignore", "--no-index", "--stdin", "-z"],
+            ["git", "check-ignore", "-v", "--no-index", "--stdin", "-z"],
             cwd=str(root_res),
             input="\0".join(rel_paths) + "\0",
             capture_output=True,
@@ -114,7 +114,10 @@ class BatchGitCommitMixin:
         )
         if ign_res.returncode not in (0, 1):
             raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Unable to evaluate .gitignore for missions: {ign_res.stderr.strip()}")
-        ignored_paths: Set[str] = {p for p in ign_res.stdout.split("\0") if p} if ign_res.returncode == 0 else set()
+        ign_toks = ign_res.stdout.split("\0") if ign_res.returncode == 0 else []
+        ignored_paths: Set[str] = {
+            ign_toks[i + 3] for i in range(0, len(ign_toks) - 3, 4) if ign_toks[i + 3] and not ign_toks[i + 2].startswith("!")
+        }
         trackable_paths = [p for p in rel_paths if p not in ignored_paths]
         if not trackable_paths:
             self.sync_queue_commit_sha(bdir.name, bdir)

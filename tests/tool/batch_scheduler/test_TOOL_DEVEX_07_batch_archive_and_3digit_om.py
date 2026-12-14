@@ -201,7 +201,8 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         untracked_sub.mkdir(parents=True)
         assert tool.archive_batches("12.1", dry_run=False)["lot_labels_archived"] == ["lot12.1"]
         ign_probe = subprocess.run(
-            ["git", "check-ignore", "--no-index", "--", "docs/missions/001_generic_probe.md", "docs/missions/049_generic_probe.md", "docs/missions/050_oneshot_probe.md", "docs/missions/094_oneshot_probe.md", "docs/missions/278_oneshot_probe.md"],
-            cwd=str(repo_root), capture_output=True, text=True, check=False,
+            ["git", "check-ignore", "-v", "--no-index", "--stdin", "-z"],
+            cwd=str(repo_root), input="\0".join(["docs/missions/001_generic_probe.md", "docs/missions/049_generic_probe.md", "docs/missions/050_oneshot_probe.md", "docs/missions/094_oneshot_probe.md", "docs/missions/278_oneshot_probe.md"]) + "\0", capture_output=True, text=True, check=False,
         )
-        assert ign_probe.returncode == 0 and sorted(ign_probe.stdout.splitlines()) == ["docs/missions/050_oneshot_probe.md", "docs/missions/094_oneshot_probe.md", "docs/missions/278_oneshot_probe.md"]
+        ign_toks = ign_probe.stdout.split("\0")
+        assert ign_probe.returncode == 0 and sorted(ign_toks[i + 3] for i in range(0, len(ign_toks) - 3, 4) if ign_toks[i + 3] and not ign_toks[i + 2].startswith("!")) == ["docs/missions/050_oneshot_probe.md", "docs/missions/094_oneshot_probe.md", "docs/missions/278_oneshot_probe.md"]

@@ -77,6 +77,7 @@ RUN set -eux \
 
 RUN echo "source /opt/conda/etc/profile.d/conda.sh" >> /etc/bash.bashrc
 RUN echo "conda activate base" >> /etc/bash.bashrc
+RUN conda config --system --set changeps1 false
 
 COPY . .
 

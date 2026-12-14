@@ -111,7 +111,7 @@ class AgyUsageHygieneMixin:
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or not math.isfinite(float(timeout_s)) or float(timeout_s) <= 0.0:
             raise ValueError(f"[TOOL-DEVEX-07] timeout_s must be a finite positive number, got {timeout_s!r}.")
         bin_p = (agy_bin or "").strip() or AgySettingsMixin._resolve_agy_binary()
-        cmds: List[List[str]] = [[bin_p, "conversations", "clean", "--keep-recent", str(int(keep_recent))]]
+        cmds: List[List[str]] = [[bin_p, "conversations", "clean", "--keep-recent", str(int(keep_recent)), "--dry-run" if dry_run else "--yes"]]
         if compact:
             cmds.append([bin_p, "conversations", "compact", "--yes", "--delete-backups"])
         base: Dict[str, Any] = {"keep_recent": int(keep_recent), "compact": bool(compact), "dry_run": bool(dry_run), "commands": cmds}
