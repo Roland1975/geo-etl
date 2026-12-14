@@ -148,7 +148,7 @@ class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
         for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"], ["git", "add", "."], ["git", "commit", "-q", "-m", "init"]):
             subprocess.run(gcmd, cwd=str(g_ws), check=True)
         sched = BatchSchedulerTool(root_dir=g_ws)
-        b_ro, b_rop, b_wc = sched.plan_batch("010", lot_override=101, auto_start=False), sched.plan_batch("011", lot_override=102, auto_start=False), sched.plan_batch("012", lot_override=103, auto_start=False)
+        b_ro, b_rop, b_wc = sched.plan_batch("010", lot_override=101, auto_start=False, materialize=True), sched.plan_batch("011", lot_override=102, auto_start=False, materialize=True), sched.plan_batch("012", lot_override=103, auto_start=False, materialize=True)
         env_base = {**os.environ, "PYTHONPATH": repo_root.as_posix(), "BATCH_SUPERVISED": "1", "STUB_SCENARIO": "ok"}
 
         # (a)-(c) READ_ONLY & READ_ONLY_PLAN monophase: nominal, dirty Git Fail-Fast, missing report/closure -> heal

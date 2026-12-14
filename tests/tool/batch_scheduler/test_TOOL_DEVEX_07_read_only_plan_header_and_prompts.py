@@ -35,9 +35,9 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         tool = BatchSchedulerTool(root_dir=sim_root)
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            b_ro = tool.plan_batch("010", lot_override=20, auto_start=False)
-            b_rop = tool.plan_batch("011", lot_override=21, auto_start=False)
-            b_wc = tool.plan_batch("012", lot_override=22, auto_start=False)
+            b_ro = tool.plan_batch("010", lot_override=20, auto_start=False, materialize=True)
+            b_rop = tool.plan_batch("011", lot_override=21, auto_start=False, materialize=True)
+            b_wc = tool.plan_batch("012", lot_override=22, auto_start=False, materialize=True)
 
         s_ro = b_ro / "01__010_audit_pure_ro"
         s_rop = b_rop / "01__011_audit_plan_ro"
@@ -84,7 +84,7 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             sp_rop = tool.spawn_plan_from_report(b_rop, "01", report_path=rep_rop, auto_start=False)
         assert sp_rop is not None and sp_rop["spawn_depth"] == 1 and sp_rop["child_batch_ids"][0].endswith("_lot21.1")
-        child_ctx = (Path(sp_rop["child_batch_dirs"][0]) / "LOT_CONTEXT.md").read_text(encoding="utf-8")
+        child_ctx = (tool.materialize_batch(sp_rop["child_batch_ids"][0]) / "LOT_CONTEXT.md").read_text(encoding="utf-8")
         assert f"data/batches/{b_rop.name}/01__011_audit_plan_ro/final_report.md" in child_ctx
 
         # 3. MODE: WRITE_COMMIT (with prose mentioning READ_ONLY_PLAN) -> draft priority, zero injection, spawn refused

@@ -150,8 +150,8 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
                 with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*pre-flight lint failed"):
                     sched.plan_batch(bad_id, auto_start=False)
             assert {p.name for p in (sim_root / "data/batches").iterdir()} == before_dirs
-            b_leg = sched.plan_batch("003,090,348", lot_override=200, auto_start=False)
-            b_child = sched.plan_batch("351", lot_override=200, lot_minor_override=1, spawn_depth=1, parent_batch_id=b_leg.name, auto_start=False)
+            b_leg = sched.plan_batch("003,090,348", lot_override=200, auto_start=False, materialize=True)
+            b_child = sched.plan_batch("351", lot_override=200, lot_minor_override=1, spawn_depth=1, parent_batch_id=b_leg.name, auto_start=False, materialize=True)
             assert b_leg.is_dir() and b_child.is_dir()
 
         # 7. OmScaffoldMixin fixes (Date dedup, acronym auto-title, from_lot - N/A merge, Validation dedup) & 05_batch.mk / .active_session hygiene
@@ -197,7 +197,7 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
             om_tool.resolve_from_lot_reports("179.0")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            b_q = sched.plan_batch("348", lot_override=180, auto_start=False)
+            b_q = sched.plan_batch("348", lot_override=180, auto_start=False, materialize=True)
         pred_rel = f"data/batches/{b_q.name}/01__348_mk_write_ok/final_report.md"
         assert om_tool.resolve_from_lot_reports("180.0") == [{"lot": "lot180.0", "batch_id": b_q.name, "report_path": pred_rel, "status": "PENDING"}]
         cli_q = subprocess.run([sys.executable, (repo_root / "tools/om_manager.py").as_posix(), "plan", "--slug", "queued_downstream", "--body", body_ok.as_posix(), "--from-lot", "180.0"], cwd=str(self.tmp_path), env=iso_env, capture_output=True, text=True)
@@ -206,7 +206,7 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         new_om_txt = new_om_path.read_text(encoding="utf-8")
         assert pred_rel in new_om_txt and "(en cours / en file)" in new_om_txt and om_tool.lint_mission_file(new_om_path, preflight=False) == []
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            assert sched.plan_batch("352", lot_override=201, auto_start=False).is_dir()
+            assert sched.plan_batch("352", lot_override=201, auto_start=False, materialize=True).is_dir()
         for bad_rp in (f"data/batches/{b_q.name}/01__348_mk_write_ok/other.md", "data/batches/_archive/ISO_20261201_000000_lot179.0/01__340_arc_empty/final_report.md"):
             bad_issues = om_tool.lint_mission_text("docs/missions/352_queued_downstream.md", new_om_txt.replace(pred_rel, bad_rp), preflight=False)
             assert any("missing source report on disk" in msg for msg in bad_issues)

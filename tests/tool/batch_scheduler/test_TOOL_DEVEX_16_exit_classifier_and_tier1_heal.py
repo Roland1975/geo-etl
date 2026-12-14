@@ -145,7 +145,7 @@ class TestToolDevex16ExitClassifierAndTier1Heal(BaseGeoETLTest):
         tool = BatchSchedulerTool(root_dir=sim_root)
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            bdir = tool.plan_batch("9", lot_override=50, auto_start=False)
+            bdir = tool.plan_batch("9", lot_override=50, auto_start=False, materialize=True)
         om_file = sim_root / "docs/missions/480_heal_om.md"
         om_file.write_text(broken_om, encoding="utf-8")
         res_om = tool.apply_tier1_deterministic_heal("om_lint", "WRITE_COMMIT", bdir, "01", target_path=om_file, stderr_text="missing required section")

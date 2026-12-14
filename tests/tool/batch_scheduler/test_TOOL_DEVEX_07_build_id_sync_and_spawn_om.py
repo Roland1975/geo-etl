@@ -36,10 +36,10 @@ class TestToolDevex07BuildIdSyncAndSpawnOm(BaseGeoETLTest):
         tool = BatchSchedulerTool(root_dir=sim_root)
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d200_0 = tool.plan_batch("009", lot_override=200, auto_start=False)
+            d200_0 = tool.plan_batch("009", lot_override=200, auto_start=False, materialize=True)
             tool.mutate_queue_row(d200_0.name, updates={"status": "DONE"})
             tool.update_step_state(d200_0, "01", "DONE", exit_code=0, commit_sha="READ_ONLY_PLAN")
-            d201_0 = tool.plan_batch("001", lot_override=201, auto_start=False)
+            d201_0 = tool.plan_batch("001", lot_override=201, auto_start=False, materialize=True)
         assert [(r["batch_id"], r["build_id"]) for r in tool.read_queue_rows()] == [(d200_0.name, "b1-lot200.0"), (d201_0.name, "b2-lot201.0")]
 
         # 1. Collision lot200.1/lot201.0 fixed by dynamic QUEUED build_id recalc + --head / --after shifts (non-QUEUED immutable)
@@ -54,15 +54,15 @@ class TestToolDevex07BuildIdSyncAndSpawnOm(BaseGeoETLTest):
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc), patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_all_headers"), patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_repo_tree"):
             sp = tool.spawn_plan_from_report(d200_0, "01", report_path=rep_200, auto_start=False)
         assert sp is not None and len(sp["child_batch_dirs"]) == 1
-        d200_1 = Path(sp["child_batch_dirs"][0])
+        d200_1 = tool.materialize_batch(Path(sp["child_batch_dirs"][0]).name)
         q_after_spawn = tool.read_queue_rows()
         assert [(r["batch_id"], r["build_id"], r["status"]) for r in q_after_spawn] == [
             (d200_0.name, "b1-lot200.0", "DONE"), (d200_1.name, "b2-lot200.1", "QUEUED"), (d201_0.name, "b3-lot201.0", "QUEUED"),
         ]
         assert len({r["build_id"].split("-")[0] for r in q_after_spawn}) == 3
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            d202_0 = tool.plan_batch("001", lot_override=202, head=True, auto_start=False)
-            d203_0 = tool.plan_batch("001", lot_override=203, after="200.1", auto_start=False)
+            d202_0 = tool.plan_batch("001", lot_override=202, head=True, auto_start=False, materialize=True)
+            d203_0 = tool.plan_batch("001", lot_override=203, after="200.1", auto_start=False, materialize=True)
         q_after_prio = tool.read_queue_rows()
         assert [(r["batch_id"], r["build_id"]) for r in q_after_prio] == [
             (d200_0.name, "b1-lot200.0"), (d202_0.name, "b2-lot202.0"), (d200_1.name, "b3-lot200.1"), (d203_0.name, "b4-lot203.0"), (d201_0.name, "b5-lot201.0"),

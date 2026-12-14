@@ -56,7 +56,7 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         tool = BatchSchedulerTool(root_dir=sim_root)
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            batch_dir = tool.plan_batch("095", auto_start=False)
+            batch_dir = tool.plan_batch("095", auto_start=False, materialize=True)
         step_prompt = batch_dir / "01__095_isolate_prompt/prompt_initio.txt"
         assert step_prompt.is_file() and has_custom_mission_brief(step_prompt) is False
         assert hashlib.sha256(tpl_p.read_bytes()).hexdigest() == orig_sha

@@ -139,7 +139,7 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         sched = BatchSchedulerTool(root_dir=sim_root)
         clean_proc = MagicMock(returncode=0, stdout="", stderr="")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            b_spec = sched.plan_batch("010,011,012", lot_override=91, auto_start=False)
+            b_spec = sched.plan_batch("010,011,012", lot_override=91, auto_start=False, materialize=True)
         for step_n, exp_i, exp_r in (
             ("01__010_snap_ro", "TPL=INV_READ", "TPL=RUN_READ"),
             ("02__011_snap_plan", "TPL=INV_PLAN", "TPL=RUN_PLAN"),
@@ -160,7 +160,7 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
             assert "TPL=INV_LEGACY" in fb_inv and "TPL=RUN_LEGACY" in fb_run
             assert (AUTO_PLAN_START_MARKER in fb_inv) is expect_ap and (AUTO_PLAN_START_MARKER in fb_run) is expect_ap
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            b_fb = sched.plan_batch("010,011,012", lot_override=92, auto_start=False)
+            b_fb = sched.plan_batch("010,011,012", lot_override=92, auto_start=False, materialize=True)
         for step_n in ("01__010_snap_ro", "02__011_snap_plan", "03__012_snap_write"):
             assert "TPL=INV_LEGACY" in (b_fb / step_n / "inv.txt").read_text(encoding="utf-8")
             assert "TPL=RUN_LEGACY" in (b_fb / step_n / "run.txt").read_text(encoding="utf-8")

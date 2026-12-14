@@ -51,7 +51,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-04\].*not clean"):
                 tool.plan_batch("01", auto_start=True, bg=True)
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc), patch.object(tool, "spawn_detached_worker", return_value=42424) as mock_spawn:
-            lot3_dir = tool.plan_batch("01", auto_start=True, bg=True)
+            lot3_dir = tool.plan_batch("01", auto_start=True, bg=True, materialize=True)
             assert mock_spawn.call_count == 1
         orig_sha = yaml.safe_load((lot3_dir / "batch_plan.yaml").read_text(encoding="utf-8"))["missions"][0]["draft_sha256"]
         m01.write_text(render_canonical_om("docs/missions/001_first_mission.md", "001", title="First", note="MUTATED AFTER PLAN"), encoding="utf-8")
@@ -61,8 +61,8 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         (sim_root / "data/batches/batch_active.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
         tool.mutate_queue_row(lot3_dir.name, updates={"status": "RUNNING", "pid": os.getpid()})
         with patch("tools.batch_scheduler.subprocess.run", return_value=dirty_proc), patch.object(tool, "spawn_detached_worker") as mock_spawn2:
-            lot4_dir = tool.plan_batch("02", auto_start=True, bg=True)
-            lot5_dir = tool.plan_batch("01", auto_start=True, bg=True)
+            lot4_dir = tool.plan_batch("02", auto_start=True, bg=True, materialize=True)
+            lot5_dir = tool.plan_batch("01", auto_start=True, bg=True, materialize=True)
             assert mock_spawn2.call_count == 0
         assert lot4_dir.name.endswith("_lot4.0") and lot5_dir.name.endswith("_lot5.0")
 
@@ -89,7 +89,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
             tool.resolve_batch_log_path("lot999")
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["resolve-log"]) == 0 and batch_main(["resolve-log", "--id", "lot4"]) == 0
-        lot6_dir = tool.plan_batch("02", auto_start=False)
+        lot6_dir = tool.plan_batch("02", auto_start=False, materialize=True)
         st_txt = tool.render_batch_status(default_window=4)
         assert "🟢 [BATCH STATUS]" in st_txt and "DURATION_M" in st_txt and "DURATION_S" not in st_txt
         assert "lot2.0" in st_txt and "lot3.0" in st_txt and "lot4.0" in st_txt and "lot5.0" in st_txt and "lot1.0" not in st_txt
@@ -117,8 +117,8 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         assert "LOT6_OK RES=0 SUP=1" in (lot6_dir / "batch_master.log").read_text(encoding="utf-8")
 
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            lot7_dir = tool.plan_batch("01", auto_start=False)
-            lot8_dir = tool.plan_batch("02", auto_start=False)
+            lot7_dir = tool.plan_batch("01", auto_start=False, materialize=True)
+            lot8_dir = tool.plan_batch("02", auto_start=False, materialize=True)
         (lot7_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho FAIL7; exit 2\n", encoding="utf-8")
         (lot8_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT8_OK RES=$BATCH_RESUME\"\n", encoding="utf-8")
         os.chmod(lot7_dir / "run_batch.sh", 0o755); os.chmod(lot8_dir / "run_batch.sh", 0o755)
@@ -137,7 +137,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         assert "LOT8_OK RES=0" in (lot8_dir / "batch_master.log").read_text(encoding="utf-8")
 
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            lot9_dir = tool.plan_batch("01", auto_start=False)
+            lot9_dir = tool.plan_batch("01", auto_start=False, materialize=True)
         with patch("tools.batch_scheduler.subprocess.run", return_value=dirty_proc):
             assert tool.run_worker_loop() == 1
         q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
@@ -187,7 +187,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         # 9. Open-ended lot=<N>, parity on cancel_batch, resolve_batch_log_path, resume_batch & make -n
         tool.write_queue_parquet_atomic(q_rows_dup)
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            lot10_dir, lot11_dir, lot12_dir = [tool.plan_batch("01", auto_start=False) for _ in range(3)]
+            lot10_dir, lot11_dir, lot12_dir = [tool.plan_batch("01", auto_start=False, materialize=True) for _ in range(3)]
         with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*only QUEUED"):
             tool.cancel_batch("9,")
         assert lot10_dir.is_dir() and lot11_dir.is_dir() and lot12_dir.is_dir()
@@ -205,7 +205,7 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         r_tl_open = subprocess.run(["make", "-n", "batch-tail", "lot=91,"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         assert 'TARGET="91,"' in r_st_open.stdout and 'resolve-log --id "91,"' in r_tl_open.stdout
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-            lot10_1 = tool.plan_batch("01", auto_start=False, spawn_depth=1, parent_batch_id=lot10_dir.name)
+            lot10_1 = tool.plan_batch("01", auto_start=False, spawn_depth=1, parent_batch_id=lot10_dir.name, materialize=True)
         assert lot10_1.name.endswith("_lot10.1") and tool.resolve_batch_log_path("10") == lot10_1 / "batch_master.log"
         with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*only QUEUED"): tool.cancel_batch("10")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Single batch target"): tool.resolve_batch_target("10")

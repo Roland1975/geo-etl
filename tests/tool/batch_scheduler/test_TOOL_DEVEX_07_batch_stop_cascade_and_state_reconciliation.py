@@ -51,12 +51,12 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
 
             # 2. Cascade stop_active_batch(lot_query="10.0"), leaf isolation "12.1" & Fail-Fast unknown "999"
             with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-                lot10_0 = tool.plan_batch("001", lot_override=10, auto_start=False)
-                lot10_1 = tool.plan_batch("002", auto_start=False, spawn_depth=1, parent_batch_id=lot10_0.name)
-                lot10_2 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=lot10_0.name)
-                lot11_0 = tool.plan_batch("002", lot_override=11, auto_start=False)
-                lot12_0 = tool.plan_batch("001", lot_override=12, auto_start=False)
-                lot12_1 = tool.plan_batch("002", auto_start=False, spawn_depth=1, parent_batch_id=lot12_0.name)
+                lot10_0 = tool.plan_batch("001", lot_override=10, auto_start=False, materialize=True)
+                lot10_1 = tool.plan_batch("002", auto_start=False, spawn_depth=1, parent_batch_id=lot10_0.name, materialize=True)
+                lot10_2 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=lot10_0.name, materialize=True)
+                lot11_0 = tool.plan_batch("002", lot_override=11, auto_start=False, materialize=True)
+                lot12_0 = tool.plan_batch("001", lot_override=12, auto_start=False, materialize=True)
+                lot12_1 = tool.plan_batch("002", auto_start=False, spawn_depth=1, parent_batch_id=lot12_0.name, materialize=True)
             p_w10 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True); spawned_procs.append(p_w10)
             (sim_root / "data/batches/batch_active.pid").write_text(f"{p_w10.pid}\n", encoding="utf-8")
             tool.mutate_queue_row(lot10_0.name, updates={"status": "RUNNING", "started_at": "2026-11-27 11:00:00", "pid": p_w10.pid})
@@ -79,8 +79,8 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
 
             # 3. Third-party worker isolation + idempotent ABORTED reconciliation (exact lot106.0 / lot107.0 scenario)
             with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-                lot106_0 = tool.plan_batch("001", lot_override=106, auto_start=False)
-                lot107_0 = tool.plan_batch("002", lot_override=107, auto_start=False)
+                lot106_0 = tool.plan_batch("001", lot_override=106, auto_start=False, materialize=True)
+                lot107_0 = tool.plan_batch("002", lot_override=107, auto_start=False, materialize=True)
             tool.mutate_queue_row(lot106_0.name, updates={"status": "ABORTED", "started_at": "2026-11-27 20:12:20", "ended_at": "2026-11-27 20:19:26", "duration_s": 426.0, "pid": 0, "exit_code": -15})
             tool.write_state_parquet_atomic(lot106_0, [{"seq": "01", "source_id": "156", "slug": "alignement_polyfill", "status": "RUNNING_RUN", "started_at": "2026-11-27 20:12:21", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0}])
             p_w107 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True); spawned_procs.append(p_w107)
@@ -95,7 +95,7 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
             p_w107.terminate(); p_w107.wait(timeout=5); (sim_root / "data/batches/batch_active.pid").unlink(missing_ok=True)
             tool.mutate_queue_row(lot107_0.name, updates={"status": "DONE", "pid": 0})
             with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-                lot15_0 = tool.plan_batch("001", lot_override=15, auto_start=False)
+                lot15_0 = tool.plan_batch("001", lot_override=15, auto_start=False, materialize=True)
             ready_flag = lot15_0 / "ready.flag"
             (lot15_0 / "run_batch.sh").write_text(f"#!/usr/bin/env bash\npython3 {(repo_root / 'tools/batch_scheduler.py').as_posix()} update-state --batch-dir \"{lot15_0.as_posix()}\" --seq 01 --status RUNNING_RUN\ntouch \"{ready_flag.as_posix()}\"\nsleep 30\n", encoding="utf-8")
             os.chmod(lot15_0 / "run_batch.sh", 0o755)
@@ -120,11 +120,11 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
 
             # 5. Cascade cancel_batch("20.0") to QUEUED descendants + all-or-nothing rejection on lot21.0=DONE + lot21.1=QUEUED
             with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-                lot20_0 = tool.plan_batch("001", lot_override=20, auto_start=False)
-                lot20_1 = tool.plan_batch("002", auto_start=False, spawn_depth=1, parent_batch_id=lot20_0.name)
-                lot20_2 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=lot20_0.name)
-                lot21_0 = tool.plan_batch("001", lot_override=21, auto_start=False)
-                lot21_1 = tool.plan_batch("002", auto_start=False, spawn_depth=1, parent_batch_id=lot21_0.name)
+                lot20_0 = tool.plan_batch("001", lot_override=20, auto_start=False, materialize=True)
+                lot20_1 = tool.plan_batch("002", auto_start=False, spawn_depth=1, parent_batch_id=lot20_0.name, materialize=True)
+                lot20_2 = tool.plan_batch("001", auto_start=False, spawn_depth=1, parent_batch_id=lot20_0.name, materialize=True)
+                lot21_0 = tool.plan_batch("001", lot_override=21, auto_start=False, materialize=True)
+                lot21_1 = tool.plan_batch("002", auto_start=False, spawn_depth=1, parent_batch_id=lot21_0.name, materialize=True)
             can20 = tool.cancel_batch("20.0")
             assert can20["count"] == 3 and not lot20_0.exists() and not lot20_1.exists() and not lot20_2.exists()
             tool.mutate_queue_row(lot21_0.name, updates={"status": "DONE"})
@@ -135,8 +135,8 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
             p_w30 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True); spawned_procs.append(p_w30)
             (sim_root / "data/batches/batch_active.pid").write_text(f"{p_w30.pid}\n", encoding="utf-8")
             with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-                lot30_0 = tool.plan_batch("001", lot_override=30, auto_start=False)
-                lot31_0 = tool.plan_batch("002", lot_override=31, auto_start=False)
+                lot30_0 = tool.plan_batch("001", lot_override=30, auto_start=False, materialize=True)
+                lot31_0 = tool.plan_batch("002", lot_override=31, auto_start=False, materialize=True)
             tool.mutate_queue_row(lot30_0.name, updates={"status": "ABORTED", "pid": 0})
             tool.update_step_state(lot30_0, "01", "RUNNING_RUN")
             tool.mutate_queue_row(lot31_0.name, updates={"status": "FAILED", "pid": p_w30.pid})
@@ -161,7 +161,7 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
             # 8. Real 3-PGID cascade (PGID1 worker -> PGID2 run_batch.sh -> PGID3 detached child ignoring SIGTERM): 0 orphan
             p_w30.terminate(); p_w30.wait(timeout=5); (sim_root / "data/batches/batch_active.pid").unlink(missing_ok=True)
             with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-                lot40_0 = tool.plan_batch("001", lot_override=40, auto_start=False)
+                lot40_0 = tool.plan_batch("001", lot_override=40, auto_start=False, materialize=True)
             pgid2_f, pgid3_f, spawner_py = lot40_0 / "pgid2.pid", lot40_0 / "pgid3.pid", lot40_0 / "spawn_pgid3.py"
             spawner_py.write_text(f"import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', 'import os, pathlib, signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)', {str(pgid3_f)!r}], start_new_session=True).wait()\n", encoding="utf-8")
             (lot40_0 / "run_batch.sh").write_text(f"#!/usr/bin/env bash\necho $$ > \"{pgid2_f.as_posix()}\"\npython3 \"{spawner_py.as_posix()}\"\nsleep 30\n", encoding="utf-8")
@@ -192,7 +192,7 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
             assert sc["04"]["status"] == "PENDING" and sc["01"]["status"] == "DONE" and sc["05"]["status"] == "FAILED" and sc["06"]["status"] == "ABORTED"
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"): tool.reconcile_aborted_batch_state(b_crash, target_status="INVALID")
             with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
-                lot42_0 = tool.plan_batch("001,002", lot_override=42, auto_start=False)
+                lot42_0 = tool.plan_batch("001,002", lot_override=42, auto_start=False, materialize=True)
             (lot42_0 / "run_batch.sh").write_text(f"#!/usr/bin/env bash\necho $$ > \"{ (lot42_0 / 'batch.pid').as_posix() }\"\npython3 {(repo_root / 'tools/batch_scheduler.py').as_posix()} update-state --batch-dir \"{lot42_0.as_posix()}\" --seq 01 --status RUNNING_RUN\nexit 137\n", encoding="utf-8")
             os.chmod(lot42_0 / "run_batch.sh", 0o755)
             assert tool.run_worker_loop(start_batch_id=lot42_0.name) == 137

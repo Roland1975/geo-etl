@@ -93,10 +93,10 @@ class TestToolDevex04BatchTimeoutIniParam(BaseGeoETLTest):
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"):
                 tool.plan_batch("1", lot_override=1, auto_start=False, timeout=-1.0)
-            lot1_dir = tool.plan_batch("1", lot_override=1, auto_start=False)
+            lot1_dir = tool.plan_batch("1", lot_override=1, auto_start=False, materialize=True)
             with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
                 assert batch_main(["plan", "--ids", "1", "--lot", "2", "--no-start", "--timeout", "21600", "--idle-timeout", "900"]) == 0
-        lot2_dir = next((sim_root / "data/batches").glob("ISO_*_lot2.0"))
+        lot2_dir = tool.materialize_batch("2.0")
         plan1 = yaml.safe_load((lot1_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         plan2 = yaml.safe_load((lot2_dir / "batch_plan.yaml").read_text(encoding="utf-8"))
         assert plan1["timeout"] is None and plan1["idle_timeout"] is None
