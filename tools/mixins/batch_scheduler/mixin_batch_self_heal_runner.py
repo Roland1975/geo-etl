@@ -196,7 +196,7 @@ class BatchSelfHealRunnerMixin:
             elif phase_norm == "run" and rep_target.is_file() and rep_target.stat().st_size > 0:
                 rep_txt = rep_target.read_text(encoding="utf-8", errors="replace")
                 plan_ok = mode_norm != "READ_ONLY_PLAN" or (AUTO_PLAN_START_MARKER in rep_txt and AUTO_PLAN_END_MARKER in rep_txt)
-                eff_log = _AUTO_CONT_BLOCK_RE.sub("", "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in (heal_log, step_dir / "run_thinking.log") if p.is_file()))
+                eff_log = _AUTO_CONT_BLOCK_RE.sub("", "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in (heal_log, step_dir / "run_thinking.log", *([step_dir / "inv_thinking.log"] if mode_norm in ("READ_ONLY", "READ_ONLY_PLAN") else [])) if p.is_file()))
                 has_close = "=== RAPPORT DE CLÔTURE ===" in eff_log or "[TÉLÉMÉTRIE FIN]" in eff_log or any(_CLOSURE_FRAG_RE.match(ln.strip()) for ln in eff_log.splitlines())
                 gate_ok = bool(plan_ok and (has_close or t2_rc == 0))
             verdict = "RECOVERED" if gate_ok else ("EXHAUSTED" if attempt == eff_max else "RETRY")

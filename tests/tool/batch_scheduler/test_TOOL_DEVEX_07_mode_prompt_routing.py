@@ -56,8 +56,8 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         assert all(tok in spec_texts["run_read"] for tok in ("COMMIT_SHA=READ_ONLY", "0 manifeste", "Repli mince rétro-compatible"))
         for k_ap in ("inv_plan", "run_plan"):
             assert all(tok in spec_texts[k_ap] for tok in ("{AUTO_PLAN_BLOCK}", "AUTO_PLAN_MANIFEST", "<= 12", "0 OVER", "0 NEAR"))
-        assert all(tok in spec_texts["inv_plan"] for tok in ("[OPS-TIMEOUT-GUARD]", "43200", "25920"))
-        assert all(tok in spec_texts["run_plan"] for tok in ("COMMIT_SHA=READ_ONLY_PLAN", "requires_etl_replay: true", "[TOOL-DEVEX-07]", "uniquement si", "EOF")) and "intégralement en un seul tour" not in spec_texts["run_plan"]
+        assert all(tok in spec_texts["inv_plan"] for tok in ("MODE: READ_ONLY_PLAN", "[OPS-TIMEOUT-GUARD]", "43200", "25920", "{REPORT_FILE}", "Single-Writer", "=== RAPPORT DE CLÔTURE ===", "COMMIT_SHA=READ_ONLY_PLAN", "[SKIP RUN MONOPHASE]", "requires_etl_replay: true", "[TOOL-DEVEX-07]"))
+        assert all(tok in spec_texts["run_plan"] for tok in ("Repli mince rétro-compatible", "COMMIT_SHA=READ_ONLY_PLAN", "requires_etl_replay: true", "[TOOL-DEVEX-07]", "uniquement si", "EOF")) and "intégralement en un seul tour" not in spec_texts["run_plan"]
         assert all(tok in spec_texts["inv_write"] for tok in ("[OPS-TIMEOUT-GUARD]", "make metrics-forecast", "43200", "25920", "+35%", "60%"))
         assert all(
             tok in spec_texts["run_write"]

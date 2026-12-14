@@ -129,7 +129,7 @@ auto_spawn_read_only_contract:
   enforcer_module: "tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py"
   mission_modes:
     READ_ONLY: "Audit pur monophase (inv_read->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, 0 AUTO_PLAN_MANIFEST)."
-    READ_ONLY_PLAN: "Plan-and-Execute (MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, injection SSOT, Fail-Fast si manifeste absent)."
+    READ_ONLY_PLAN: "Plan-and-Execute monophase (inv_plan->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, SSOT, Fail-Fast si absent)."
     WRITE_COMMIT: "Remédiation in-place (MUTATIONS: ALLOWED, 0 injection, priorité draft.md)."
   mission_catalog_conventions:
     generic_range: "001..049 (suivies Git, pérennes, DocCoherenceAuditorMixin ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"

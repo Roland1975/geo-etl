@@ -163,7 +163,7 @@ class AgyPromptContractMixin:
         if mode == "inv":
             if prompt_initio_path is None:
                 raise ValueError("[TOOL-DEVEX-04] prompt_initio_path is required in 'inv' mode.")
-            if not (_MODE_RO_PURE_RE.search(d_txt) and not _MODE_WRITE_RE.search(d_txt) and not _MODE_RO_PLAN_RE.search(d_txt)):
+            if _MODE_WRITE_RE.search(d_txt) or not _MODE_RO_ANY_RE.search(d_txt):
                 if prompt_initio_path.is_file():
                     return bool(AgyPromptContractMixin.has_custom_mission_brief(prompt_initio_path) and prompt_initio_path.stat().st_mtime >= session_start_epoch - 1.0)
                 return "[TÉLÉMÉTRIE FIN]" in effective_body

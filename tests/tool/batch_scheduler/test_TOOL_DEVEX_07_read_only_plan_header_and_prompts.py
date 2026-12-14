@@ -113,7 +113,7 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         assert "python3 tools/check_qa.py --check-stamp" in sh_txt and "[SKIP QA STAMP]" in sh_txt
         subprocess.run(["bash", "-n", (b_rop / "run_batch.sh").as_posix()], check=True)
         ro_sh_txt = (b_ro / "run_batch.sh").read_text(encoding="utf-8")
-        assert "[SKIP RUN MONOPHASE]" in ro_sh_txt and ro_sh_txt.index('STEP_MODE="READ_ONLY"') < ro_sh_txt.index('if [ "${STEP_MODE}" = "READ_ONLY" ]; then') < ro_sh_txt.index("tools/agy_run.py run")
+        assert "[SKIP RUN MONOPHASE]" in ro_sh_txt and '(MODE: ${STEP_MODE})' in ro_sh_txt and ro_sh_txt.index('STEP_MODE="READ_ONLY_PLAN"') < ro_sh_txt.index('if [ "${IS_READ_ONLY}" = "1" ]; then') < ro_sh_txt.index("tools/agy_run.py run")
         subprocess.run(["bash", "-n", (b_ro / "run_batch.sh").as_posix()], check=True)
         g_repo = self.tmp_path / "guard_3modes"; g_repo.mkdir()
         for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]):
