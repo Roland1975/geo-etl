@@ -84,9 +84,9 @@ class BatchAutoSpawnMixin:
                 val = item[list_k]
                 if not isinstance(val, list) or not val or any(not isinstance(x, str) or not x.strip() for x in val):
                     raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{list_k}' must be a non-empty list of non-empty strings.")
-            bad_angles = sorted({f"<{m.group(1)}>" for txt in (item["title"], *item["objectives"]) for m in _ANGLE_PLACEHOLDER_RE.finditer(txt) if f"<{m.group(1)}>" not in _ALLOWED_CLI_ANGLES})
+            bad_angles = sorted({f"<{m.group(1)}>" for txt in (item["title"], item["context_source"], item["validation_cmd"], *item["objectives"]) for m in _ANGLE_PLACEHOLDER_RE.finditer(txt) if f"<{m.group(1)}>" not in _ALLOWED_CLI_ANGLES})
             if bad_angles:
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} unresolved angle placeholder(s) in title/objectives: {bad_angles[:5]} (use {{var}} or explicit names).")
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} unresolved angle placeholder(s) in title/context_source/validation_cmd/objectives: {bad_angles[:5]} (use {{var}} or explicit names).")
             non_doc_files = [f for f in item["target_files"] if not f.strip().startswith("docs/")]
             if len(non_doc_files) > MAX_NON_DOC_TARGET_FILES:
                 raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} targets {len(non_doc_files)} non-docs/ files (max {MAX_NON_DOC_TARGET_FILES}); split 1-to-N.")

@@ -173,7 +173,7 @@ class TestToolDevex07BuildIdSyncAndSpawnOm(BaseGeoETLTest):
         )
         assert err_proc.returncode == 1 and err_proc.stderr.startswith("❌ ") and "[TOOL-DEVEX-07]" in err_proc.stderr and "Traceback" not in err_proc.stderr
 
-        # 8. Pre-spawn anti-angle-placeholder guard (objectives & title), {stage}/allowed CLI acceptance & SSOT meta_prompt injection
+        # 8. Pre-spawn anti-angle-placeholder guard (title/context_source/validation_cmd/objectives), {stage}/allowed CLI acceptance & SSOT meta_prompt injection
         q_snap, m_snap = tool.read_queue_rows(ensure_exists=False), sorted((sim_root / "docs/missions").glob("*.md"))
         bad_obj_txt = (
             f"<!-- rep.md -->\n{AUTO_PLAN_START_MARKER}\n```yaml\nmode: WRITE_COMMIT\nmissions:\n"
@@ -182,9 +182,11 @@ class TestToolDevex07BuildIdSyncAndSpawnOm(BaseGeoETLTest):
         )
         bad_title_txt = bad_obj_txt.replace("title: Valid First", "title: Align <stage> contracts").replace("exec_<stage>", "exec_{stage}").replace("logic_<stage>", "logic_{stage}")
         ok_angles_txt = bad_obj_txt.replace("exec_<stage>", "exec_{stage} for <stage_id>").replace("logic_<stage>", "logic_{stage}")
+        bad_ctx_txt = ok_angles_txt.replace("context_source: C", "context_source: 'Audit <lot_src>'", 1)
+        bad_vcmd_txt = ok_angles_txt.replace("release=2026-11-18.0", "release=<r>", 1)
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Mission #2.*<stage>"):
             tool.extract_auto_plan_manifest(bad_obj_txt)
-        for rep_name, payload, pat in (("bad_obj.md", bad_obj_txt, r"\[TOOL-DEVEX-07\].*Mission #2.*<stage>"), ("bad_title.md", bad_title_txt, r"\[TOOL-DEVEX-07\].*Mission #1.*<stage>")):
+        for rep_name, payload, pat in (("bad_obj.md", bad_obj_txt, r"\[TOOL-DEVEX-07\].*Mission #2.*<stage>"), ("bad_title.md", bad_title_txt, r"\[TOOL-DEVEX-07\].*Mission #1.*<stage>"), ("bad_ctx.md", bad_ctx_txt, r"\[TOOL-DEVEX-07\].*Mission #1.*<lot_src>"), ("bad_vcmd.md", bad_vcmd_txt, r"\[TOOL-DEVEX-07\].*Mission #1.*<r>")):
             rep_bad = d200_0 / "01__009_audit_plan" / rep_name
             rep_bad.write_text(payload, encoding="utf-8")
             with patch.object(tool, "plan_batch") as m_plan, pytest.raises(ValueError, match=pat):

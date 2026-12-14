@@ -113,7 +113,7 @@ class AgyUsageHygieneMixin:
         bin_p = (agy_bin or "").strip() or AgySettingsMixin._resolve_agy_binary()
         cmds: List[List[str]] = [[bin_p, "conversations", "clean", "--keep-recent", str(int(keep_recent)), "--dry-run" if dry_run else "--yes"]]
         if compact:
-            cmds.append([bin_p, "conversations", "compact", "--yes", "--delete-backups"])
+            cmds.append([bin_p, "conversations", "compact", "--dry-run"] if dry_run else [bin_p, "conversations", "compact", "--yes", "--delete-backups"])
         base: Dict[str, Any] = {"keep_recent": int(keep_recent), "compact": bool(compact), "dry_run": bool(dry_run), "commands": cmds}
         if dry_run:
             return {**base, "status": "DRY_RUN", "supported": True, "returncode": 0, "stdout": "", "stderr": "", "message": f"[TOOL-DEVEX-07] Dry-run preview: {len(cmds)} conversation hygiene command(s) ready."}

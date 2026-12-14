@@ -114,13 +114,13 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
         with patch(sub_mod) as m_dry:
             dry = AgyUsageHygieneMixin.run_conversations_hygiene(agy_bin="/usr/local/bin/agy", compact=True, dry_run=True)
         assert m_dry.call_count == 0 and dry["status"] == "DRY_RUN" and dry["supported"] is True
-        assert dry["commands"] == [["/usr/local/bin/agy", "conversations", "clean", "--keep-recent", "100", "--dry-run"], ["/usr/local/bin/agy", "conversations", "compact", "--yes", "--delete-backups"]]
-        assert "--yes" not in dry["commands"][0]
+        assert dry["commands"] == [["/usr/local/bin/agy", "conversations", "clean", "--keep-recent", "100", "--dry-run"], ["/usr/local/bin/agy", "conversations", "compact", "--dry-run"]]
+        assert all("--yes" not in c and "--delete-backups" not in c for c in dry["commands"])
 
         with patch(sub_mod, return_value=MagicMock(returncode=0, stdout="cleaned 12", stderr="")) as m_ok:
             ok = AgyUsageHygieneMixin.run_conversations_hygiene(agy_bin="/usr/local/bin/agy", keep_recent=50, compact=True)
         assert m_ok.call_count == 2 and ok["status"] == "OK" and ok["supported"] is True and ok["returncode"] == 0
-        assert m_ok.call_args_list[0].args[0] == ["/usr/local/bin/agy", "conversations", "clean", "--keep-recent", "50", "--yes"] and "--dry-run" not in m_ok.call_args_list[0].args[0]
+        assert m_ok.call_args_list[0].args[0] == ["/usr/local/bin/agy", "conversations", "clean", "--keep-recent", "50", "--yes"] and m_ok.call_args_list[1].args[0] == ["/usr/local/bin/agy", "conversations", "compact", "--yes", "--delete-backups"]
 
         with patch(sub_mod, return_value=MagicMock(returncode=2, stdout="", stderr='Error: unexpected argument "conversations".')):
             deg = AgyUsageHygieneMixin.run_conversations_hygiene(agy_bin="/usr/local/bin/agy")
@@ -165,7 +165,7 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
                 assert batch_main(["agy-clean", "--keep-recent", "50", "--compact", "--dry-run"]) == 0
             out_dry = capsys.readouterr().out
             assert m_cli_dry.call_count == 0 and "[AGY-CLEAN] status=DRY_RUN | keep_recent=50 | compact=True | dry_run=True" in out_dry
-            assert "conversations clean --keep-recent 50 --dry-run" in out_dry and "--yes" not in out_dry.split(";")[0] and "conversations compact --yes --delete-backups" in out_dry
+            assert "conversations clean --keep-recent 50 --dry-run" in out_dry and "conversations compact --dry-run" in out_dry and "--yes" not in out_dry and "--delete-backups" not in out_dry
 
             with patch(sub_mod, return_value=MagicMock(returncode=2, stdout="", stderr='Error: unexpected argument "conversations".')):
                 assert batch_main(["agy-clean"]) == 0
