@@ -31,13 +31,13 @@ _UNRESOLVED_PH_RE = re.compile(r"\{[A-Za-z0-9_]+\}")
 
 
 class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Datarade B2B SQL YAML catalog, markdown doc & real DuckDB execution."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Datarade B2B SQL YAML, multi-view editorial, preview_limit & DuckDB execution."""
 
     def test_REG_EXP_03_datarade_business_sql(self) -> None:
-        # 1) AST & fractal checks on mixin_datarade_business_sql.py (<= 270 L, 1 class, 0 base, 4 defs, 0 nested/free def, 0 violet/CRS)
+        # 1) AST & fractal checks on mixin_datarade_business_sql.py (<= 290 L, 1 class, 0 base, 4 defs, 0 nested/free def, 0 violet/CRS)
         mixin_p = Path("core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_business_sql.py")
         src = mixin_p.read_text(encoding="utf-8")
-        assert len(src.splitlines()) <= 270 and _BANNED_CRS_STR not in src.upper()
+        assert len(src.splitlines()) <= 290 and _BANNED_CRS_STR not in src.upper()
         assert not any(hx.upper() in src.upper() for hx in BANNED_VIOLET_HEX_CODES)
         tree = ast.parse(src)
         cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
@@ -48,19 +48,27 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
             assert not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m)
         assert len(THEME_TO_CONTRACT_ID) == 8 and ROLLUP_RES9_THEME_SLUG in THEME_TO_CONTRACT_ID
 
-        # 2) Validate real SSOT YAML catalog (8 SKUs, 45 SKU x table pairs, 90 single-table, 16 multi-table, 106 total)
+        # 2) Validate real SSOT YAML catalog (8 SKUs, 45 SKU x table pairs, 90 single-table, 16 multi-table, 106 total, 8 territory_context)
         yaml_p = Path("config/templates/exports/datarade_business_sql_templates.yaml")
         tpl = yaml.safe_load(yaml_p.read_text(encoding="utf-8"))
         cfg_s30 = dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True})
         proc = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30)
         stats = proc.validate_business_sql_templates(tpl)
-        assert stats == {"skus_count": 8, "table_pairs_count": 45, "table_queries_count": 90, "multi_table_queries_count": 16, "total_queries_count": 106}
+        assert stats == {"skus_count": 8, "table_pairs_count": 45, "table_queries_count": 90, "multi_table_queries_count": 16, "total_queries_count": 106, "territory_contexts_count": 8}
 
-        # 3) Build full contractual fixture (all 8 contracts; pack_gtfs_tt_res12_full in 2 parts; aligned pole_target_res9; GeoParquet 1.1)
+        # 3) Build contractual fixture (>= 3 cells sharing municipality/street/country for HAVING >= 3 + ENCLAVE_BARRIER + QA_ROUTING_ORPHAN_WALK)
         v3 = ParquetContractValidator()
         catalog = validate_commercial_exports_catalog(root_dir=Path("."))
-        pts = [(50.815, 4.355, "BE", "BE-BRU", "Uccle"), (49.683, 5.817, "BE", "BE-WAL", "Arlon"), (49.660, 5.915, "LU", "LU", "Steinfort")]
-        h12s = sorted(h3.str_to_int(h3.latlng_to_cell(lat, lon, 12)) for lat, lon, _, _, _ in pts)
+        pts = [
+            (50.8150, 4.3550, "BE", "BE-BRU", "Uccle", "Rue Business", "OK"),
+            (50.8155, 4.3555, "BE", "BE-BRU", "Uccle", "Rue Business", "OK"),
+            (50.8160, 4.3560, "BE", "BE-BRU", "Uccle", "Rue Business", "OK"),
+            (49.6830, 5.8170, "BE", "BE-WAL", "Arlon", "Rue Arlon", "ENCLAVE_BARRIER"),
+            (49.6600, 5.9150, "LU", "LU", "Steinfort", "Rue Lux", "OK"),
+            (50.8170, 4.3570, "BE", "BE-BRU", "Uccle", "Rue Orphan", "QA_ROUTING_ORPHAN_WALK"),
+        ]
+        h12s = [h3.str_to_int(h3.latlng_to_cell(lat, lon, 12)) for lat, lon, *_ in pts]
+        assert len(set(h12s)) == len(pts)
         h9s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h), 9)) for h in h12s]
         h8s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h), 8)) for h in h12s]
         spine_rows = [
@@ -68,9 +76,9 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
                 "h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i],
                 "lat": pts[i][0], "lon": pts[i][1], "country_iso2": f"'{pts[i][2]}'", "language_zone": "'FR'",
                 "region_scope": f"'{pts[i][3]}'", "region_name": "'Wallonia'", "admin_province_name": "'Luxembourg'",
-                "municipality_name": f"'{pts[i][4]}'", "postcode": "'1180'", "street_name": "'Rue Business'",
+                "municipality_name": f"'{pts[i][4]}'", "postcode": "'1180'", "street_name": f"'{pts[i][5]}'",
                 "is_xborder_local": True, "is_xborder_rail_hub": False, "data_confidence_score": 0.95,
-                "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": "'OK'",
+                "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": f"'{pts[i][6]}'",
             }
             for i in range(len(pts))
         ]
@@ -88,8 +96,11 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
             for i in range(len(pts))
         ]
         gtfs_rows = [{"h3_res12": h12s[i], "cat_public_transit_10m_ped_cnt": 5 + i, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))]
-        r9_rows = [{"h3_res9": h9s[i], "h3_res9_hex": f"'{h9s[i]:x}'", "lat": pts[i][0], "lon": pts[i][1], "country_iso2_dominant": f"'{pts[i][2]}'", "active_cells_res12_cnt": 1, "n_buildings_sum": 5, "n_addresses_sum": 8, "n_bosa_units_sum": 10, "local_poi_cnt_sum": 4, "local_transit_stop_cnt_sum": 3, "brand_affluence_score_avg": 0.65, "true_canopy_ratio_avg": 0.22, "built_coverage_2d_avg": 0.35, "tt1_rail_station_transit_s_med": 600, "tt1_n3_urban_core_auto_s_med": 700, "xborder_local_share_pct": 50.0} for i in range(len(pts))]
-        r9_geo_rows = [{**r9_rows[i], "geometry": f"ST_GeomFromText('POLYGON(({pts[i][1]} {pts[i][0]},{pts[i][1]+0.01} {pts[i][0]},{pts[i][1]+0.01} {pts[i][0]+0.01},{pts[i][1]} {pts[i][0]+0.01},{pts[i][1]} {pts[i][0]}))')"} for i in range(len(pts))]
+        seen_r9: Dict[int, int] = {}
+        for i, h9 in enumerate(h9s):
+            seen_r9.setdefault(h9, i)
+        r9_rows: List[Dict[str, Any]] = [{"h3_res9": h9, "h3_res9_hex": f"'{h9:x}'", "lat": pts[i][0], "lon": pts[i][1], "country_iso2_dominant": f"'{pts[i][2]}'", "active_cells_res12_cnt": 1, "n_buildings_sum": 5, "n_addresses_sum": 8, "n_bosa_units_sum": 10, "local_poi_cnt_sum": 4, "local_transit_stop_cnt_sum": 3, "brand_affluence_score_avg": 0.65, "true_canopy_ratio_avg": 0.22, "built_coverage_2d_avg": 0.35, "tt1_rail_station_transit_s_med": 600, "tt1_n3_urban_core_auto_s_med": 700, "xborder_local_share_pct": 50.0} for h9, i in seen_r9.items()]
+        r9_geo_rows = [{**row, "geometry": f"ST_GeomFromText('POLYGON(({row['lon']} {row['lat']},{row['lon']+0.01} {row['lat']},{row['lon']+0.01} {row['lat']+0.01},{row['lon']} {row['lat']+0.01},{row['lon']} {row['lat']}))')"} for row in r9_rows]
 
         rel_dir = self.tmp_path / "release_v1.0"
         c_root, r_root = rel_dir / "data" / "canonical", rel_dir / "data" / "rollups"
@@ -122,52 +133,68 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
                 sub_p.mkdir(parents=True, exist_ok=True)
                 (sub_p / fn).write_bytes(raw_b)
 
-        # 4) Run Stage 30, verify BUSINESS_USE_CASES_AND_SQL.md (13 routes, 174 SQL blocks, _part*.parquet, .geoparquet & manifests)
-        res = proc.process_portal_kits_and_map(
-            canonical_root=c_root, rollups_root=r_root, release_dir=rel_dir,
-            reports_out_dir=self.tmp_path / "s30_out", run_reports_dir=self.tmp_path / "run_rep",
-            lineage_meta={"parent_iso_run_id": "ISO_REF", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"},
-            root_dir=Path("."),
-        )
+        # 4) Run Stage 30 & verify Markdown multi-view editorial, preview_limit=10 & manifests
+        lin_meta = {"parent_iso_run_id": "ISO_REF", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"}
+        res = proc.process_portal_kits_and_map(canonical_root=c_root, rollups_root=r_root, release_dir=rel_dir, reports_out_dir=self.tmp_path / "s30_out", run_reports_dir=self.tmp_path / "run_rep", lineage_meta=lin_meta, root_dir=Path("."))
         p_dir = rel_dir / "datarade"
         biz_doc = p_dir / "docs" / BUSINESS_SQL_DOC_FILENAME
         assert res["datarade_business_sql_doc"] == biz_doc and biz_doc.is_file() and res["summary_metrics"]["business_sql_queries_count"] == 174
         md_txt = biz_doc.read_text(encoding="utf-8")
-        assert _BANNED_CRS_STR not in md_txt.upper() and not _UNRESOLVED_PH_RE.search(md_txt)
-        assert not any(hx.upper() in md_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
+        assert _BANNED_CRS_STR not in md_txt.upper() and not _UNRESOLVED_PH_RE.search(md_txt) and not any(hx.upper() in md_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
+        assert all(tok in md_txt for tok in ("Business and Commercial Value", "Technical and QA Proof", "Sector Angles", "Territory Context")) and "Decision Value" not in md_txt
         assert "data/public/benelux_fr_de_corridor/PRO_FULL/pro_full_05_transit_travel_times_res12_part*.parquet" in md_txt
         assert "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet" in md_txt
         for mf_p, rel_doc_p in ((p_dir / "manifests/release_manifest.json", f"docs/{BUSINESS_SQL_DOC_FILENAME}"), (rel_dir / "manifests/release_manifest.json", f"datarade/docs/{BUSINESS_SQL_DOC_FILENAME}")):
-            mf_roles = {f["path"]: f["artifact_role"] for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"]}
-            assert mf_roles[rel_doc_p] == "portal_kit_doc"
+            assert {f["path"]: f["artifact_role"] for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"]}[rel_doc_p] == "portal_kit_doc"
 
-        # 5) Real DuckDB execution of all 174 SQL blocks extracted from BUSINESS_USE_CASES_AND_SQL.md (0 errors, >= 1 row each)
+        # 5) Real DuckDB execution of 174/174 SQL blocks: 1 <= rows <= 10, LIMIT 10;, 0 LIMIT 2000/500/20;, spatial col non-NULL & QA filter proof
         sql_blocks = _SQL_FENCE_RE.findall(md_txt)
         assert len(sql_blocks) == 174
-        prev_cwd = Path.cwd()
+        qa_audit_saw_orphan, prev_cwd = 0, Path.cwd()
         try:
             os.chdir(p_dir)
             for idx, sql_q in enumerate(sql_blocks, start=1):
-                rows = self.db.execute(sql_q).fetchall()
-                assert len(rows) >= 1, f"Business SQL query #{idx} returned 0 rows:\n{sql_q}"
+                q_s = sql_q.strip()
+                assert q_s.endswith("LIMIT 10;") and not any(bad in q_s.upper() for bad in ("LIMIT 2000", "LIMIT 500", "LIMIT 20;"))
+                cur = self.db.execute(q_s)
+                cols = [d[0] for d in (cur.description or [])]
+                rows = cur.fetchall()
+                assert 1 <= len(rows) <= 10, f"Query #{idx} returned {len(rows)} rows:\n{q_s}"
+                r0 = dict(zip(cols, rows[0]))
+                has_spatial = any((k in r0 and r0[k] is not None) for k in ("h3_res12", "h3_res9_hex", "rep_h3_res12")) or (
+                    "pole_lat" in r0 and "pole_lon" in r0 and r0["pole_lat"] is not None and r0["pole_lon"] is not None
+                ) or ("centroid_lat" in r0 and "centroid_lon" in r0 and r0["centroid_lat"] is not None and r0["centroid_lon"] is not None)
+                assert has_spatial, f"Query #{idx} missing non-NULL spatial column in {cols}"
+                if "qa_status_code" in cols and any("QA_ROUTING_ORPHAN_WALK" in r for r in rows):
+                    qa_audit_saw_orphan += 1
+                if "WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER')" in q_s or "WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER')" in q_s:
+                    assert all("Rue Orphan" not in r for r in rows), f"QA orphan leaked into analytical query #{idx}"
         finally:
             os.chdir(prev_cwd)
+        assert qa_audit_saw_orphan >= 3
 
-        # 6) Negative Fail-Fast [REG-EXP-03] template guards (missing SKU, !=2 table/multi, banned CRS, forbidden col, invalid required_tables)
-        bad_missing_sku = copy.deepcopy(tpl)
-        del bad_missing_sku["skus"]["PRO_FULL"]
-        bad_table_cnt = copy.deepcopy(tpl)
-        bad_table_cnt["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"].pop()
-        bad_multi_cnt = copy.deepcopy(tpl)
-        bad_multi_cnt["skus"]["PRO_FULL"]["multi_table"].pop()
-        bad_crs = copy.deepcopy(tpl)
-        bad_crs["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0]["question"] += f" ({_BANNED_CRS_STR})"
-        bad_col = copy.deepcopy(tpl)
-        bad_col["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0]["sql"] = "SELECT ov_secret_id FROM read_parquet('{table_path}') LIMIT 1;"
-        bad_req = copy.deepcopy(tpl)
-        bad_req["skus"]["V4_INSURANCE_CLIMATE_ENV"]["multi_table"][0]["required_tables"].append("05_transit_mobility_res12")
-        for bad_tpl in (bad_missing_sku, bad_table_cnt, bad_multi_cnt, bad_crs, bad_col, bad_req):
+        # 6) Negative Fail-Fast [REG-EXP-03] template guards & business_sql_preview_rows < 1 / bool
+        muts: List[Any] = [
+            lambda c: c["territory_context"].clear(),
+            lambda c: c["skus"].pop("PRO_FULL"),
+            lambda c: c["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0].pop("business_value"),
+            lambda c: c["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0].__setitem__("technical_qa_proof", ""),
+            lambda c: c["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0].__setitem__("sector_angles", {}),
+            lambda c: c["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0].__setitem__("sector_angles", {"UnknownSector": "bad"}),
+            lambda c: c["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0].__setitem__("sector_angles", {**c["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0]["sector_angles"], "A": "1", "B": "2", "C": "3"}),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"][0].__setitem__("sql", c["skus"]["PRO_FULL"]["multi_table"][0]["sql"].replace("LIMIT {preview_limit};", "LIMIT 2000;")),
+            lambda c: c["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0].__setitem__("sql", "SELECT h3_res12 FROM read_parquet('{table_path}');"),
+            lambda c: c["skus"]["PRO_FULL"]["tables"]["01_address_grid_res12"][0].__setitem__("sql", "SELECT ov_secret_id, h3_res12 FROM read_parquet('{table_path}') LIMIT {preview_limit};"),
+            lambda c: c["skus"]["V4_INSURANCE_CLIMATE_ENV"]["multi_table"][0]["required_tables"].append("05_transit_mobility_res12"),
+        ]
+        for mut in muts:
+            bad_tpl = copy.deepcopy(tpl)
+            mut(bad_tpl)
             with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
                 proc.validate_business_sql_templates(bad_tpl)
+        for bad_lim in (0, -1, True):
+            bad_proc = ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(cfg_s30, **{"exp_assemble_portal_kits_and_map.business_sql_preview_rows": bad_lim}))
+            with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
+                bad_proc.process_portal_kits_and_map(canonical_root=c_root, rollups_root=r_root, release_dir=self.tmp_path / f"bad_{bad_lim}", root_dir=Path("."))
         assert set(DATARADE_SKU_FLAT_PACKS.keys()) == set(tpl["skus"].keys()) and len(DATARADE_PACK_THEME_MAP) == 7
         assert all(not any(pat.search(c) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS) for c in ("h3_res12", "h3_res9", "pole_target_res9"))

@@ -74,7 +74,9 @@ _PORTAL_DARK_CSS = (
     "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--cyan);}code.agg{color:var(--amber);}\n"
     ".sql-card{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:8px;padding:14px 16px;margin:12px 0;}\n"
     ".sql-card h3{font-size:15px;font-weight:600;color:var(--txt);margin-bottom:6px;}\n"
-    ".sql-meta{font-size:12px;color:var(--muted);margin-bottom:6px;}.sql-dv{font-size:13px;color:var(--txt-2);margin-bottom:10px;}.sql-dv strong{color:var(--amber);}\n"
+    ".sql-meta{font-size:12px;color:var(--muted);margin-bottom:6px;}.sql-dv{font-size:13px;color:var(--txt-2);margin-bottom:6px;}.sql-dv strong{color:var(--amber);}\n"
+    ".sql-qa{font-size:12px;color:var(--muted);margin-bottom:8px;}.sql-qa strong{color:var(--cyan);}\n"
+    ".angle-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}.angle-pill{background:var(--bg);border:1px solid var(--border-hi);border-radius:999px;padding:2px 9px;font-size:11px;color:var(--txt-2);}\n"
     "pre.sql-block{background:var(--bg);border:1px solid var(--border-hi);border-radius:6px;padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;color:var(--txt-2);}\n"
     "pre.sql-block code{color:var(--txt-2);font-size:12px;}\n"
     "footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);}\n"
@@ -150,9 +152,15 @@ class DataradeHtmlPortalMixin:
         self: Any, portal_dir: Path, scope: Mapping[str, Any], catalog: Mapping[str, Any],
         territory_metrics: Mapping[str, Mapping[str, Any]], deliverables: Sequence[Mapping[str, Any]],
         companions: Sequence[Mapping[str, Any]], catalog_version: str, release_mode: str,
-        business_sql_templates: Optional[Mapping[str, Any]] = None,
+        business_sql_templates: Optional[Mapping[str, Any]] = None, preview_limit: int = 10,
     ) -> Dict[str, Any]:
         """4. Renders the 5-level multi-page HTML portal under release_v1.0/datarade/docs/portal/ with 100% relative links."""
+        try:
+            lim_int = -1 if isinstance(preview_limit, bool) else int(preview_limit)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid preview_limit={preview_limit!r}: {exc}") from exc
+        if lim_int < 1:
+            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid preview_limit={preview_limit!r} (expected integer >= 1).")
         if not deliverables:
             raise ValueError("[REG-EXP-03] Cannot render Datarade HTML portal with empty deliverables list.")
         if business_sql_templates is None:
@@ -236,7 +244,7 @@ class DataradeHtmlPortalMixin:
                 pages.append(self._write_portal_file(c_page, self._render_html_shell(c_page, portal_root, f"{t_name} - {cat_lbl}", [("Catalog", idx_path), (t_name, t_page), (cat_lbl, None)], c_body, catalog_version)))
 
                 for r in c_routes:
-                    route_sql = self.build_route_business_sql_bundle(r, deliverables, business_sql_templates)
+                    route_sql = self.build_route_business_sql_bundle(r, deliverables, business_sql_templates, preview_limit=lim_int)
                     sku_id, s_page = str(r["sku_id"]), portal_root / t_slug / cat / str(r["sku_id"]) / "index.html"
                     eula_p = p_dir / "legal" / str(r["eula_template"])
                     eula_html = f' | EULA: <a href="{html.escape(Path(os.path.relpath(eula_p, s_page.parent)).as_posix(), quote=True)}">{html.escape(eula_p.name)}</a>' if eula_p.is_file() else ""

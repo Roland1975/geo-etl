@@ -108,6 +108,15 @@ class ExpAssemblePortalKitsAndMapProcessor(
         svg_max_bytes = int(self.config["exp_assemble_portal_kits_and_map.svg_max_bytes"])
         simplify_tol_m = float(self.config["exp_assemble_portal_kits_and_map.svg_simplify_tolerance_m"])
         export_ascii = bool(self.config["exp_assemble_portal_kits_and_map.export_ascii_reports"])
+        raw_preview_rows = self.config["exp_assemble_portal_kits_and_map.business_sql_preview_rows"]
+        try:
+            business_sql_preview_rows = -1 if isinstance(raw_preview_rows, bool) else int(raw_preview_rows)
+        except (TypeError, ValueError) as exc:
+            logger.error("[REG-EXP-03] [GLOBAL-ARC-25] Invalid business_sql_preview_rows=%r: %s", raw_preview_rows, exc)
+            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid business_sql_preview_rows={raw_preview_rows!r}: {exc}") from exc
+        if business_sql_preview_rows < 1:
+            logger.error("[REG-EXP-03] [GLOBAL-ARC-25] Invalid business_sql_preview_rows=%r (expected >= 1).", raw_preview_rows)
+            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid business_sql_preview_rows={raw_preview_rows!r} (expected >= 1).")
 
         if not s3_bucket_uri.startswith("s3://") or s3_region not in _ALLOWED_S3_REGIONS:
             tagged_msg = (
@@ -239,8 +248,8 @@ class ExpAssemblePortalKitsAndMapProcessor(
         biz_sql_res: Dict[str, Any] = {"path": None, "routes_count": 0, "rendered_queries_count": 0}
         html_portal_res: Dict[str, Any] = {"index_path": None, "pages": [], "pages_count": 0}
         if "datarade" in portal_scopes:
-            biz_sql_res = self.render_datarade_business_sql_markdown(rel_root / "datarade", portal_scopes["datarade"], catalog, datarade_deliverables, biz_sql_templates, catalog_version, release_mode)
-            html_portal_res = self.render_datarade_html_portal(rel_root / "datarade", portal_scopes["datarade"], catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode, biz_sql_templates)
+            biz_sql_res = self.render_datarade_business_sql_markdown(rel_root / "datarade", portal_scopes["datarade"], catalog, datarade_deliverables, biz_sql_templates, catalog_version, release_mode, preview_limit=business_sql_preview_rows)
+            html_portal_res = self.render_datarade_html_portal(rel_root / "datarade", portal_scopes["datarade"], catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode, biz_sql_templates, preview_limit=business_sql_preview_rows)
         if prune_shared_staging_data and (rel_root / "data").exists():
             shutil.rmtree(rel_root / "data")
 
