@@ -24,10 +24,10 @@ specifications:
       s3_upload_manifest.json artifact_role deliverable/qa_companion_txt, cohérence release_manifest.json, 0 zebra
       CSS, 100% liens relatifs docs/portal/, index BUSINESS_USE_CASES_AND_SQL.md + 13 fiches docs/business_sql/
       (38 SQL / 30 SVGs : 6/6 public/sample vs 1/0 + missing_private_sample_link / unexpected_private_svg_ref privé,
-      brussels_lux_leak, double valeur + bv_qa_jargon_leak, Top-N, 30 SVG 800x450 ET.fromstring >= 4 <text> 0 violet/paint-order
+      brussels_lux_leak L2..5 bannissant sample_arlon_lux_border, double valeur + bv_qa_jargon_leak, Top-N, 30 SVG 800x450 ET.fromstring >= 4 <text> 0 violet/paint-order
       + svg_missing_clip_path + svg_raw_h3_preview_label), lien Niv.1 ../BUSINESS_USE_CASES_AND_SQL.md, parité HTML 1:1
       L4/L5 (0..1 carte/page, pre.sql-block, copy-sql-btn, ul.angle-list missing_html_angle_list, raw_backtick_in_html_card,
-      a.tbl-link, sql-preview-tbl, figure.sql-map, unexpected_private_sql_map) et DuckDB >= 1 ligne de 100% des 38
+      a.tbl-link, sql-preview-tbl, figure.sql-map, unexpected_private_sql_map) et DuckDB >= 1 ligne + unknown_country_iso2 / bilingual_municipality_be / null_rail_tc_s de 100% des 38
       requêtes B2B dédupliquées via core.engine.get_duckdb_connection(..., load_spatial=False) + memory_limit='4GB' / threads=4 / file_search_path),
       Porte 1a (0 uint*/int8/int16 Arrow, Z-Order, 4 kv_metadata, parité num_rows), Porte 1b (Delta/Iceberg, SKIP
       datarade), Porte 2 (sqlglot, SKIP datarade), Porte 3 (nbconvert _internal_qa executive_demo.ipynb, SKIP datarade),

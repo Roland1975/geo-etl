@@ -17,9 +17,9 @@ specifications:
       #1..#N + 13 sous-titres <= 160 car., PORTAL_OFFERS_AND_PRICING_MATRIX.md,
       BUSINESS_USE_CASES_AND_SQL.md + 13 fiches docs/business_sql/{route_id}.md via DataradeBusinessSqlMixin
       + DataradeSqlSvgMapsMixin + DataradeSqlBasemapMixin [business_sql_preview_rows=10, 8 SKUs, 18 modèles -> 38 SQL
-      DuckDB 6..14L (5x6 public/sample + 8x1 private + renvoi samples) : dénorm admin 02..05, 0 r9_adm, metric_col,
-      0 H3 brut, 0 jargon QA, purge Luxembourg/Cross-Border sur dr_sample_brussels_free, 1..6 sector_angles, Top-N + 30
-      SVG 800x450 < 150 KB topographie Overture v3 halo <clipPath> x=16..512 répulsion >=28px/22px Uccle/Ixelles 0 SVG privé],
+      DuckDB 6..14L (5x6 public/sample + 8x1 private + renvoi samples) : dénorm admin 02..05, 0 r9_adm, split_part BE, 0 UNKNOWN,
+      rail NOT NULL, 0 SELECT*(), round(v,5), metric_col, 0 H3 brut, 0 jargon QA, purge Luxembourg/Cross-Border/sample_arlon_lux_border
+      sur dr_sample_brussels_free, 1..6 sector_angles, Top-N + 30 SVG 800x450 < 150 KB topographie Overture v3 + __local__ + MINIMAP_MIN_HALF_SPAN_M=1500.0 halo <clipPath> x=16..512 répulsion >=28px/22px Uccle/Ixelles 0 SVG privé],
       CHANGELOG.md, DATA_DICTIONARY.csv) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md (EUR / yr) + 3 legal/.
       2) Audits .txt compagnons 1:1 cachés par inode (st_dev, st_ino) via ParquetTxtAuditMixin ;
       manifests/s3_upload_manifest.json (deliverable upload_to_client_s3=true vs qa_companion_txt false) ;

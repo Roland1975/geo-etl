@@ -12,13 +12,7 @@ from tools.mixins.sandbox_validator import BUSINESS_SQL_DOC_REL, PORTAL_EXCLUSIV
 from tools.sandbox_validator import SandboxValidatorTool
 
 _BANNED_CRS_TOK = "EPSG" + ":4326"
-_SVG_MM_OK = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">'
-    '<defs><clipPath id="c1"><rect x="16" y="62" width="496" height="344"/></clipPath></defs>'
-    '<rect width="800" height="450" fill="#F8FAFC"/><g clip-path="url(#c1)"><circle cx="200" cy="200" r="7" fill="#2563EB"/></g>'
-    '<text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">KPI</text>'
-    '<text font-family="DejaVu Sans">Top 1</text><text font-family="DejaVu Sans">Legend</text></svg>\n'
-)
+_SVG_MM_OK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450"><defs><clipPath id="c1"><rect x="16" y="62" width="496" height="344"/></clipPath></defs><rect width="800" height="450" fill="#F8FAFC"/><g clip-path="url(#c1)"><circle cx="200" cy="200" r="7" fill="#2563EB"/></g><text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">KPI</text><text font-family="DejaVu Sans">Top 1</text><text font-family="DejaVu Sans">Legend</text></svg>\n'
 _PRIV_MD_LINKS = "> Free samples: [b](dr_sample_brussels_free.md) and [a](dr_sample_arlon_lux_border.md)."
 _PRIV_HTML_LINKS = '<a href="../../../sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html">B</a><a href="../../../sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html">A</a>'
 
@@ -108,20 +102,15 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         l1_p.write_text(l1_ok, encoding="utf-8")
         mk_cards: object = lambda items, tbl_hrefs=(), extra="", with_map=True: (
             "<!DOCTYPE html><html><body>" + "".join(
-                '<div class="sql-card"><button type="button" class="copy-sql-btn">Copy SQL</button>'
-                + "".join(f'<a class="tbl-link" href="{th}"><code>t</code></a>' for th in tbl_hrefs)
-                + '<ul class="angle-list"><li><span class="angle-pill">PropTech</span><span class="angle-desc">Sector insight</span></li></ul>'
-                + f'<pre class="sql-block"><code>{html.escape(q)}</code></pre>'
-                + '<table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>'
-                + (f'<figure class="sql-map"><img src="../../../../business_sql/assets/{svg_n}" alt="m"></figure>' if with_map and svg_n else "")
-                + "</div>" for q, svg_n in items
+                '<div class="sql-card"><button type="button" class="copy-sql-btn">Copy SQL</button>' + "".join(f'<a class="tbl-link" href="{th}"><code>t</code></a>' for th in tbl_hrefs) + '<ul class="angle-list"><li><span class="angle-pill">PropTech</span><span class="angle-desc">Sector insight</span></li></ul>' + f'<pre class="sql-block"><code>{html.escape(q)}</code></pre><table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>' + (f'<figure class="sql-map"><img src="../../../../business_sql/assets/{svg_n}" alt="m"></figure>' if with_map and svg_n else "") + "</div>" for q, svg_n in items
             ) + extra + "</body></html>\n"
         )
-        d_s_html = portal_root / "sample_brussels_uccle/free_sample/FREE_SAMPLE"
-        d_p_html = portal_root / "be_national/public/PRO_FULL"
-        d_v1_html = portal_root / "be_national/private/V1_PROPTECH_RESIDENTIAL"
-        d_v2_html = portal_root / "be_national/private/V2_RETAIL_SITE_SELECTION"
+        d_s_html, d_p_html = portal_root / "sample_brussels_uccle/free_sample/FREE_SAMPLE", portal_root / "be_national/public/PRO_FULL"
+        d_v1_html, d_v2_html = portal_root / "be_national/private/V1_PROPTECH_RESIDENTIAL", portal_root / "be_national/private/V2_RETAIL_SITE_SELECTION"
         for hd in (d_s_html, d_p_html, d_v1_html, d_v2_html): hd.mkdir(parents=True, exist_ok=True)
+        l2_sample, l3_sample = portal_root / "sample_brussels_uccle/index.html", portal_root / "sample_brussels_uccle/free_sample/index.html"
+        l2_s_ok = l3_s_ok = "<!DOCTYPE html><html><body>Brussels Uccle overview</body></html>\n"
+        l2_sample.write_text(l2_s_ok, encoding="utf-8"); l3_sample.write_text(l3_s_ok, encoding="utf-8")
         l4_sample, l4_pub, l4_v1, l4_v2 = d_s_html / "index.html", d_p_html / "index.html", d_v1_html / "index.html", d_v2_html / "index.html"
         l5_s = [d_s_html / f"s_{i}.html" for i in range(1, 6)]
         l5_p = [d_p_html / "be_02_part01.html", d_p_html / "be_02_part02.html", d_p_html / "p_2.html", d_p_html / "p_3.html", d_p_html / "p_4.html", d_p_html / "p_5.html"]
@@ -145,6 +134,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         assert res["status"] == "PASS" and res["split_files_count"] == 4 and res["svg_minimaps_validated"] == 12
         assert res["markdown_queries_count"] == 14 and res["duckdb_queries_executed"] == 14 and res["total_rows_returned"] >= 14
         assert res["level4_pages"] == 4 and res["level5_pages"] == 13 and res["html_sql_maps_checked"] == 13
+        assert tool.execute_duckdb_business_sql_queries(pdir, ["SELECT 'BE' AS country_iso2, 'Uccle' AS municipality_name, 420.0 AS avg_rail_tc_s;"])["status"] == "PASS"
 
         # 5) Fail-Fast negative guards: index, split sheets, exposure/private/brussels, SVG, DuckDB & HTML cards
         md_p.unlink()
@@ -167,6 +157,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             (s1_p, s1_ok, s_one(qs_s[1][1], exp="FREE_SAMPLE"), r"invalid_public_sql_count"),  # type: ignore[operator]
             (s1_p, s1_ok, s1_ok.replace("![Visual Preview — q5](assets/dr_sample_brussels_free_q5.svg)", ""), r"missing_md_svg_ref"),
             (s1_p, s1_ok, s1_ok + "\nLuxembourg cross-border note\n", r"brussels_lux_leak"),
+            (s1_p, s1_ok, s1_ok + "\nSee sample_arlon_lux_border\n", r"brussels_lux_leak"),
             (s1_p, s1_ok, s1_ok.replace("value q1", "Demonstrates schema QA audit"), r"bv_qa_jargon_leak"),
             (s1_p, s1_ok, s_one(qs_s[1][1], dv=False), r"missing_double_value"),  # type: ignore[operator]
             (s1_p, s1_ok, s_one(qs_s[1][1], tbl=False), r"missing_md_preview_table"),  # type: ignore[operator]
@@ -188,12 +179,20 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
         svg_0.write_text(_SVG_MM_OK, encoding="utf-8")
 
-        for bad_q, rx in ((["SELECT * FROM read_parquet('../esc.parquet');"], r"Unconfined read_parquet path"), ([], r"Cannot execute empty")):
+        for bad_q, rx in (
+            (["SELECT * FROM read_parquet('../esc.parquet');"], r"Unconfined read_parquet path"), ([], r"Cannot execute empty"),
+            (["SELECT 'UNKNOWN' AS country_iso2;"], r"unknown_country_iso2"), (["SELECT 'UNKNOWN' AS country_iso2_dominant;"], r"unknown_country_iso2"),
+            (["SELECT 'BE' AS country_iso2, 'Uccle - Ukkel' AS municipality_name;"], r"bilingual_municipality_be"),
+            (["SELECT 'BE' AS country_iso2, CAST(NULL AS DOUBLE) AS avg_rail_tc_s;"], r"null_rail_tc_s"),
+        ):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.execute_duckdb_business_sql_queries(pdir, bad_q)
 
         for target_hp, orig_txt, bad_txt, rx in (
             (l1_p, l1_ok, "<!DOCTYPE html><html><body><a href='../CHANGELOG.md'>No</a></body></html>\n", r"missing_l1_business_sql_link"),
+            (l2_sample, l2_s_ok, l2_s_ok + "<p>sample_arlon_lux_border</p>", r"brussels_lux_leak"),
+            (l3_sample, l3_s_ok, l3_s_ok + "<p>Luxembourg</p>", r"brussels_lux_leak"),
             (l4_sample, l4_s_ok, l4_s_ok + "<p>Luxembourg cross-border</p>", r"brussels_lux_leak"),
+            (l4_sample, l4_s_ok, l4_s_ok + "<p>sample_arlon_lux_border</p>", r"brussels_lux_leak"),
             (l4_pub, l4_p_ok, mk_cards([], ("be_02_part01.html", "p_2.html")), r"invalid_level4_sql_block_count"),  # type: ignore[operator]
             (l5_p[0], l5_part1_ok, mk_cards([(qs_p[1][1], "dr_be_public_pq1.svg"), (qs_p[2][1], "dr_be_public_pq2.svg")]), r"invalid_level5_sql_block_count"),  # type: ignore[operator]
             (l5_v2_0, l5_v2_ok, "<!DOCTYPE html><html><body>No card</body></html>\n", r"invalid_route_html_sql_count"),

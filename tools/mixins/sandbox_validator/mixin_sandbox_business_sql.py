@@ -28,7 +28,7 @@ _SVG_CLIP_REF_RE = re.compile(r"""clip-path\s*=\s*["']url\(#[^"']+\)["']""", re.
 _BV_QA_JARGON_RE = re.compile(r"\b(?:demonstrates?|proves?|validates?|showcases?|illustrates?|confirms?|schema|geoparquet|parquet|qa|audits?|auditable|evaluators?)\b", re.IGNORECASE)
 _MD_BV_LINE_RE = re.compile(r"(?m)^-\s+\*\*Business and Commercial Value\*\*:\s*(.+)$")
 _MD_EXPOSURE_RE = re.compile(r"\*\*Exposure\*\*:\s*`(PUBLIC_LISTING|FREE_SAMPLE|PRIVATE_OFFER)`")
-_BRUSSELS_FORBIDDEN_RE = re.compile(r"\b(?:luxembourg|cross-border)\b", re.IGNORECASE)
+_BRUSSELS_FORBIDDEN_RE = re.compile(r"\b(?:luxembourg|cross-border|sample_arlon_lux_border)\b", re.IGNORECASE)
 _HTML_ANGLE_LIST_RE = re.compile(r'<ul\s+class="angle-list">(.*?)</ul>', re.DOTALL | re.IGNORECASE)
 _PRIV_SAMPLE_HTML_REFS: Tuple[str, str] = ("sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html", "sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html")
 
@@ -116,13 +116,13 @@ class SandboxBusinessSqlMixin:
         for html_p in html_pages:
             parts = html_p.relative_to(portal_root).parts
             depth = 1 if len(parts) == 1 else (len(parts) if parts[-1] == "index.html" else len(parts) + 1)
+            raw, rel_html = html_p.read_text(encoding="utf-8"), html_p.relative_to(p_dir).as_posix()
+            if depth >= 2 and parts[0] == "sample_brussels_uccle" and _BRUSSELS_FORBIDDEN_RE.search(raw): errs.append(f"brussels_lux_leak:{rel_html}")
             if depth not in (4, 5): continue
             t_slug, cat, sku_id = parts[0], parts[1], parts[2]
             is_priv = cat == "private"
             route_html_sqls.setdefault((t_slug, cat, sku_id), set())
             level4_pages += 1 if depth == 4 else 0; level5_pages += 1 if depth == 5 else 0
-            raw, rel_html = html_p.read_text(encoding="utf-8"), html_p.relative_to(p_dir).as_posix()
-            if t_slug == "sample_brussels_uccle" and _BRUSSELS_FORBIDDEN_RE.search(raw): errs.append(f"brussels_lux_leak:{rel_html}")
             blocks = _HTML_SQL_BLOCK_RE.findall(raw); n_cards = len(blocks)
             if n_cards > 1 or (depth == 4 and not is_priv and n_cards != 1): errs.append(f"invalid_level{depth}_sql_block_count:{rel_html}:{n_cards}")
             if raw.count('class="copy-sql-btn"') != n_cards: errs.append(f"missing_copy_sql_btn:{rel_html}")
@@ -169,25 +169,26 @@ class SandboxBusinessSqlMixin:
         p_dir, mem_clean = Path(portal_dir).resolve(), str(memory_limit).strip()
         if not p_dir.is_dir(): raise FileNotFoundError(f"[REG-EXP-04] Missing Datarade portal directory: {p_dir.as_posix()}")
         if not queries: raise ValueError("[REG-EXP-04] Cannot execute empty DuckDB business SQL query sequence.")
-        if not _MEM_LIMIT_RE.fullmatch(mem_clean) or int(threads) < 1:
-            raise ValueError(f"[REG-EXP-04] Invalid DuckDB sandbox resource limits: memory_limit={memory_limit!r}, threads={threads!r}.")
+        if not _MEM_LIMIT_RE.fullmatch(mem_clean) or int(threads) < 1: raise ValueError(f"[REG-EXP-04] Invalid DuckDB sandbox resource limits: memory_limit={memory_limit!r}, threads={threads!r}.")
         for q_idx, raw_q in enumerate(queries, start=1):
             sql_q = str(raw_q).strip()
             if not sql_q: raise ValueError(f"[REG-EXP-04] Empty DuckDB business SQL query at index #{q_idx}.")
             for rp in _READ_PARQUET_PATH_RE.findall(sql_q):
-                if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"):
-                    raise ValueError(f"[REG-EXP-04] Unconfined read_parquet path in query #{q_idx}: '{rp}'.")
+                if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"): raise ValueError(f"[REG-EXP-04] Unconfined read_parquet path in query #{q_idx}: '{rp}'.")
         escaped_root, total_rows = p_dir.as_posix().replace("'", "''"), 0
         with get_duckdb_connection({"engine.mode": "memory"}, context_id="sandbox_business_sql", load_spatial=False) as conn:
             conn.execute(f"SET memory_limit='{mem_clean}'; SET threads={int(threads)}; SET file_search_path='{escaped_root}';")
             for q_idx, raw_q in enumerate(queries, start=1):
                 sql_q = str(raw_q).strip()
-                try:
-                    rows = conn.execute(sql_q).fetchall()
-                except Exception as exc:
-                    raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-27] DuckDB execution failed on query #{q_idx} ({' '.join(sql_q.split())[:140]}): {exc}") from exc
-                if len(rows) < 1:
-                    raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} returned 0 rows ({' '.join(sql_q.split())[:140]}).")
+                try: cur = conn.execute(sql_q); cols = [str(d[0]).lower() for d in (cur.description or [])]; rows = cur.fetchall()
+                except Exception as exc: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-27] DuckDB execution failed on query #{q_idx} ({' '.join(sql_q.split())[:140]}): {exc}") from exc
+                if len(rows) < 1: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} returned 0 rows ({' '.join(sql_q.split())[:140]}).")
+                ctry_idxs = [i for i, c in enumerate(cols) if c in ("country_iso2", "country_iso2_dominant")]
+                muni_idx, rail_idx = (cols.index("municipality_name") if "municipality_name" in cols else -1), (cols.index("avg_rail_tc_s") if "avg_rail_tc_s" in cols else -1)
+                for row in rows:
+                    if any(row[i] is not None and str(row[i]).strip().upper() == "UNKNOWN" for i in ctry_idxs): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} unknown_country_iso2 ({' '.join(sql_q.split())[:140]}).")
+                    if muni_idx >= 0 and ctry_idxs and row[muni_idx] is not None and " - " in str(row[muni_idx]) and any(row[i] is not None and str(row[i]).strip().upper() == "BE" for i in ctry_idxs): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} bilingual_municipality_be ({' '.join(sql_q.split())[:140]}).")
+                    if rail_idx >= 0 and row[rail_idx] is None: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} null_rail_tc_s ({' '.join(sql_q.split())[:140]}).")
                 total_rows += len(rows)
         return {"status": "PASS", "queries_executed": len(queries), "total_rows_returned": total_rows}
 
@@ -197,11 +198,4 @@ class SandboxBusinessSqlMixin:
         md_res, html_res = cls.extract_business_sql_from_markdown(portal_dir), cls.validate_html_portal_sql_cards(portal_dir)
         unique_queries: List[str] = list(dict.fromkeys([*md_res["queries"], *html_res["html_queries"]]))
         exec_res = cls.execute_duckdb_business_sql_queries(portal_dir, unique_queries, memory_limit=memory_limit, threads=threads)
-        return {
-            "status": "PASS", "doc_path": md_res["doc_path"], "split_files_count": md_res["split_files_count"],
-            "svg_minimaps_validated": md_res["svg_minimaps_validated"], "markdown_queries_count": md_res["queries_count"],
-            "level4_pages": html_res["level4_pages"], "level5_pages": html_res["level5_pages"],
-            "html_sql_blocks_checked": html_res["html_sql_blocks_checked"], "html_preview_tables_checked": html_res["html_preview_tables_checked"],
-            "html_sql_maps_checked": html_res["html_sql_maps_checked"], "duckdb_queries_executed": exec_res["queries_executed"],
-            "total_rows_returned": exec_res["total_rows_returned"],
-        }
+        return {"status": "PASS", "doc_path": md_res["doc_path"], "split_files_count": md_res["split_files_count"], "svg_minimaps_validated": md_res["svg_minimaps_validated"], "markdown_queries_count": md_res["queries_count"], "level4_pages": html_res["level4_pages"], "level5_pages": html_res["level5_pages"], "html_sql_blocks_checked": html_res["html_sql_blocks_checked"], "html_preview_tables_checked": html_res["html_preview_tables_checked"], "html_sql_maps_checked": html_res["html_sql_maps_checked"], "duckdb_queries_executed": exec_res["queries_executed"], "total_rows_returned": exec_res["total_rows_returned"]}
