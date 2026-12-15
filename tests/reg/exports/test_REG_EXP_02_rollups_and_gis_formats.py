@@ -70,22 +70,25 @@ class TestRegExp02RollupsAndGisFormats(BaseGeoETLTest):
                 subset = []
             pack_rows: Dict[str, List[Dict[str, Any]]] = {
                 "pack_spine_res12": [
-                    {"h3_res12": c[0], "h3_res12_hex": f"'{c[0]:x}'", "h3_res9": c[1], "h3_res8": c[2], "lat": 50.5, "lon": 5.0, "country_iso2": f"'{c[3]}'", "is_xborder_local": c[5], "is_xborder_rail_hub": c[6], "data_confidence_score": c[12], "qa_status_code": f"'{c[4]}'"}
+                    {"h3_res12": c[0], "h3_res12_hex": f"'{c[0]:x}'", "h3_res9": c[1], "h3_res8": c[2], "lat": 50.5, "lon": 5.0, "country_iso2": f"'{c[3]}'", "municipality_name": "'Uccle'", "street_name": "'Rue Rollup'", "is_xborder_local": c[5], "is_xborder_rail_hub": c[6], "data_confidence_score": c[12], "qa_status_code": f"'{c[4]}'"}
                     for c in subset
                 ],
                 "pack_local_res12": [
-                    {"h3_res12": c[0], "n_buildings": c[7], "n_addresses": c[8], "n_bosa_units": c[9], "built_coverage_2d": c[13], "floor_area_ratio_3d": c[14], "calm_street_ratio": c[15], "true_canopy_ratio": c[16], "dist_park_perim_m": c[23]}
+                    {"h3_res12": c[0], "country_iso2": f"'{c[3]}'", "municipality_name": "'Uccle'", "street_name": "'Rue Rollup'", "n_buildings": c[7], "n_addresses": c[8], "n_bosa_units": c[9], "built_coverage_2d": c[13], "floor_area_ratio_3d": c[14], "calm_street_ratio": c[15], "true_canopy_ratio": c[16], "dist_park_perim_m": c[23]}
                     for c in subset
                 ],
-                "pack_magnets_res12_pro": [{"h3_res12": c[0], "local_poi_cnt": c[10], "brand_affluence_score": c[17]} for c in subset],
-                "pack_poles_hierarchy_res12": [{"h3_res12": c[0], "gravity_n3_urban_core_score": c[18], "tt1_n3_urban_core_transit_s": c[21], "tt1_n3_urban_core_auto_s": c[22]} for c in subset],
-                "pack_gtfs_tt_res12_mob": [{"h3_res12": c[0], "local_transit_stop_cnt": c[11], "tt1_rail_station_walk_s": c[19], "tt1_rail_station_transit_s": c[20]} for c in subset],
+                "pack_magnets_res12_pro": [{"h3_res12": c[0], "country_iso2": f"'{c[3]}'", "municipality_name": "'Uccle'", "street_name": "'Rue Rollup'", "local_poi_cnt": c[10], "brand_affluence_score": c[17]} for c in subset],
+                "pack_poles_hierarchy_res12": [{"h3_res12": c[0], "country_iso2": f"'{c[3]}'", "municipality_name": "'Uccle'", "street_name": "'Rue Rollup'", "gravity_n3_urban_core_score": c[18], "tt1_n3_urban_core_transit_s": c[21], "tt1_n3_urban_core_auto_s": c[22]} for c in subset],
+                "pack_gtfs_tt_res12_mob": [{"h3_res12": c[0], "country_iso2": f"'{c[3]}'", "municipality_name": "'Uccle'", "street_name": "'Rue Rollup'", "local_transit_stop_cnt": c[11], "tt1_rail_station_walk_s": c[19], "tt1_rail_station_transit_s": c[20]} for c in subset],
             }
             for pid, rows in pack_rows.items():
                 dst_dir = canonical_root / pid / f"territory={slug}"
                 dst_dir.mkdir(parents=True, exist_ok=True)
                 pq_src = self.given_parquet(f"t_{slug}_{pid}", pack_contracts[pid], rows, filename=f"src_{slug}_{pid}.parquet")
                 (dst_dir / "part-00000.parquet").write_bytes(pq_src.read_bytes())
+
+        for pid in ("pack_local_res12", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "pack_gtfs_tt_res12_mob"):
+            assert pq.read_schema(canonical_root / pid / "territory=benelux_fr_de_corridor/part-00000.parquet").names[:4] == ["h3_res12", "country_iso2", "municipality_name", "street_name"]
 
         # 1) Execute Stage 20 processor across all 10 territories (including empty-state territories)
         cfg_s20 = dict(self.config, **{
@@ -102,9 +105,12 @@ class TestRegExp02RollupsAndGisFormats(BaseGeoETLTest):
         assert (rep_out / "reports/audit_exp_rollups_and_gis.parquet").is_file()
         assert (rep_out / "reports/01_report_exp_rollups_and_gis.txt").is_file()
 
-        # 2) Verify QA filtering, border hex detection & partial coverage on corridor vs be_national
-        corr_r9 = {r["h3_res9"]: r for r in pq.read_table(rel_dir / "data/rollups/parquet/rollup_res9/territory=benelux_fr_de_corridor/rollup_res9.parquet").to_pylist()}
-        corr_r8 = {r["h3_res8"]: r for r in pq.read_table(rel_dir / "data/rollups/parquet/rollup_res8/territory=benelux_fr_de_corridor/rollup_res8.parquet").to_pylist()}
+        # 2) Verify QA filtering, 0-collision rollup schemas (30c scalar / 31c geo), border hex detection & partial coverage
+        r9_pq = rel_dir / "data/rollups/parquet/rollup_res9/territory=benelux_fr_de_corridor/rollup_res9.parquet"
+        r8_pq = rel_dir / "data/rollups/parquet/rollup_res8/territory=benelux_fr_de_corridor/rollup_res8.parquet"
+        assert len(pq.read_schema(r9_pq).names) == 30 and len(pq.read_schema(r8_pq).names) == 30
+        corr_r9 = {r["h3_res9"]: r for r in pq.read_table(r9_pq).to_pylist()}
+        corr_r8 = {r["h3_res8"]: r for r in pq.read_table(r8_pq).to_pylist()}
         assert set(corr_r9.keys()) == {r9_border, r9_mixed} and r9_orphan not in corr_r9
         assert set(corr_r8.keys()) == {r8_border, r8_mixed} and r8_orphan not in corr_r8
 
@@ -137,6 +143,8 @@ class TestRegExp02RollupsAndGisFormats(BaseGeoETLTest):
         assert len(gdf) == 2 and gdf.geometry.is_valid.all() and gdf.crs is not None and gdf.crs.to_authority() == ("OGC", "CRS84")
 
         gp_sch = pq.read_schema(gp_corr)
+        gp_r8_sch = pq.read_schema(rel_dir / "data/rollups/geoparquet/rollup_geo_res8/territory=benelux_fr_de_corridor/rollup_geo_res8.geoparquet")
+        assert len([n for n in gp_sch.names if n != "bbox"]) == 31 and len([n for n in gp_r8_sch.names if n != "bbox"]) == 31
         gp_meta = {k.decode(): v.decode() for k, v in (gp_sch.metadata or {}).items()}
         assert _BANNED_CRS_STR not in gp_meta["geo"].upper()
         geo_doc = json.loads(gp_meta["geo"])

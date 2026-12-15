@@ -41,6 +41,9 @@ contracts:
     metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
     columns:
       - {name: "h3_res12", type: "BIGINT"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
+      - {name: "street_name", type: "VARCHAR"}
       - {name: "road_class", type: "VARCHAR"}
       - {name: "road_subclass", type: "VARCHAR"}
       - {name: "max_speed_kmh", type: "INTEGER"}
@@ -89,6 +92,9 @@ contracts:
     metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
     columns:
       - {name: "h3_res12", type: "BIGINT"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
+      - {name: "street_name", type: "VARCHAR"}
       - {name: "has_cat_education_10m_ped", type: "BOOLEAN"}
       - {name: "has_cat_grocery_10m_ped", type: "BOOLEAN"}
       - {name: "has_cat_healthcare_10m_ped", type: "BOOLEAN"}
@@ -105,6 +111,9 @@ contracts:
     metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
     columns:
       - {name: "h3_res12", type: "BIGINT"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
+      - {name: "street_name", type: "VARCHAR"}
       - {name: "local_poi_cnt", type: "INTEGER"}
       - {name: "poi_shannon_entropy", type: "FLOAT"}
       - {name: "independent_poi_ratio", type: "FLOAT"}
@@ -136,6 +145,9 @@ contracts:
     metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
     columns:
       - {name: "h3_res12", type: "BIGINT"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
+      - {name: "street_name", type: "VARCHAR"}
       - {name: "local_poi_cnt", type: "INTEGER"}
       - {name: "poi_shannon_entropy", type: "FLOAT"}
       - {name: "independent_poi_ratio", type: "FLOAT"}
@@ -172,6 +184,9 @@ contracts:
     metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
     columns:
       - {name: "h3_res12", type: "BIGINT"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
+      - {name: "street_name", type: "VARCHAR"}
       - {name: "gravity_n1_retail_score", type: "FLOAT"}
       - {name: "gravity_n1_transit_score", type: "FLOAT"}
       - {name: "gravity_n2_commercial_score", type: "FLOAT"}
@@ -237,6 +252,9 @@ contracts:
     metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
     columns:
       - {name: "h3_res12", type: "BIGINT"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
+      - {name: "street_name", type: "VARCHAR"}
       - {name: "has_local_tram_route", type: "BOOLEAN"}
       - {name: "has_local_bus_route", type: "BOOLEAN"}
       - {name: "has_cat_public_transit_10m_ped", type: "BOOLEAN"}
@@ -249,6 +267,9 @@ contracts:
     metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
     columns:
       - {name: "h3_res12", type: "BIGINT"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
+      - {name: "street_name", type: "VARCHAR"}
       - {name: "local_transit_stop_cnt", type: "INTEGER"}
       - {name: "local_transit_route_cnt", type: "INTEGER"}
       - {name: "has_local_tram_route", type: "BOOLEAN"}
@@ -290,6 +311,9 @@ contracts:
     metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF)", compression: "ZSTD", sort_order: "ORDER BY h3_res12 ASC"}
     columns:
       - {name: "h3_res12", type: "BIGINT"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
+      - {name: "street_name", type: "VARCHAR"}
       - {name: "local_transit_stop_cnt", type: "INTEGER"}
       - {name: "local_transit_route_cnt", type: "INTEGER"}
       - {name: "has_local_tram_route", type: "BOOLEAN"}

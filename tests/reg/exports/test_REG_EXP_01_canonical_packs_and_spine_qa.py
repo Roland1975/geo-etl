@@ -21,12 +21,7 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
 
     def test_REG_EXP_01_canonical_packs_and_spine_qa(self) -> None:
         V, v3 = ParquetContractValidator, ParquetContractValidator()
-        raw_pts = [
-            (50.805, 4.340, 3918000.0, 3082000.0), (50.815, 4.355, 3919000.0, 3083000.0),
-            (49.683, 5.816, 4020000.0, 2955000.0), (49.659, 5.918, 4028000.0, 2952000.0),
-            (50.802, 6.482, 4070000.0, 3080000.0), (50.851, 4.365, 3920500.0, 3087000.0),
-            (50.861, 4.375, 3921500.0, 3088000.0),
-        ]
+        raw_pts = [(50.805, 4.340, 3918000.0, 3082000.0), (50.815, 4.355, 3919000.0, 3083000.0), (49.683, 5.816, 4020000.0, 2955000.0), (49.659, 5.918, 4028000.0, 2952000.0), (50.802, 6.482, 4070000.0, 3080000.0), (50.851, 4.365, 3920500.0, 3087000.0), (50.861, 4.375, 3921500.0, 3088000.0)]
         sorted_geo = sorted((h3.str_to_int(h3.latlng_to_cell(la, lo, 12)), la, lo, x, y) for la, lo, x, y in raw_pts)
         dh_by_idx = (101, 101, 102, 103, 104, 101, 0)
         cells = [(g[0], g[1], g[2], dh_by_idx[i], g[3], g[4]) for i, g in enumerate(sorted_geo)]
@@ -36,33 +31,25 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
         r11s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 11)) for c in c12s]
 
         # 1) Prepare isolated parent ISO + Overture v3 source Parquets via given_parquet()
-        wb_ctr = {**{k: v for k, v in V.get_wide_feature_bool_res12_contract().items() if not k.startswith("<")}, **{
-            k: "BOOLEAN" for k in (
-                "is_macro_cat_education_10m_pedestrian", "is_macro_cat_grocery_10m_pedestrian",
-                "is_macro_cat_healthcare_10m_pedestrian", "is_macro_cat_park_10m_pedestrian",
-                "is_macro_cat_quarter_commercial_10m_pedestrian", "is_macro_cat_restaurant_all_10m_pedestrian",
-                "is_macro_cat_highway_access_10m_auto", "is_macro_cat_urban_core_30m_transit",
-                "is_macro_cat_public_transit_10m_pedestrian",
-            )
-        }}
-        wc_ctr = {**{k: v for k, v in V.get_wide_feature_count_res12_contract().items() if not k.startswith("<")}, **{
-            k: "INTEGER" for k in (
-                "bld_residential__house_local_count", "bld_residential__apartments_local_count", "bld_industrial__industrial_local_count",
-                "macro_cat_education_10m_pedestrian_count", "macro_cat_education_15m_transit_count", "macro_cat_grocery_10m_pedestrian_count",
-                "macro_cat_grocery_15m_transit_count", "macro_cat_healthcare_10m_pedestrian_count", "macro_cat_healthcare_15m_transit_count",
-                "macro_cat_park_10m_pedestrian_count", "macro_cat_park_15m_transit_count", "macro_cat_quarter_commercial_10m_pedestrian_count",
-                "macro_cat_quarter_commercial_10m_bicycle_count", "macro_cat_restaurant_all_10m_pedestrian_count", "macro_cat_restaurant_all_10m_bicycle_count",
-                "macro_cat_highway_access_10m_auto_count", "macro_cat_highway_access_30m_auto_count",
-                "poi_pharmacy_and_drug_store__pharmacy_10m_pedestrian_count", "poi_food_and_beverage_store__grocery_store_10m_pedestrian_count",
-                "poi_hospital__hospital_15m_auto_count", "bld_education__school_10m_pedestrian_count", "highway_motorway_onramp_10m_auto_count",
-                "macro_cat_urban_core_30m_transit_count", "macro_cat_urban_core_15m_auto_count",
-                "nms_n1_retail_daily_10m_pedestrian_count", "nms_n2_quarter_commercial_10m_bicycle_count", "nms_n3_urban_core_hub_30m_transit_count",
-                "macro_cat_public_transit_10m_pedestrian_count", "macro_cat_public_transit_30m_transit_count",
-                "stop_stib__stop_bus_10m_pedestrian_count", "stop_stib__stop_tram_10m_pedestrian_count", "stop_stib__stop_metro_10m_pedestrian_count",
-                "stop_sncb__stop_rail_15m_pedestrian_count", "stop_sncb__stop_rail_30m_auto_count", "stop_sncb__stop_rail_30m_transit_count",
-                "stop_mobiliteit_lu__stop_rail_30m_transit_count", "stop_delfi_de__stop_bus_10m_pedestrian_count",
-            )
-        }}
+        wb_ctr = {**{k: v for k, v in V.get_wide_feature_bool_res12_contract().items() if not k.startswith("<")}, **{k: "BOOLEAN" for k in (
+            "is_macro_cat_education_10m_pedestrian", "is_macro_cat_grocery_10m_pedestrian", "is_macro_cat_healthcare_10m_pedestrian",
+            "is_macro_cat_park_10m_pedestrian", "is_macro_cat_quarter_commercial_10m_pedestrian", "is_macro_cat_restaurant_all_10m_pedestrian",
+            "is_macro_cat_highway_access_10m_auto", "is_macro_cat_urban_core_30m_transit", "is_macro_cat_public_transit_10m_pedestrian",
+        )}}
+        wc_ctr = {**{k: v for k, v in V.get_wide_feature_count_res12_contract().items() if not k.startswith("<")}, **{k: "INTEGER" for k in (
+            "bld_residential__house_local_count", "bld_residential__apartments_local_count", "bld_industrial__industrial_local_count",
+            "macro_cat_education_10m_pedestrian_count", "macro_cat_education_15m_transit_count", "macro_cat_grocery_10m_pedestrian_count",
+            "macro_cat_grocery_15m_transit_count", "macro_cat_healthcare_10m_pedestrian_count", "macro_cat_healthcare_15m_transit_count",
+            "macro_cat_park_10m_pedestrian_count", "macro_cat_park_15m_transit_count", "macro_cat_quarter_commercial_10m_pedestrian_count",
+            "macro_cat_quarter_commercial_10m_bicycle_count", "macro_cat_restaurant_all_10m_pedestrian_count", "macro_cat_restaurant_all_10m_bicycle_count",
+            "macro_cat_highway_access_10m_auto_count", "macro_cat_highway_access_30m_auto_count", "poi_pharmacy_and_drug_store__pharmacy_10m_pedestrian_count",
+            "poi_food_and_beverage_store__grocery_store_10m_pedestrian_count", "poi_hospital__hospital_15m_auto_count", "bld_education__school_10m_pedestrian_count",
+            "highway_motorway_onramp_10m_auto_count", "macro_cat_urban_core_30m_transit_count", "macro_cat_urban_core_15m_auto_count",
+            "nms_n1_retail_daily_10m_pedestrian_count", "nms_n2_quarter_commercial_10m_bicycle_count", "nms_n3_urban_core_hub_30m_transit_count",
+            "macro_cat_public_transit_10m_pedestrian_count", "macro_cat_public_transit_30m_transit_count", "stop_stib__stop_bus_10m_pedestrian_count",
+            "stop_stib__stop_tram_10m_pedestrian_count", "stop_stib__stop_metro_10m_pedestrian_count", "stop_sncb__stop_rail_15m_pedestrian_count",
+            "stop_sncb__stop_rail_30m_auto_count", "stop_sncb__stop_rail_30m_transit_count", "stop_mobiliteit_lu__stop_rail_30m_transit_count", "stop_delfi_de__stop_bus_10m_pedestrian_count",
+        )}}
 
         # Cell roles (indices 0..6): 0=ORPHAN_DUAL, 1=ORPHAN_TC, 2=ORPHAN_PED, 3=OK(xborder_local via bridge+GTFS), 4=ENCLAVE_BARRIER(xborder_rail_hub), 5=OK, 6=QA_MISSING_ADMIN
         mag_rows, tt_rows, pyr_rows, omap_rows, wb_rows, wc_rows = [], [], [], [], [], []
@@ -137,16 +124,11 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
 
         # 2) Run processor with forced Z-Order chunking (max_rows_per_file=2, chunk_threshold_mb=0)
         cfg_p = dict(self.config, **{
-            "exp_build_canonical_packs.parent_iso_run": iso_run_dir.name,
-            "exp_build_canonical_packs.catalog_version": "v1.0",
-            "exp_build_canonical_packs.release_mode": "TEST_ONLY",
-            "exp_build_canonical_packs.max_rows_per_file": 2,
-            "exp_build_canonical_packs.chunk_threshold_mb": 0,
-            "exp_build_canonical_packs.poles_halo_buffer_km": 15.0,
-            "exp_build_canonical_packs.export_ascii_reports": True,
-            "global.output_base_dir": runs_base.as_posix(),
-            "global.overture_base_dir": ov_base.as_posix(),
-            "global.export_parquet": True,
+            "exp_build_canonical_packs.parent_iso_run": iso_run_dir.name, "exp_build_canonical_packs.catalog_version": "v1.0",
+            "exp_build_canonical_packs.release_mode": "TEST_ONLY", "exp_build_canonical_packs.max_rows_per_file": 2,
+            "exp_build_canonical_packs.chunk_threshold_mb": 0, "exp_build_canonical_packs.poles_halo_buffer_km": 15.0,
+            "exp_build_canonical_packs.export_ascii_reports": True, "global.output_base_dir": runs_base.as_posix(),
+            "global.overture_base_dir": ov_base.as_posix(), "global.export_parquet": True,
         })
         rel_dir = self.tmp_path / "release_v1.0"
         rep_out = self.tmp_path / "stage10_out"
@@ -174,6 +156,20 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
         assert pq.read_metadata(rel_dir / "data/canonical/pack_spine_res12/territory=sample_brussels_uccle/part-00000.parquet").num_rows >= 2
         assert pq.read_metadata(rel_dir / "data/canonical/pack_spine_res12/territory=sample_arlon_lux_border/part-00000.parquet").num_rows == 2
         assert pq.read_metadata(rel_dir / "data/canonical/pack_spine_res12/territory=euregio_meuse_rhin/part-00000.parquet").num_rows == 1
+
+        # Verify denormalized admin cols (0..3), exact col counts, CDLA_2_0 license & parity vs pack_spine_res12 on all 8 packs 02..05
+        admin_cols = ["h3_res12", "country_iso2", "municipality_name", "street_name"]
+        spine_be_admin = [(r["h3_res12"], r["country_iso2"], r["municipality_name"], r["street_name"]) for r in be_rows]
+        exp_denorm = {"pack_local_res12": 43, "pack_magnets_res12_bool": 11, "pack_magnets_res12_pro": 26, "pack_magnets_res12_ent": 31, "pack_poles_hierarchy_res12": 38, "pack_gtfs_tt_res12_bool": 7, "pack_gtfs_tt_res12_mob": 36, "pack_gtfs_tt_res12_full": 61}
+        for pid, exp_cnt in exp_denorm.items():
+            ctr_keys = list(v3.get_contract(pid).keys())
+            assert ctr_keys[:4] == admin_cols and len(ctr_keys) == exp_cnt
+            pq_be = rel_dir / f"data/canonical/{pid}/territory=be_national/part-00000.parquet"
+            psch = pq.read_schema(pq_be)
+            pmeta = {k.decode(): v.decode() for k, v in (psch.metadata or {}).items()}
+            assert psch.names[:4] == admin_cols and len(psch.names) == exp_cnt and "CDLA_2_0" in pmeta["license"]
+            assert all(pa.types.is_string(psch.field(c).type) for c in admin_cols[1:])
+            assert [(r["h3_res12"], r["country_iso2"], r["municipality_name"], r["street_name"]) for r in pq.read_table(pq_be, columns=admin_cols).to_pylist()] == spine_be_admin
 
         # Verify poles_hierarchy_ref halo (p_in=False, p_halo=True, p_far excluded)
         poles_be = {r["pole_id"]: r["is_external_halo_pole"] for r in pq.read_table(rel_dir / "data/canonical/poles_hierarchy_ref/territory=be_national/poles_hierarchy_ref.parquet").to_pylist()}
