@@ -27,6 +27,12 @@ _UNRESOLVED_PH_RE = re.compile(r"\{[A-Za-z0-9_]+\}")
 _SQL_IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
 _HARDCODED_LIMIT_RE = re.compile(r"\bLIMIT\s+\d+\b", re.IGNORECASE)
 _PREVIEW_LIMIT_END_RE = re.compile(r"\bLIMIT\s+\{preview_limit\}\s*;?\s*$", re.IGNORECASE)
+_BV_QA_JARGON_RE = re.compile(r"\b(?:demonstrates?|proves?|validates?|showcases?|illustrates?|confirms?|schema|geoparquet|parquet|qa|audits?|auditable|evaluators?)\b", re.IGNORECASE)
+_SAMPLE_TERR_LEAK_RE = re.compile(r"\b(?:arlon|luxembourg(?:ish)?|be-lu|uccle|ixelles|brussels|stib|cfl|rgtr)\b", re.IGNORECASE)
+_RAW_H3_FIRST_COL_RE = re.compile(r"\bSELECT\s+(?:DISTINCT\s+)?(?:[A-Za-z0-9_]+\.)?(?:h3_res12|h3_res9_hex)\b", re.IGNORECASE)
+_AGG_SQL_RE = re.compile(r"\bGROUP\s+BY\b|\bCOUNT\s*\(\s*\*\s*\)", re.IGNORECASE)
+_BLD_FILTER_RE = re.compile(r"COALESCE\s*\(\s*(?:[A-Za-z0-9_]+\.)?n_buildings\s*,\s*0\s*\)\s*>\s*0", re.IGNORECASE)
+_POI_FILTER_RE = re.compile(r"COALESCE\s*\(\s*(?:[A-Za-z0-9_]+\.)?local_poi_cnt\s*,\s*0\s*\)\s*>\s*0", re.IGNORECASE)
 _CANONICAL_SECTOR_SET = frozenset(CANONICAL_SECTOR_ANGLES)
 
 
@@ -47,6 +53,8 @@ class DataradeBusinessSqlMixin:
             tk, tv = (t_slug.strip() if isinstance(t_slug, str) else ""), (t_desc.strip() if isinstance(t_desc, str) else "")
             if not tk or not tv or _UNRESOLVED_PH_RE.search(tv) or _BANNED_CRS_RE.search(tv) or any(hx.upper() in tv.upper() for hx in BANNED_VIOLET_HEX_CODES):
                 raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Invalid territory_context entry for '{t_slug}'.")
+            if (tk == "sample_brussels_uccle" and any(x in tv.lower() for x in ("arlon", "luxembourg"))) or (tk == "sample_arlon_lux_border" and any(x in tv.lower() for x in ("brussels", "uccle", "ixelles"))):
+                raise ValueError(f"[REG-EXP-03] Cross-sample territory_context leak in '{tk}'.")
         skus = templates["skus"] if "skus" in templates and isinstance(templates["skus"], Mapping) else None
         if skus is None or set(skus.keys()) != set(DATARADE_SKU_FLAT_PACKS.keys()):
             raise ValueError(f"[REG-EXP-03] Business SQL YAML 'skus' mismatch: got {sorted(skus.keys()) if skus else []}, expected {sorted(DATARADE_SKU_FLAT_PACKS.keys())}.")
@@ -56,6 +64,8 @@ class DataradeBusinessSqlMixin:
             sku_cfg = skus[sku_id]
             if not isinstance(sku_cfg, Mapping) or not str(sku_cfg["sku_label"]).strip() or not str(sku_cfg["decision_focus"]).strip():
                 raise ValueError(f"[REG-EXP-03] Missing 'sku_label' or 'decision_focus' for SKU '{sku_id}'.")
+            if sku_id == "FREE_SAMPLE" and _SAMPLE_TERR_LEAK_RE.search(f"{sku_cfg['sku_label']}\n{sku_cfg['decision_focus']}"):
+                raise ValueError("[REG-EXP-03] Territory-specific leak in FREE_SAMPLE sku_label or decision_focus.")
             active_themes = [DATARADE_PACK_THEME_MAP[p] for p in flat_packs] + [ROLLUP_RES9_THEME_SLUG]
             active_set = set(active_themes)
             tables_cfg = sku_cfg["tables"] if "tables" in sku_cfg and isinstance(sku_cfg["tables"], Mapping) else None
@@ -93,7 +103,18 @@ class DataradeBusinessSqlMixin:
                         raise ValueError(f"[REG-EXP-03] Multi-table SQL '{qid}' must contain JOIN and every '{{tbl_<theme>}}' placeholder.")
                 elif "{table_path}" not in sql_txt or "read_parquet" not in sql_txt.lower():
                     raise ValueError(f"[REG-EXP-03] Single-table SQL '{qid}' must reference read_parquet('{{table_path}}').")
+                if _BV_QA_JARGON_RE.search(bv_txt):
+                    raise ValueError(f"[REG-EXP-03] QA jargon forbidden in business_value of SQL '{qid}'.")
+                if _RAW_H3_FIRST_COL_RE.search(sql_txt):
+                    raise ValueError(f"[REG-EXP-03] Raw H3 identifier forbidden as first SELECT column in SQL '{qid}'.")
+                if not is_multi and not _AGG_SQL_RE.search(sql_txt) and (
+                    (theme_lbl == "02_buildings_street_res12" and not _BLD_FILTER_RE.search(sql_txt))
+                    or (theme_lbl == "03_commerce_poi_res12" and not _POI_FILTER_RE.search(sql_txt))
+                ):
+                    raise ValueError(f"[REG-EXP-03] Non-aggregated '{theme_lbl}' SQL '{qid}' missing mandatory > 0 building/POI filter.")
                 blob = "\n".join([q_txt, bv_txt, qa_txt, sql_txt, *(str(v) for v in angles.values())])
+                if sku_id == "FREE_SAMPLE" and _SAMPLE_TERR_LEAK_RE.search(blob):
+                    raise ValueError(f"[REG-EXP-03] Territory-specific leak in FREE_SAMPLE SQL '{qid}'.")
                 if _BANNED_CRS_RE.search(blob) or any(hx.upper() in blob.upper() for hx in BANNED_VIOLET_HEX_CODES):
                     raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Banned CRS or violet hex in SQL '{qid}'.")
                 if any(pat.search(tok) for tok in _SQL_IDENT_RE.findall(sql_txt) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS):
@@ -123,12 +144,7 @@ class DataradeBusinessSqlMixin:
                 resolved[theme] = f"{rel_dir}/{pfx}_{theme}{'.geoparquet' if theme == ROLLUP_RES9_THEME_SLUG else '.parquet'}"
         return resolved
 
-    def build_route_business_sql_bundle(
-        self: Any, route: Mapping[str, Any], deliverables: Sequence[Mapping[str, Any]], templates: Mapping[str, Any],
-        preview_limit: int = 10, theme_hrefs: Optional[Mapping[str, str]] = None,
-        sql_previews: Optional[Mapping[Tuple[str, str], Mapping[str, Any]]] = None,
-        sql_svg_paths: Optional[Mapping[Tuple[str, str], Path]] = None, html_page_dir: Optional[Path] = None,
-    ) -> Dict[str, Any]:
+    def build_route_business_sql_bundle(self: Any, route: Mapping[str, Any], deliverables: Sequence[Mapping[str, Any]], templates: Mapping[str, Any], preview_limit: int = 10, theme_hrefs: Optional[Mapping[str, str]] = None, sql_previews: Optional[Mapping[Tuple[str, str], Mapping[str, Any]]] = None, sql_svg_paths: Optional[Mapping[Tuple[str, str], Path]] = None, html_page_dir: Optional[Path] = None) -> Dict[str, Any]:
         """3. Renders single-table & multi-table DuckDB SQL queries and rich HTML cards (Copy SQL, clickable tables, Top-N & SVG maps)."""
         try:
             lim_int = -1 if isinstance(preview_limit, bool) else int(preview_limit)
@@ -145,14 +161,15 @@ class DataradeBusinessSqlMixin:
             raise KeyError(f"[REG-EXP-03] Missing territory_context definition for territory '{t_slug}'.")
         terr_ctx, sku_cfg = str(tc_map[t_slug]).strip(), templates["skus"][sku_id]
         table_paths = self.resolve_route_duckdb_table_paths(route, deliverables)
-        multi_ctx: Dict[str, Any] = {**{f"tbl_{t}": p for t, p in table_paths.items()}, "preview_limit": lim_int}
+        spine_p = table_paths["01_address_grid_res12"]
+        multi_ctx: Dict[str, Any] = {**{f"tbl_{t}": p for t, p in table_paths.items()}, "spine_path": spine_p, "preview_limit": lim_int}
         rendered_tables: Dict[str, List[Dict[str, Any]]] = {t: [] for t in table_paths}
         rendered_multi: List[Dict[str, Any]] = []
         cards_by_grp: Dict[str, List[str]] = {**{t: [] for t in table_paths}, "__multi__": []}
         raw_items: List[Tuple[bool, str, int, Mapping[str, Any]]] = [*((False, th, qi, e) for th in table_paths for qi, e in enumerate(sku_cfg["tables"][th], 1)), *((True, "__multi__", mi, e) for mi, e in enumerate(sku_cfg["multi_table"], 1))]
         for is_m, grp_k, idx_n, entry in raw_items:
             try:
-                sql_out = str(entry["sql"]).strip().format(**(multi_ctx if is_m else {"table_path": table_paths[grp_k], "preview_limit": lim_int}))
+                sql_out = str(entry["sql"]).strip().format(**(multi_ctx if is_m else {"table_path": table_paths[grp_k], "spine_path": spine_p, "preview_limit": lim_int}))
             except (KeyError, ValueError, IndexError) as exc:
                 raise ValueError(f"[REG-EXP-03] Failed formatting SQL '{entry['id']}' for route '{r_id}': {exc}") from exc
             if _UNRESOLVED_PH_RE.search(sql_out) or _BANNED_CRS_RE.search(sql_out):
@@ -196,13 +213,7 @@ class DataradeBusinessSqlMixin:
             raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation in multi-table HTML fragment for route '{r_id}'.")
         return {"route_id": r_id, "sku_id": sku_id, "sku_label": str(sku_cfg["sku_label"]).strip(), "decision_focus": str(sku_cfg["decision_focus"]).strip(), "territory_slug": t_slug, "territory_context": terr_ctx, "preview_limit": lim_int, "category": str(spec["category"]), "prefix": str(spec["prefix"]), "rel_dir": str(spec["rel_dir"]), "table_paths": table_paths, "tables": rendered_tables, "multi_table": rendered_multi, "tables_html": tables_html, "multi_table_html": multi_table_html}
 
-    def render_datarade_business_sql_markdown(
-        self: Any, portal_dir: Path, scope: Mapping[str, Any], catalog: Mapping[str, Any],
-        deliverables: Sequence[Mapping[str, Any]], templates: Mapping[str, Any], catalog_version: str,
-        release_mode: str, preview_limit: int = 10,
-        sql_previews: Optional[Mapping[Tuple[str, str], Mapping[str, Any]]] = None,
-        sql_svg_paths: Optional[Mapping[Tuple[str, str], Path]] = None,
-    ) -> Dict[str, Any]:
+    def render_datarade_business_sql_markdown(self: Any, portal_dir: Path, scope: Mapping[str, Any], catalog: Mapping[str, Any], deliverables: Sequence[Mapping[str, Any]], templates: Mapping[str, Any], catalog_version: str, release_mode: str, preview_limit: int = 10, sql_previews: Optional[Mapping[Tuple[str, str], Mapping[str, Any]]] = None, sql_svg_paths: Optional[Mapping[Tuple[str, str], Path]] = None) -> Dict[str, Any]:
         """4. Renders lightweight index BUSINESS_USE_CASES_AND_SQL.md + 13 per-route Markdown sheets with Top-N preview tables and Option A SVG links."""
         try:
             lim_int = -1 if isinstance(preview_limit, bool) else int(preview_limit)
