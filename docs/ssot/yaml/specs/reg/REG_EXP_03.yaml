@@ -15,18 +15,18 @@ specifications:
       purge release_<ver>/data/ et portails inactifs snowflake/databricks/carto, 0 canonical/, 0
       rollups/, 0 rollup_res8, 0 sql/, 0 notebooks/) ; docs/ (PUBLISH_PLAYBOOK_DATARADE.md Image
       #1..#N + 13 sous-titres <= 160 car., PORTAL_OFFERS_AND_PRICING_MATRIX.md,
-      BUSINESS_USE_CASES_AND_SQL.md via DataradeBusinessSqlMixin [8 SKUs, 106 modèles -> 174 SQL
-      DuckDB], CHANGELOG.md, DATA_DICTIONARY.csv) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md
-      (EUR / yr) + 3 legal/ (0 PII).
+      BUSINESS_USE_CASES_AND_SQL.md + 13 fiches docs/business_sql/{route_id}.md via DataradeBusinessSqlMixin
+      + DataradeSqlSvgMapsMixin [business_sql_preview_rows=10, 8 SKUs, 106 modèles -> 174 SQL DuckDB, double
+      valeur + 1..6 sector_angles, Top-N + 174 mini-cartes SVG 800x450 < 150 KB 0% violet/paint-order],
+      CHANGELOG.md, DATA_DICTIONARY.csv) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md (EUR / yr) + 3 legal/.
       2) Audits .txt compagnons 1:1 cachés par inode (st_dev, st_ino) via ParquetTxtAuditMixin ;
-      manifests/s3_upload_manifest.json distinguant artifact_role (deliverable upload_to_client_s3=true
-      vs qa_companion_txt upload_to_client_s3=false) ; release_manifest.json tagué artifact_role
-      (deliverable/qa_companion_txt/portal_kit_doc) + territory_boundaries.geojson OGC:CRS84.
-      3) Portail HTML multi-pages autonome datarade/docs/portal/ (DataradeHtmlPortalMixin : 5 niveaux à
-      fil d'Ariane 1-N, 100% liens relatifs, style.css sombre #0B1120/#0F172A + #22D3EE/#F59E0B/#EC4899,
-      0 zebra striping, 0 violet, lien Niveau 1 ../BUSINESS_USE_CASES_AND_SQL.md, tableaux 4 col. Res 12
-      vs 5 col. Res 9 + lien .txt, cartes SQL .sql-card/pre.sql-block : 2 JOIN Niv.4 + 2 mono-table Niv.5, _part*.parquet) et QA
-      notebook opérateur reports/qa_notebooks/executive_demo.ipynb (../../datarade/data/free_sample/...).
+      manifests/s3_upload_manifest.json (deliverable upload_to_client_s3=true vs qa_companion_txt false) ;
+      release_manifest.json tagué artifact_role (deliverable/qa_companion_txt/portal_kit_doc) + GeoJSON CRS84.
+      3) Portail HTML multi-pages autonome datarade/docs/portal/ (DataradeHtmlPortalMixin : 5 niveaux à fil
+      d'Ariane 1-N, 100% liens relatifs, style.css sombre #0B1120/#0F172A + #22D3EE/#F59E0B/#EC4899, 0 zebra,
+      0 violet, lien Niv.1 ../BUSINESS_USE_CASES_AND_SQL.md, tableaux 4 col. Res 12 vs 5 col. Res 9 + lien
+      .txt, cartes SQL .sql-card/pre.sql-block : 2 JOIN Niv.4 + 2 mono-table Niv.5, Copy SQL copy-sql-btn,
+      a.tbl-link, sql-preview-tbl, figure.sql-map, _part*.parquet) et QA notebook reports/qa_notebooks/executive_demo.ipynb.
       4) 15 SVGs natifs 1600x900 (12 assets Datarade : 5 éditoriaux 01..04/06 + 1 05_map_samples + 6
       05_map_{territory_slug} + 1 coverage_map_datarade.svg + 2 commercial_lots_map.svg) : fond clair
       #F8FAFC, saphir #1E40AF/#2563EB, 0% violet, 100% YAML, XML CDATA + ET.fromstring() + >= 4 <text>

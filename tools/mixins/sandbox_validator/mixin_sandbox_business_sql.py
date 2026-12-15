@@ -3,15 +3,23 @@
 import html
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Sequence, Set, Tuple
+import xml.etree.ElementTree as ET
 
 from core.engine import get_duckdb_connection
 
 BUSINESS_SQL_DOC_REL: str = "docs/BUSINESS_USE_CASES_AND_SQL.md"
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
+_BANNED_VIOLET_HEX: Tuple[str, ...] = ("#CC79A7", "#332288", "#882255")
 _UNRESOLVED_PH_RE = re.compile(r"\{[A-Za-z0-9_]+\}")
 _SQL_FENCE_RE = re.compile(r"```sql\s*\n(.*?)\n```", re.DOTALL)
+_MD_SPLIT_LINK_RE = re.compile(r"\]\((business_sql/[^)\s]+\.md)\)")
+_MD_TABLE_SEP_RE = re.compile(r"(?m)^\| --- \|.*\n\| .+ \|")
+_MD_SVG_IMG_RE = re.compile(r"!\[[^\]]*\]\((assets/[^)\s]+\.svg)\)")
 _HTML_SQL_BLOCK_RE = re.compile(r'<pre\s+class="sql-block">\s*<code>(.*?)</code>\s*</pre>', re.DOTALL | re.IGNORECASE)
+_HTML_TBL_LINK_RE = re.compile(r'<a\s+class="tbl-link"\s+href="([^"]+)"', re.IGNORECASE)
+_HTML_PV_TBL_RE = re.compile(r'<table\s+class="sql-preview-tbl">.*?<tbody>(.*?)</tbody>\s*</table>', re.DOTALL | re.IGNORECASE)
+_HTML_MAP_IMG_RE = re.compile(r'<figure\s+class="sql-map">\s*<img\s+src="([^"]+)"', re.DOTALL | re.IGNORECASE)
 _READ_PARQUET_PATH_RE = re.compile(r"read_parquet\s*\(\s*'([^']+)'\s*\)", re.IGNORECASE)
 _L1_BUSINESS_SQL_HREF_RE = re.compile(r"""href\s*=\s*["']\.\./BUSINESS_USE_CASES_AND_SQL\.md["']""", re.IGNORECASE)
 _JOIN_KW_RE = re.compile(r"\bjoin\b", re.IGNORECASE)
@@ -19,101 +27,128 @@ _MEM_LIMIT_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?\s*(?:MB|GB|M|G)$", re.IGNORECA
 
 
 class SandboxBusinessSqlMixin:
-    """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-27] Validates Datarade B2B SQL Markdown/HTML blocks and executes 100% in DuckDB."""
+    """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-27] Validates split Datarade B2B SQL Markdown, SVGs, HTML cards & DuckDB execution."""
 
     @classmethod
     def extract_business_sql_from_markdown(cls: Any, portal_dir: Path) -> Dict[str, Any]:
-        """Extracts and validates fenced SQL queries from docs/BUSINESS_USE_CASES_AND_SQL.md with strict confinement and hygiene guards."""
+        """Validates docs/BUSINESS_USE_CASES_AND_SQL.md index, split docs/business_sql/*.md sheets, Top-N tables & 800x450 SVG minimaps."""
         p_dir = Path(portal_dir).resolve()
         doc_path = p_dir / BUSINESS_SQL_DOC_REL
         if not doc_path.is_file():
             raise FileNotFoundError(f"[REG-EXP-04] Missing Datarade business SQL document: {doc_path.as_posix()}")
-        raw = doc_path.read_text(encoding="utf-8")
-        errs: List[str] = []
-        if not raw.strip():
-            errs.append("empty_business_sql_markdown")
-        if _BANNED_CRS_RE.search(raw):
-            errs.append(f"banned_crs:{BUSINESS_SQL_DOC_REL}")
-        if _UNRESOLVED_PH_RE.search(raw):
-            errs.append(f"unresolved_placeholder:{BUSINESS_SQL_DOC_REL}")
-        blocks = _SQL_FENCE_RE.findall(raw)
-        if not blocks:
-            errs.append(f"no_sql_blocks:{BUSINESS_SQL_DOC_REL}")
-        queries: List[str] = []
-        for idx, raw_sql in enumerate(blocks, start=1):
-            sql_txt = raw_sql.strip()
-            if not sql_txt:
-                errs.append(f"empty_sql_block:{BUSINESS_SQL_DOC_REL}#{idx}")
+        raw, errs = doc_path.read_text(encoding="utf-8"), []
+        if not raw.strip(): errs.append("empty_business_sql_markdown")
+        if _BANNED_CRS_RE.search(raw): errs.append(f"banned_crs:{BUSINESS_SQL_DOC_REL}")
+        if _UNRESOLVED_PH_RE.search(raw): errs.append(f"unresolved_placeholder:{BUSINESS_SQL_DOC_REL}")
+        if any(hx in raw.upper() for hx in _BANNED_VIOLET_HEX): errs.append(f"banned_violet_hex:{BUSINESS_SQL_DOC_REL}")
+        split_links = list(dict.fromkeys(_MD_SPLIT_LINK_RE.findall(raw)))
+        if not split_links: errs.append(f"missing_split_route_links:{BUSINESS_SQL_DOC_REL}")
+        split_root, queries = (p_dir / "docs" / "business_sql").resolve(), []
+        checked_svgs: Set[Path] = set()
+        for rel_md in split_links:
+            r_path = (doc_path.parent / rel_md).resolve()
+            if not r_path.is_relative_to(split_root) or not r_path.is_file():
+                errs.append(f"missing_split_sheet:{rel_md}")
                 continue
-            paths = _READ_PARQUET_PATH_RE.findall(sql_txt)
-            if not paths:
-                errs.append(f"missing_read_parquet:{BUSINESS_SQL_DOC_REL}#{idx}")
-            for rp in paths:
-                if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"):
-                    errs.append(f"unconfined_read_parquet_path:{BUSINESS_SQL_DOC_REL}#{idx}:{rp}")
-            queries.append(sql_txt)
+            r_txt = r_path.read_text(encoding="utf-8")
+            if not r_txt.strip(): errs.append(f"empty_split_sheet:{rel_md}")
+            if _BANNED_CRS_RE.search(r_txt): errs.append(f"banned_crs:{rel_md}")
+            if _UNRESOLVED_PH_RE.search(r_txt): errs.append(f"unresolved_placeholder:{rel_md}")
+            if any(hx in r_txt.upper() for hx in _BANNED_VIOLET_HEX): errs.append(f"banned_violet_hex:{rel_md}")
+            blocks = _SQL_FENCE_RE.findall(r_txt)
+            if not blocks: errs.append(f"no_sql_blocks:{rel_md}")
+            if r_txt.count("Business and Commercial Value") < len(blocks) or r_txt.count("Technical and QA Proof") < len(blocks):
+                errs.append(f"missing_double_value:{rel_md}")
+            if len(_MD_TABLE_SEP_RE.findall(r_txt)) < len(blocks): errs.append(f"missing_md_preview_table:{rel_md}")
+            for idx, raw_sql in enumerate(blocks, start=1):
+                sql_txt = raw_sql.strip()
+                if not sql_txt:
+                    errs.append(f"empty_sql_block:{rel_md}#{idx}")
+                    continue
+                paths = _READ_PARQUET_PATH_RE.findall(sql_txt)
+                if not paths: errs.append(f"missing_read_parquet:{rel_md}#{idx}")
+                errs.extend(f"unconfined_read_parquet_path:{rel_md}#{idx}:{rp}" for rp in paths if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"))
+                queries.append(sql_txt)
+            svg_refs = _MD_SVG_IMG_RE.findall(r_txt)
+            if len(svg_refs) != len(blocks): errs.append(f"missing_md_svg_ref:{rel_md}:{len(svg_refs)}/{len(blocks)}")
+            for rel_svg in svg_refs:
+                svg_p = (r_path.parent / rel_svg).resolve()
+                if not svg_p.is_relative_to(p_dir) or not svg_p.is_file():
+                    errs.append(f"missing_sql_minimap_svg:{rel_svg}")
+                    continue
+                if svg_p in checked_svgs: continue
+                checked_svgs.add(svg_p)
+                s_txt = svg_p.read_text(encoding="utf-8")
+                if _BANNED_CRS_RE.search(s_txt): errs.append(f"banned_crs_svg:{rel_svg}")
+                if "paint-order" in s_txt.lower(): errs.append(f"svg_banned_paint_order:{rel_svg}")
+                if any(hx in s_txt.upper() for hx in _BANNED_VIOLET_HEX): errs.append(f"svg_banned_violet:{rel_svg}")
+                try:
+                    s_root = ET.fromstring(s_txt)
+                except ET.ParseError as exc:
+                    errs.append(f"invalid_svg_xml:{rel_svg}:{exc}")
+                else:
+                    n_txt = sum(1 for el in s_root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip())
+                    if n_txt < 4: errs.append(f"svg_insufficient_text:{rel_svg}:{n_txt}")
         if errs:
             raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Datarade business SQL Markdown validation failed ({len(errs)} issues): {errs[:8]}")
-        return {"doc_path": doc_path.as_posix(), "queries": queries, "queries_count": len(queries)}
+        return {"doc_path": doc_path.as_posix(), "split_files_count": len(split_links), "svg_minimaps_validated": len(checked_svgs), "queries": queries, "queries_count": len(queries)}
 
     @classmethod
     def validate_html_portal_sql_cards(cls: Any, portal_dir: Path) -> Dict[str, Any]:
-        """Validates Level 1 SQL catalog link and exactly 2 executable <pre class='sql-block'> blocks on every Level 4/5 HTML page."""
+        """Validates Level 1 SQL link and enriched Level 4/5 SQL cards (Copy SQL, a.tbl-link, sql-preview-tbl, sql-map & confined SQL)."""
         p_dir = Path(portal_dir).resolve()
-        portal_root = p_dir / "docs" / "portal"
-        errs: List[str] = []
+        portal_root, errs = p_dir / "docs" / "portal", []
         idx_p = portal_root / "index.html"
-        if not idx_p.is_file():
-            errs.append("missing_portal_index_html")
-        elif not _L1_BUSINESS_SQL_HREF_RE.search(idx_p.read_text(encoding="utf-8")):
-            errs.append("missing_l1_business_sql_link:docs/portal/index.html")
+        if not idx_p.is_file(): errs.append("missing_portal_index_html")
+        elif not _L1_BUSINESS_SQL_HREF_RE.search(idx_p.read_text(encoding="utf-8")): errs.append("missing_l1_business_sql_link:docs/portal/index.html")
         html_pages = sorted(portal_root.rglob("*.html")) if portal_root.is_dir() else []
-        level4_pages, level5_pages, html_sql_blocks_checked = 0, 0, 0
+        level4_pages, level5_pages, html_sql_blocks_checked, html_preview_tables_checked, html_sql_maps_checked = 0, 0, 0, 0, 0
         html_queries: List[str] = []
         for html_p in html_pages:
             parts = html_p.relative_to(portal_root).parts
             depth = 1 if len(parts) == 1 else (len(parts) if parts[-1] == "index.html" else len(parts) + 1)
-            if depth not in (4, 5):
-                continue
-            if depth == 4:
-                level4_pages += 1
-            else:
-                level5_pages += 1
-            raw = html_p.read_text(encoding="utf-8")
-            rel_html = html_p.relative_to(p_dir).as_posix()
+            if depth not in (4, 5): continue
+            level4_pages += 1 if depth == 4 else 0
+            level5_pages += 1 if depth == 5 else 0
+            raw, rel_html = html_p.read_text(encoding="utf-8"), html_p.relative_to(p_dir).as_posix()
             blocks = _HTML_SQL_BLOCK_RE.findall(raw)
-            if len(blocks) != 2:
-                errs.append(f"invalid_level{depth}_sql_block_count:{rel_html}:{len(blocks)}")
+            if len(blocks) != 2: errs.append(f"invalid_level{depth}_sql_block_count:{rel_html}:{len(blocks)}")
+            if raw.count('class="copy-sql-btn"') != 2: errs.append(f"missing_copy_sql_btn:{rel_html}")
+            if depth == 4:
+                tbl_links = _HTML_TBL_LINK_RE.findall(raw)
+                if len(tbl_links) < 2: errs.append(f"missing_level4_tbl_links:{rel_html}:{len(tbl_links)}")
+                for tl in tbl_links:
+                    tp = (html_p.parent / tl.split("#", 1)[0].split("?", 1)[0]).resolve()
+                    if not tp.is_relative_to(p_dir) or not tp.is_file() or tp.suffix.lower() != ".html": errs.append(f"broken_level4_tbl_link:{rel_html}:{tl}")
+            pv_bodies = _HTML_PV_TBL_RE.findall(raw)
+            if len(pv_bodies) != 2 or any("<tr" not in tb.lower() for tb in pv_bodies): errs.append(f"missing_sql_preview_tbl:{rel_html}:{len(pv_bodies)}")
+            html_preview_tables_checked += len(pv_bodies)
+            map_srcs = _HTML_MAP_IMG_RE.findall(raw)
+            if len(map_srcs) != 2: errs.append(f"missing_sql_map_img:{rel_html}:{len(map_srcs)}")
+            for ms in map_srcs:
+                mp = (html_p.parent / ms.split("#", 1)[0].split("?", 1)[0]).resolve()
+                if not mp.is_relative_to(p_dir) or not mp.is_file() or mp.suffix.lower() != ".svg": errs.append(f"broken_sql_map_img:{rel_html}:{ms}")
+            html_sql_maps_checked += len(map_srcs)
             for b_idx, raw_blk in enumerate(blocks, start=1):
                 sql_txt = html.unescape(raw_blk).strip()
                 html_sql_blocks_checked += 1
                 if not sql_txt:
                     errs.append(f"empty_html_sql_block:{rel_html}#{b_idx}")
                     continue
-                if _BANNED_CRS_RE.search(sql_txt):
-                    errs.append(f"banned_crs_html_sql:{rel_html}#{b_idx}")
-                if _UNRESOLVED_PH_RE.search(sql_txt):
-                    errs.append(f"unresolved_placeholder_html_sql:{rel_html}#{b_idx}")
+                if _BANNED_CRS_RE.search(sql_txt): errs.append(f"banned_crs_html_sql:{rel_html}#{b_idx}")
+                if _UNRESOLVED_PH_RE.search(sql_txt): errs.append(f"unresolved_placeholder_html_sql:{rel_html}#{b_idx}")
                 paths = _READ_PARQUET_PATH_RE.findall(sql_txt)
-                if not paths:
-                    errs.append(f"missing_read_parquet_html_sql:{rel_html}#{b_idx}")
-                for rp in paths:
-                    if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"):
-                        errs.append(f"unconfined_read_parquet_path:{rel_html}#{b_idx}:{rp}")
-                if depth == 4 and not _JOIN_KW_RE.search(sql_txt):
-                    errs.append(f"level4_sql_missing_join:{rel_html}#{b_idx}")
+                if not paths: errs.append(f"missing_read_parquet_html_sql:{rel_html}#{b_idx}")
+                errs.extend(f"unconfined_read_parquet_path:{rel_html}#{b_idx}:{rp}" for rp in paths if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"))
+                if depth == 4 and not _JOIN_KW_RE.search(sql_txt): errs.append(f"level4_sql_missing_join:{rel_html}#{b_idx}")
                 html_queries.append(sql_txt)
-        if level4_pages < 1:
-            errs.append("missing_level4_sku_pages")
-        if level5_pages < 1:
-            errs.append("missing_level5_deliverable_pages")
+        if level4_pages < 1: errs.append("missing_level4_sku_pages")
+        if level5_pages < 1: errs.append("missing_level5_deliverable_pages")
         if errs:
             raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Datarade HTML portal business SQL validation failed ({len(errs)} issues): {errs[:8]}")
         return {
-            "level4_pages": level4_pages,
-            "level5_pages": level5_pages,
-            "html_sql_blocks_checked": html_sql_blocks_checked,
-            "html_queries": html_queries,
+            "level4_pages": level4_pages, "level5_pages": level5_pages, "html_sql_blocks_checked": html_sql_blocks_checked,
+            "html_preview_tables_checked": html_preview_tables_checked, "html_sql_maps_checked": html_sql_maps_checked, "html_queries": html_queries,
         }
 
     @classmethod
@@ -121,37 +156,28 @@ class SandboxBusinessSqlMixin:
         cls: Any, portal_dir: Path, queries: Sequence[str], memory_limit: str = "4GB", threads: int = 4,
     ) -> Dict[str, Any]:
         """Executes 100% of business SQL queries in offline DuckDB (load_spatial=False) anchored via file_search_path and enforces >= 1 row."""
-        p_dir = Path(portal_dir).resolve()
-        if not p_dir.is_dir():
-            raise FileNotFoundError(f"[REG-EXP-04] Missing Datarade portal directory: {p_dir.as_posix()}")
-        if not queries:
-            raise ValueError("[REG-EXP-04] Cannot execute empty DuckDB business SQL query sequence.")
-        mem_clean = str(memory_limit).strip()
+        p_dir, mem_clean = Path(portal_dir).resolve(), str(memory_limit).strip()
+        if not p_dir.is_dir(): raise FileNotFoundError(f"[REG-EXP-04] Missing Datarade portal directory: {p_dir.as_posix()}")
+        if not queries: raise ValueError("[REG-EXP-04] Cannot execute empty DuckDB business SQL query sequence.")
         if not _MEM_LIMIT_RE.fullmatch(mem_clean) or int(threads) < 1:
             raise ValueError(f"[REG-EXP-04] Invalid DuckDB sandbox resource limits: memory_limit={memory_limit!r}, threads={threads!r}.")
         for q_idx, raw_q in enumerate(queries, start=1):
             sql_q = str(raw_q).strip()
-            if not sql_q:
-                raise ValueError(f"[REG-EXP-04] Empty DuckDB business SQL query at index #{q_idx}.")
+            if not sql_q: raise ValueError(f"[REG-EXP-04] Empty DuckDB business SQL query at index #{q_idx}.")
             for rp in _READ_PARQUET_PATH_RE.findall(sql_q):
                 if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"):
                     raise ValueError(f"[REG-EXP-04] Unconfined read_parquet path in query #{q_idx}: '{rp}'.")
-        escaped_root = p_dir.as_posix().replace("'", "''")
-        total_rows = 0
+        escaped_root, total_rows = p_dir.as_posix().replace("'", "''"), 0
         with get_duckdb_connection({"engine.mode": "memory"}, context_id="sandbox_business_sql", load_spatial=False) as conn:
-            conn.execute(f"SET memory_limit='{mem_clean}';")
-            conn.execute(f"SET threads={int(threads)};")
-            conn.execute(f"SET file_search_path='{escaped_root}';")
+            conn.execute(f"SET memory_limit='{mem_clean}'; SET threads={int(threads)}; SET file_search_path='{escaped_root}';")
             for q_idx, raw_q in enumerate(queries, start=1):
                 sql_q = str(raw_q).strip()
                 try:
                     rows = conn.execute(sql_q).fetchall()
                 except Exception as exc:
-                    snippet = " ".join(sql_q.split())[:140]
-                    raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-27] DuckDB execution failed on query #{q_idx} ({snippet}): {exc}") from exc
+                    raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-27] DuckDB execution failed on query #{q_idx} ({' '.join(sql_q.split())[:140]}): {exc}") from exc
                 if len(rows) < 1:
-                    snippet = " ".join(sql_q.split())[:140]
-                    raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} returned 0 rows ({snippet}).")
+                    raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} returned 0 rows ({' '.join(sql_q.split())[:140]}).")
                 total_rows += len(rows)
         return {"status": "PASS", "queries_executed": len(queries), "total_rows_returned": total_rows}
 
@@ -159,18 +185,15 @@ class SandboxBusinessSqlMixin:
     def validate_datarade_business_sql_duckdb(
         cls: Any, portal_dir: Path, memory_limit: str = "4GB", threads: int = 4,
     ) -> Dict[str, Any]:
-        """Orchestrates Markdown extraction, HTML Level 1/4/5 card validation, deterministic deduplication and real DuckDB execution."""
-        md_res = cls.extract_business_sql_from_markdown(portal_dir)
-        html_res = cls.validate_html_portal_sql_cards(portal_dir)
+        """Orchestrates split Markdown/SVG validation, HTML Level 1/4/5 card checks, deduplication and real DuckDB execution."""
+        md_res, html_res = cls.extract_business_sql_from_markdown(portal_dir), cls.validate_html_portal_sql_cards(portal_dir)
         unique_queries: List[str] = list(dict.fromkeys([*md_res["queries"], *html_res["html_queries"]]))
         exec_res = cls.execute_duckdb_business_sql_queries(portal_dir, unique_queries, memory_limit=memory_limit, threads=threads)
         return {
-            "status": "PASS",
-            "doc_path": md_res["doc_path"],
-            "markdown_queries_count": md_res["queries_count"],
-            "level4_pages": html_res["level4_pages"],
-            "level5_pages": html_res["level5_pages"],
-            "html_sql_blocks_checked": html_res["html_sql_blocks_checked"],
-            "duckdb_queries_executed": exec_res["queries_executed"],
+            "status": "PASS", "doc_path": md_res["doc_path"], "split_files_count": md_res["split_files_count"],
+            "svg_minimaps_validated": md_res["svg_minimaps_validated"], "markdown_queries_count": md_res["queries_count"],
+            "level4_pages": html_res["level4_pages"], "level5_pages": html_res["level5_pages"],
+            "html_sql_blocks_checked": html_res["html_sql_blocks_checked"], "html_preview_tables_checked": html_res["html_preview_tables_checked"],
+            "html_sql_maps_checked": html_res["html_sql_maps_checked"], "duckdb_queries_executed": exec_res["queries_executed"],
             "total_rows_returned": exec_res["total_rows_returned"],
         }

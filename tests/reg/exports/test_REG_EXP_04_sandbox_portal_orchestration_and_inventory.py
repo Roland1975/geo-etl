@@ -67,23 +67,28 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         q_s2 = "SELECT qa_status_code, COUNT(*) AS n_cells FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet') GROUP BY 1;"
         q_j1 = "SELECT a.h3_res12, p.pole_id FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet') a CROSS JOIN read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_04_urban_poles_ref.parquet') p LIMIT 5;"
         q_j2 = "SELECT COUNT(*) AS n_pairs FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet') a CROSS JOIN read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet') g;"
+        svg_mm = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450"><rect width="800" height="450" fill="#F8FAFC"/><text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">KPI</text><text font-family="DejaVu Sans">Top 1</text><text font-family="DejaVu Sans">Legend</text></svg>'
+        mm_dir = pdir / "docs/business_sql/assets"; mm_dir.mkdir(parents=True, exist_ok=True)
+        for qid in ("m1", "m2", "q1", "q2"): (mm_dir / f"dr_sample_brussels_free_{qid}.svg").write_text(svg_mm, encoding="utf-8")
+        (pdir / "docs/business_sql/dr_sample_brussels_free.md").write_text("\n\n".join(f"- **Business and Commercial Value**: val {qid}\n- **Technical and QA Proof**: proof {qid}\n```sql\n{q}\n```\n| col |\n| --- |\n| 1 |\n![Visual Preview — {qid}](assets/dr_sample_brussels_free_{qid}.svg)" for qid, q in (("m1", q_j1), ("m2", q_j2), ("q1", q_s1), ("q2", q_s2))) + "\n", encoding="utf-8")
         for rel_f in PORTAL_REQUIRED_KIT_FILES["datarade"]:
             fp = pdir / rel_f; fp.parent.mkdir(parents=True, exist_ok=True)
             if rel_f.endswith(".svg"): fp.write_text(svg_ok, encoding="utf-8")
             elif rel_f == "docs/DATA_DICTIONARY.csv":
                 fp.write_text("col_name,public_dtype\n" + "\n".join(f"{c},VARCHAR" for c in ("h3_res12", "h3_res9", "h3_res9_hex", "n_buildings", "qa_status_code", "pole_id", "pole_lat")) + "\n", encoding="utf-8")
             elif rel_f == "docs/BUSINESS_USE_CASES_AND_SQL.md":
-                fp.write_text("\n\n".join(["# Business SQL", *(f"```sql\n{q}\n```" for q in (q_j1, q_j2, q_s1, q_s2))]) + "\n", encoding="utf-8")
+                fp.write_text("# Business SQL\n- [dr_sample_brussels_free](business_sql/dr_sample_brussels_free.md)\n", encoding="utf-8")
             elif rel_f == "manifests/territory_boundaries.geojson": fp.write_text('{"type":"FeatureCollection","crs_name":"OGC:CRS84","features":[]}\n', encoding="utf-8")
             elif rel_f == "docs/portal/style.css": fp.write_text(":root{--bg:#0B1120;--cyan:#22D3EE;}body{background:var(--bg);color:#F8FAFC;}\n", encoding="utf-8")
             elif rel_f == "docs/portal/index.html": fp.write_text('<!DOCTYPE html><html><head><link rel="stylesheet" href="style.css"></head><body><a href="sample_brussels_uccle/index.html">Sample</a><a href="../DATA_DICTIONARY.csv">Dict</a><a href="../BUSINESS_USE_CASES_AND_SQL.md">SQL</a></body></html>\n', encoding="utf-8")
             elif rel_f not in ("manifests/release_manifest.json", "manifests/s3_upload_manifest.json"):
                 fp.write_text(f"# datarade {rel_f} (sample_brussels_uccle ok)\n", encoding="utf-8")
+        mk_c: Any = lambda items, l4=False: "".join(f'<div class="sql-card"><button type="button" class="copy-sql-btn">Copy SQL</button>' + ('<a class="tbl-link" href="sample_01_address_grid_res12.html"><code>t</code></a>' if l4 else '') + f'<pre class="sql-block"><code>{q}</code></pre><table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table><figure class="sql-map"><img src="../../../../business_sql/assets/dr_sample_brussels_free_{qid}.svg" alt="m"></figure></div>' for qid, q in items)
         for hp, body in (
             (pdir / "docs/portal/sample_brussels_uccle/index.html", '<a href="../index.html">Home</a><a href="free_sample/index.html">Free</a>'),
             (pdir / "docs/portal/sample_brussels_uccle/free_sample/index.html", '<a href="FREE_SAMPLE/index.html">SKU</a>'),
-            (pdir / "docs/portal/sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html", f'<a href="sample_01_address_grid_res12.html">Tbl</a><pre class="sql-block"><code>{q_j1}</code></pre><pre class="sql-block"><code>{q_j2}</code></pre>'),
-            (pdir / "docs/portal/sample_brussels_uccle/free_sample/FREE_SAMPLE/sample_01_address_grid_res12.html", f'<a href="../../../../../data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.txt">Audit</a><pre class="sql-block"><code>{q_s1}</code></pre><pre class="sql-block"><code>{q_s2}</code></pre>'),
+            (pdir / "docs/portal/sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html", '<a href="sample_01_address_grid_res12.html">Tbl</a>' + mk_c((("m1", q_j1), ("m2", q_j2)), True)),
+            (pdir / "docs/portal/sample_brussels_uccle/free_sample/FREE_SAMPLE/sample_01_address_grid_res12.html", '<a href="../../../../../data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.txt">Audit</a>' + mk_c((("q1", q_s1), ("q2", q_s2)), False)),
         ):
             hp.parent.mkdir(parents=True, exist_ok=True); hp.write_text(f"<!DOCTYPE html><html><body>{body}</body></html>\n", encoding="utf-8")
         for svg_n in (*EXPECTED_ASSET_SVGS, *(f"05_map_{s}.svg" for s in routed)):
@@ -133,6 +138,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             assert set(rep["command_inventory"].keys()) == {"make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd"}
             dr_g = rep["portals"]["datarade"]["gates"]
             assert dr_g["hygiene"]["status"] == "PASS" and dr_g["flat_portal"]["status"] == "PASS" and dr_g["flat_portal"]["business_sql"]["status"] == "PASS" and dr_g["1a"]["status"] == "PASS"
+            assert dr_g["flat_portal"]["business_sql"]["split_files_count"] == 1 and dr_g["flat_portal"]["business_sql"]["svg_minimaps_validated"] == 4
             assert all(dr_g[g]["status"] == "SKIPPED" for g in ("1b", "2", "3"))
             assert dr_g["4"]["status"] == "PASS" and dr_g["4"]["geoparquet"]["geoparquet_files"] == 1 and dr_g["4"]["gpkg_and_csv"]["csv_gz_files"] == 1 and dr_g["4"]["gpkg_and_csv"]["gpkg_files"] == 1
             assert dr_g["5"]["pngs_validated"] == 13 and rep["internal_qa"]["gates"]["5"]["pngs_validated"] == 1 and (dr_g["5"]["pngs_validated"] + 1) == 14

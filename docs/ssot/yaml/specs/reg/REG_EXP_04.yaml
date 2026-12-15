@@ -22,13 +22,15 @@ specifications:
       <text> + 0 paint-order + 0 legacy 05a/b/c + 05_map_*), porte flat_portal (SandboxFlatPortalMixin +
       SandboxBusinessSqlMixin : 0 portail inactif, 0 canonical/rollups, conformité 01..06, parité .txt 1:1,
       s3_upload_manifest.json artifact_role deliverable/qa_companion_txt, cohérence release_manifest.json, 0 zebra
-      CSS, 100% liens relatifs docs/portal/, lien Niveau 1 vers ../BUSINESS_USE_CASES_AND_SQL.md, exactement 2 blocs
-      <pre class="sql-block"> par fiche Niveau 4 JOIN / Niveau 5, et exécution DuckDB réelle >= 1 ligne de 100% des
+      CSS, 100% liens relatifs docs/portal/, index BUSINESS_USE_CASES_AND_SQL.md + 13 fiches docs/business_sql/
+      (double valeur, tableaux Top-N, 174 mini-cartes SVG 800x450 ET.fromstring >= 4 <text> 0 violet/paint-order),
+      lien Niv.1 ../BUSINESS_USE_CASES_AND_SQL.md, 2 cartes SQL enrichies Niv.4 JOIN / Niv.5 (pre.sql-block,
+      copy-sql-btn, a.tbl-link, sql-preview-tbl, figure.sql-map) et exécution DuckDB réelle >= 1 ligne de 100% des
       requêtes B2B dédupliquées via core.engine.get_duckdb_connection(..., load_spatial=False) + memory_limit='4GB' / threads=4 / file_search_path),
       Porte 1a (0 uint*/int8/int16 Arrow, Z-Order, 4 kv_metadata, parité num_rows), Porte 1b (Delta/Iceberg, SKIP
       datarade), Porte 2 (sqlglot, SKIP datarade), Porte 3 (nbconvert _internal_qa executive_demo.ipynb, SKIP datarade),
       Porte 4a/4b plat (*_06_neighborhood_res9.{geoparquet,gpkg,csv.gz} GeoParquet 1.1 OGC:CRS84 + parité directe
-      contre .geoparquet voisin hors geometry/bbox) et Porte 5 (14 PNGs 1600x900 pour 15 SVGs, stddev > 5.0, < 500 KB,
-      pixel-diff <text> éditoriaux + 05_map_*). Guide complet : docs/guides/GEO_SANDBOX_TEST_GUIDE.md.
+      contre .geoparquet voisin hors geometry/bbox) et Porte 5 (14 PNGs 1600x900 pour 15 SVGs, 174 mini-cartes SVG
+      non rastérisées, stddev > 5.0, < 500 KB, pixel-diff <text> éditoriaux + 05_map_*). Guide : docs/guides/GEO_SANDBOX_TEST_GUIDE.md.
     implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py, tools/mixins/sandbox_validator/*.py & docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
     test_binding: "test_REG_EXP_04_sandbox_validator_gates.py, test_REG_EXP_04_sandbox_portal_orchestration_and_inventory.py, test_REG_EXP_04_sandbox_business_sql_gate.py"
