@@ -82,6 +82,7 @@ _PORTAL_DARK_CSS = (
     ".angle-list li{display:flex;align-items:baseline;gap:8px;font-size:12.5px;line-height:1.45;}\n"
     ".angle-pill{background:var(--bg);border:1px solid var(--cyan);border-radius:999px;padding:1px 9px;font-size:11px;font-weight:600;color:var(--cyan);white-space:nowrap;flex-shrink:0;}\n"
     ".angle-desc{color:var(--txt-2);}\n"
+    ".rel-sql-list{list-style:none;display:flex;flex-direction:column;gap:8px;margin:10px 0 20px;padding:0;}.rel-sql-list li{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:6px;padding:8px 12px;font-size:13px;color:var(--txt-2);}\n"
     "pre.sql-block{background:var(--bg);border:1px solid var(--border-hi);border-radius:6px;padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;color:var(--txt-2);}pre.sql-block code{color:var(--txt-2);font-size:12px;}\n"
     ".sql-preview-wrap{overflow-x:auto;margin:10px 0;}.sql-preview-tbl{width:100%;margin:0;font-size:12px;}.sql-preview-tbl th,.sql-preview-tbl td{padding:6px 9px;white-space:nowrap;}\n"
     ".sql-map{margin:12px 0 4px;background:var(--bg);border:1px solid var(--border-hi);border-radius:8px;padding:8px;}.sql-map img{display:block;width:100%;max-width:800px;height:auto;border-radius:4px;margin:0 auto;}.sql-map figcaption{font-size:11px;color:var(--muted);text-align:center;margin-top:6px;}\n"
@@ -229,7 +230,7 @@ class DataradeHtmlPortalMixin:
                     for st_k, st_grp in sorted(stem_groups.items()):
                         pq_it = next((x for x in st_grp if str(x["ext"]) in (".parquet", ".geoparquet")), st_grp[0])
                         theme_hrefs.setdefault(str(pq_it["theme_slug"]), f"{st_k}.html")
-                    route_sql = self.build_route_business_sql_bundle(r, deliverables, business_sql_templates, preview_limit=lim_int, theme_hrefs=theme_hrefs, sql_previews=sql_previews, sql_svg_paths=sql_svg_paths, html_page_dir=s_page.parent)
+                    route_sql = self.build_route_business_sql_bundle(r, deliverables, business_sql_templates, preview_limit=lim_int, theme_hrefs=theme_hrefs, sql_previews=sql_previews, sql_svg_paths=sql_svg_paths, html_page_dir=s_page.parent, territory_country_iso2=str(t_info["country_iso2"]))
                     eula_p = p_dir / "legal" / str(r["eula_template"])
                     eula_html = f' | EULA: <a href="{html.escape(Path(os.path.relpath(eula_p, s_page.parent)).as_posix(), quote=True)}">{html.escape(eula_p.name)}</a>' if eula_p.is_file() else ""
                     deliv_rows: List[str] = []
@@ -249,7 +250,12 @@ class DataradeHtmlPortalMixin:
                         else:
                             thead = "<tr><th>#</th><th>Feature</th><th>SQL Type</th><th>License</th></tr>"
                             tbody = "".join(f"<tr><td>{i}</td><td><code>{html.escape(c)}</code></td><td><code>{html.escape(st)}</code></td><td>{html.escape(lc)}</td></tr>" for i, c, st, lc in schema_rows)
-                        d_body = f'<h1><code>{html.escape(stem)}</code></h1><p class="lead">SKU: <strong>{html.escape(sku_id)}</strong> | Formats: <code>{html.escape(exts)}</code> | Resolution: <strong>{"H3 Res 9 (Neighborhood Rollup)" if is_r9 else "H3 Res 12 (Tabular Parquet)"}</strong></p>{d_comp}<h2>Schema & Feature Lineage ({len(schema_rows)} Columns)</h2><table><thead>{thead}</thead><tbody>{tbody}</tbody></table>{route_sql["tables_html"][theme_slug]}'
+                        res_lbl = "H3 Res 9 (Neighborhood Rollup)" if is_r9 else ("H3 Res 9 / 10 / 11 (Elected Urban Poles Reference)" if theme_slug == "04_urban_poles_ref" else "H3 Res 12 (Tabular Parquet)")
+                        indexed_mq = [(mi, mq) for mi, mq in enumerate(route_sql["multi_table"], start=1)]
+                        rel_qs = [(mi, mq) for mi, mq in indexed_mq if theme_slug in mq["required_tables"]] or indexed_mq
+                        rel_items = "".join(f'<li><a class="tbl-link" href="index.html#sql-{html.escape(str(mq["id"]), quote=True)}"><code>M{mi}. {html.escape(str(mq["id"]))}</code></a> — {html.escape(str(mq["question"]).replace("`", ""))}</li>' for mi, mq in rel_qs)
+                        rel_sql_html = f'<h2>Related Multi-Table Business SQL ({len(rel_qs)})</h2><ul class="rel-sql-list">{rel_items}</ul>' if rel_qs else ""
+                        d_body = f'<h1><code>{html.escape(stem)}</code></h1><p class="lead">SKU: <strong>{html.escape(sku_id)}</strong> | Formats: <code>{html.escape(exts)}</code> | Resolution: <strong>{res_lbl}</strong></p>{d_comp}<h2>Schema &amp; Feature Lineage ({len(schema_rows)} Columns)</h2><table><thead>{thead}</thead><tbody>{tbody}</tbody></table>{rel_sql_html}{route_sql["tables_html"][theme_slug]}'
                         pages.append(self._write_portal_file(d_page, self._render_html_shell(d_page, portal_root, stem, [("Catalog", idx_path), (t_name, t_page), (cat_lbl, c_page), (sku_id, s_page), (stem, None)], d_body, catalog_version)))
                     priv_extra = ""
                     if cat == "private":

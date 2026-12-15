@@ -1,7 +1,7 @@
 # config/templates/exports/playbooks_and_legal_templates.yaml
 document:
   title: "Commercial Exports Templates - 4 Portal Playbooks, Listings, Legal Docs & Marketing SVGs"
-  description: "Gabarits éditoriaux, juridiques, grilles tarifaires (pricing_matrices : MASTER_CATALOG_AND_PRICING_MATRIX.md, PORTAL_OFFERS_AND_PRICING_MATRIX.md) et libellés SVG 100 % externalisés pour Stage 30 (exp_assemble_portal_kits_and_map) : 4 guides PUBLISH_PLAYBOOK_{portal}.md, 4 fiches listings + CHANGELOG, 6 fichiers legal/, noms visuels courts 1600x900 (01_layers_res12, 02_crossborder_5_countries, 03_gtfs_13_operators, 04_scales_10m_175m, 05_map_{territory_slug}, 05_map_samples, 06_build_vs_buy), 14 villes de référence et svg_ui_labels [REG-EXP-03]."
+  description: "Gabarits éditoriaux, juridiques, grilles tarifaires (pricing_matrices : MASTER_CATALOG_AND_PRICING_MATRIX.md, PORTAL_OFFERS_AND_PRICING_MATRIX.md) et libellés SVG 100 % externalisés pour Stage 30 (exp_assemble_portal_kits_and_map) : 4 guides PUBLISH_PLAYBOOK_{portal}.md, 4 fiches listings + CHANGELOG, 6 fichiers legal/, noms visuels courts 1600x900 (01_layers_res12, 02_crossborder_5_countries, 03_gtfs_13_operators, 04_scales_10m_175m, 05_map_{territory_slug}, 05_map_samples, 06_build_vs_buy), 19 villes de référence et svg_ui_labels [REG-EXP-03]."
 
 image_upload_sequence:
   - filename: "assets/05_map_{territory_slug}.png"
@@ -32,8 +32,13 @@ map_reference_cities:
   - {name: "Namur", lon: 4.8675, lat: 50.4674, dx: 7, dy: -6, anchor: "start", tier: "major"}
   - {name: "Valenciennes", lon: 3.5233, lat: 50.3579, dx: -7, dy: 12, anchor: "end", tier: "major"}
   - {name: "Charleville-Mezieres", lon: 4.7161, lat: 49.7621, dx: -7, dy: 4, anchor: "end", tier: "major"}
+  - {name: "Thionville", lon: 6.1366, lat: 49.3667, dx: 7, dy: 4, anchor: "start", tier: "major"}
+  - {name: "Bastogne", lon: 5.7296, lat: 50.0299, dx: -7, dy: -6, anchor: "end", tier: "major"}
   - {name: "Arlon", lon: 5.8167, lat: 49.6833, dx: -7, dy: -6, anchor: "end", tier: "sample"}
   - {name: "Uccle", lon: 4.3372, lat: 50.8035, dx: 7, dy: 12, anchor: "start", tier: "sample"}
+  - {name: "Steinfort", lon: 5.9175, lat: 49.6616, dx: 0, dy: -8, anchor: "middle", tier: "sample"}
+  - {name: "Capellen", lon: 5.9878, lat: 49.6440, dx: 0, dy: -8, anchor: "middle", tier: "sample"}
+  - {name: "Mamer", lon: 6.0246, lat: 49.6306, dx: 7, dy: 12, anchor: "start", tier: "sample"}
 
 route_subtitles_by_route_id: {}
 

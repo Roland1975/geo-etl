@@ -68,7 +68,7 @@ class DataradeSqlBasemapMixin:
             bx0, bx1, by0, by1 = (float(v) for v in b[:4])
             sx, sy = max(1.0, bx1 - bx0), max(1.0, by1 - by0)
             is_local = max(sx, sy) < 25_000.0
-            px, py = (sx * 0.12, sy * 0.12) if is_local else (max(sx * 0.15, 2500.0), max(sy * 0.15, 2500.0))
+            px, py = max(sx * 0.22, 1500.0 if is_local else 3000.0), max(sy * 0.22, 1500.0 if is_local else 3000.0)
             x0, x1, y0, y1, tol = bx0 - px, bx1 + px, by0 - py, by1 + py, max(10.0 if is_local else 20.0, min(800.0, max(sx, sy) / 350.0))
             corners = [inv_tf.transform(cx, cy) for cx in (x0, x1) for cy in (y0, y1)]
             lon0, lon1 = min(c[0] for c in corners), max(c[0] for c in corners)
@@ -181,7 +181,7 @@ class DataradeSqlBasemapMixin:
         self: Any, terr_basemap: Mapping[str, Any],
         country_rings_xy: Mapping[str, Sequence[Sequence[Tuple[float, float]]]],
         cities: Sequence[Mapping[str, Any]], viewport: Tuple[float, float, float, float],
-        bounds: Tuple[float, float, float, float], marker_coords: Sequence[Tuple[float, float]],
+        bounds: Tuple[float, float, float, float], marker_coords: Sequence[Tuple[float, ...]],
         t_slug: str,
     ) -> Tuple[str, str]:
         """4. Clips country, park, commune & road geometries to viewport before projection and places collision-free city & country labels."""
@@ -260,7 +260,7 @@ class DataradeSqlBasemapMixin:
                 continue
             nm, ew = str(city["name"]), max(24.0, len(str(city["name"])) * 6.8)
             cands: List[Tuple[float, float, str, float, float, float, float]] = [(cx + 6.0, cy + 4.0, "start", cx + 6.0, cx + 6.0 + ew, cy - 8.0, cy + 4.0), (cx - 6.0, cy + 4.0, "end", cx - 6.0 - ew, cx - 6.0, cy - 8.0, cy + 4.0), (cx, cy - 7.0, "middle", cx - ew * 0.5, cx + ew * 0.5, cy - 19.0, cy - 7.0), (cx, cy + 15.0, "middle", cx - ew * 0.5, cx + ew * 0.5, cy + 3.0, cy + 15.0)]
-            for rad in (20.0, 30.0, 42.0, 54.0):
+            for rad in (24.0, 36.0, 48.0, 62.0):
                 dg = rad * 0.7071
                 cands.extend([
                     (cx + rad, cy + 4.0, "start", cx + rad, cx + rad + ew, cy - 8.0, cy + 4.0), (cx - rad, cy + 4.0, "end", cx - rad - ew, cx - rad, cy - 8.0, cy + 4.0),
@@ -269,7 +269,7 @@ class DataradeSqlBasemapMixin:
                     (cx + dg, cy + dg + 12.0, "start", cx + dg, cx + dg + ew, cy + dg, cy + dg + 12.0), (cx - dg, cy + dg + 12.0, "end", cx - dg - ew, cx - dg, cy + dg, cy + dg + 12.0),
                 ])
             val_c = [c for c in cands if c[3] >= vx + 6.0 and c[4] <= vx + vw - 6.0 and c[5] >= vy + 4.0 and c[6] <= vy + vh - 6.0]
-            scored = [(c, min((math.hypot(max(c[3] - mx_p, 0.0, mx_p - c[4]), max(c[5] - my_p, 0.0, my_p - c[6])) for mx_p, my_p in marker_coords), default=999.0), any(not (c[4] + 2.0 < pb[0] or c[3] - 2.0 > pb[1] or c[6] + 2.0 < pb[2] or c[5] - 2.0 > pb[3]) for pb in placed_boxes), math.hypot((c[3] + c[4]) * 0.5 - cx, (c[5] + c[6]) * 0.5 - cy)) for c in (val_c if val_c else cands)]
+            scored = [(c, min((math.hypot(max(c[3] - float(mc[0]), 0.0, float(mc[0]) - c[4]), max(c[5] - float(mc[1]), 0.0, float(mc[1]) - c[6])) - (float(mc[2]) if len(mc) >= 3 else 0.0) for mc in marker_coords), default=999.0), any(not (c[4] + 2.0 < pb[0] or c[3] - 2.0 > pb[1] or c[6] + 2.0 < pb[2] or c[5] - 2.0 > pb[3]) for pb in placed_boxes), math.hypot((c[3] + c[4]) * 0.5 - cx, (c[5] + c[6]) * 0.5 - cy)) for c in (val_c if val_c else cands)]
             clear_c = [s for s in scored if s[1] >= MINIMAP_CITY_REPULSION_PX and not s[2]]
             best_c = min(clear_c, key=lambda s: s[3])[0] if clear_c else max(scored, key=lambda s: (s[1], 0 if s[2] else 1, -s[3]))[0]
             placed_boxes.append((best_c[3], best_c[4], best_c[5], best_c[6]))

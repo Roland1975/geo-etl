@@ -21,7 +21,7 @@ _SAMPLE_LEAK_RE = re.compile(r"\b(?:arlon|luxembourg(?:ish)?|be-lu|uccle|ixelles
 
 
 class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Rationalized 18-model / 38-SQL / 30-SVG Datarade B2B SQL & DuckDB execution."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] [GLOBAL-ARC-31] 15-model multi-table / 29-SQL / 21-SVG Datarade B2B SQL & DuckDB execution."""
 
     def test_REG_EXP_03_datarade_business_sql(self) -> None:
         # 1) AST & fractal checks on mixin_datarade_business_sql.py (<= 295 L, 1 class, 0 base, 4 defs, 0 nested/free def, 0 violet/CRS)
@@ -37,29 +37,26 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
         assert all(not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m) for m in meth_nodes)
         assert len(THEME_TO_CONTRACT_ID) == 8 and ROLLUP_RES9_THEME_SLUG in THEME_TO_CONTRACT_ID
 
-        # 2) Validate real SSOT 18-model YAML catalog + anti-clustering, autonomous 02..05, metric_col & FREE_SAMPLE dissociation
+        # 2) Validate real SSOT 15-model multi-table YAML catalog (6/3/1 topology, 8..14 L, 0 04_urban_poles_ref on PRO_FULL & FREE_SAMPLE dissociation)
         tpl = yaml.safe_load(Path("config/templates/exports/datarade_business_sql_templates.yaml").read_text(encoding="utf-8"))
         cfg_s30 = dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True})
         proc = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30)
         stats = proc.validate_business_sql_templates(tpl)
-        assert stats == {"skus_count": 8, "active_tables_count": 13, "table_queries_count": 13, "multi_table_queries_count": 5, "total_queries_count": 18, "territory_contexts_count": 8}
-        assert "NULLIF(TRIM(street_name), '') IS NOT NULL" in str(tpl["skus"]["FREE_SAMPLE"]["tables"]["01_address_grid_res12"][0]["sql"])
+        assert stats == {"skus_count": 8, "active_tables_count": 0, "table_queries_count": 0, "multi_table_queries_count": 15, "total_queries_count": 15, "territory_contexts_count": 8}
         for sku_k, sc in tpl["skus"].items():
-            for th_k, qs in sc["tables"].items():
-                for e in qs:
-                    sq = str(e["sql"])
-                    assert "r9_adm" not in sq.lower() and "{spine_path}" not in sq and "SELECT * FROM (" not in sq.upper() and 6 <= len([ln for ln in sq.splitlines() if ln.strip()]) <= 14
-                    if th_k == "02_buildings_street_res12":
-                        assert re.search(r"COALESCE\((?:[a-z]+\.)?n_buildings, 0\) > 0", sq) and "QUALIFY ROW_NUMBER() OVER" in sq
-                    if th_k == "03_commerce_poi_res12":
-                        assert re.search(r"COALESCE\((?:[a-z]+\.)?local_poi_cnt, 0\) > 0", sq) and "QUALIFY ROW_NUMBER() OVER" in sq
+            assert sc["tables"] == {}
             for e in sc["multi_table"]:
-                assert "SELECT * FROM (" not in str(e["sql"]).upper()
+                sq = str(e["sql"])
+                assert "r9_adm" not in sq.lower() and "SELECT * FROM (" not in sq.upper() and 8 <= len([ln for ln in sq.splitlines() if ln.strip()]) <= 14
+                if sku_k == "PRO_FULL":
+                    assert "04_urban_poles_ref" not in e["required_tables"]
         fs = tpl["skus"]["FREE_SAMPLE"]
-        fs_blob = "\n".join([str(fs["sku_label"]), str(fs["decision_focus"]), *(f"{e['question']}\n{e['business_value']}\n{e['technical_qa_proof']}\n{e['sql']}\n" + "\n".join(e["sector_angles"].values()) for e in [*(x for qs in fs["tables"].values() for x in qs), *fs["multi_table"]])])
+        fs_layers = {t for e in fs["multi_table"] for t in e["required_tables"]}
+        assert fs_layers == {"01_address_grid_res12", "02_buildings_street_res12", "03_commerce_poi_res12", "04_urban_poles_res12", "04_urban_poles_ref", "05_transit_mobility_res12", "06_neighborhood_res9"}
+        fs_blob = "\n".join([str(fs["sku_label"]), str(fs["decision_focus"]), *(f"{e['question']}\n{e['business_value']}\n{e['technical_qa_proof']}\n{e['sql']}\n" + "\n".join(e["sector_angles"].values()) for e in fs["multi_table"])])
         assert not _SAMPLE_LEAK_RE.search(fs_blob) and "Cross-Border" not in fs["multi_table"][0]["sector_angles"]
 
-        # 3) Build contractual fixture with denormalized admin cols on 02..05 & BE-only isolation for sample_brussels_uccle
+        # 3) Build enriched contractual fixture (residential_purity_3d=0.8, n_buildings>=5, medical<0.35, grocery>=4, poi_sum=12, 16-col poles_ref)
         v3, catalog = ParquetContractValidator(), validate_commercial_exports_catalog(root_dir=Path("."))
         pts_all = [
             (50.8150, 4.3550, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Business", "OK", 600),
@@ -86,17 +83,17 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
             boost = lambda i: 900 if pts[i][2] == "UNKNOWN" else (50 if pts[i][7] is None else 0)
             pack_rows: Dict[str, List[Dict[str, Any]]] = {
                 "pack_spine_res12": [{"h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i], "lat": pts[i][0], "lon": pts[i][1], **adm(i), "language_zone": "'FR'", "region_scope": f"'{pts[i][3]}'", "region_name": "'Brussels'", "admin_province_name": "'Brussels'", "postcode": "'1180'", "is_xborder_local": True, "is_xborder_rail_hub": False, "data_confidence_score": 0.95, "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": f"'{pts[i][6]}'"} for i in range(len(pts))],
-                "pack_local_res12": [{"h3_res12": h12s[i], **adm(i), "road_class": "'residential'", "n_buildings": 4 + i + boost(i), "n_addresses": 6 + i, "n_bosa_units": 8 + i + boost(i), "built_coverage_2d": 0.11, "floor_area_ratio_3d": 1.26, "true_canopy_ratio": 0.11, "calm_street_ratio": 0.8, "dist_park_perim_m": 1 if pts[i][2] == "UNKNOWN" else (200 + i * 10), "local_industrial_cnt": 1 + i + boost(i)} for i in range(len(pts))],
-                "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": 3 + i + boost(i), "brand_affluence_score": 0.11, "cat_grocery_10m_ped_cnt": 4, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
+                "pack_local_res12": [{"h3_res12": h12s[i], **adm(i), "road_class": "'residential'", "n_buildings": 5 + i + boost(i), "n_addresses": 6 + i, "n_bosa_units": 8 + i + boost(i), "built_coverage_2d": 0.11, "floor_area_ratio_3d": 1.26, "residential_purity_3d": 0.8, "true_canopy_ratio": 0.11, "calm_street_ratio": 0.8, "dist_park_perim_m": 1 if pts[i][2] == "UNKNOWN" else (200 + i * 10), "local_industrial_cnt": 1 + i + boost(i)} for i in range(len(pts))],
+                "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": 3 + i + boost(i), "brand_affluence_score": 0.11, "medical_specialist_ratio": 0.1, "cat_grocery_10m_ped_cnt": 4, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
                 "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.11 + i + boost(i), "gravity_n3_urban_core_score": 40.26, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
-                "poles_hierarchy_ref": [{"pole_id": f"'pole_{i}'", "pole_stratum_slug": "'N2_COMMERCE'", "pole_level_id": "'LEVEL_2_RES10_RING3'", "pole_elected_h3": h9s[i], "pole_elected_h3_res": 9, "pole_selection_regime": "'URBAN_ABS'", "pole_gravity_loco_score": 45.0 + i, "pole_entity_ring3_cnt": 15 + i, "pole_target_res11": h12s[i], "pole_target_res9": h9s[i], "pole_target_res8": h8s[i], "pole_lat": pts[i][0], "pole_lon": pts[i][1], "is_external_halo_pole": False} for i in range(len(pts))],
+                "poles_hierarchy_ref": [{"pole_id": f"'pole_{i}'", "country_iso2": f"'{pts[i][2]}'", "municipality_name": f"'{pts[i][4]}'", "pole_stratum_slug": "'N2_COMMERCE'", "pole_level_id": "'LEVEL_2_RES10_RING3'", "pole_elected_h3": h9s[i], "pole_elected_h3_res": 9, "pole_selection_regime": "'URBAN_ABS'", "pole_gravity_loco_score": 45.0 + i, "pole_entity_ring3_cnt": 15 + i, "pole_target_res11": h12s[i], "pole_target_res9": h9s[i], "pole_target_res8": h8s[i], "pole_lat": pts[i][0], "pole_lon": pts[i][1], "is_external_halo_pole": False} for i in range(len(pts))],
                 "pack_gtfs_tt_res12_mob": [{"h3_res12": h12s[i], **adm(i), "cat_public_transit_10m_ped_cnt": 5 + i + boost(i), "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": ("NULL" if pts[i][7] is None else pts[i][7]), "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
                 "pack_gtfs_tt_res12_full": [{"h3_res12": h12s[i], **adm(i), "cat_public_transit_10m_ped_cnt": 5 + i + boost(i), "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": ("NULL" if pts[i][7] is None else pts[i][7]), "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
             }
             seen_r9: Dict[int, int] = {}
             for i, h9 in enumerate(h9s):
                 seen_r9.setdefault(h9, i)
-            r9_rows: List[Dict[str, Any]] = [{"h3_res9": h9, "h3_res9_hex": f"'{h9:x}'", "lat": pts[i][0], "lon": pts[i][1], "country_iso2_dominant": f"'{pts[i][2]}'", "active_cells_res12_cnt": 1, "n_buildings_sum": 5 + i + boost(i), "n_addresses_sum": 8, "n_bosa_units_sum": 10, "local_poi_cnt_sum": 4, "local_transit_stop_cnt_sum": 3, "brand_affluence_score_avg": 0.11, "true_canopy_ratio_avg": 0.11, "built_coverage_2d_avg": 0.11, "tt1_rail_station_transit_s_med": 600, "tt1_n3_urban_core_auto_s_med": 700, "xborder_local_share_pct": 50.0} for h9, i in seen_r9.items()]
+            r9_rows: List[Dict[str, Any]] = [{"h3_res9": h9, "h3_res9_hex": f"'{h9:x}'", "lat": pts[i][0], "lon": pts[i][1], "country_iso2_dominant": f"'{pts[i][2]}'", "active_cells_res12_cnt": 1, "n_buildings_sum": 5 + i + boost(i), "n_addresses_sum": 8, "n_bosa_units_sum": 10, "local_poi_cnt_sum": 12 + i, "local_transit_stop_cnt_sum": 3, "brand_affluence_score_avg": 0.11, "true_canopy_ratio_avg": 0.11, "built_coverage_2d_avg": 0.11, "tt1_rail_station_transit_s_med": 600, "tt1_n3_urban_core_auto_s_med": 700, "xborder_local_share_pct": 50.0} for h9, i in seen_r9.items()]
             r9_geo_rows = [{**row, "geometry": f"ST_GeomFromText('POLYGON(({row['lon']} {row['lat']},{row['lon']+0.01} {row['lat']},{row['lon']+0.01} {row['lat']+0.01},{row['lon']} {row['lat']+0.01},{row['lon']} {row['lat']}))')"} for row in r9_rows]
             bmap = {pk: self.given_parquet(f"bs_{mode_k}_{pk}", v3.get_contract(pk), rows, filename=f"bs_{mode_k}_{pk}.parquet").read_bytes() for pk, rows in pack_rows.items()}
             bmap["rollup_res9"] = self.given_parquet(f"bs_{mode_k}_r9", v3.get_contract("rollup_res9"), r9_rows, filename=f"bs_{mode_k}_r9.parquet").read_bytes()
@@ -117,22 +114,23 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
                 sub_p.mkdir(parents=True, exist_ok=True)
                 (sub_p / fn).write_bytes(raw_b)
 
-        # 4) Run Stage 30 & verify 38 SQL / 30 SVGs, private sample cross-links, 0 SVG on private, 0 Lux/Cross-Border in Brussels sheet
+        # 4) Run Stage 30 & verify 29 SQL / 21 SVGs, mono-country Cross-Border purge (be_national & sample_brussels_uccle) & private sample cross-links
         lin_meta = {"parent_iso_run_id": "ISO_REF", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"}
         res = proc.process_portal_kits_and_map(canonical_root=c_root, rollups_root=r_root, release_dir=rel_dir, reports_out_dir=self.tmp_path / "s30_out", run_reports_dir=self.tmp_path / "run_rep", lineage_meta=lin_meta, root_dir=Path("."))
         p_dir, biz_doc = rel_dir / "datarade", rel_dir / "datarade" / "docs" / BUSINESS_SQL_DOC_FILENAME
-        assert res["datarade_business_sql_doc"] == biz_doc and biz_doc.is_file() and res["summary_metrics"]["business_sql_queries_count"] == 38
-        assert res["summary_metrics"]["business_sql_split_files_count"] == 13 and res["summary_metrics"]["business_sql_minimap_svgs_count"] == 30
+        assert res["datarade_business_sql_doc"] == biz_doc and biz_doc.is_file() and res["summary_metrics"]["business_sql_queries_count"] == 29
+        assert res["summary_metrics"]["business_sql_split_files_count"] == 13 and res["summary_metrics"]["business_sql_minimap_svgs_count"] == 21
         idx_txt = biz_doc.read_text(encoding="utf-8")
         assert _BANNED_CRS_STR not in idx_txt.upper() and not _UNRESOLVED_PH_RE.search(idx_txt) and len(_SQL_FENCE_RE.findall(idx_txt)) == 0
         route_docs = res["datarade_business_sql_route_docs"]
         all_route_txts = {rid: rp.read_text(encoding="utf-8") for rid, rp in route_docs.items()}
         assert len(route_docs) == 13 and all(f"({BUSINESS_SQL_DIRNAME}/{rid}.md)" in idx_txt for rid in route_docs)
-        bru_txt = all_route_txts["dr_sample_brussels_free"]
+        bru_txt, be_pub_txt = all_route_txts["dr_sample_brussels_free"], all_route_txts["dr_be_public"]
         assert "luxembourg" not in bru_txt.lower() and "cross-border" not in bru_txt.lower() and "| Uccle |" in bru_txt and "| Ixelles |" in bru_txt
+        assert "**Cross-Border**:" not in be_pub_txt and "**Cross-Border**:" in all_route_txts["dr_corridor_public"]
         for rid, rtxt in all_route_txts.items():
-            assert all(bad not in rtxt for bad in ("Uccle - Ukkel", "Ixelles - Elsene", "| UNKNOWN |", "Rue UnknownMax", "0.109999", "1.259999")) and "SELECT * FROM (" not in rtxt.upper()
-        assert "Rue NoRail" not in all_route_txts["dr_be_v1_proptech"] and "Rue NoRail" not in all_route_txts["dr_corridor_public"].split("## Single-Table")[0]
+            assert all(bad not in rtxt for bad in ("Uccle - Ukkel", "Ixelles - Elsene", "| UNKNOWN |", "Rue UnknownMax", "0.109999", "1.259999")) and "SELECT * FROM (" not in rtxt.upper() and "## Single-Table" not in rtxt
+        assert "Rue NoRail" not in all_route_txts["dr_be_v1_proptech"] and "Rue NoRail" not in all_route_txts["dr_corridor_public"].split("### M2.")[0]
         priv_routes = [str(r["route_id"]) for r in res["portal_scopes"]["datarade"]["routes"] if r["exposure_mode"] == "PRIVATE_OFFER"]
         assert len(priv_routes) == 8
         for pr in priv_routes:
@@ -142,15 +140,15 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
             roles = {f["path"]: f["artifact_role"] for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"]}
             assert roles[f"{rel_pfx}{BUSINESS_SQL_DOC_FILENAME}"] == "portal_kit_doc" and all(roles[f"{rel_pfx}{BUSINESS_SQL_DIRNAME}/{rid}.md"] == "portal_kit_doc" for rid in route_docs)
 
-        # 5) Real DuckDB execution of 38/38 SQL blocks: 1 <= rows <= 10, 0 raw H3 col 1, spatial col, BE+LU balance, 0 r9_adm, 6..14 lines
+        # 5) Real DuckDB execution of 29/29 multi-table SQL blocks: 8..14 L, 1..10 rows, avg_rail_tc_s <= 1800, 0 float32 noise, 0 UNKNOWN, 0 BE ' - '
         route_sqls = [(rid, blk) for rid, r_txt in all_route_txts.items() for blk in _SQL_FENCE_RE.findall(r_txt)]
-        assert len(route_sqls) == 38
+        assert len(route_sqls) == 29
         arlon_be_lu_ok, prev_cwd = False, Path.cwd()
         try:
             os.chdir(p_dir)
             for idx, (rid, sql_q) in enumerate(route_sqls, start=1):
                 q_s = sql_q.strip()
-                assert q_s.endswith("LIMIT 10;") and "r9_adm" not in q_s.lower() and "SELECT * FROM (" not in q_s.upper() and 6 <= len([ln for ln in q_s.splitlines() if ln.strip()]) <= 14
+                assert q_s.endswith("LIMIT 10;") and "r9_adm" not in q_s.lower() and "SELECT * FROM (" not in q_s.upper() and "JOIN" in q_s.upper() and 8 <= len([ln for ln in q_s.splitlines() if ln.strip()]) <= 14
                 cur = self.db.execute(q_s)
                 cols, rows = [d[0] for d in (cur.description or [])], cur.fetchall()
                 assert 1 <= len(rows) <= 10 and cols[0] not in ("h3_res12", "h3_res9_hex"), f"Query #{idx} ({rid}) invalid cols={cols} rows={len(rows)}"
@@ -159,9 +157,9 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
                     if "municipality_name" in cols:
                         assert all(" - " not in str(r[cols.index("municipality_name")] or "") for r in rows if r[cols.index("country_iso2")] == "BE")
                 if "avg_rail_tc_s" in cols:
-                    assert all(r[cols.index("avg_rail_tc_s")] is not None for r in rows)
+                    assert all(r[cols.index("avg_rail_tc_s")] is not None and float(r[cols.index("avg_rail_tc_s")]) <= 1800.0 for r in rows)
                 if rid == "dr_be_v1_proptech" and "tt1_rail_station_transit_s" in cols:
-                    assert all(r[cols.index("tt1_rail_station_transit_s")] is not None for r in rows)
+                    assert all(r[cols.index("tt1_rail_station_transit_s")] is not None and float(r[cols.index("tt1_rail_station_transit_s")]) <= 1800.0 for r in rows)
                 r0 = dict(zip(cols, rows[0]))
                 assert any((k in r0 and r0[k] is not None) for k in ("h3_res12", "h3_res9_hex", "rep_h3_res12")) or ("pole_lat" in r0 and "pole_lon" in r0 and r0["pole_lat"] is not None) or ("centroid_lat" in r0 and "centroid_lon" in r0 and r0["centroid_lat"] is not None)
                 if rid == "dr_sample_arlon_lux_border" and "country_iso2" in cols and "QUALIFY ROW_NUMBER() OVER" in q_s and {"BE", "LU"}.issubset({r[cols.index("country_iso2")] for r in rows}):
@@ -170,22 +168,25 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
             os.chdir(prev_cwd)
         assert arlon_be_lu_ok
 
-        # 6) Negative Fail-Fast [REG-EXP-03] template guards & business_sql_preview_rows < 1 / bool
+        # 6) Negative Fail-Fast [REG-EXP-03] template guards (6/3/1 topology, 04_urban_poles_ref PRO_FULL ban, 8..14 L & preview_rows < 1 / bool)
         muts: List[Any] = [
             lambda c: c["territory_context"].clear(),
             lambda c: c["territory_context"].__setitem__("sample_brussels_uccle", "Cross-border Arlon Luxembourg slice."),
             lambda c: c["skus"].pop("PRO_FULL"),
-            lambda c: c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0].pop("metric_col"),
-            lambda c: c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0].__setitem__("business_value", "Demonstrates GeoParquet schema QA for evaluators."),
-            lambda c: c["skus"]["PRO_FULL"]["tables"]["06_neighborhood_res9"][0].__setitem__("sql", "WITH r9_adm AS (SELECT 1)\nSELECT country_iso2, n_buildings_sum, h3_res9_hex\nFROM read_parquet('{table_path}')\nWHERE 1=1\nAND 2=2\nLIMIT {preview_limit};"),
-            lambda c: c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0].__setitem__("sql", "SELECT country_iso2, dist_park_perim_m, h3_res12\nFROM read_parquet('{table_path}') b\nJOIN read_parquet('{spine_path}') s USING (h3_res12)\nWHERE COALESCE(b.n_buildings, 0) > 0\nORDER BY 2\nLIMIT {preview_limit};"),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"].pop(),
+            lambda c: c["skus"]["FREE_SAMPLE"]["multi_table"].pop(),
+            lambda c: c["skus"]["PRO_FULL"]["tables"].__setitem__("02_buildings_street_res12", [copy.deepcopy(c["skus"]["PRO_FULL"]["multi_table"][0])]),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"][1]["required_tables"].append("04_urban_poles_ref"),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"][0].pop("metric_col"),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"][0].__setitem__("business_value", "Demonstrates GeoParquet schema QA for evaluators."),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"][2].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][2]["sql"]).replace("r9_tc", "r9_adm")),
             lambda c: c["skus"]["FREE_SAMPLE"].__setitem__("sku_label", "Free Sample Uccle & Arlon"),
             lambda c: c["skus"]["FREE_SAMPLE"]["multi_table"][0]["sector_angles"].__setitem__("Cross-Border", "Border corridor."),
-            lambda c: c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0].__setitem__("sql", "SELECT country_iso2, dist_park_perim_m, h3_res12 FROM read_parquet('{table_path}') LIMIT {preview_limit};"),
-            lambda c: c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0].__setitem__("sql", str(c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0]["sql"]).replace("split_part(municipality_name, ' - ', 1)", "municipality_name")),
-            lambda c: c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0].__setitem__("sql", str(c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0]["sql"]).replace("country_iso2 != 'UNKNOWN' AND ", "")),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"][1].__setitem__("sql", "SELECT p.country_iso2, p.local_poi_cnt, p.h3_res12 FROM read_parquet('{tbl_03_commerce_poi_res12}') p JOIN read_parquet('{tbl_04_urban_poles_res12}') u USING (h3_res12) WHERE p.country_iso2 != 'UNKNOWN' LIMIT {preview_limit};"),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"][1].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][1]["sql"]).replace("split_part(p.municipality_name, ' - ', 1)", "p.municipality_name")),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"][1].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][1]["sql"]).replace("p.country_iso2 != 'UNKNOWN' AND ", "")),
             lambda c: c["skus"]["PRO_FULL"]["multi_table"][0].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][0]["sql"]).replace(" AND t.tt1_rail_station_transit_s IS NOT NULL", "")),
-            lambda c: c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0].__setitem__("sql", "SELECT * FROM (\n" + str(c["skus"]["PRO_FULL"]["tables"]["02_buildings_street_res12"][0]["sql"]).replace("LIMIT {preview_limit};", ")\nLIMIT {preview_limit};")),
+            lambda c: c["skus"]["V1_PROPTECH_RESIDENTIAL"]["multi_table"][0].__setitem__("sql", "SELECT * FROM (\n" + str(c["skus"]["V1_PROPTECH_RESIDENTIAL"]["multi_table"][0]["sql"]).replace("LIMIT {preview_limit};", ")\nLIMIT {preview_limit};")),
         ]
         for mut in muts:
             bad_tpl = copy.deepcopy(tpl)

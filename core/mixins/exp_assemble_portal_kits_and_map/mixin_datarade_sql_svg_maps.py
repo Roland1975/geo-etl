@@ -30,7 +30,7 @@ _NON_METRIC_COLS = frozenset({"h3_res12", "h3_res12_hex", "h3_res9", "h3_res9_he
 
 
 class DataradeSqlSvgMapsMixin:
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 30 Option A 800x450 SVG minimaps."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 21 Option A 800x450 SVG minimaps."""
 
     def execute_business_sql_previews(
         self: Any, portal_dir: Path, bundles: Sequence[Mapping[str, Any]], memory_limit: str = "4GB", threads: int = 4,
@@ -184,7 +184,7 @@ class DataradeSqlSvgMapsMixin:
         repelled = self.repel_sql_minimap_markers([{**p, "px": ox + (float(p["mx"]) - min_x) * sc, "py": oy + (max_y - float(p["my"])) * sc} for p in points], vp)
         bm_cache = map_geom["_terr_basemap_cache"] if "_terr_basemap_cache" in map_geom else {}
         bm_key = f"__local__{r_id}__{qid}" if f"__local__{r_id}__{qid}" in bm_cache else t_slug
-        underlay_svg, overlay_svg = self.render_clipped_topographic_basemap(bm_cache[bm_key] if bm_key in bm_cache else {}, map_geom["country_rings_xy"], map_geom["cities"], vp, bounds, [(float(m["px"]), float(m["py"])) for m in repelled], t_slug)
+        underlay_svg, overlay_svg = self.render_clipped_topographic_basemap(bm_cache[bm_key] if bm_key in bm_cache else {}, map_geom["country_rings_xy"], map_geom["cities"], vp, bounds, [(float(m["px"]), float(m["py"]), float(m["r"])) for m in repelled], t_slug)
 
         markers: List[str] = []
         for m in repelled:
@@ -208,7 +208,7 @@ class DataradeSqlSvgMapsMixin:
             f'<rect x="538" y="142" width="234" height="42" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/><text x="546" y="158" font-family="{_FF}" font-size="10" font-weight="700" fill="{_SAPPHIRE_DARK}">Mapped Points: {len(points)}</text><text x="546" y="174" font-family="{_FF}" font-size="10" fill="#334155">Mode: {html.escape(smode)}</text>',
             f'<text x="538" y="199" font-family="{_FF}" font-size="10.5" font-weight="700" fill="#0F172A">Top Preview Locations</text>', *top_loc,
             f'<rect x="538" y="308" width="234" height="88" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/><text x="546" y="324" font-family="{_FF}" font-size="10" font-weight="700" fill="#0F172A">Topographic Legend</text>',
-            f'<circle cx="554" cy="340" r="5.5" fill="{_SAPPHIRE_DARK}" stroke="#FFFFFF" stroke-width="1.2"/><text x="566" y="343" font-family="{_FF}" font-size="9.5" fill="#334155">Direct Ranked Location (1..10)</text><circle cx="554" cy="357" r="5.5" fill="{_TEAL_CORE}" stroke="#FFFFFF" stroke-width="1.2"/><text x="566" y="360" font-family="{_FF}" font-size="9.5" fill="#334155">Representative Centroid</text>',
+            (f'<circle cx="554" cy="346" r="5.5" fill="{_SAPPHIRE_DARK}" stroke="#FFFFFF" stroke-width="1.2"/><text x="566" y="349" font-family="{_FF}" font-size="9.5" fill="#334155">Direct Ranked Location (1..10)</text>' if smode == "direct" else (f'<circle cx="554" cy="346" r="7.0" fill="{_TEAL_CORE}" fill-opacity="0.16" stroke="{_TEAL_CORE}" stroke-width="1.2" stroke-dasharray="3,2"/><circle cx="554" cy="346" r="5.0" fill="{_TEAL_CORE}" stroke="#FFFFFF" stroke-width="1.2"/><text x="566" y="349" font-family="{_FF}" font-size="9.5" fill="#334155">Representative Centroid (1..10)</text>' if smode == "centroid" else (f'<circle cx="554" cy="340" r="5.5" fill="{_SAPPHIRE_DARK}" stroke="#FFFFFF" stroke-width="1.2"/><text x="566" y="343" font-family="{_FF}" font-size="9.5" fill="#334155">Direct Ranked Location (1..10)</text><circle cx="554" cy="357" r="6.5" fill="{_TEAL_CORE}" fill-opacity="0.16" stroke="{_TEAL_CORE}" stroke-width="1.1" stroke-dasharray="3,2"/><circle cx="554" cy="357" r="4.8" fill="{_TEAL_CORE}" stroke="#FFFFFF" stroke-width="1.1"/><text x="566" y="360" font-family="{_FF}" font-size="9.5" fill="#334155">Representative Centroid (1..10)</text>' if smode == "mixed" else f'<text x="548" y="349" font-family="{_FF}" font-size="9.5" fill="#64748B">Footprint Preview (0 points)</text>'))),
             f'<rect x="548" y="369" width="12" height="8" rx="2" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.8"/><text x="566" y="376" font-family="{_FF}" font-size="9.5" fill="#334155">Parks/Forests</text><line x1="646" y1="373" x2="660" y2="373" stroke="#475569" stroke-width="1.6" stroke-dasharray="4,2"/><text x="666" y="376" font-family="{_FF}" font-size="9.5" fill="#334155">Borders</text>',
             f'<rect x="548" y="382" width="12" height="8" rx="2" fill="{_SAPPHIRE_MID}" fill-opacity="0.18" stroke="{_SAPPHIRE_DARK}" stroke-width="1.1"/><text x="566" y="389" font-family="{_FF}" font-size="9.5" fill="#334155">Territory</text><line x1="646" y1="386" x2="660" y2="386" stroke="#CBD5E1" stroke-width="1.5"/><text x="666" y="389" font-family="{_FF}" font-size="9.5" fill="#334155">Roads</text>',
             f'<text x="16" y="432" font-family="{_FF}" font-size="10" fill="#475569">OGC:CRS84 | Static Option A SQL Topographic Map (0 Overlap)</text><text x="784" y="432" text-anchor="end" font-family="{_FF}" font-size="10" font-weight="600" fill="#0F172A">Datarade | {html.escape(catalog_version)}</text>',
@@ -238,7 +238,7 @@ class DataradeSqlSvgMapsMixin:
         previews: Mapping[Tuple[str, str], Mapping[str, Any]], map_geom: Mapping[str, Any], catalog_version: str,
         overture_divisions_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """4. Precomputes per-territory H3 unions & halo-extended Overture v3 topographic basemaps once and writes 30 Option A SVG minimaps (FREE_SAMPLE + PRO_FULL)."""
+        """4. Precomputes per-territory H3 unions & viewport-union Overture v3 topographic basemaps once and writes 21 Option A SVG minimaps (FREE_SAMPLE + PRO_FULL)."""
         svg_bundles = [b for b in bundles if (bool(b["generate_svg"]) if "generate_svg" in b else str(b["sku_id"]) in ("FREE_SAMPLE", "PRO_FULL"))]
         raw_hex, slug_r6 = map_geom["raw_hex_xy"], map_geom["slug_r6"]
         terr_union_cache: Dict[str, Dict[str, Any]] = {}
@@ -264,10 +264,12 @@ class DataradeSqlSvgMapsMixin:
             for q_item in [*bdl["multi_table"], *(sq for qs in bdl["tables"].values() for sq in qs)]:
                 qid = str(q_item["id"])
                 pts = list(previews[(r_id, qid)]["points"]) if (r_id, qid) in previews else []
-                if pts:
-                    vp_b = self.compute_sql_minimap_viewport_bounds(pts, t_b, fb_b, MINIMAP_VIEWPORT)
-                    if max(vp_b[1] - vp_b[0], vp_b[3] - vp_b[2]) < max(25_000.0, 0.45 * t_span):
-                        local_bm_reqs[f"__local__{r_id}__{qid}"] = {"bounds": vp_b, "basemap_bounds": vp_b}
+                vp_b = self.compute_sql_minimap_viewport_bounds(pts, t_b, fb_b, MINIMAP_VIEWPORT)
+                if t_slug in terr_union_cache:
+                    bm_cur = terr_union_cache[t_slug]["basemap_bounds"]
+                    terr_union_cache[t_slug]["basemap_bounds"] = vp_b if bm_cur is None else (min(bm_cur[0], vp_b[0]), max(bm_cur[1], vp_b[1]), min(bm_cur[2], vp_b[2]), max(bm_cur[3], vp_b[3]))
+                if pts and max(vp_b[1] - vp_b[0], vp_b[3] - vp_b[2]) < max(25_000.0, 0.45 * t_span):
+                    local_bm_reqs[f"__local__{r_id}__{qid}"] = {"bounds": vp_b, "basemap_bounds": vp_b}
         metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
         terr_basemap_cache = self.extract_territory_sql_basemaps(overture_divisions_dir, {**terr_union_cache, **local_bm_reqs}, metric_crs)
         enriched_geom = {**map_geom, "_terr_union_cache": terr_union_cache, "_terr_basemap_cache": terr_basemap_cache}
@@ -288,6 +290,5 @@ class DataradeSqlSvgMapsMixin:
                 tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.svg")
                 tmp_p.write_text(svg_txt, encoding="utf-8")
                 os.replace(tmp_p, out_p)
-                svg_paths[(r_id, qid)] = out_p
-                total_bytes += size_b
+                svg_paths[(r_id, qid)], total_bytes = out_p, total_bytes + size_b
         return {"assets_dir": assets_dir, "svg_paths": svg_paths, "svgs_count": len(svg_paths), "total_bytes": total_bytes}
