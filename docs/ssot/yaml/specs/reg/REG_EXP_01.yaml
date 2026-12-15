@@ -20,19 +20,19 @@ specifications:
       19500/13900/9900 EUR/yr + 8 PRIVATE_OFFER V1..V6 dont 2 bassins FR-BE + 2 FREE_SAMPLE EUR 0 / yr ;
       tarification annuelle stricte 'EUR <int> / yr', 0 '/ purchase', garde Fail-Fast hiérarchique
       Verticale/Bloc < PRO_FULL < ENTERPRISE par couple (target_portal, territory_slug)) et
-      commercial_columns_cfg.csv (5 blocs B1..B5, typage strict INT32/INT64/FLOAT/DOUBLE/BOOLEAN/VARCHAR,
-      0 UINT*/INT8/INT16, 0 colonne interne bannie, OGC:CRS84 strict).
+      commercial_columns_cfg.csv (5 blocs B1..B5, colonnes SSOT unit & description, typage strict
+      INT32/INT64/FLOAT/DOUBLE/BOOLEAN/VARCHAR, 0 UINT*/INT8/INT16, 0 colonne interne bannie, OGC:CRS84).
       3) Symétrie [dags.exports] run_id_fields (global.overture_source_dataset inclus), héritage
       parent ISO dans capsule_lineage.py (0 fuite uccle_churchill en COMMERCIAL), gouvernance
       exclusive par data/pins/exports/commercial_v1_0 (0 symlink actif legacy dans CleanWhitelistMixin,
       AGENTS.md, Charte et Guide Sandbox) et garde-fous statiques étendus (GEO_SANDBOX_TEST_GUIDE.md,
       datarade_business_sql_templates.yaml, business_sql_preview_rows=10, BUSINESS_USE_CASES_AND_SQL.md
-      + docs/business_sql/, 38 SQL / 30 mini-cartes SVG 800x450 DataradeSqlSvgMapsMixin, copy-sql-btn,
-      15 requis Datarade + DuckDB flat_portal, 15 SVGs / 14 PNGs / 05_map_* / Image #1..#N / docs/portal/index.html / s3_upload_manifest.json / artifact_role / qa_companion_txt, 0 paint-order, 0 violet).
+      + docs/business_sql/, 29 SQL multi-tables / 21 mini-cartes SVG 800x450, 19 villes, DATA_DICTIONARY.csv 11c/31c Res9,
+      15 requis Datarade + DuckDB flat_portal + mono_country_xborder_leak, 15 SVGs / 14 PNGs / 05_map_* / docs/portal/index.html / s3_upload_manifest.json / artifact_role / qa_companion_txt, 0 paint-order, 0 violet).
       4) Stage 10 exp_build_canonical_packs (01_spine_qa_xborder.sql, 02_export_blocks.sql,
       ExpPacksWriterMixin, ExpPacksAuditMixin, ExpBuildCanonicalPacksProcessor/Executor) : dérivation
-      autonome is_xborder_local/is_xborder_rail_hub/qa_status_code (6 codes), dénormalisation admin
-      country_iso2/municipality_name/street_name des 8 packs Res 12 02..05, export territory={slug} des
-      10 packs canoniques (chunking Z-Order 2.5M > 500 MB, KV_METADATA 4 clés, 0 WKB res12) et assertions QA.
+      autonome is_xborder_local/is_xborder_rail_hub/qa_status_code (6 codes), normalisation DE/LU, arrondis FLOAT 4 déc.,
+      dénormalisation admin 02..05 + poles_hierarchy_ref 16c (country_iso2, municipality_name), export
+      territory={slug} des 10 packs canoniques (Z-Order 2.5M > 500 MB, KV_METADATA 4 clés, 0 WKB res12) et assertions QA.
     implementation: "docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md, docs/guides/GEO_SANDBOX_TEST_GUIDE.md, AGENTS.md, config/csv/commercial_*_cfg.csv, core/utils/config/exports_catalog_loader.py, core/utils/time_capsule/capsule_lineage.py, core/sql/exp_build_canonical_packs/*.sql, core/mixins/exp_build_canonical_packs/*.py, core/logic_exp_build_canonical_packs.py & executors/exec_exp_build_canonical_packs.py"
     test_binding: "test_REG_EXP_01_commercial_exports_invariants.py, test_REG_EXP_01_canonical_packs_and_spine_qa.py"

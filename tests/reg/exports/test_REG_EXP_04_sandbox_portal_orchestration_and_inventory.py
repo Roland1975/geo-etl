@@ -7,6 +7,7 @@ from unittest.mock import patch
 import geopandas as gpd, pyarrow as pa, pyarrow.parquet as pq, pyproj, pytest
 from shapely.geometry import Polygon
 
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_html_portal import ROLLUP_RES9_AGG_SPEC
 from tests.base_test import BaseGeoETLTest
 from tools.mixins.sandbox_validator import (
     EXPECTED_ASSET_SVGS, INTERNAL_QA_NOTEBOOK_REL, PORTAL_CLIENT_NOTEBOOKS,
@@ -21,7 +22,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
     def test_REG_EXP_04_sandbox_portal_orchestration_and_inventory(self) -> None:
         # 1) AST & fractal line budget checks on sandbox mixins (incl. SandboxFlatPortalMixin)
         for rel_mx, cls_name, max_l, min_d in (
-            ("tools/mixins/sandbox_validator/mixin_sandbox_portal_orchestrator.py", "SandboxPortalOrchestratorMixin", 195, 1),
+            ("tools/mixins/sandbox_validator/mixin_sandbox_portal_orchestrator.py", "SandboxPortalOrchestratorMixin", 210, 1),
             ("tools/mixins/sandbox_validator/mixin_sandbox_gis_assets.py", "SandboxGisAssetsMixin", 212, 1),
             ("tools/mixins/sandbox_validator/mixin_sandbox_lakehouse_sql.py", "SandboxLakehouseSqlMixin", 212, 1),
             ("tools/mixins/sandbox_validator/mixin_sandbox_flat_portal.py", "SandboxFlatPortalMixin", 175, 3),
@@ -63,40 +64,34 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         routed = ["benelux_fr_de_corridor", "be_national", "lu_crossborder_basin", "scheldt_brabant_crossborder", "eurometropole_lille_courtrai_tournai", "hainaut_namur_ardennes_crossborder"]
         samples = ["sample_brussels_uccle", "sample_arlon_lux_border"]
         assert len(PORTAL_REQUIRED_KIT_FILES["datarade"]) == 15
-        q_s1 = "SELECT h3_res12, n_buildings FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet') ORDER BY n_buildings DESC;"
-        q_s2 = "SELECT qa_status_code, COUNT(*) AS n_cells FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet') GROUP BY 1;"
-        q_s3 = "SELECT pole_id, pole_lat FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_04_urban_poles_ref.parquet') ORDER BY pole_id;"
-        q_s4 = "SELECT h3_res9_hex, n_buildings_sum FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet') ORDER BY n_buildings_sum DESC;"
-        q_s5 = "SELECT COUNT(*) AS n_hex, SUM(n_buildings_sum) AS tot_b FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet');"
-        q_j1 = "SELECT a.h3_res12, p.pole_id FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet') a CROSS JOIN read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_04_urban_poles_ref.parquet') p LIMIT 5;"
+        s1_p, s4_p = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet", "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_04_urban_poles_ref.parquet"
+        s6_p = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet"
+        q_items = tuple((f"m{i}", f"SELECT a.h3_res12, p.pole_id FROM read_parquet('{s1_p}') a CROSS JOIN read_parquet('{s4_p}') p WHERE a.n_buildings >= {i % 3 + 1} LIMIT {i};") for i in range(1, 6)) + (("m6", f"SELECT g.h3_res9_hex, g.n_buildings_sum FROM read_parquet('{s6_p}') g CROSS JOIN read_parquet('{s1_p}') a LIMIT 2;"),)
         svg_mm = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450"><defs><clipPath id="c1"><rect x="16" y="62" width="496" height="344"/></clipPath></defs><rect width="800" height="450" fill="#F8FAFC"/><g clip-path="url(#c1)"><circle cx="200" cy="200" r="7" fill="#2563EB"/></g><text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">KPI</text><text font-family="DejaVu Sans">Top 1</text><text font-family="DejaVu Sans">Legend</text></svg>'
         mm_dir = pdir / "docs/business_sql/assets"; mm_dir.mkdir(parents=True, exist_ok=True)
-        q_items = (("m1", q_j1), ("q1", q_s1), ("q2", q_s2), ("q3", q_s3), ("q4", q_s4), ("q5", q_s5))
         for qid, _ in q_items: (mm_dir / f"dr_sample_brussels_free_{qid}.svg").write_text(svg_mm, encoding="utf-8")
         (pdir / "docs/business_sql/dr_sample_brussels_free.md").write_text("# dr_sample_brussels_free\n- **Offer**: Brussels Sample | **Exposure**: `FREE_SAMPLE`\n\n" + "\n\n".join(f"- **Business and Commercial Value**: val {qid}\n- **Technical and QA Proof**: proof {qid}\n```sql\n{q}\n```\n| col |\n| --- |\n| 1 |\n![Visual Preview — {qid}](assets/dr_sample_brussels_free_{qid}.svg)" for qid, q in q_items) + "\n", encoding="utf-8")
+        dd_hdr = "col_name,block_id,pack_sku,tier_min,verticals_pipe,public_dtype,rollup_agg_rule,license_tag,qa_policy,unit,description"
+        dd_r12 = [f"{c},B1_SPINE,{pk},FREE_SAMPLE,V1,VARCHAR,NONE,CDLA_2_0,ok,val,Desc {c}" for c, pk in (("h3_res12", "01_address_grid_res12"), ("n_buildings", "01_address_grid_res12"), ("qa_status_code", "01_address_grid_res12"), ("pole_id", "04_urban_poles_ref"), ("pole_lat", "04_urban_poles_ref"))]
+        dd_r9 = [f"{c},ROLLUP_BI,06_neighborhood_res9,DISCOVERY,ALL,{dt},ROLLUP,{lc},rollup,val,Desc {c}" for c, dt, _, lc in ROLLUP_RES9_AGG_SPEC]
         for rel_f in PORTAL_REQUIRED_KIT_FILES["datarade"]:
             fp = pdir / rel_f; fp.parent.mkdir(parents=True, exist_ok=True)
             if rel_f.endswith(".svg"): fp.write_text(svg_ok, encoding="utf-8")
-            elif rel_f == "docs/DATA_DICTIONARY.csv":
-                fp.write_text("col_name,public_dtype\n" + "\n".join(f"{c},VARCHAR" for c in ("h3_res12", "h3_res9", "h3_res9_hex", "n_buildings", "qa_status_code", "pole_id", "pole_lat")) + "\n", encoding="utf-8")
-            elif rel_f == "docs/BUSINESS_USE_CASES_AND_SQL.md":
-                fp.write_text("# Business SQL\n- [dr_sample_brussels_free](business_sql/dr_sample_brussels_free.md)\n", encoding="utf-8")
+            elif rel_f == "docs/DATA_DICTIONARY.csv": fp.write_text("\n".join([dd_hdr, *dd_r12, *dd_r9]) + "\n", encoding="utf-8")
+            elif rel_f == "docs/BUSINESS_USE_CASES_AND_SQL.md": fp.write_text("# Business SQL\n- [dr_sample_brussels_free](business_sql/dr_sample_brussels_free.md)\n", encoding="utf-8")
             elif rel_f == "manifests/territory_boundaries.geojson": fp.write_text('{"type":"FeatureCollection","crs_name":"OGC:CRS84","features":[]}\n', encoding="utf-8")
             elif rel_f == "docs/portal/style.css": fp.write_text(":root{--bg:#0B1120;--cyan:#22D3EE;}body{background:var(--bg);color:#F8FAFC;}\n", encoding="utf-8")
             elif rel_f == "docs/portal/index.html": fp.write_text('<!DOCTYPE html><html><head><link rel="stylesheet" href="style.css"></head><body><a href="sample_brussels_uccle/index.html">Sample</a><a href="../DATA_DICTIONARY.csv">Dict</a><a href="../BUSINESS_USE_CASES_AND_SQL.md">SQL</a></body></html>\n', encoding="utf-8")
-            elif rel_f not in ("manifests/release_manifest.json", "manifests/s3_upload_manifest.json"):
-                fp.write_text(f"# datarade {rel_f} (sample_brussels_uccle ok)\n", encoding="utf-8")
-        mk_c: Any = lambda items, l4=False: "".join(f'<div class="sql-card"><button type="button" class="copy-sql-btn">Copy SQL</button>' + ('<a class="tbl-link" href="sample_01_address_grid_res12.html"><code>t1</code></a><a class="tbl-link" href="sample_04_urban_poles_ref.html"><code>t4</code></a>' if l4 else '') + '<ul class="angle-list"><li><span class="angle-pill">PropTech</span><span class="angle-desc">Urban insight</span></li></ul>' + f'<pre class="sql-block"><code>{q}</code></pre><table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table><figure class="sql-map"><img src="../../../../business_sql/assets/dr_sample_brussels_free_{qid}.svg" alt="m"></figure></div>' for qid, q in items)
-        fs_d = pdir / "docs/portal/sample_brussels_uccle/free_sample/FREE_SAMPLE"
+            elif rel_f not in ("manifests/release_manifest.json", "manifests/s3_upload_manifest.json"): fp.write_text(f"# datarade {rel_f} (sample_brussels_uccle ok)\n", encoding="utf-8")
+        mk_c: Any = lambda items: "".join(f'<div class="sql-card" id="sql-{qid}"><button type="button" class="copy-sql-btn">Copy SQL</button><a class="tbl-link" href="sample_01_address_grid_res12.html"><code>t1</code></a><a class="tbl-link" href="sample_04_urban_poles_ref.html"><code>t4</code></a><ul class="angle-list"><li><span class="angle-pill">PropTech</span><span class="angle-desc">Urban insight</span></li></ul><pre class="sql-block"><code>{q}</code></pre><table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table><figure class="sql-map"><img src="../../../../business_sql/assets/dr_sample_brussels_free_{qid}.svg" alt="m"></figure></div>' for qid, q in items)
+        fs_d, l5_lnk = pdir / "docs/portal/sample_brussels_uccle/free_sample/FREE_SAMPLE", '<a class="tbl-link" href="index.html#sql-m1"><code>M1</code></a>'
         for hp, body in (
             (pdir / "docs/portal/sample_brussels_uccle/index.html", '<a href="../index.html">Home</a><a href="free_sample/index.html">Free</a>'),
             (pdir / "docs/portal/sample_brussels_uccle/free_sample/index.html", '<a href="FREE_SAMPLE/index.html">SKU</a>'),
-            (fs_d / "index.html", '<a href="sample_01_address_grid_res12.html">Tbl</a>' + mk_c((("m1", q_j1),), True)),
-            (fs_d / "sample_01_address_grid_res12.html", '<a href="../../../../../data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.txt">Audit</a>' + mk_c((("q1", q_s1),), False)),
-            (fs_d / "sample_02_buildings_street_res12.html", mk_c((("q2", q_s2),), False)),
-            (fs_d / "sample_04_urban_poles_ref.html", mk_c((("q3", q_s3),), False)),
-            (fs_d / "sample_06_neighborhood_res9.html", mk_c((("q4", q_s4),), False)),
-            (fs_d / "sample_06_neighborhood_res9_b.html", mk_c((("q5", q_s5),), False)),
+            (fs_d / "index.html", '<a href="sample_01_address_grid_res12.html">Tbl</a>' + mk_c(q_items)),
+            (fs_d / "sample_01_address_grid_res12.html", '<a href="../../../../../data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.txt">Audit</a>' + l5_lnk),
+            (fs_d / "sample_04_urban_poles_ref.html", l5_lnk),
+            (fs_d / "sample_06_neighborhood_res9.html", l5_lnk),
         ):
             hp.parent.mkdir(parents=True, exist_ok=True); hp.write_text(f"<!DOCTYPE html><html><body>{body}</body></html>\n", encoding="utf-8")
         for svg_n in (*EXPECTED_ASSET_SVGS, *(f"05_map_{s}.svg" for s in routed)):
@@ -187,12 +182,17 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             dr_mf_r8 = json.loads(dr_mf_p.read_text(encoding="utf-8")); dr_mf_r8["files"].append({"path": "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res8.gpkg", "artifact_role": "deliverable"}); dr_mf_r8["files_count"] = len(dr_mf_r8["files"])
             dr_mf_ext = json.loads(dr_mf_p.read_text(encoding="utf-8")); dr_mf_ext["files"].append({"path": "../outside.parquet", "artifact_role": "portal_kit_doc"}); dr_mf_ext["files_count"] = len(dr_mf_ext["files"])
             svg_low = '<svg xmlns="http://www.w3.org/2000/svg"><text>Only</text><text>Two</text></svg>'
+            dd_p = pdir / "docs/DATA_DICTIONARY.csv"; dd_orig = dd_p.read_text(encoding="utf-8")
             for mut_p, bad_txt, rx in (
                 (s3_mf_p, json.dumps(s3_bad), r"invalid_(?:deliverable_s3|qa_companion)_flags"),
                 (pdir / "docs/portal/index.html", '<!DOCTYPE html><html><body><a href="missing_page.html">Bad</a></body></html>', r"broken_portal_link"),
                 (pdir / "docs/portal/index.html", '<!DOCTYPE html><html><body><a href="https://example.com">Ext</a></body></html>', r"non_relative_portal_link"),
                 (pdir / "docs/CHANGELOG.md", "Overture dataset: uccle_churchill\n", r"uccle_churchill_leak"),
-                (pdir / "docs/DATA_DICTIONARY.csv", (pdir / "docs/DATA_DICTIONARY.csv").read_text(encoding="utf-8") + "ov_id,VARCHAR\n", r"banned_internal_col"),
+                (dd_p, dd_orig + "ov_id,B1,01_address_grid_res12,FREE_SAMPLE,V1,VARCHAR,NONE,CDLA_2_0,ok,id,bad\n", r"banned_internal_col"),
+                (dd_p, dd_orig.replace(",unit,description", ""), r"missing_dict_columns"),
+                (dd_p, dd_orig.replace("Desc h3_res12", ""), r"empty_dict_unit_or_desc"),
+                (dd_p, dd_orig.replace("01_address_grid_res12", "pack_spine_res12", 1), r"internal_pack_sku_in_dict"),
+                (dd_p, "\n".join(dd_orig.splitlines()[:-1]) + "\n", r"incomplete_res9_dictionary"),
                 (pdir / "reports/coverage_map_datarade.svg", "<svg><text>Lux & Bel</text></svg>", r"invalid_svg_xml"),
                 (pdir / "reports/coverage_map_datarade.svg", svg_low, r"svg_insufficient_text"),
                 (pdir / "reports/coverage_map_datarade.svg", svg_ok.replace("</svg>", '<text paint-order="stroke">Bad</text></svg>'), r"svg_banned_paint_order"),

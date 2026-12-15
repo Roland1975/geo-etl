@@ -16,23 +16,23 @@ specifications:
       rollups/, 0 rollup_res8, 0 sql/, 0 notebooks/) ; docs/ (PUBLISH_PLAYBOOK_DATARADE.md Image
       #1..#N + 13 sous-titres <= 160 car., PORTAL_OFFERS_AND_PRICING_MATRIX.md,
       BUSINESS_USE_CASES_AND_SQL.md + 13 fiches docs/business_sql/{route_id}.md via DataradeBusinessSqlMixin
-      + DataradeSqlSvgMapsMixin + DataradeSqlBasemapMixin [business_sql_preview_rows=10, 8 SKUs, 18 modèles -> 38 SQL
-      DuckDB 6..14L (5x6 public/sample + 8x1 private + renvoi samples) : dénorm admin 02..05, 0 r9_adm, split_part BE, 0 UNKNOWN,
-      rail NOT NULL, 0 SELECT*(), round(v,5), metric_col, 0 H3 brut, 0 jargon QA, purge Luxembourg/Cross-Border/sample_arlon_lux_border
-      sur dr_sample_brussels_free, 1..6 sector_angles, Top-N + 30 SVG 800x450 < 150 KB topographie Overture v3 + __local__ + MINIMAP_MIN_HALF_SPAN_M=1500.0 halo <clipPath> x=16..512 répulsion >=28px/22px Uccle/Ixelles 0 SVG privé],
-      CHANGELOG.md, DATA_DICTIONARY.csv) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md (EUR / yr) + 3 legal/.
+      + DataradeSqlSvgMapsMixin + DataradeSqlBasemapMixin [business_sql_preview_rows=10, 8 SKUs, 15 modèles multi-tables -> 29 SQL
+      DuckDB 8..14L (2x6 FREE_SAMPLE V1..V6 + 3x3 PUBLIC_LISTING macro + 8x1 PRIVATE_OFFER + renvoi samples) : dénorm admin 02..05 + poles 16c, 0 r9_adm, split_part BE, 0 UNKNOWN,
+      rail NOT NULL, 0 SELECT*(), ROUND(col::DOUBLE,2), metric_col, 0 H3 brut, 0 jargon QA, masquage Cross-Border mono-pays + purge Luxembourg/Cross-Border/sample_arlon_lux_border
+      sur dr_sample_brussels_free, 1..6 sector_angles, Top-N + 21 SVG 800x450 < 150 KB topographie Overture v3 + __local__ + MINIMAP_MIN_HALF_SPAN_M=1500.0 BBOX union/vp_b +20% légende 1 pastille <clipPath> x=16..512 19 villes >=28px/22px Uccle/Ixelles 0 SVG privé],
+      CHANGELOG.md, DATA_DICTIONARY.csv 11c unit/description + 31c 06_neighborhood_res9 + 0 pack_*) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md (EUR / yr) + 3 legal/.
       2) Audits .txt compagnons 1:1 cachés par inode (st_dev, st_ino) via ParquetTxtAuditMixin ;
       manifests/s3_upload_manifest.json (deliverable upload_to_client_s3=true vs qa_companion_txt false) ;
       release_manifest.json tagué artifact_role (deliverable/qa_companion_txt/portal_kit_doc) + GeoJSON CRS84.
       3) Portail HTML multi-pages autonome datarade/docs/portal/ (DataradeHtmlPortalMixin : 5 niveaux à fil
       d'Ariane 1-N, 100% liens relatifs, style.css sombre #0B1120/#0F172A + #22D3EE/#F59E0B/#EC4899, 0 zebra,
-      0 violet, lien Niv.1 ../BUSINESS_USE_CASES_AND_SQL.md, tableaux 4 col. Res 12 vs 5 col. Res 9 + lien
-      .txt, cartes SQL .sql-card/pre.sql-block en parité 1:1 [6 public/sample + 1 private, 0 SVG privé + renvoi samples],
-      Copy SQL copy-sql-btn, ul.angle-list (.angle-pill/.angle-desc, 0 backtick brut), a.tbl-link, sql-preview-tbl, figure.sql-map) et executive_demo.ipynb.
+      0 violet, lien Niv.1 ../BUSINESS_USE_CASES_AND_SQL.md, Schema &amp; Feature Lineage, H3 Res 9/10/11 sur 04_urban_poles_ref,
+      tableaux 4/5 col. + .txt, cartes SQL L4 id="sql-{qid}" en parité 1:1 [6 free_sample, 3 public, 1 private, 0 SVG privé + renvoi samples],
+      liens L5 index.html#sql-{qid}, Copy SQL copy-sql-btn, ul.angle-list 0 backtick brut, a.tbl-link, sql-preview-tbl, figure.sql-map) et executive_demo.ipynb.
       4) 15 SVGs natifs 1600x900 (12 assets Datarade : 5 éditoriaux 01..04/06 + 1 05_map_samples + 6
       05_map_{territory_slug} + 1 coverage_map_datarade.svg + 2 commercial_lots_map.svg) : fond clair
       #F8FAFC, saphir #1E40AF/#2563EB, 0% violet, 100% YAML, XML CDATA + ET.fromstring() + >= 4 <text>
-      font-family, double halo #FFFFFF/#0F172A (0 paint-order), <clipPath> + 14 villes, fill statiques,
+      font-family, double halo #FFFFFF/#0F172A (0 paint-order), <clipPath> + 19 villes, fill statiques,
       tooltip CTM (< 1.5 MB).
     implementation: "config/ini/exports_dag.ini, config/ini/exp_assemble_portal_kits_and_map.ini, config/templates/exports/*.yaml, core/mixins/exp_assemble_portal_kits_and_map/*.py, core/logic_exp_assemble_portal_kits_and_map.py, executors/exec_exp_assemble_portal_kits_and_map.py & core/utils/logging/metrics_registry_sink.py"
     test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py, test_REG_EXP_03_svg_xml_and_portal_maps.py, test_REG_EXP_03_flat_catalog_and_txt_audits.py, test_REG_EXP_03_datarade_html_portal.py, test_REG_EXP_03_datarade_business_sql.py, test_REG_EXP_03_datarade_sql_svg_maps.py"

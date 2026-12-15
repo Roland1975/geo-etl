@@ -39,8 +39,8 @@ PORTAL_EXCLUSIVE_FILENAMES: Dict[str, FrozenSet[str]] = {
     "carto": frozenset({"PUBLISH_PLAYBOOK_CARTO.md", "LISTING_CARTO.md", "EULA_CARTO_SPATIAL.md", "carto_workflows_join.sql", "coverage_map_carto.svg"}),
 }
 _TEXT_SCAN_EXTS: FrozenSet[str] = frozenset({".md", ".txt", ".csv", ".json", ".geojson", ".sql", ".ipynb", ".svg", ".html", ".css"})
-_BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
-_UCCLE_LEAK_RE = re.compile(r"uccle_churchill", re.IGNORECASE)
+_BANNED_CRS_RE, _UCCLE_LEAK_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE), re.compile(r"uccle_churchill", re.IGNORECASE)
+_DR_DICT_COLS: Tuple[str, ...] = ("col_name", "block_id", "pack_sku", "tier_min", "verticals_pipe", "public_dtype", "rollup_agg_rule", "license_tag", "qa_policy", "unit", "description")
 
 
 class SandboxPortalOrchestratorMixin:
@@ -131,10 +131,21 @@ class SandboxPortalOrchestratorMixin:
         dd_path, dict_cols = portal_dir / "docs" / "DATA_DICTIONARY.csv", []
         if dd_path.is_file():
             with dd_path.open("r", encoding="utf-8", newline="") as fh:
-                dict_cols = [str(r["col_name"]).strip() for r in csv.DictReader(fh) if r.get("col_name")]
-            if not dict_cols:
-                errs.append("empty_data_dictionary")
-            errs.extend(f"banned_internal_col:{col}" for col in dict_cols if any(pat.search(col) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS))
+                rdr = csv.DictReader(fh); fnames, dd_rows = tuple(rdr.fieldnames or ()), list(rdr)
+            dict_cols = [str(r["col_name"]).strip() for r in dd_rows if r.get("col_name")]
+            if not dict_cols: errs.append("empty_data_dictionary")
+            errs.extend(f"banned_internal_col:{c}" for r in dd_rows if (c := str(r["col_name"]).strip()) and not (c == "geometry" and "block_id" in r and str(r["block_id"]).strip() == "ROLLUP_BI") and any(pat.search(c) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS))
+            if portal == "datarade":
+                missing_h = sorted(set(_DR_DICT_COLS) - set(fnames))
+                if missing_h: errs.append(f"missing_dict_columns:{missing_h}")
+                else:
+                    r9_cols = set()
+                    for r in dd_rows:
+                        col, pk = str(r["col_name"]).strip(), str(r["pack_sku"]).strip()
+                        if not str(r["unit"]).strip() or not str(r["description"]).strip(): errs.append(f"empty_dict_unit_or_desc:{col}")
+                        if pk.startswith("pack_"): errs.append(f"internal_pack_sku_in_dict:{col}:{pk}")
+                        if pk == "06_neighborhood_res9": r9_cols.add(col)
+                    if len(r9_cols) != 31: errs.append(f"incomplete_res9_dictionary:{len(r9_cols)}/31")
         if errs:
             raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Portal '{portal}' hygiene/sealing failed ({len(errs)} issues): {errs[:8]}")
         return {
