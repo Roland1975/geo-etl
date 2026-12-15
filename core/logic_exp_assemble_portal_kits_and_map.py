@@ -14,6 +14,7 @@ from core.mixins.exp_assemble_portal_kits_and_map import (
     DataradeBusinessSqlMixin,
     DataradeFlatCatalogMixin,
     DataradeHtmlPortalMixin,
+    DataradeSqlSvgMapsMixin,
     LotsInteractiveSvgMixin,
     ParquetTxtAuditMixin,
     PortalKitScopingMixin,
@@ -37,6 +38,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
     DataradeBusinessSqlMixin,
     DataradeFlatCatalogMixin,
     DataradeHtmlPortalMixin,
+    DataradeSqlSvgMapsMixin,
     ParquetTxtAuditMixin,
     PortalKitScopingMixin,
     PortalPlaybooksAndDocsMixin,
@@ -119,10 +121,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid business_sql_preview_rows={raw_preview_rows!r} (expected >= 1).")
 
         if not s3_bucket_uri.startswith("s3://") or s3_region not in _ALLOWED_S3_REGIONS:
-            tagged_msg = (
-                f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid AWS S3 startup config: "
-                f"s3_bucket_uri={s3_bucket_uri!r}, s3_region={s3_region!r} (expected s3://... in {sorted(_ALLOWED_S3_REGIONS)})."
-            )
+            tagged_msg = f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid AWS S3 startup config: s3_bucket_uri={s3_bucket_uri!r}, s3_region={s3_region!r} (expected s3://... in {sorted(_ALLOWED_S3_REGIONS)})."
             logger.error(tagged_msg)
             raise ValueError(tagged_msg)
         if svg_max_bytes <= 0 or simplify_tol_m <= 0.0:
@@ -143,10 +142,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
         self.validate_business_sql_templates(biz_sql_templates)
 
         if not Path(canonical_root).is_dir() or not Path(rollups_root).is_dir():
-            tagged_msg = (
-                f"[REG-EXP-03] Missing Stage 10/20 directories: "
-                f"canonical={Path(canonical_root).as_posix()}, rollups={Path(rollups_root).as_posix()}."
-            )
+            tagged_msg = f"[REG-EXP-03] Missing Stage 10/20 directories: canonical={Path(canonical_root).as_posix()}, rollups={Path(rollups_root).as_posix()}."
             logger.error(tagged_msg)
             raise FileNotFoundError(tagged_msg)
 
@@ -245,11 +241,16 @@ class ExpAssemblePortalKitsAndMapProcessor(
             map_geom=map_geom, templates=pb_templates, svg_max_bytes=svg_max_bytes, catalog_version=catalog_version,
         )
         asset_svgs = [*editorial_svgs, *thematic_svgs]
-        biz_sql_res: Dict[str, Any] = {"path": None, "routes_count": 0, "rendered_queries_count": 0}
+        biz_sql_res: Dict[str, Any] = {"path": None, "route_docs": {}, "split_files_count": 0, "routes_count": 0, "rendered_queries_count": 0}
+        sql_maps_res: Dict[str, Any] = {"assets_dir": None, "svg_paths": {}, "svgs_count": 0, "total_bytes": 0}
         html_portal_res: Dict[str, Any] = {"index_path": None, "pages": [], "pages_count": 0}
         if "datarade" in portal_scopes:
-            biz_sql_res = self.render_datarade_business_sql_markdown(rel_root / "datarade", portal_scopes["datarade"], catalog, datarade_deliverables, biz_sql_templates, catalog_version, release_mode, preview_limit=business_sql_preview_rows)
-            html_portal_res = self.render_datarade_html_portal(rel_root / "datarade", portal_scopes["datarade"], catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode, biz_sql_templates, preview_limit=business_sql_preview_rows)
+            dr_dir, dr_scope = rel_root / "datarade", portal_scopes["datarade"]
+            dr_bundles = [self.build_route_business_sql_bundle(r, datarade_deliverables, biz_sql_templates, preview_limit=business_sql_preview_rows) for r in dr_scope["routes"]]
+            sql_previews = self.execute_business_sql_previews(dr_dir, dr_bundles)
+            sql_maps_res = self.render_datarade_sql_minimap_svgs(dr_dir, dr_bundles, sql_previews, map_geom, catalog_version)
+            biz_sql_res = self.render_datarade_business_sql_markdown(dr_dir, dr_scope, catalog, datarade_deliverables, biz_sql_templates, catalog_version, release_mode, preview_limit=business_sql_preview_rows, sql_previews=sql_previews, sql_svg_paths=sql_maps_res["svg_paths"])
+            html_portal_res = self.render_datarade_html_portal(dr_dir, dr_scope, catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode, biz_sql_templates, preview_limit=business_sql_preview_rows)
         if prune_shared_staging_data and (rel_root / "data").exists():
             shutil.rmtree(rel_root / "data")
 
@@ -264,6 +265,8 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "portal_pricing_matrices_count": len(portal_pricing_matrices), "portal_data_files_total": sum(portal_data_counts.values()),
             "txt_companions_count": txt_companions_count, "html_portal_pages_count": int(html_portal_res["pages_count"]),
             "business_sql_queries_count": int(biz_sql_res["rendered_queries_count"]),
+            "business_sql_split_files_count": int(biz_sql_res["split_files_count"]),
+            "business_sql_minimap_svgs_count": int(sql_maps_res["svgs_count"]),
             "gtfs_operators_count": int(legal_res["gtfs_operators_count"]), "svg_size_bytes": int(maps_res["root_size_bytes"]),
             "res6_tiles_mapped": int(maps_res["res6_tiles_count"]),
         }
@@ -276,7 +279,8 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "client_notebooks": nb_res["client_notebooks"], "master_pricing_matrix": master_pricing_matrix,
             "portal_pricing_matrices": portal_pricing_matrices, "portal_data_counts": portal_data_counts,
             "s3_upload_manifest": s3_upload_manifest, "txt_companions_count": txt_companions_count,
-            "datarade_business_sql_doc": biz_sql_res["path"], "html_portal_index": html_portal_res["index_path"],
+            "datarade_business_sql_doc": biz_sql_res["path"], "datarade_business_sql_route_docs": biz_sql_res["route_docs"],
+            "datarade_business_sql_minimap_svgs": sql_maps_res["svg_paths"], "html_portal_index": html_portal_res["index_path"],
             "html_portal_pages": html_portal_res["pages"], "root_interactive_svg": maps_res["root_svg_path"],
             "interactive_svg": maps_res["mirror_svg_path"], "portal_coverage_maps": maps_res["portal_maps"],
             "asset_svgs": asset_svgs, "portal_manifests": manifest_res["portal_manifests"],

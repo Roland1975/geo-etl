@@ -15,6 +15,8 @@ import yaml
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import (
     BANNED_VIOLET_HEX_CODES,
+    BUSINESS_SQL_ASSETS_SUBDIR,
+    BUSINESS_SQL_DIRNAME,
     BUSINESS_SQL_DOC_FILENAME,
     DATARADE_PACK_THEME_MAP,
     DATARADE_SKU_FLAT_PACKS,
@@ -133,22 +135,30 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
                 sub_p.mkdir(parents=True, exist_ok=True)
                 (sub_p / fn).write_bytes(raw_b)
 
-        # 4) Run Stage 30 & verify Markdown multi-view editorial, preview_limit=10 & manifests
+        # 4) Run Stage 30 & verify split Markdown index (0 SQL, 13 links) + 13 route sheets, Top-N tables, SVG links & manifests
         lin_meta = {"parent_iso_run_id": "ISO_REF", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"}
         res = proc.process_portal_kits_and_map(canonical_root=c_root, rollups_root=r_root, release_dir=rel_dir, reports_out_dir=self.tmp_path / "s30_out", run_reports_dir=self.tmp_path / "run_rep", lineage_meta=lin_meta, root_dir=Path("."))
         p_dir = rel_dir / "datarade"
         biz_doc = p_dir / "docs" / BUSINESS_SQL_DOC_FILENAME
         assert res["datarade_business_sql_doc"] == biz_doc and biz_doc.is_file() and res["summary_metrics"]["business_sql_queries_count"] == 174
-        md_txt = biz_doc.read_text(encoding="utf-8")
-        assert _BANNED_CRS_STR not in md_txt.upper() and not _UNRESOLVED_PH_RE.search(md_txt) and not any(hx.upper() in md_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
-        assert all(tok in md_txt for tok in ("Business and Commercial Value", "Technical and QA Proof", "Sector Angles", "Territory Context")) and "Decision Value" not in md_txt
-        assert "data/public/benelux_fr_de_corridor/PRO_FULL/pro_full_05_transit_travel_times_res12_part*.parquet" in md_txt
-        assert "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet" in md_txt
-        for mf_p, rel_doc_p in ((p_dir / "manifests/release_manifest.json", f"docs/{BUSINESS_SQL_DOC_FILENAME}"), (rel_dir / "manifests/release_manifest.json", f"datarade/docs/{BUSINESS_SQL_DOC_FILENAME}")):
-            assert {f["path"]: f["artifact_role"] for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"]}[rel_doc_p] == "portal_kit_doc"
+        assert res["summary_metrics"]["business_sql_split_files_count"] == 13 and res["summary_metrics"]["business_sql_minimap_svgs_count"] == 174
+        idx_txt = biz_doc.read_text(encoding="utf-8")
+        assert _BANNED_CRS_STR not in idx_txt.upper() and not _UNRESOLVED_PH_RE.search(idx_txt) and not any(hx.upper() in idx_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
+        assert len(_SQL_FENCE_RE.findall(idx_txt)) == 0
+        route_docs = res["datarade_business_sql_route_docs"]
+        assert len(route_docs) == 13 and all(f"({BUSINESS_SQL_DIRNAME}/{rid}.md)" in idx_txt and rp.is_file() for rid, rp in route_docs.items())
+        all_route_txts = [rp.read_text(encoding="utf-8") for rp in route_docs.values()]
+        combined_md = "\n".join(all_route_txts)
+        assert _BANNED_CRS_STR not in combined_md.upper() and not _UNRESOLVED_PH_RE.search(combined_md) and not any(hx.upper() in combined_md.upper() for hx in BANNED_VIOLET_HEX_CODES)
+        assert all(tok in combined_md for tok in ("Business and Commercial Value", "Technical and QA Proof", "Sector Angles", "Territory Context", "| --- |", f"{BUSINESS_SQL_ASSETS_SUBDIR}/")) and "Decision Value" not in combined_md
+        assert "data/public/benelux_fr_de_corridor/PRO_FULL/pro_full_05_transit_travel_times_res12_part*.parquet" in combined_md
+        assert "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet" in combined_md
+        for mf_p, rel_pfx in ((p_dir / "manifests/release_manifest.json", "docs/"), (rel_dir / "manifests/release_manifest.json", "datarade/docs/")):
+            roles = {f["path"]: f["artifact_role"] for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"]}
+            assert roles[f"{rel_pfx}{BUSINESS_SQL_DOC_FILENAME}"] == "portal_kit_doc" and all(roles[f"{rel_pfx}{BUSINESS_SQL_DIRNAME}/{rid}.md"] == "portal_kit_doc" for rid in route_docs)
 
-        # 5) Real DuckDB execution of 174/174 SQL blocks: 1 <= rows <= 10, LIMIT 10;, 0 LIMIT 2000/500/20;, spatial col non-NULL & QA filter proof
-        sql_blocks = _SQL_FENCE_RE.findall(md_txt)
+        # 5) Real DuckDB execution of 174/174 SQL blocks across the 13 route sheets: 1 <= rows <= 10, LIMIT 10;, spatial col non-NULL & QA filter proof
+        sql_blocks = [blk for r_txt in all_route_txts for blk in _SQL_FENCE_RE.findall(r_txt)]
         assert len(sql_blocks) == 174
         qa_audit_saw_orphan, prev_cwd = 0, Path.cwd()
         try:
