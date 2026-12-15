@@ -26,8 +26,9 @@ specifications:
       parent ISO dans capsule_lineage.py (0 fuite uccle_churchill en COMMERCIAL), gouvernance
       exclusive par data/pins/exports/commercial_v1_0 (0 symlink actif legacy dans CleanWhitelistMixin,
       AGENTS.md, Charte et Guide Sandbox) et garde-fous statiques étendus (GEO_SANDBOX_TEST_GUIDE.md,
-      jetons 15 SVGs / 14 PNGs / 05_map_* / Image #1..#N / docs/portal/index.html /
-      s3_upload_manifest.json / artifact_role / qa_companion_txt, 0 paint-order, 0 hex violet Stage 30).
+      datarade_business_sql_templates.yaml, BUSINESS_USE_CASES_AND_SQL.md, cartes SQL HTML L4/L5, 15
+      fichiers requis Datarade + validation DuckDB flat_portal, 15 SVGs / 14 PNGs / 05_map_* / Image
+      #1..#N / docs/portal/index.html / s3_upload_manifest.json / artifact_role / qa_companion_txt, 0 paint-order, 0 hex violet Stage 30).
       4) Stage 10 exp_build_canonical_packs (01_spine_qa_xborder.sql, 02_export_blocks.sql,
       ExpPacksWriterMixin, ExpPacksAuditMixin, ExpBuildCanonicalPacksProcessor/Executor) : dérivation
       autonome is_xborder_local/is_xborder_rail_hub/qa_status_code (6 codes), export partitionné

@@ -24,7 +24,8 @@ specifications:
       (deliverable/qa_companion_txt/portal_kit_doc) + territory_boundaries.geojson OGC:CRS84.
       3) Portail HTML multi-pages autonome datarade/docs/portal/ (DataradeHtmlPortalMixin : 5 niveaux à
       fil d'Ariane 1-N, 100% liens relatifs, style.css sombre #0B1120/#0F172A + #22D3EE/#F59E0B/#EC4899,
-      0 zebra striping, 0 violet, tableaux 4 col. Res 12 vs 5 col. Res 9 + lien .txt compagnon) et QA
+      0 zebra striping, 0 violet, lien Niveau 1 ../BUSINESS_USE_CASES_AND_SQL.md, tableaux 4 col. Res 12
+      vs 5 col. Res 9 + lien .txt, cartes SQL .sql-card/pre.sql-block : 2 JOIN Niv.4 + 2 mono-table Niv.5, _part*.parquet) et QA
       notebook opérateur reports/qa_notebooks/executive_demo.ipynb (../../datarade/data/free_sample/...).
       4) 15 SVGs natifs 1600x900 (12 assets Datarade : 5 éditoriaux 01..04/06 + 1 05_map_samples + 6
       05_map_{territory_slug} + 1 coverage_map_datarade.svg + 2 commercial_lots_map.svg) : fond clair
