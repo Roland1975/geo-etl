@@ -8,6 +8,7 @@ import shutil
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pyarrow.parquet as pq
 
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_business_sql import BUSINESS_SQL_DOC_FILENAME
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_flat_catalog import DATARADE_EXPOSURE_CATEGORY_MAP
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import BANNED_VIOLET_HEX_CODES
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks import ASSET_SVG_FILENAMES
@@ -71,6 +72,11 @@ _PORTAL_DARK_CSS = (
     "th{background:var(--panel);color:var(--muted);text-align:left;padding:10px 12px;border-bottom:1px solid var(--border-hi);font-weight:600;}\n"
     "td{background:var(--panel);color:var(--txt-2);padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top;}tbody tr:hover td{background:#1E293B;}\n"
     "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--cyan);}code.agg{color:var(--amber);}\n"
+    ".sql-card{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:8px;padding:14px 16px;margin:12px 0;}\n"
+    ".sql-card h3{font-size:15px;font-weight:600;color:var(--txt);margin-bottom:6px;}\n"
+    ".sql-meta{font-size:12px;color:var(--muted);margin-bottom:6px;}.sql-dv{font-size:13px;color:var(--txt-2);margin-bottom:10px;}.sql-dv strong{color:var(--amber);}\n"
+    "pre.sql-block{background:var(--bg);border:1px solid var(--border-hi);border-radius:6px;padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;color:var(--txt-2);}\n"
+    "pre.sql-block code{color:var(--txt-2);font-size:12px;}\n"
     "footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);}\n"
 )
 
@@ -144,10 +150,13 @@ class DataradeHtmlPortalMixin:
         self: Any, portal_dir: Path, scope: Mapping[str, Any], catalog: Mapping[str, Any],
         territory_metrics: Mapping[str, Mapping[str, Any]], deliverables: Sequence[Mapping[str, Any]],
         companions: Sequence[Mapping[str, Any]], catalog_version: str, release_mode: str,
+        business_sql_templates: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """4. Renders the 5-level multi-page HTML portal under release_v1.0/datarade/docs/portal/ with 100% relative links."""
         if not deliverables:
             raise ValueError("[REG-EXP-03] Cannot render Datarade HTML portal with empty deliverables list.")
+        if business_sql_templates is None:
+            raise ValueError("[REG-EXP-03] Missing business_sql_templates for Datarade HTML portal rendering.")
         p_dir = Path(portal_dir)
         portal_root = p_dir / "docs" / "portal"
         if portal_root.exists():
@@ -171,7 +180,7 @@ class DataradeHtmlPortalMixin:
         idx_path, routed_terrs = portal_root / "index.html", list(routes_by_terr.keys())
 
         # Level 1: portal/index.html
-        l1_targets = [("Data Dictionary (CSV)", p_dir / "docs/DATA_DICTIONARY.csv"), ("Offers & Pricing Matrix", p_dir / "docs/PORTAL_OFFERS_AND_PRICING_MATRIX.md"), ("Publish Playbook", p_dir / "docs/PUBLISH_PLAYBOOK_DATARADE.md"), ("Coverage Map (SVG)", p_dir / "reports/coverage_map_datarade.svg"), *[(sn, p_dir / "assets" / sn) for sn in ASSET_SVG_FILENAMES]]
+        l1_targets = [("Data Dictionary (CSV)", p_dir / "docs/DATA_DICTIONARY.csv"), ("Offers & Pricing Matrix", p_dir / "docs/PORTAL_OFFERS_AND_PRICING_MATRIX.md"), ("Publish Playbook", p_dir / "docs/PUBLISH_PLAYBOOK_DATARADE.md"), ("Business Use Cases and SQL", p_dir / "docs" / BUSINESS_SQL_DOC_FILENAME), ("Coverage Map (SVG)", p_dir / "reports/coverage_map_datarade.svg"), *[(sn, p_dir / "assets" / sn) for sn in ASSET_SVG_FILENAMES]]
         l1_links = [f'<a class="pill" href="{html.escape(Path(os.path.relpath(tp, idx_path.parent)).as_posix(), quote=True)}">{html.escape(lbl)}</a>' for lbl, tp in l1_targets if tp.is_file()]
         t_cards = [
             f'<div class="card"><h3><a href="{html.escape(ts, quote=True)}/index.html">{html.escape(str(territories[ts]["display_name"]))}</a></h3>'
@@ -227,6 +236,7 @@ class DataradeHtmlPortalMixin:
                 pages.append(self._write_portal_file(c_page, self._render_html_shell(c_page, portal_root, f"{t_name} - {cat_lbl}", [("Catalog", idx_path), (t_name, t_page), (cat_lbl, None)], c_body, catalog_version)))
 
                 for r in c_routes:
+                    route_sql = self.build_route_business_sql_bundle(r, deliverables, business_sql_templates)
                     sku_id, s_page = str(r["sku_id"]), portal_root / t_slug / cat / str(r["sku_id"]) / "index.html"
                     eula_p = p_dir / "legal" / str(r["eula_template"])
                     eula_html = f' | EULA: <a href="{html.escape(Path(os.path.relpath(eula_p, s_page.parent)).as_posix(), quote=True)}">{html.escape(eula_p.name)}</a>' if eula_p.is_file() else ""
@@ -238,7 +248,8 @@ class DataradeHtmlPortalMixin:
                         comp_p = comp_by_target[str(pq_item["rel_path"])] if str(pq_item["rel_path"]) in comp_by_target else None
                         comp_cell = f'<a href="{html.escape(Path(os.path.relpath(comp_p, s_page.parent)).as_posix(), quote=True)}">{html.escape(comp_p.name)}</a>' if (comp_p is not None and comp_p.is_file()) else "N/A"
                         deliv_rows.append(f'<tr><td><a href="{html.escape(stem, quote=True)}.html"><code>{html.escape(stem)}</code></a></td><td><code>{html.escape(exts)}</code></td><td>{comp_cell}</td></tr>')
-                        d_page, is_r9 = portal_root / t_slug / cat / sku_id / f"{stem}.html", str(pq_item["theme_slug"]) == "06_neighborhood_res9"
+                        theme_slug = str(pq_item["theme_slug"])
+                        d_page, is_r9 = portal_root / t_slug / cat / sku_id / f"{stem}.html", theme_slug == "06_neighborhood_res9"
                         schema_rows = self._build_deliverable_schema_rows(Path(pq_item["path"]), is_r9, columns_cfg, inode_cache)
                         d_comp = f'<div class="link-row"><a class="pill" href="{html.escape(Path(os.path.relpath(comp_p, d_page.parent)).as_posix(), quote=True)}">QA Companion Audit ({html.escape(comp_p.name)})</a></div>' if (comp_p is not None and comp_p.is_file()) else ""
                         if is_r9:
@@ -252,6 +263,7 @@ class DataradeHtmlPortalMixin:
                             f'<p class="lead">SKU: <strong>{html.escape(sku_id)}</strong> | Formats: <code>{html.escape(exts)}</code> | '
                             f'Resolution: <strong>{"H3 Res 9 (Neighborhood Rollup)" if is_r9 else "H3 Res 12 (Tabular Parquet)"}</strong></p>'
                             f"{d_comp}<h2>Schema & Feature Lineage ({len(schema_rows)} Columns)</h2><table><thead>{thead}</thead><tbody>{tbody}</tbody></table>"
+                            f"{route_sql['tables_html'][theme_slug]}"
                         )
                         pages.append(self._write_portal_file(d_page, self._render_html_shell(d_page, portal_root, stem, [("Catalog", idx_path), (t_name, t_page), (cat_lbl, c_page), (sku_id, s_page), (stem, None)], d_body, catalog_version)))
                     s_body = (
@@ -259,6 +271,7 @@ class DataradeHtmlPortalMixin:
                         f'<p class="lead">Route: <code>{html.escape(str(r["route_id"]))}</code> | Mode: <span class="badge badge-{cat}">{html.escape(str(r["exposure_mode"]))}</span> | '
                         f'Pricing: <strong>{html.escape(str(r["portal_pricing_hint"]))}</strong> | Formats: <code>{html.escape(" | ".join(r["required_formats"]))}</code>{eula_html}</p>'
                         f"<h2>Deliverables ({len(stem_groups)})</h2><table><thead><tr><th>Deliverable</th><th>Formats</th><th>QA Companion (.txt)</th></tr></thead><tbody>{''.join(deliv_rows)}</tbody></table>"
+                        f"{route_sql['multi_table_html']}"
                     )
                     pages.append(self._write_portal_file(s_page, self._render_html_shell(s_page, portal_root, f"{sku_id} - {t_name}", [("Catalog", idx_path), (t_name, t_page), (cat_lbl, c_page), (sku_id, None)], s_body, catalog_version)))
         return {"portal_root": portal_root, "index_path": idx_path, "css_path": css_path, "pages": pages, "pages_count": len(pages)}

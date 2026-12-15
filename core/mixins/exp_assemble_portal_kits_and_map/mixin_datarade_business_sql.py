@@ -1,5 +1,6 @@
 # core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_business_sql.py
 
+import html
 import os
 from pathlib import Path
 import re
@@ -127,40 +128,72 @@ class DataradeBusinessSqlMixin:
         table_paths = self.resolve_route_duckdb_table_paths(route, deliverables)
         multi_ctx = {f"tbl_{t}": p for t, p in table_paths.items()}
         rendered_tables: Dict[str, List[Dict[str, Any]]] = {}
+        tables_html: Dict[str, str] = {}
         for theme, t_path in table_paths.items():
             q_list: List[Dict[str, Any]] = []
-            for entry in sku_cfg["tables"][theme]:
+            t_cards: List[str] = []
+            for q_idx, entry in enumerate(sku_cfg["tables"][theme], start=1):
                 try:
                     sql_out = str(entry["sql"]).strip().format(table_path=t_path)
                 except (KeyError, ValueError, IndexError) as exc:
                     raise ValueError(f"[REG-EXP-03] Failed formatting SQL '{entry['id']}' for route '{spec['route_id']}': {exc}") from exc
                 if _UNRESOLVED_PH_RE.search(sql_out) or _BANNED_CRS_RE.search(sql_out):
                     raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Unresolved placeholder or banned CRS in SQL '{entry['id']}'.")
+                qid, q_txt, dv_txt = str(entry["id"]), str(entry["question"]).strip(), str(entry["decision_value"]).strip()
                 q_list.append({
-                    "id": str(entry["id"]), "question": str(entry["question"]).strip(),
-                    "decision_value": str(entry["decision_value"]).strip(), "theme_slug": theme,
+                    "id": qid, "question": q_txt, "decision_value": dv_txt, "theme_slug": theme,
                     "contract_id": THEME_TO_CONTRACT_ID[theme], "table_path": t_path, "sql": sql_out,
                 })
+                t_cards.append(
+                    f'<div class="sql-card"><h3>Q{q_idx}. {html.escape(q_txt)}</h3>'
+                    f'<p class="sql-meta">Query ID: <code>{html.escape(qid)}</code> | Target: <code>{html.escape(t_path)}</code></p>'
+                    f'<p class="sql-dv"><strong>Decision Value:</strong> {html.escape(dv_txt)}</p>'
+                    f'<pre class="sql-block"><code>{html.escape(sql_out)}</code></pre></div>'
+                )
+            t_frag = (
+                f"<h2>Business Questions &amp; Executable DuckDB SQL ({len(t_cards)})</h2>"
+                f'<p class="lead">Run from <code>datarade/</code> kit root via DuckDB. Target: <code>{html.escape(t_path)}</code></p>'
+                + "".join(t_cards)
+            )
+            if _UNRESOLVED_PH_RE.search(t_frag) or _BANNED_CRS_RE.search(t_frag) or any(hx.upper() in t_frag.upper() for hx in BANNED_VIOLET_HEX_CODES):
+                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation in single-table HTML fragment '{theme}' for route '{spec['route_id']}'.")
             rendered_tables[theme] = q_list
+            tables_html[theme] = t_frag
         rendered_multi: List[Dict[str, Any]] = []
-        for entry in sku_cfg["multi_table"]:
+        m_cards: List[str] = []
+        for m_idx, entry in enumerate(sku_cfg["multi_table"], start=1):
             try:
                 sql_out = str(entry["sql"]).strip().format(**multi_ctx)
             except (KeyError, ValueError, IndexError) as exc:
                 raise ValueError(f"[REG-EXP-03] Failed formatting multi-table SQL '{entry['id']}' for route '{spec['route_id']}': {exc}") from exc
             if _UNRESOLVED_PH_RE.search(sql_out) or _BANNED_CRS_RE.search(sql_out):
                 raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Unresolved placeholder or banned CRS in multi-table SQL '{entry['id']}'.")
+            qid, q_txt, dv_txt = str(entry["id"]), str(entry["question"]).strip(), str(entry["decision_value"]).strip()
             req_tbls = [str(t) for t in entry["required_tables"]]
             rendered_multi.append({
-                "id": str(entry["id"]), "question": str(entry["question"]).strip(),
-                "decision_value": str(entry["decision_value"]).strip(), "required_tables": req_tbls,
+                "id": qid, "question": q_txt, "decision_value": dv_txt, "required_tables": req_tbls,
                 "table_paths": {t: table_paths[t] for t in req_tbls}, "sql": sql_out,
             })
+            joined_html = ", ".join(f"<code>{html.escape(t)}</code>" for t in req_tbls)
+            m_cards.append(
+                f'<div class="sql-card"><h3>M{m_idx}. {html.escape(q_txt)}</h3>'
+                f'<p class="sql-meta">Query ID: <code>{html.escape(qid)}</code> | Joined Tables: {joined_html}</p>'
+                f'<p class="sql-dv"><strong>Decision Value:</strong> {html.escape(dv_txt)}</p>'
+                f'<pre class="sql-block"><code>{html.escape(sql_out)}</code></pre></div>'
+            )
+        multi_table_html = (
+            f"<h2>Multi-Table Cross-Join Business Questions ({len(m_cards)})</h2>"
+            f'<p class="lead">Run from <code>datarade/</code> kit root via DuckDB. Joins active tables in <code>{html.escape(str(spec["rel_dir"]))}/</code>.</p>'
+            + "".join(m_cards)
+        )
+        if _UNRESOLVED_PH_RE.search(multi_table_html) or _BANNED_CRS_RE.search(multi_table_html) or any(hx.upper() in multi_table_html.upper() for hx in BANNED_VIOLET_HEX_CODES):
+            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation in multi-table HTML fragment for route '{spec['route_id']}'.")
         return {
             "route_id": str(spec["route_id"]), "sku_id": sku_id, "sku_label": str(sku_cfg["sku_label"]).strip(),
             "decision_focus": str(sku_cfg["decision_focus"]).strip(), "territory_slug": str(spec["territory_slug"]),
             "category": str(spec["category"]), "prefix": str(spec["prefix"]), "rel_dir": str(spec["rel_dir"]),
             "table_paths": table_paths, "tables": rendered_tables, "multi_table": rendered_multi,
+            "tables_html": tables_html, "multi_table_html": multi_table_html,
         }
 
     def render_datarade_business_sql_markdown(

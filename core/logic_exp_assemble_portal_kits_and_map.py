@@ -240,7 +240,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
         html_portal_res: Dict[str, Any] = {"index_path": None, "pages": [], "pages_count": 0}
         if "datarade" in portal_scopes:
             biz_sql_res = self.render_datarade_business_sql_markdown(rel_root / "datarade", portal_scopes["datarade"], catalog, datarade_deliverables, biz_sql_templates, catalog_version, release_mode)
-            html_portal_res = self.render_datarade_html_portal(rel_root / "datarade", portal_scopes["datarade"], catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode)
+            html_portal_res = self.render_datarade_html_portal(rel_root / "datarade", portal_scopes["datarade"], catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode, biz_sql_templates)
         if prune_shared_staging_data and (rel_root / "data").exists():
             shutil.rmtree(rel_root / "data")
 

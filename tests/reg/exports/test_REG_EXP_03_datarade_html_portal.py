@@ -26,16 +26,17 @@ from tests.base_test import BaseGeoETLTest
 _BANNED_CRS_STR = "EPSG" + ":4326"
 _HREF_RE = re.compile(r'href="([^"]+)"')
 _TH_RE = re.compile(r"<thead><tr>(.*?)</tr></thead>", re.DOTALL)
+_UNRESOLVED_PH_RE = re.compile(r"\{[A-Za-z0-9_]+\}")
 
 
 class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
     """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-31] 5-level dark-theme Datarade HTML portal, 1-N breadcrumbs & 4/5-col schema sheets."""
 
     def test_REG_EXP_03_datarade_html_portal(self) -> None:
-        # 1) AST & fractal checks on mixin_datarade_html_portal.py (<= 270 L, 4 defs, 0 nested def, 0 banned violet hex)
+        # 1) AST & fractal checks on mixin_datarade_html_portal.py (<= 290 L, 4 defs, 0 nested def, 0 banned violet hex)
         mixin_p = Path("core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_html_portal.py")
         src = mixin_p.read_text(encoding="utf-8")
-        assert len(src.splitlines()) <= 270 and not any(hx.upper() in src.upper() for hx in BANNED_VIOLET_HEX_CODES)
+        assert len(src.splitlines()) <= 290 and not any(hx.upper() in src.upper() for hx in BANNED_VIOLET_HEX_CODES)
         tree = ast.parse(src)
         cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
         assert len(cls_nodes) == 1 and cls_nodes[0].name == "DataradeHtmlPortalMixin" and not cls_nodes[0].bases
@@ -118,6 +119,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         portal_root = p_dir / "docs" / "portal"
         css_txt = (portal_root / "style.css").read_text(encoding="utf-8")
         assert all(hx in css_txt for hx in ("#0B1120", "#0F172A", "#22D3EE", "#F59E0B", "#EC4899"))
+        assert ".sql-card" in css_txt and "pre.sql-block" in css_txt
         assert not any(bad in css_txt.lower() for bad in ("nth-child", "nth-of-type", "even", "odd"))
         assert not any(hx.upper() in css_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
 
@@ -140,24 +142,33 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         r9_html = be_sku_dir / "pro_full_06_neighborhood_res9.html"
         assert p1_html.is_file() and p2_html.is_file() and r9_html.is_file()
 
+        idx_txt = (portal_root / "index.html").read_text(encoding="utf-8")
+        assert 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in idx_txt and "Business Use Cases and SQL" in idx_txt
         for page in html_pages:
             txt = page.read_text(encoding="utf-8")
             assert _BANNED_CRS_STR not in txt.upper() and not any(hx.upper() in txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
+            assert not _UNRESOLVED_PH_RE.search(txt), f"Unresolved placeholder in {page}"
             rel_parts = page.relative_to(portal_root).parts
             expected_depth = 1 if len(rel_parts) == 1 else (len(rel_parts) if rel_parts[-1] == "index.html" else len(rel_parts) + 1)
             assert txt.count("crumb-sep") == expected_depth - 1, f"Breadcrumb mismatch on {page}"
+            if expected_depth == 4:
+                assert txt.count('<div class="sql-card">') == 2 and txt.count('<pre class="sql-block">') == 2 and "JOIN" in txt.upper()
+            elif expected_depth == 5:
+                assert txt.count('<div class="sql-card">') == 2 and txt.count('<pre class="sql-block">') == 2 and "read_parquet(" in txt.lower()
             hrefs = _HREF_RE.findall(txt)
             assert hrefs, f"No hrefs on {page}"
             for href in hrefs:
                 assert not href.startswith(("/", "http://", "https://", "file://")), f"Non-relative href {href} in {page}"
                 assert (page.parent / href).resolve().is_file(), f"Broken href '{href}' in {page}"
 
-        # 5) Strict 4-col Res 12 vs 5-col Res 9 schema tables, .txt companion links, manifests & playbook link
-        p1_txt, r9_txt = p1_html.read_text(encoding="utf-8"), r9_html.read_text(encoding="utf-8")
+        # 5) Strict 4-col Res 12 vs 5-col Res 9 schema tables, SQL paths, .txt companion links, manifests & playbook link
+        p1_txt, p2_txt, r9_txt = p1_html.read_text(encoding="utf-8"), p2_html.read_text(encoding="utf-8"), r9_html.read_text(encoding="utf-8")
         m_r12, m_r9 = _TH_RE.search(p1_txt), _TH_RE.search(r9_txt)
         assert m_r12 is not None and m_r12.group(1) == "<th>#</th><th>Feature</th><th>SQL Type</th><th>License</th>"
         assert m_r9 is not None and m_r9.group(1) == "<th>#</th><th>Feature</th><th>SQL Type</th><th>Neighborhood Aggregation (from Res 12)</th><th>License</th>"
-        assert len(ROLLUP_RES9_AGG_SPEC) == 31 and all(tok in r9_txt for tok in ("MODE(country_iso2)", "COALESCE(SUM(n_buildings)", "ROUND(MEDIAN(tt1_rail_station_walk_s)", "100.0 * AVG(CASE WHEN COALESCE(is_xborder_local", ".geoparquet", ".gpkg", ".csv.gz", "pro_full_06_neighborhood_res9.txt"))
+        assert len(ROLLUP_RES9_AGG_SPEC) == 31 and all(tok in r9_txt for tok in ("MODE(country_iso2)", "COALESCE(SUM(n_buildings)", "ROUND(MEDIAN(tt1_rail_station_walk_s)", "100.0 * AVG(CASE WHEN COALESCE(is_xborder_local", ".geoparquet", ".gpkg", ".csv.gz", "pro_full_06_neighborhood_res9.txt", "data/public/be_national/PRO_FULL/pro_full_06_neighborhood_res9.geoparquet"))
+        part_glob = "data/public/be_national/PRO_FULL/pro_full_05_transit_travel_times_res12_part*.parquet"
+        assert part_glob in p1_txt and part_glob in p2_txt
         assert "pro_full_05_transit_travel_times_res12_part01.txt" in p1_txt and not any(pat.search(c) for c in re.findall(r"<td><code>([^<]+)</code></td>", p1_txt) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS)
         assert "docs/portal/index.html" in (p_dir / "docs" / "PUBLISH_PLAYBOOK_DATARADE.md").read_text(encoding="utf-8")
         for mf_p, prefix in ((p_dir / "manifests" / "release_manifest.json", "docs/portal/"), (rel_dir / "manifests" / "release_manifest.json", "datarade/docs/portal/")):
@@ -165,10 +176,12 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
             portal_entries = [f for f in mf_files if str(f["path"]).startswith(prefix)]
             assert len(portal_entries) == len(html_pages) + 1 and all(f["artifact_role"] == "portal_kit_doc" for f in portal_entries)
 
-        # 6) Negative Fail-Fast guards: forbidden internal column in Res 12 Parquet & empty deliverables
+        # 6) Negative Fail-Fast guards: forbidden internal column in Res 12 Parquet, empty deliverables & missing business_sql_templates
         bad_pq = self.tmp_path / "bad_internal.parquet"
         pq.write_table(pa.table({"h3_res12": pa.array([1], type=pa.int64()), "ov_secret_id": pa.array(["x"])}), bad_pq.as_posix())
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
             proc._build_deliverable_schema_rows(bad_pq, False, catalog["columns"], {})
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
             proc.render_datarade_html_portal(p_dir, scope, catalog, {}, [], [], "v1.0", "COMMERCIAL")
+        with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
+            proc.render_datarade_html_portal(p_dir, scope, catalog, {}, [{"path": "x"}], [], "v1.0", "COMMERCIAL", None)
