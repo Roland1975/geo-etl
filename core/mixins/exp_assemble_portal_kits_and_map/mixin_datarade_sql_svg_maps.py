@@ -25,12 +25,12 @@ _READ_PARQUET_PATH_RE = re.compile(r"read_parquet\s*\(\s*'([^']+)'\s*\)", re.IGN
 _MEM_LIMIT_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?\s*(?:MB|GB|M|G)$", re.IGNORECASE)
 _RAW_H3_TOKEN_RE = re.compile(r"\b\d{10,}\b|\b8[0-9a-f]{14}\b", re.IGNORECASE)
 _BAD_LABEL_VALS = frozenset({"", "UNSPECIFIED", "UNNAMED_STREET", "UNKNOWN", "NULL", "NONE"})
-_FALLBACK_CAT_COLS: Tuple[str, ...] = ("region_scope", "region_name", "admin_province_name", "province_name", "road_class", "pole_level_id", "pole_stratum_slug", "qa_status_code", "language_zone")
+_FALLBACK_CAT_COLS: Tuple[str, ...] = ("region_scope", "region_name", "admin_province_name", "province_name", "road_class", "pole_stratum_slug", "pole_level_id", "qa_status_code", "language_zone")
 _NON_METRIC_COLS = frozenset({"h3_res12", "h3_res12_hex", "h3_res9", "h3_res9_hex", "h3_res8", "rep_h3_res12", "lat", "lon", "pole_lat", "pole_lon", "centroid_lat", "centroid_lon", "pole_id", "pole_elected_h3", "pole_elected_h3_res", "pole_target_res11", "pole_target_res9", "pole_target_res8", "country_iso2", "country_iso2_dominant", "municipality_name", "street_name", "postcode", "region_scope", "region_name", "admin_province_name", "province_name", "language_zone", "qa_status_code", "road_class", "pole_level_id", "pole_stratum_slug"})
 
 
 class DataradeSqlSvgMapsMixin:
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 174 Option A 800x450 SVG minimaps."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 30 Option A 800x450 SVG minimaps."""
 
     def execute_business_sql_previews(
         self: Any, portal_dir: Path, bundles: Sequence[Mapping[str, Any]], memory_limit: str = "4GB", threads: int = 4,
@@ -43,41 +43,45 @@ class DataradeSqlSvgMapsMixin:
             raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid DuckDB preview limits: memory_limit={memory_limit!r}, threads={threads!r}.")
         transformer = pyproj.Transformer.from_crs("OGC:CRS84", str(self.config["global.metric_crs"]).strip().strip('"').strip("'"), always_xy=True)
 
-        plan_items: List[Tuple[str, str, str, bool]] = []
+        plan_items: List[Tuple[str, str, str, str, str, bool]] = []
         for bdl in bundles:
             r_id = str(bdl["route_id"])
             for q_item in [*bdl["multi_table"], *(sq for qs in bdl["tables"].values() for sq in qs)]:
                 qid, sql_q = str(q_item["id"]), str(q_item["sql"]).strip()
+                m_col = str(q_item["metric_col"]).strip() if ("metric_col" in q_item and q_item["metric_col"] is not None) else ""
+                m_unit = str(q_item["metric_unit"]).strip() if ("metric_unit" in q_item and q_item["metric_unit"] is not None) else ""
                 paths = _READ_PARQUET_PATH_RE.findall(sql_q)
                 if not paths:
                     raise ValueError(f"[REG-EXP-03] Missing read_parquet() target in SQL '{qid}' for route '{r_id}'.")
                 if any(rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/") for rp in paths):
                     raise ValueError(f"[REG-EXP-03] Unconfined read_parquet path in SQL '{qid}' for route '{r_id}'.")
-                plan_items.append((r_id, qid, sql_q, all((bool(list(p_dir.glob(rp))) if "*" in rp else (p_dir / rp).is_file()) for rp in paths)))
+                plan_items.append((r_id, qid, sql_q, m_col, m_unit, all((bool(list(p_dir.glob(rp))) if "*" in rp else (p_dir / rp).is_file()) for rp in paths)))
 
         results: Dict[Tuple[str, str], Dict[str, Any]] = {}
-        sql_cache: Dict[str, Dict[str, Any]] = {}
+        sql_cache: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
         escaped_root = p_dir.as_posix().replace("'", "''")
         with get_duckdb_connection({"engine.mode": "memory"}, context_id="exp_stage30_business_sql_previews", load_spatial=False) as conn:
             conn.execute(f"SET memory_limit='{mem_clean}'; SET threads={int(threads)}; SET file_search_path='{escaped_root}';")
-            for r_id, qid, sql_q, all_exist in plan_items:
+            for r_id, qid, sql_q, m_col, m_unit, all_exist in plan_items:
                 if not all_exist:
                     results[(r_id, qid)] = {"columns": [], "rows": [], "points": [], "spatial_mode": "footprint", "skipped_missing_files": True}
                     continue
-                if sql_q not in sql_cache:
+                cache_k = (sql_q, m_col, m_unit)
+                if cache_k not in sql_cache:
                     try:
                         cur = conn.execute(sql_q)
                         cols, rows = [str(d[0]) for d in (cur.description or [])], [tuple(r) for r in cur.fetchall()]
                     except Exception as exc:
                         logger.error("[REG-EXP-03] [GLOBAL-ARC-27] DuckDB preview failed for '%s': %s", qid, exc)
                         raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-27] DuckDB preview failed for '{qid}': {exc}") from exc
-                    pts, smode = self._extract_preview_spatial_points(cols, rows, transformer)
-                    sql_cache[sql_q] = {"columns": cols, "rows": rows, "points": pts, "spatial_mode": smode, "skipped_missing_files": False}
-                results[(r_id, qid)] = sql_cache[sql_q]
+                    pts, smode = self._extract_preview_spatial_points(cols, rows, transformer, metric_col=(m_col or None), metric_unit=m_unit)
+                    sql_cache[cache_k] = {"columns": cols, "rows": rows, "points": pts, "spatial_mode": smode, "skipped_missing_files": False}
+                results[(r_id, qid)] = sql_cache[cache_k]
         return results
 
     def _extract_preview_spatial_points(
         self: Any, columns: Sequence[str], rows: Sequence[Sequence[Any]], transformer: Any,
+        metric_col: Optional[str] = None, metric_unit: str = "",
     ) -> Tuple[List[Dict[str, Any]], str]:
         """2. Extracts and projects (lat, lon, kind) markers and builds human-readable labels (Street — Municipality (CC) · Metric, 0 raw H3)."""
         points: List[Dict[str, Any]] = []
@@ -114,20 +118,23 @@ class DataradeSqlSvgMapsMixin:
             cc_k = "country_iso2" if ("country_iso2" in rec and rec["country_iso2"] is not None) else ("country_iso2_dominant" if ("country_iso2_dominant" in rec and rec["country_iso2_dominant"] is not None) else "")
             cc_r = str(rec[cc_k]).strip() if cc_k else ""
             st = "" if (st_r.upper() in _BAD_LABEL_VALS or _RAW_H3_TOKEN_RE.search(st_r)) else st_r
-            mu = "" if (mu_r.upper() in _BAD_LABEL_VALS or _RAW_H3_TOKEN_RE.search(mu_r)) else mu_r
+            mu = "" if (mu_r.upper() in _BAD_LABEL_VALS or _RAW_H3_TOKEN_RE.search(mu_r)) else (mu_r.split(" - ", 1)[0].strip() if " - " in mu_r else mu_r)
             cc = "" if (cc_r.upper() in _BAD_LABEL_VALS or _RAW_H3_TOKEN_RE.search(cc_r)) else cc_r
             loc = f"{st} — {mu}" if (st and mu) else (st or mu or next((str(rec[c]).strip() for c in cat_cols if c in rec and rec[c] is not None and str(rec[c]).strip().upper() not in _BAD_LABEL_VALS and not _RAW_H3_TOKEN_RE.search(str(rec[c]).strip())), ""))
             loc = f"{loc} ({cc})" if (loc and cc and loc.upper() != cc.upper()) else (loc or cc or f"Location #{rk}")
             m_str = ""
-            for c in col_names:
-                if c in _NON_METRIC_COLS or c.startswith(("h3_", "rep_h3_")) or c.endswith(("_lat", "_lon", "_hex")):
-                    continue
+            m_cands = ([metric_col] if (metric_col and metric_col in rec) else []) + [c for c in col_names if c != metric_col and c not in _NON_METRIC_COLS and not c.startswith(("h3_", "rep_h3_")) and not c.endswith(("_lat", "_lon", "_hex"))]
+            for c in m_cands:
                 val = rec[c]
                 if val is not None and not isinstance(val, bool) and isinstance(val, (int, float)) and math.isfinite(float(val)) and abs(float(val)) < 1e9:
                     fv = float(val)
-                    m_str = f"{int(round(fv)):,}" if (isinstance(val, int) or abs(fv - round(fv)) < 1e-6) else f"{fv:.2f}"
+                    m_fmt = f"{int(round(fv)):,}" if (isinstance(val, int) or abs(fv - round(fv)) < 1e-6) else f"{fv:.2f}"
+                    m_str = f"{m_fmt} {metric_unit.strip()}" if metric_unit and metric_unit.strip() else m_fmt
                     break
-            lbl = f"{loc} · {m_str}" if m_str else loc
+            sfx = f" · {m_str}" if m_str else ""
+            if len(loc) + len(sfx) > 36:
+                loc = loc[:max(4, 36 - len(sfx) - 1)].rstrip() + "…"
+            lbl = f"{loc}{sfx}"
             points.append({"rank": rk, "lat": f_lat, "lon": f_lon, "mx": float(mx), "my": float(my), "kind": kind, "label": (f"Location #{rk}" if _RAW_H3_TOKEN_RE.search(lbl) else lbl)})
         kinds = {str(p["kind"]) for p in points}
         return points, ("footprint" if not kinds else ("mixed" if len(kinds) > 1 else next(iter(kinds))))
@@ -186,7 +193,7 @@ class DataradeSqlSvgMapsMixin:
             markers.append(f'<g data-marker-kind="{html.escape(str(m["kind"]))}" data-rank="{rk}">{ldr}{glyph}<text x="{px_s:.1f}" y="{py_s:.1f}" text-anchor="middle" dominant-baseline="central" font-family="{_FF}" font-size="{"9.5" if r_px >= 10.0 else "8.5"}" font-weight="700" fill="#FFFFFF" stroke="none">{rk}</text></g>')
 
         clip_id, q_short = f"clip-mm-{r_id}-{qid}", (q_txt if len(q_txt) <= 84 else (q_txt[:81] + "..."))
-        top_loc = [f'<text x="538" y="{214 + i * 15}" font-family="{_FF}" font-size="9.5" fill="#334155">{i + 1}. {html.escape(str(p["label"])[:35])}</text>' for i, p in enumerate(points[:6])] or [f'<text x="538" y="214" font-family="{_FF}" font-size="9.5" fill="#64748B">Footprint-only preview (0 pts)</text>']
+        top_loc = [f'<text x="538" y="{214 + i * 15}" font-family="{_FF}" font-size="9.5" fill="#334155">{i + 1}. {html.escape(str(p["label"]))}</text>' for i, p in enumerate(points[:6])] or [f'<text x="538" y="214" font-family="{_FF}" font-size="9.5" fill="#64748B">Footprint-only preview (0 pts)</text>']
         svg_text = "\n".join([
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">',
@@ -230,16 +237,22 @@ class DataradeSqlSvgMapsMixin:
         previews: Mapping[Tuple[str, str], Mapping[str, Any]], map_geom: Mapping[str, Any], catalog_version: str,
         overture_divisions_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """4. Precomputes per-territory H3 unions & Overture v3 topographic basemaps once and atomically writes all 174 Option A SVG minimaps."""
+        """4. Precomputes per-territory H3 unions & halo-extended Overture v3 topographic basemaps once and writes 30 Option A SVG minimaps (FREE_SAMPLE + PRO_FULL)."""
+        svg_bundles = [b for b in bundles if (bool(b["generate_svg"]) if "generate_svg" in b else str(b["sku_id"]) in ("FREE_SAMPLE", "PRO_FULL"))]
         raw_hex, slug_r6 = map_geom["raw_hex_xy"], map_geom["slug_r6"]
         terr_union_cache: Dict[str, Dict[str, Any]] = {}
-        for t_slug in dict.fromkeys(str(b["territory_slug"]) for b in bundles):
+        for t_slug in dict.fromkeys(str(b["territory_slug"]) for b in svg_bundles):
             t_h6 = [h for h in (slug_r6[t_slug] if t_slug in slug_r6 else []) if h in raw_hex]
             merged = unary_union([Polygon(raw_hex[h]) for h in t_h6]) if t_h6 else None
             m_geoms = list(merged.geoms) if (merged is not None and hasattr(merged, "geoms")) else ([merged] if merged is not None else [])
             rings = [[(float(x), float(y)) for x, y in g.exterior.coords] for g in m_geoms if hasattr(g, "exterior") and len(g.exterior.coords) >= 3]
             rxs, rys = [pt[0] for rg in rings for pt in rg], [pt[1] for rg in rings for pt in rg]
-            terr_union_cache[t_slug] = {"rings": rings, "bounds": (min(rxs), max(rxs), min(rys), max(rys)) if (rxs and rys) else None}
+            t_b = (min(rxs), max(rxs), min(rys), max(rys)) if (rxs and rys) else None
+            pxs = [float(p["mx"]) for b in svg_bundles if str(b["territory_slug"]) == t_slug for q in [*b["multi_table"], *(sq for qs in b["tables"].values() for sq in qs)] for p in (previews[(str(b["route_id"]), str(q["id"]))]["points"] if (str(b["route_id"]), str(q["id"])) in previews else ())]
+            pys = [float(p["my"]) for b in svg_bundles if str(b["territory_slug"]) == t_slug for q in [*b["multi_table"], *(sq for qs in b["tables"].values() for sq in qs)] for p in (previews[(str(b["route_id"]), str(q["id"]))]["points"] if (str(b["route_id"]), str(q["id"])) in previews else ())]
+            all_x, all_y = ([t_b[0], t_b[1]] if t_b else []) + pxs, ([t_b[2], t_b[3]] if t_b else []) + pys
+            bm_b = (min(all_x), max(all_x), min(all_y), max(all_y)) if (all_x and all_y) else t_b
+            terr_union_cache[t_slug] = {"rings": rings, "bounds": t_b, "basemap_bounds": bm_b}
 
         metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
         terr_basemap_cache = self.extract_territory_sql_basemaps(overture_divisions_dir, terr_union_cache, metric_crs)
@@ -251,7 +264,7 @@ class DataradeSqlSvgMapsMixin:
 
         svg_paths: Dict[Tuple[str, str], Path] = {}
         total_bytes = 0
-        for bdl in bundles:
+        for bdl in svg_bundles:
             r_id = str(bdl["route_id"])
             for q_item in [*bdl["multi_table"], *(sq for qs in bdl["tables"].values() for sq in qs)]:
                 qid = str(q_item["id"])

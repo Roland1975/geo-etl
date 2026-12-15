@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 MINIMAP_VIEWPORT: Tuple[float, float, float, float] = (16.0, 62.0, 496.0, 344.0)
 MINIMAP_MIN_REPULSION_PX: float = 22.0
+MINIMAP_CITY_REPULSION_PX: float = 28.0
 MINIMAP_MAX_RADIUS_PX: float = 13.0
 MINIMAP_MIN_RADIUS_PX: float = 7.0
 
@@ -60,7 +61,7 @@ class DataradeSqlBasemapMixin:
 
         inv_tf = pyproj.Transformer.from_crs(metric_crs, "OGC:CRS84", always_xy=True)
         for t_slug, info in terr_union_cache.items():
-            b = info["bounds"] if "bounds" in info else None
+            b = info["basemap_bounds"] if ("basemap_bounds" in info and info["basemap_bounds"] is not None) else (info["bounds"] if "bounds" in info else None)
             if b is None:
                 continue
             bx0, bx1, by0, by1 = (float(v) for v in b[:4])
@@ -113,8 +114,9 @@ class DataradeSqlBasemapMixin:
             if terr_bounds is not None:
                 tx0, tx1, ty0, ty1 = (float(v) for v in terr_bounds[:4])
                 tpx, tpy = max((tx1 - tx0) * 0.10, 1500.0), max((ty1 - ty0) * 0.10, 1500.0)
-                min_x, max_x = max(min_x, min(tx0 - tpx, x0 - 500.0)), min(max_x, max(tx1 + tpx, x1 + 500.0))
-                min_y, max_y = max(min_y, min(ty0 - tpy, y0 - 500.0)), min(max_y, max(ty1 + tpy, y1 + 500.0))
+                hpx, hpy = max((x1 - x0) * 0.12, 1500.0), max((y1 - y0) * 0.12, 1500.0)
+                min_x, max_x = max(min_x, min(tx0 - tpx, x0 - hpx)), min(max_x, max(tx1 + tpx, x1 + hpx))
+                min_y, max_y = max(min_y, min(ty0 - tpy, y0 - hpy)), min(max_y, max(ty1 + tpy, y1 + hpy))
         elif terr_bounds is not None:
             tx0, tx1, ty0, ty1 = (float(v) for v in terr_bounds[:4])
             px_p, py_p = max((tx1 - tx0) * 0.12, 2000.0), max((ty1 - ty0) * 0.12, 2000.0)
@@ -247,6 +249,7 @@ class DataradeSqlBasemapMixin:
 
         tier_set = {"major", "sample"} if (t_slug.startswith("sample_") or max(sx, sy) < 80_000.0) else {"major"}
         city_nodes: List[str] = []
+        placed_boxes: List[Tuple[float, float, float, float]] = []
         for city in cities:
             if str(city["tier"]) not in tier_set:
                 continue
@@ -254,9 +257,20 @@ class DataradeSqlBasemapMixin:
             if not (vx + 8.0 <= cx <= vx + vw - 8.0 and vy + 10.0 <= cy <= vy + vh - 10.0):
                 continue
             nm, ew = str(city["name"]), max(24.0, len(str(city["name"])) * 6.8)
-            cands = ((cx + 6.0, cy + 4.0, "start", cx + 6.0, cx + 6.0 + ew, cy - 8.0, cy + 4.0), (cx - 6.0, cy + 4.0, "end", cx - 6.0 - ew, cx - 6.0, cy - 8.0, cy + 4.0), (cx, cy - 7.0, "middle", cx - ew * 0.5, cx + ew * 0.5, cy - 19.0, cy - 7.0), (cx, cy + 15.0, "middle", cx - ew * 0.5, cx + ew * 0.5, cy + 3.0, cy + 15.0))
+            cands: List[Tuple[float, float, str, float, float, float, float]] = [(cx + 6.0, cy + 4.0, "start", cx + 6.0, cx + 6.0 + ew, cy - 8.0, cy + 4.0), (cx - 6.0, cy + 4.0, "end", cx - 6.0 - ew, cx - 6.0, cy - 8.0, cy + 4.0), (cx, cy - 7.0, "middle", cx - ew * 0.5, cx + ew * 0.5, cy - 19.0, cy - 7.0), (cx, cy + 15.0, "middle", cx - ew * 0.5, cx + ew * 0.5, cy + 3.0, cy + 15.0)]
+            for rad in (20.0, 30.0, 42.0, 54.0):
+                dg = rad * 0.7071
+                cands.extend([
+                    (cx + rad, cy + 4.0, "start", cx + rad, cx + rad + ew, cy - 8.0, cy + 4.0), (cx - rad, cy + 4.0, "end", cx - rad - ew, cx - rad, cy - 8.0, cy + 4.0),
+                    (cx, cy - rad, "middle", cx - ew * 0.5, cx + ew * 0.5, cy - rad - 12.0, cy - rad), (cx, cy + rad + 12.0, "middle", cx - ew * 0.5, cx + ew * 0.5, cy + rad, cy + rad + 12.0),
+                    (cx + dg, cy - dg, "start", cx + dg, cx + dg + ew, cy - dg - 12.0, cy - dg), (cx - dg, cy - dg, "end", cx - dg - ew, cx - dg, cy - dg - 12.0, cy - dg),
+                    (cx + dg, cy + dg + 12.0, "start", cx + dg, cx + dg + ew, cy + dg, cy + dg + 12.0), (cx - dg, cy + dg + 12.0, "end", cx - dg - ew, cx - dg, cy + dg, cy + dg + 12.0),
+                ])
             val_c = [c for c in cands if c[3] >= vx + 6.0 and c[4] <= vx + vw - 6.0 and c[5] >= vy + 4.0 and c[6] <= vy + vh - 6.0]
-            best_c = max(val_c if val_c else list(cands), key=lambda c: min((math.hypot((c[3] + c[4]) * 0.5 - mx_p, (c[5] + c[6]) * 0.5 - my_p) for mx_p, my_p in marker_coords), default=999.0))
+            scored = [(c, min((math.hypot(max(c[3] - mx_p, 0.0, mx_p - c[4]), max(c[5] - my_p, 0.0, my_p - c[6])) for mx_p, my_p in marker_coords), default=999.0), any(not (c[4] + 2.0 < pb[0] or c[3] - 2.0 > pb[1] or c[6] + 2.0 < pb[2] or c[5] - 2.0 > pb[3]) for pb in placed_boxes), math.hypot((c[3] + c[4]) * 0.5 - cx, (c[5] + c[6]) * 0.5 - cy)) for c in (val_c if val_c else cands)]
+            clear_c = [s for s in scored if s[1] >= MINIMAP_CITY_REPULSION_PX and not s[2]]
+            best_c = min(clear_c, key=lambda s: s[3])[0] if clear_c else max(scored, key=lambda s: (s[1], 0 if s[2] else 1, -s[3]))[0]
+            placed_boxes.append((best_c[3], best_c[4], best_c[5], best_c[6]))
             lx, ly, anc = (best_c[0], best_c[1], best_c[2]) if val_c else (min(max(vx + 6.0, cx + 6.0), max(vx + 6.0, vx + vw - 6.0 - ew)), min(max(vy + 14.0, cy + 4.0), vy + vh - 6.0), "start")
             ne = html.escape(nm)
             city_nodes.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="3.0" fill="#0F172A" stroke="#FFFFFF" stroke-width="1.3"/><text x="{lx:.1f}" y="{ly:.1f}" text-anchor="{anc}" font-family="{_FF}" font-size="11" font-weight="700" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linejoin="round">{ne}</text><text x="{lx:.1f}" y="{ly:.1f}" text-anchor="{anc}" font-family="{_FF}" font-size="11" font-weight="700" fill="#0F172A" stroke="none">{ne}</text>')
