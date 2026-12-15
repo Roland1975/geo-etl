@@ -159,7 +159,8 @@ class ExpBuildCanonicalPacksProcessor(ExpPacksAuditMixin, ExpPacksWriterMixin, B
         self.conn.execute(
             "DROP TABLE IF EXISTS tmp_exp_r8_countries; DROP TABLE IF EXISTS tmp_exp_gtfs_reach; "
             "DROP TABLE IF EXISTS tmp_exp_tgrid; DROP TABLE IF EXISTS tmp_exp_pop_flags; "
-            "DROP TABLE IF EXISTS tmp_exp_spatial_orphans; DROP TABLE IF EXISTS tmp_exp_spine_qa;"
+            "DROP TABLE IF EXISTS tmp_exp_spatial_orphans; DROP TABLE IF EXISTS tmp_exp_spine_qa; "
+            "DROP TABLE IF EXISTS tmp_exp_poles_src;"
         )
         return {
             "exported_records": exported_records,

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 from typing import Any, Dict, List
 from unittest.mock import patch
 import h3
@@ -16,7 +17,7 @@ from shapely.geometry import MultiPolygon, Polygon, shape
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, PORTAL_LISTING_FILENAMES, PORTAL_ORDER, PORTAL_PLAYBOOK_FILENAMES
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.config.exports_catalog_loader import FORBIDDEN_INTERNAL_COL_PATTERNS, load_commercial_territories_cfg
+from core.utils.config.exports_catalog_loader import COMMERCIAL_COLUMNS_CSV, FORBIDDEN_INTERNAL_COL_PATTERNS, load_commercial_columns_cfg, load_commercial_territories_cfg
 from core.utils.config.ssot_footprint_preflight import load_ssot_csv_rows
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from executors.exec_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapExecutor
@@ -107,11 +108,32 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         cl_low = (p_dir / "docs" / "CHANGELOG.md").read_text(encoding="utf-8").lower()
         assert all(other not in cl_low for other in PORTAL_ORDER if other != portal)
         with (p_dir / "docs" / "DATA_DICTIONARY.csv").open("r", encoding="utf-8", newline="") as fh:
-            d_rows = list(csv.DictReader(fh))
-        d_cols = {dr["col_name"] for dr in d_rows}
-        d_packs = {dr["pack_sku"] for dr in d_rows}
-        assert all(not any(pat.search(c) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS) for c in d_cols) and not any(dr["tier_min"] == "ENTERPRISE" for dr in d_rows) and "h3_res9_hex" in d_cols and "h3_res8_hex" not in d_cols
-        assert "has_cat_education_10m_ped" not in d_cols and "01_address_grid_res12" in d_packs and "06_neighborhood_res9" in d_packs and not any(pk.startswith("pack_") for pk in d_packs)
+            d_reader = csv.DictReader(fh)
+            d_hdr, d_rows = list(d_reader.fieldnames or []), list(d_reader)
+        assert d_hdr == ["col_name", "block_id", "pack_sku", "tier_min", "verticals_pipe", "public_dtype", "rollup_agg_rule", "license_tag", "qa_policy", "unit", "description"]
+        assert all(dr["unit"].strip() and dr["description"].strip() for dr in d_rows)
+        d_cols, d_packs = {dr["col_name"] for dr in d_rows}, {dr["pack_sku"] for dr in d_rows}
+        r9_dict_cols = [dr["col_name"] for dr in d_rows if dr["pack_sku"] == "06_neighborhood_res9"]
+        assert r9_dict_cols == list(v3.get_contract("rollup_geo_res9").keys()) and len(r9_dict_cols) == 31 and {"h3_res9", "h3_res9_hex", "n_buildings_sum", "tt1_rail_station_transit_s_med", "geometry"}.issubset(set(r9_dict_cols))
+        assert all(not any(pat.search(dr["col_name"]) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS) for dr in d_rows if dr["pack_sku"] != "06_neighborhood_res9")
+        assert not any(dr["tier_min"] == "ENTERPRISE" for dr in d_rows) and "h3_res8_hex" not in d_cols and "has_cat_education_10m_ped" not in d_cols
+        assert "01_address_grid_res12" in d_packs and "04_urban_poles_ref" in d_packs and "06_neighborhood_res9" in d_packs and not any(pk.startswith("pack_") for pk in d_packs)
+        assert any(dr["col_name"] == "is_external_halo_pole" and dr["pack_sku"] == "04_urban_poles_ref" for dr in d_rows)
+        by_col_r12 = {dr["col_name"]: dr["description"] for dr in d_rows if dr["pack_sku"] == "01_address_grid_res12"}
+        assert all("02..05" in by_col_r12[c] for c in ("country_iso2", "municipality_name", "street_name")) and all("04_urban_poles_ref" in by_col_r12[c] for c in ("country_iso2", "municipality_name"))
+        for bad_f in ("unit", "description"):
+            sim_c = self.tmp_path / f"sim_empty_{bad_f}"
+            (sim_c / "config/csv").mkdir(parents=True, exist_ok=True)
+            dst_csv = sim_c / COMMERCIAL_COLUMNS_CSV
+            shutil.copy2(Path(COMMERCIAL_COLUMNS_CSV), dst_csv)
+            raw_lns = dst_csv.read_text(encoding="utf-8").splitlines()
+            hdr_i = next(i for i, ln in enumerate(raw_lns) if ln.startswith("col_name,"))
+            f_idx = raw_lns[hdr_i].split(",").index(bad_f)
+            row0 = next(csv.reader([raw_lns[hdr_i + 1]])); row0[f_idx] = ""
+            raw_lns[hdr_i + 1] = ",".join(f'"{v}"' if "," in v else v for v in row0)
+            dst_csv.write_text("\n".join(raw_lns) + "\n", encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
+                load_commercial_columns_cfg(sim_c)
         legal_names = {f.name for f in (p_dir / "legal").iterdir() if f.is_file()}
         assert legal_names == {"DIRECT_B2B_EULA_TEMPLATE.md", "ATTRIBUTION_AND_LICENSES.txt", "PRIVACY_GDPR_STATEMENT.md"}
         assert all(not unres_re.search((p_dir / "legal" / fn).read_text(encoding="utf-8")) for fn in legal_names)

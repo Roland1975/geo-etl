@@ -139,7 +139,7 @@ def load_commercial_columns_cfg(root_dir: Path = Path(".")) -> Dict[str, Dict[st
     if _BANNED_CRS_RE.search(raw_text):
         raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-10] Banned legacy CRS detected in {COMMERCIAL_COLUMNS_CSV} (use OGC:CRS84).")
     reader = csv.DictReader([ln for ln in raw_text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")])
-    required = ("col_name", "block_id", "pack_sku", "tier_min", "verticals_pipe", "source_table", "source_col_or_expr", "public_dtype", "rollup_agg_rule", "license_tag", "qa_policy", "enabled", "contract_ref", "code_entrypoint")
+    required = ("col_name", "block_id", "pack_sku", "tier_min", "verticals_pipe", "source_table", "source_col_or_expr", "public_dtype", "rollup_agg_rule", "license_tag", "qa_policy", "unit", "description", "enabled", "contract_ref", "code_entrypoint")
     if not reader.fieldnames or not set(required).issubset(set(reader.fieldnames)):
         raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-25] Missing required headers in {COMMERCIAL_COLUMNS_CSV}.")
     rows_by_col: Dict[str, Dict[str, Any]] = {}
@@ -148,6 +148,7 @@ def load_commercial_columns_cfg(root_dir: Path = Path(".")) -> Dict[str, Dict[st
         tier_min, verts_raw, source_table = raw_row["tier_min"].strip(), raw_row["verticals_pipe"].strip(), raw_row["source_table"].strip()
         source_expr, public_dtype, rollup_rule = raw_row["source_col_or_expr"].strip(), raw_row["public_dtype"].strip().upper(), raw_row["rollup_agg_rule"].strip()
         license_tag, qa_policy, enabled_raw = raw_row["license_tag"].strip(), raw_row["qa_policy"].strip(), raw_row["enabled"].strip().lower()
+        unit, description = raw_row["unit"].strip(), raw_row["description"].strip()
         contract_ref, code_ep = raw_row["contract_ref"].strip(), raw_row["code_entrypoint"].strip()
         if not col_name or col_name in rows_by_col:
             raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Empty or duplicate col_name '{col_name}' in {COMMERCIAL_COLUMNS_CSV}.")
@@ -164,12 +165,13 @@ def load_commercial_columns_cfg(root_dir: Path = Path(".")) -> Dict[str, Dict[st
             raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-30] Forbidden dtype/cast '{public_dtype}' / '{source_expr}' for '{col_name}'.")
         if license_tag not in VALID_COMMERCIAL_LICENSES or qa_policy not in VALID_QA_POLICIES or enabled_raw not in ("true", "false"):
             raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-25] Invalid license/qa_policy/enabled for '{col_name}'.")
-        if not all((pack_sku, source_expr, rollup_rule, contract_ref, code_ep)):
+        if not all((pack_sku, source_expr, rollup_rule, unit, description, contract_ref, code_ep)):
             raise ValueError(f"[REG-EXP-01] [GLOBAL-ARC-25] Empty mandatory metadata field for '{col_name}'.")
         rows_by_col[col_name] = {
             "col_name": col_name, "block_id": block_id, "pack_sku": pack_sku, "tier_min": tier_min, "verticals": verts,
             "source_table": source_table, "source_col_or_expr": source_expr, "public_dtype": public_dtype,
             "rollup_agg_rule": rollup_rule, "license_tag": license_tag, "qa_policy": qa_policy,
+            "unit": unit, "description": description,
             "enabled": enabled_raw == "true", "contract_ref": contract_ref, "code_entrypoint": code_ep,
         }
     return rows_by_col

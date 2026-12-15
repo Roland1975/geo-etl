@@ -21,9 +21,9 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
 
     def test_REG_EXP_01_canonical_packs_and_spine_qa(self) -> None:
         V, v3 = ParquetContractValidator, ParquetContractValidator()
-        raw_pts = [(50.805, 4.340, 3918000.0, 3082000.0), (50.815, 4.355, 3919000.0, 3083000.0), (49.683, 5.816, 4020000.0, 2955000.0), (49.659, 5.918, 4028000.0, 2952000.0), (50.802, 6.482, 4070000.0, 3080000.0), (50.851, 4.365, 3920500.0, 3087000.0), (50.861, 4.375, 3921500.0, 3088000.0)]
+        raw_pts = [(50.805, 4.340, 3918000.0, 3082000.0), (50.815, 4.355, 3919000.0, 3083000.0), (49.683, 5.816, 4020000.0, 2955000.0), (49.659, 5.918, 4028000.0, 2952000.0), (50.802, 6.482, 4070000.0, 3080000.0), (50.851, 4.365, 3920500.0, 3087000.0), (50.861, 4.375, 3921500.0, 3088000.0), (49.756, 6.641, 4082000.0, 2962000.0)]
         sorted_geo = sorted((h3.str_to_int(h3.latlng_to_cell(la, lo, 12)), la, lo, x, y) for la, lo, x, y in raw_pts)
-        dh_by_idx = (101, 101, 102, 103, 104, 101, 0)
+        dh_by_idx = (101, 101, 102, 103, 104, 101, 0, 105)
         cells = [(g[0], g[1], g[2], dh_by_idx[i], g[3], g[4]) for i, g in enumerate(sorted_geo)]
         c12s = [c[0] for c in cells]
         r9s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), 9)) for c in c12s]
@@ -51,12 +51,12 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
             "stop_sncb__stop_rail_30m_auto_count", "stop_sncb__stop_rail_30m_transit_count", "stop_mobiliteit_lu__stop_rail_30m_transit_count", "stop_delfi_de__stop_bus_10m_pedestrian_count",
         )}}
 
-        # Cell roles (indices 0..6): 0=ORPHAN_DUAL, 1=ORPHAN_TC, 2=ORPHAN_PED, 3=OK(xborder_local via bridge+GTFS), 4=ENCLAVE_BARRIER(xborder_rail_hub), 5=OK, 6=QA_MISSING_ADMIN
+        # Cell roles (indices 0..7): 0=ORPHAN_DUAL, 1=ORPHAN_TC, 2=ORPHAN_PED, 3=OK(LU/xborder_local), 4=ENCLAVE(DE Kreis/xborder_rail), 5=OK(BE), 6=MISSING_ADMIN, 7=OK(DE Trier)
         mag_rows, tt_rows, pyr_rows, omap_rows, wb_rows, wc_rows = [], [], [], [], [], []
         for idx, (c12, la, lo, dh, x, y) in enumerate(cells):
             wkt = f"ST_GeomFromText('MULTIPOINT(({x} {y}))')::GEOMETRY('EPSG:3035')"
-            mag_rows.append({"h3_res12": c12, "h3_res11": r11s[idx], "h3_res9": r9s[idx], "h3_res8": r8s[idx], "div_hash_id": dh, "postcode": "'1180'", "street_fr": f"'Rue {idx}'", "n_buildings": 2 if idx < 6 else 0, "n_bosa_units": 3 if idx < 6 else 0, "n_stops": 1, "n_routes": 2, "has_tram": True, "has_bus": True, "daas_confidence_score": 0.9, "conf_3d_morpho": 0.85, "conf_road_attrs": 0.8, "geometry": wkt})
-            tt_rows.append({"h3_res12": c12, "h3_res9": r9s[idx], "circuity_walk": 3.8 if idx == 4 else 1.2, "barrier_ratio_park_walk": 1.1, "tt1_sncb_rail_walk_s": 300})
+            mag_rows.append({"h3_res12": c12, "h3_res11": r11s[idx], "h3_res9": r9s[idx], "h3_res8": r8s[idx], "div_hash_id": dh, "postcode": "'1180'", "street_fr": f"'Rue {idx}'", "n_buildings": 2 if idx != 6 else 0, "n_bosa_units": 3 if idx != 6 else 0, "n_stops": 1, "n_routes": 2, "has_tram": True, "has_bus": True, "daas_confidence_score": 0.9123456, "conf_3d_morpho": 0.85, "conf_road_attrs": 0.8, "geometry": wkt})
+            tt_rows.append({"h3_res12": c12, "h3_res9": r9s[idx], "circuity_walk": 3.8123456 if idx == 4 else 1.2345678, "barrier_ratio_park_walk": 1.1, "tt1_sncb_rail_walk_s": 300})
             pyr_rows.append({"h3_res12": c12, "h3_res11": r11s[idx], "h3_res9": r9s[idx], "h3_res8": r8s[idx], "score_n1_retail_loco": 10.0, "score_n3_core_loco": 50.0})
             omap_rows.append({"h3_res12": c12, "origin_res11": r11s[idx], "anchor_res12": c12, "h3_res9": r9s[idx], "h3_res8": r8s[idx], "flow_direction": "'TWOWAY'", "d_orig_offset_m": 12.4})
             has_t = idx not in (0, 1)
@@ -64,7 +64,7 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
             wb_rows.append({"h3_res12": c12, "h3_res9": r9s[idx], "h3_res8": r8s[idx], "div_hash_id": dh, "is_macro_cat_education_10m_pedestrian": has_p, "is_macro_cat_urban_core_30m_transit": has_t, "is_macro_cat_public_transit_10m_pedestrian": has_p})
             wc_rows.append({
                 "h3_res12": c12, "h3_res9": r9s[idx], "h3_res8": r8s[idx], "div_hash_id": dh,
-                "total_local_buildings_count": 2 if idx < 6 else 0, "total_local_bosa_units_count": 3 if idx < 6 else 0,
+                "total_local_buildings_count": 2 if idx != 6 else 0, "total_local_bosa_units_count": 3 if idx != 6 else 0,
                 "stop_stib__stop_bus_10m_pedestrian_count": 3 if idx in (3, 5) else 0,
                 "stop_stib__stop_tram_10m_pedestrian_count": 1 if idx == 5 else 0,
                 "stop_stib__stop_metro_10m_pedestrian_count": 2 if idx == 5 else 0,
@@ -78,8 +78,9 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
         div_lkp_rows = [
             {"div_hash_id": 101, "country_iso2": "'BE'", "region_scope": "'BE-BRU'", "language_zone": "'FR_NL'", "region_local": "'Brussels'", "admin_local": "'Bruxelles'", "locality_local": "'Uccle - Ukkel'", "neighborhood_local": "'Churchill'"},
             {"div_hash_id": 102, "country_iso2": "'BE'", "region_scope": "'BE-WAL'", "language_zone": "'FR'", "region_local": "'Wallonie'", "admin_local": "'Luxembourg'", "locality_local": "'Arlon'", "neighborhood_local": "'Centre'"},
-            {"div_hash_id": 103, "country_iso2": "'LU'", "region_scope": "'LU-CAP'", "language_zone": "'FR_DE_LB'", "region_local": "'Luxembourg'", "admin_local": "'Capellen'", "locality_local": "'Stengefort'", "neighborhood_local": "'Capellen'"},
+            {"div_hash_id": 103, "country_iso2": "'LU'", "region_scope": "'LU-CAP'", "language_zone": "'FR_DE_LB'", "region_local": "'Luxembourg'", "admin_local": "'Capellen'", "locality_local": "'Stengefort'", "locality_fr": "'Steinfort'", "neighborhood_local": "'Capellen'"},
             {"div_hash_id": 104, "country_iso2": "'DE'", "region_scope": "'DE-NW'", "language_zone": "'DE'", "region_local": "'NRW'", "admin_local": "'Kreis Düren'", "locality_local": "'Düren'", "neighborhood_local": "'Mitte'"},
+            {"div_hash_id": 105, "country_iso2": "'DE'", "region_scope": "'DE-RP'", "language_zone": "'DE'", "region_local": "'RLP'", "admin_local": "'Trier'", "locality_local": "'Mitte-Gartenfeld'", "neighborhood_local": "'Mitte'"},
         ]
         div_br_rows = [
             {"h3_cell": r9s[3], "hierarchy_level": 1, "division_id": "'d_be'", "country_iso2": "'BE'"},
@@ -137,25 +138,27 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
 
         # Verify autonomous SPINE QA (all 6 codes + strict xborder disjointness)
         st = res["spine_stats"]
-        assert st["spine_cells"] == 7 and st["is_xborder_local"] == 1 and st["is_xborder_rail_hub"] == 1
-        assert (st["qa_orphan_dual"], st["qa_orphan_tc"], st["qa_orphan_ped"], st["qa_missing_admin"], st["qa_enclave_barrier"], st["qa_ok"]) == (1, 1, 1, 1, 1, 2)
-        assert (rep_out / "reports/audit_exp_canonical_packs.parquet").is_file()
-        assert (rep_out / "reports/01_report_exp_canonical_packs.txt").is_file()
+        assert st["spine_cells"] == 8 and st["is_xborder_local"] == 1 and st["is_xborder_rail_hub"] == 1
+        assert (st["qa_orphan_dual"], st["qa_orphan_tc"], st["qa_orphan_ped"], st["qa_missing_admin"], st["qa_enclave_barrier"], st["qa_ok"]) == (1, 1, 1, 1, 1, 3)
+        assert (rep_out / "reports/audit_exp_canonical_packs.parquet").is_file() and (rep_out / "reports/01_report_exp_canonical_packs.txt").is_file()
 
-        # Verify chunking (7 rows / 2 = 4 chunks strictly ascending & disjoint), territory filtering & poles halo
+        # Verify chunking (8 rows / 2 = 4 chunks strictly ascending & disjoint), DE/LU normalization & FLOAT rounding
         corr_parts = sorted((rel_dir / "data/canonical/pack_spine_res12/territory=benelux_fr_de_corridor").glob("part-*.parquet"))
         assert [p.name for p in corr_parts] == [f"part-{i:05d}.parquet" for i in range(4)]
-        prev_max = -1
+        prev_max, corr_by_h3 = -1, {}
         for cp in corr_parts:
-            vals = pq.read_table(cp, columns=["h3_res12"])["h3_res12"].to_pylist()
+            tbl = pq.read_table(cp)
+            assert pa.types.is_float32(tbl.schema.field("data_confidence_score").type)
+            vals = tbl["h3_res12"].to_pylist()
             assert vals == sorted(vals) and min(vals) > prev_max
             prev_max = max(vals)
+            for r in tbl.to_pylist(): corr_by_h3[r["h3_res12"]] = r
+        assert corr_by_h3[c12s[3]]["municipality_name"] == "Steinfort" and corr_by_h3[c12s[4]]["municipality_name"] == "Düren" and corr_by_h3[c12s[7]]["municipality_name"] == "Trier"
+        assert abs(corr_by_h3[c12s[0]]["data_confidence_score"] - 0.9123) < 1e-6 and "Stengefort" not in {r["municipality_name"] for r in corr_by_h3.values()} and "Mitte-Gartenfeld" not in {r["municipality_name"] for r in corr_by_h3.values()}
 
         be_rows = pq.read_table(rel_dir / "data/canonical/pack_spine_res12/territory=be_national/part-00000.parquet").to_pylist()
         assert all(r["country_iso2"] == "BE" and r["qa_status_code"] != "QA_MISSING_ADMIN" for r in be_rows)
-        assert pq.read_metadata(rel_dir / "data/canonical/pack_spine_res12/territory=sample_brussels_uccle/part-00000.parquet").num_rows >= 2
-        assert pq.read_metadata(rel_dir / "data/canonical/pack_spine_res12/territory=sample_arlon_lux_border/part-00000.parquet").num_rows == 2
-        assert pq.read_metadata(rel_dir / "data/canonical/pack_spine_res12/territory=euregio_meuse_rhin/part-00000.parquet").num_rows == 1
+        assert pq.read_metadata(rel_dir / "data/canonical/pack_spine_res12/territory=sample_brussels_uccle/part-00000.parquet").num_rows >= 2 and pq.read_metadata(rel_dir / "data/canonical/pack_spine_res12/territory=sample_arlon_lux_border/part-00000.parquet").num_rows == 2 and pq.read_metadata(rel_dir / "data/canonical/pack_spine_res12/territory=euregio_meuse_rhin/part-00000.parquet").num_rows == 1
 
         # Verify denormalized admin cols (0..3), exact col counts, CDLA_2_0 license & parity vs pack_spine_res12 on all 8 packs 02..05
         admin_cols = ["h3_res12", "country_iso2", "municipality_name", "street_name"]
@@ -171,9 +174,13 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
             assert all(pa.types.is_string(psch.field(c).type) for c in admin_cols[1:])
             assert [(r["h3_res12"], r["country_iso2"], r["municipality_name"], r["street_name"]) for r in pq.read_table(pq_be, columns=admin_cols).to_pylist()] == spine_be_admin
 
-        # Verify poles_hierarchy_ref halo (p_in=False, p_halo=True, p_far excluded)
-        poles_be = {r["pole_id"]: r["is_external_halo_pole"] for r in pq.read_table(rel_dir / "data/canonical/poles_hierarchy_ref/territory=be_national/poles_hierarchy_ref.parquet").to_pylist()}
-        assert poles_be == {"p_in": False, "p_halo": True}
+        # Verify FLOAT rounding on pack_local_res12 + 16-col poles_hierarchy_ref (country_iso2, municipality_name, halo)
+        loc_be_tbl = pq.read_table(rel_dir / "data/canonical/pack_local_res12/territory=be_national/part-00000.parquet")
+        assert pa.types.is_float32(loc_be_tbl.schema.field("walk_circuity_ratio").type) and abs(loc_be_tbl["walk_circuity_ratio"].to_pylist()[0] - 1.2346) < 1e-6
+        poles_be_tbl = pq.read_table(rel_dir / "data/canonical/poles_hierarchy_ref/territory=be_national/poles_hierarchy_ref.parquet")
+        assert poles_be_tbl.schema.names[:3] == ["pole_id", "country_iso2", "municipality_name"] and len(poles_be_tbl.schema.names) == 16
+        poles_be = {r["pole_id"]: (r["country_iso2"], r["municipality_name"], r["is_external_halo_pole"]) for r in poles_be_tbl.to_pylist()}
+        assert poles_be["p_in"] == ("BE", "Uccle - Ukkel", False) and poles_be["p_halo"][2] is True and "p_far" not in poles_be
 
         # Verify strict dtypes, 0 WKB, 0 forbidden col, and 4 KV_METADATA keys across every exported file
         for fp in res["exported_files"]:
@@ -199,6 +206,4 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
         exp_run_dir.mkdir(parents=True, exist_ok=True)
         cfg_e2e = dict(cfg_p, **{"exp_build_canonical_packs.max_rows_per_file": 2500000, "exp_build_canonical_packs.chunk_threshold_mb": 500})
         ExpBuildCanonicalPacksExecutor(cfg_e2e, exp_run_dir, "exp_build_canonical_packs", {}).execute()
-        assert (exp_run_dir / "release_v1.0/data/canonical/pack_spine_res12/territory=be_national/part-00000.parquet").is_file()
-        assert (exp_run_dir / "release_v1.0/data/canonical/poles_hierarchy_ref/territory=be_national/poles_hierarchy_ref.parquet").is_file()
-        assert (exp_run_dir / "10_exp_build_canonical_packs/reports/audit_exp_canonical_packs.parquet").is_file()
+        assert (exp_run_dir / "release_v1.0/data/canonical/pack_spine_res12/territory=be_national/part-00000.parquet").is_file() and (exp_run_dir / "release_v1.0/data/canonical/poles_hierarchy_ref/territory=be_national/poles_hierarchy_ref.parquet").is_file() and (exp_run_dir / "10_exp_build_canonical_packs/reports/audit_exp_canonical_packs.parquet").is_file()

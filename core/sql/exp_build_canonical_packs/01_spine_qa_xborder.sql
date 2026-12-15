@@ -62,13 +62,20 @@ SELECT
     COALESCE(NULLIF(TRIM(dl.country_iso2), ''), 'UNKNOWN')::VARCHAR AS country_iso2,
     COALESCE(NULLIF(TRIM(dl.language_zone), ''), 'UNKNOWN')::VARCHAR AS language_zone,
     dl.region_scope::VARCHAR AS region_scope, dl.region_local::VARCHAR AS region_name,
-    dl.admin_local::VARCHAR AS admin_province_name, dl.locality_local::VARCHAR AS municipality_name,
+    dl.admin_local::VARCHAR AS admin_province_name,
+    CASE
+        WHEN dl.country_iso2 = 'DE' AND dl.admin_local IS NOT NULL
+             AND dl.admin_local NOT ILIKE '%kreis%' AND dl.admin_local NOT ILIKE 'Städteregion%' AND dl.admin_local NOT ILIKE 'Regionalverband%'
+             THEN dl.admin_local
+        WHEN dl.country_iso2 = 'LU' THEN COALESCE(NULLIF(TRIM(dl.locality_fr), ''), dl.locality_local)
+        ELSE dl.locality_local
+    END::VARCHAR AS municipality_name,
     dl.neighborhood_local::VARCHAR AS district_name, m.postcode::VARCHAR AS postcode,
     COALESCE(m.street_fr, m.street_nl)::VARCHAR AS street_name,
     (COALESCE(r8.n_countries_r8, 0) >= 2 OR COALESCE(g.n_gtfs_surf, 0) >= 2)::BOOLEAN AS is_xborder_local,
     (COALESCE(g.n_gtfs_tc, 0) >= 2 AND NOT (COALESCE(r8.n_countries_r8, 0) >= 2 OR COALESCE(g.n_gtfs_surf, 0) >= 2))::BOOLEAN AS is_xborder_rail_hub,
-    CAST(m.daas_confidence_score AS FLOAT) AS data_confidence_score,
-    CAST(m.conf_3d_morpho AS FLOAT) AS conf_3d_morpho, CAST(m.conf_road_attrs AS FLOAT) AS conf_road_attrs,
+    CAST(ROUND(m.daas_confidence_score, 4) AS FLOAT) AS data_confidence_score,
+    CAST(ROUND(m.conf_3d_morpho, 4) AS FLOAT) AS conf_3d_morpho, CAST(ROUND(m.conf_road_attrs, 4) AS FLOAT) AS conf_road_attrs,
     CASE
         WHEN COALESCE(o.is_orph_tc, FALSE) AND COALESCE(o.is_orph_ped, FALSE) THEN 'QA_ROUTING_ORPHAN_DUAL'
         WHEN COALESCE(o.is_orph_tc, FALSE) THEN 'QA_ROUTING_ORPHAN_TC'

@@ -230,6 +230,8 @@ contracts:
     metadata: {target_crs: "None", geometry: "None (Tabular Scalar 1NF Companion Reference)", compression: "ZSTD", sort_order: "ORDER BY pole_id ASC"}
     columns:
       - {name: "pole_id", type: "VARCHAR"}
+      - {name: "country_iso2", type: "VARCHAR"}
+      - {name: "municipality_name", type: "VARCHAR"}
       - {name: "pole_stratum_slug", type: "VARCHAR"}
       - {name: "pole_level_id", type: "VARCHAR"}
       - {name: "pole_elected_h3", type: "BIGINT"}

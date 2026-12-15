@@ -66,7 +66,7 @@ class ExpPacksWriterMixin:
             f"ext_p AS (SELECT DISTINCT p.pole_id FROM tmp_exp_poles_src p LEFT JOIN t_r9 r ON p.pole_target_res9 = r.h3_res9 "
             f"JOIN t_grid g ON FLOOR(p.px / {halo_m})::BIGINT = g.gx AND FLOOR(p.py / {halo_m})::BIGINT = g.gy "
             f"WHERE r.h3_res9 IS NULL AND p.px IS NOT NULL AND p.py IS NOT NULL AND ((p.px - g.cx)*(p.px - g.cx) + (p.py - g.cy)*(p.py - g.cy)) <= {halo_d2}) "
-            f"SELECT p.pole_id, p.pole_stratum_slug, p.pole_level_id, p.pole_elected_h3, p.pole_elected_h3_res, p.pole_selection_regime, "
+            f"SELECT p.pole_id, p.country_iso2, p.municipality_name, p.pole_stratum_slug, p.pole_level_id, p.pole_elected_h3, p.pole_elected_h3_res, p.pole_selection_regime, "
             f"p.pole_gravity_loco_score, p.pole_entity_ring3_cnt, p.pole_target_res11, p.pole_target_res9, p.pole_target_res8, p.pole_lat, p.pole_lon, "
             f"(r.h3_res9 IS NULL)::BOOLEAN AS is_external_halo_pole FROM tmp_exp_poles_src p "
             f"LEFT JOIN t_r9 r ON p.pole_target_res9 = r.h3_res9 LEFT JOIN ext_p e ON p.pole_id = e.pole_id "

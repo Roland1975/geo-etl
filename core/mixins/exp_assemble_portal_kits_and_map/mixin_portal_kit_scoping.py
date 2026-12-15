@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pyarrow.parquet as pq
 
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_flat_catalog import DATARADE_PACK_THEME_MAP
@@ -49,6 +49,39 @@ _PACK_SKU_TO_CANONICAL: Dict[str, Tuple[str, ...]] = {
     "pack_gtfs_tt_res12:full": ("pack_gtfs_tt_res12_full",),
 }
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
+_ROLLUP_RES9_DICT_COLS: Tuple[Tuple[str, str, str, str, str, str, str], ...] = (
+    ("h3_res9", "BIGINT", "GROUP_KEY", "CDLA_2_0", "rollup_bi_res9_res8", "id", "Signed 64-bit H3 Resolution 9 parent hexagon index (~175 m edge)"),
+    ("h3_res9_hex", "VARCHAR", "GROUP_KEY", "CDLA_2_0", "rollup_bi_res9_res8", "hex", "Lowercase hexadecimal H3 Resolution 9 parent hexagon identifier"),
+    ("lat", "FLOAT", "CELL_CENTROID", "CDLA_2_0", "rollup_bi_res9_res8", "deg", "H3 Resolution 9 hexagon centroid latitude in OGC:CRS84 decimal degrees"),
+    ("lon", "FLOAT", "CELL_CENTROID", "CDLA_2_0", "rollup_bi_res9_res8", "deg", "H3 Resolution 9 hexagon centroid longitude in OGC:CRS84 decimal degrees"),
+    ("country_iso2_dominant", "VARCHAR", "MODE", "CDLA_2_0", "rollup_bi_res9_res8", "iso2", "Dominant ISO-3166 alpha-2 country code across active Res 12 cells (tiebreak ASC)"),
+    ("is_border_hex", "BOOLEAN", "ROLLUP_DERIVED", "CDLA_2_0", "rollup_bi_res9_res8", "bool", "True when the H3 Resolution 9 hexagon spans two or more countries in the corridor"),
+    ("active_cells_res12_cnt", "INTEGER", "COUNT", "CDLA_2_0", "rollup_bi_res9_res8", "count", "Count of QA-valid active H3 Resolution 12 cells (OK or ENCLAVE_BARRIER) in hexagon"),
+    ("excluded_orphan_cells_cnt", "INTEGER", "COUNT", "CDLA_2_0", "rollup_bi_res9_res8", "count", "Count of routing-orphan or missing-admin H3 Resolution 12 cells excluded from rollup"),
+    ("enclave_barrier_cells_cnt", "INTEGER", "COUNT", "ODBL_1_0", "rollup_bi_res9_res8", "count", "Count of H3 Resolution 12 cells flagged ENCLAVE_BARRIER inside the hexagon"),
+    ("cell_coverage_ratio", "FLOAT", "ROLLUP_DERIVED", "CDLA_2_0", "rollup_bi_res9_res8", "ratio [0-1]", "Share of corridor Res 12 cells in the hexagon retained as QA-valid active cells"),
+    ("is_partial_border_hex", "BOOLEAN", "ROLLUP_DERIVED", "CDLA_2_0", "rollup_bi_res9_res8", "bool", "True when hexagon coverage is partial on a territory or national border"),
+    ("n_buildings_sum", "INTEGER", "SUM", "CDLA_2_0", "rollup_bi_res9_res8", "count", "Total building footprints summed over QA-valid H3 Resolution 12 cells"),
+    ("n_addresses_sum", "INTEGER", "SUM", "CDLA_2_0", "rollup_bi_res9_res8", "count", "Total civic addresses summed over QA-valid H3 Resolution 12 cells"),
+    ("n_bosa_units_sum", "INTEGER", "SUM", "CDLA_2_0", "rollup_bi_res9_res8", "count", "Total estimated housing and building units summed over QA-valid Res 12 cells"),
+    ("local_poi_cnt_sum", "INTEGER", "SUM", "CDLA_2_0", "rollup_bi_res9_res8", "count", "Total local commercial and civic POIs summed over QA-valid Res 12 cells"),
+    ("local_transit_stop_cnt_sum", "INTEGER", "SUM", "GTFS", "rollup_bi_res9_res8", "count", "Total public transit stops summed over QA-valid Res 12 cells"),
+    ("data_confidence_score_avg", "FLOAT", "AVG", "CDLA_2_0", "rollup_bi_res9_res8", "score [0-1]", "Mean composite data confidence score across QA-valid Res 12 cells"),
+    ("built_coverage_2d_avg", "FLOAT", "AVG", "CDLA_2_0", "rollup_bi_res9_res8", "ratio [0-1]", "Mean 2D ground building footprint coverage ratio across QA-valid Res 12 cells"),
+    ("floor_area_ratio_3d_avg", "FLOAT", "AVG", "CDLA_2_0", "rollup_bi_res9_res8", "ratio", "Mean 3D floor-area ratio (building volume density) across QA-valid Res 12 cells"),
+    ("calm_street_ratio_avg", "FLOAT", "AVG", "CDLA_2_0", "rollup_bi_res9_res8", "ratio [0-1]", "Mean share of calm low-speed street segments across QA-valid Res 12 cells"),
+    ("true_canopy_ratio_avg", "FLOAT", "AVG", "CDLA_2_0", "rollup_bi_res9_res8", "ratio [0-1]", "Mean green canopy coverage ratio across QA-valid Res 12 cells"),
+    ("brand_affluence_score_avg", "FLOAT", "AVG", "CDLA_2_0", "rollup_bi_res9_res8", "score", "Mean retail brand affluence index across QA-valid Res 12 cells"),
+    ("gravity_n3_urban_core_score_avg", "FLOAT", "AVG", "CDLA_2_0", "rollup_bi_res9_res8", "score", "Mean N3 metropolitan urban core gravity score across QA-valid Res 12 cells"),
+    ("tt1_rail_station_walk_s_med", "INTEGER", "MEDIAN", "ODBL_1_0", "rollup_bi_res9_res8", "s", "Median walking travel time to nearest railway station across QA-valid Res 12 cells"),
+    ("tt1_rail_station_transit_s_med", "INTEGER", "MEDIAN", "GTFS", "rollup_bi_res9_res8", "s", "Median peak public transit travel time to nearest railway station across QA-valid cells"),
+    ("tt1_n3_urban_core_transit_s_med", "INTEGER", "MEDIAN", "GTFS", "rollup_bi_res9_res8", "s", "Median peak public transit travel time to nearest N3 urban core across QA-valid cells"),
+    ("tt1_n3_urban_core_auto_s_med", "INTEGER", "MEDIAN", "ODBL_1_0", "rollup_bi_res9_res8", "s", "Median car travel time to nearest N3 urban core across QA-valid Res 12 cells"),
+    ("dist_park_perim_m_med", "INTEGER", "MEDIAN", "CDLA_2_0", "rollup_bi_res9_res8", "m", "Median distance to nearest park perimeter across QA-valid Res 12 cells"),
+    ("xborder_local_share_pct", "FLOAT", "SHARE_PCT", "GTFS", "rollup_bi_res9_res8", "pct", "Percentage of QA-valid Res 12 cells with local cross-border neighborhood or transit reach"),
+    ("xborder_rail_hub_share_pct", "FLOAT", "SHARE_PCT", "GTFS", "rollup_bi_res9_res8", "pct", "Percentage of QA-valid Res 12 cells with cross-border rail hub reach only"),
+    ("geometry", "GEOMETRY(OGC:CRS84)", "ROLLUP_POLYGON", "CDLA_2_0", "rollup_bi_res9_res8", "wkb_polygon", "H3 Resolution 9 hexagon polygon in OGC:CRS84 WKB (GeoParquet 1.1 and GeoPackage)"),
+)
 
 
 class PortalKitScopingMixin:
@@ -88,9 +121,10 @@ class PortalKitScopingMixin:
 
     def filter_columns_for_portal(
         self: Any, columns_cfg: Mapping[str, Mapping[str, Any]], scope: Mapping[str, Any],
-        rollup_extra_cols: Sequence[Tuple[str, str, str, str]],
+        rollup_extra_cols: Optional[Sequence[Tuple[str, ...]]] = None,
     ) -> List[List[str]]:
         """2. Filters commercial_columns_cfg rows strictly to a portal's routed canonical packs, tiers and rollup resolutions."""
+        portal = str(scope["portal"])
         allowed_packs, has_enterprise = set(scope["canonical_packs"]), "ENTERPRISE" in set(scope["skus"])
         rows_out: List[List[str]] = []
         for col_name, meta in columns_cfg.items():
@@ -105,22 +139,28 @@ class PortalKitScopingMixin:
             if not any(pk in allowed_packs for pk in mapped):
                 continue
             out_pack = raw_pack
-            if str(scope["portal"]) == "datarade":
+            if portal == "datarade":
                 matched_pk = next((pk for pk in mapped if pk in allowed_packs and pk in DATARADE_PACK_THEME_MAP), None)
-                if matched_pk is not None:
-                    out_pack = DATARADE_PACK_THEME_MAP[matched_pk]
+                if matched_pk is None or DATARADE_PACK_THEME_MAP[matched_pk].startswith("pack_"):
+                    raise ValueError(f"[REG-EXP-03] Unmapped Datarade pack_sku '{raw_pack}' for column '{col_name}'.")
+                out_pack = DATARADE_PACK_THEME_MAP[matched_pk]
             verts = "|".join(meta["verticals"]) if meta["verticals"] else "NONE"
             rows_out.append([
-                col_name, str(meta["block_id"]), out_pack, str(meta["tier_min"]), verts,
-                str(meta["public_dtype"]), str(meta["rollup_agg_rule"]), str(meta["license_tag"]), str(meta["qa_policy"]),
+                col_name, str(meta["block_id"]), out_pack, str(meta["tier_min"]), verts, str(meta["public_dtype"]),
+                str(meta["rollup_agg_rule"]), str(meta["license_tag"]), str(meta["qa_policy"]), str(meta["unit"]), str(meta["description"]),
             ])
         if bool(scope["has_rollups"]):
             rollup_res = set(scope["rollup_resolutions"])
-            rollup_sku = "06_neighborhood_res9" if str(scope["portal"]) == "datarade" else "|".join(f"rollup_{r}" for r in ("res9", "res8") if r in rollup_res)
-            for col_name, dtype, lic, qa_pol in rollup_extra_cols:
-                if (col_name == "h3_res9_hex" and "res9" not in rollup_res) or (col_name == "h3_res8_hex" and "res8" not in rollup_res):
+            rollup_sku = "06_neighborhood_res9" if portal == "datarade" else "|".join(f"rollup_{r}" for r in ("res9", "res8") if r in rollup_res)
+            src_rollup = rollup_extra_cols if rollup_extra_cols is not None else _ROLLUP_RES9_DICT_COLS
+            for item in src_rollup:
+                col_name, dtype, agg_rule, lic, qa_pol, unit, desc = (item if len(item) == 7 else (item[0], item[1], "ROLLUP_DERIVED", item[2], item[3], "value", f"Rollup BI attribute {item[0]}"))
+                if (col_name in ("h3_res9", "h3_res9_hex") and "res9" not in rollup_res) or (col_name in ("h3_res8", "h3_res8_hex") and "res8" not in rollup_res):
                     continue
-                rows_out.append([col_name, "ROLLUP_BI", rollup_sku, "DISCOVERY", "ALL", dtype, "ROLLUP_DERIVED", lic, qa_pol])
+                rows_out.append([col_name, "ROLLUP_BI", rollup_sku, "DISCOVERY", "ALL", dtype, agg_rule, lic, qa_pol, unit, desc])
+            if portal != "datarade" and "res8" in rollup_res and rollup_extra_cols is None:
+                rows_out.append(["h3_res8", "ROLLUP_BI", rollup_sku, "DISCOVERY", "ALL", "BIGINT", "GROUP_KEY", "CDLA_2_0", "rollup_bi_res9_res8", "id", "Signed 64-bit H3 Resolution 8 parent hexagon index"])
+                rows_out.append(["h3_res8_hex", "ROLLUP_BI", rollup_sku, "DISCOVERY", "ALL", "VARCHAR", "GROUP_KEY", "CDLA_2_0", "rollup_bi_res9_res8", "hex", "Lowercase hexadecimal H3 Resolution 8 parent hexagon identifier"])
         return rows_out
 
     def materialize_portal_data_tree(

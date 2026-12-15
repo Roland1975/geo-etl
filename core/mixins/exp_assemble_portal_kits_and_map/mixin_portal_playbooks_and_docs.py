@@ -18,14 +18,6 @@ logger = logging.getLogger(__name__)
 
 PORTAL_PLAYBOOK_FILENAMES: Dict[str, str] = {"snowflake": "PUBLISH_PLAYBOOK_SNOWFLAKE.md", "datarade": "PUBLISH_PLAYBOOK_DATARADE.md", "databricks": "PUBLISH_PLAYBOOK_DATABRICKS.md", "carto": "PUBLISH_PLAYBOOK_CARTO.md"}
 PORTAL_LISTING_FILENAMES: Dict[str, str] = {"snowflake": "LISTING_SNOWFLAKE.md", "datarade": "LISTING_DATARADE.md", "databricks": "README_DATABRICKS.md", "carto": "LISTING_CARTO.md"}
-_ROLLUP_EXTRA_DICT_COLS: Tuple[Tuple[str, str, str, str], ...] = (
-    ("h3_res9_hex", "VARCHAR", "CDLA_2_0", "rollup_bi_res9_res8"), ("h3_res8_hex", "VARCHAR", "CDLA_2_0", "rollup_bi_res9_res8"),
-    ("country_iso2_dominant", "VARCHAR", "CDLA_2_0", "rollup_bi_res9_res8"), ("is_border_hex", "BOOLEAN", "CDLA_2_0", "rollup_bi_res9_res8"),
-    ("active_cells_res12_cnt", "INTEGER", "CDLA_2_0", "rollup_bi_res9_res8"), ("excluded_orphan_cells_cnt", "INTEGER", "CDLA_2_0", "rollup_bi_res9_res8"),
-    ("enclave_barrier_cells_cnt", "INTEGER", "ODBL_1_0", "rollup_bi_res9_res8"), ("cell_coverage_ratio", "FLOAT", "CDLA_2_0", "rollup_bi_res9_res8"),
-    ("is_partial_border_hex", "BOOLEAN", "CDLA_2_0", "rollup_bi_res9_res8"), ("xborder_local_share_pct", "FLOAT", "GTFS", "rollup_bi_res9_res8"),
-    ("xborder_rail_hub_share_pct", "FLOAT", "GTFS", "rollup_bi_res9_res8"),
-)
 _DATABRICKS_SKU_PACK_MAP: Dict[str, Tuple[str, ...]] = {
     "B5_GTFS_PEAK_TT": ("pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"),
     "B4_N1_N2_N3": ("pack_poles_hierarchy_res12", "poles_hierarchy_ref"),
@@ -48,7 +40,7 @@ class PortalPlaybooksAndDocsMixin:
         """1. Generates scoped {portal}/docs/DATA_DICTIONARY.csv (0 internal cols) and {portal}/docs/CHANGELOG.md atomically."""
         gtfs_cnt = sum(1 for r in gtfs_rows if str(r["enabled"]).strip().lower() == "true")
         dict_paths, changelog_paths = {}, {}
-        hdr = ["col_name", "block_id", "pack_sku", "tier_min", "verticals_pipe", "public_dtype", "rollup_agg_rule", "license_tag", "qa_policy"]
+        hdr = ["col_name", "block_id", "pack_sku", "tier_min", "verticals_pipe", "public_dtype", "rollup_agg_rule", "license_tag", "qa_policy", "unit", "description"]
         lin = {k: (str(lineage_meta[k]) if k in lineage_meta else "UNKNOWN") for k in ("parent_iso_run_id", "overture_release", "overture_dataset", "drop_date")}
         for portal, scope in portal_scopes.items():
             docs_dir = Path(release_dir) / portal / "docs"
@@ -57,7 +49,7 @@ class PortalPlaybooksAndDocsMixin:
             buf = io.StringIO()
             writer = csv.writer(buf, lineterminator="\n")
             writer.writerow(hdr)
-            writer.writerows(self.filter_columns_for_portal(columns_cfg, scope, _ROLLUP_EXTRA_DICT_COLS))
+            writer.writerows(self.filter_columns_for_portal(columns_cfg, scope))
             tmp_dict = dict_path.with_suffix(f".tmp.{os.getpid()}.csv")
             tmp_dict.write_text(buf.getvalue(), encoding="utf-8")
             os.replace(tmp_dict, dict_path)
