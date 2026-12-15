@@ -14,8 +14,10 @@ specifications:
       {prefix}_{01..06}_{theme}_{res}[_partNN].{ext} via hardlinks zéro-copie (repli EXDEV, 0 ../data/,
       purge release_<ver>/data/ et portails inactifs snowflake/databricks/carto, 0 canonical/, 0
       rollups/, 0 rollup_res8, 0 sql/, 0 notebooks/) ; docs/ (PUBLISH_PLAYBOOK_DATARADE.md Image
-      #1..#N + 13 sous-titres <= 160 car., PORTAL_OFFERS_AND_PRICING_MATRIX.md, CHANGELOG.md,
-      DATA_DICTIONARY.csv) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md (EUR / yr) + 3 legal/ (0 PII).
+      #1..#N + 13 sous-titres <= 160 car., PORTAL_OFFERS_AND_PRICING_MATRIX.md,
+      BUSINESS_USE_CASES_AND_SQL.md via DataradeBusinessSqlMixin [8 SKUs, 106 modèles -> 174 SQL
+      DuckDB], CHANGELOG.md, DATA_DICTIONARY.csv) + racine MASTER_CATALOG_AND_PRICING_MATRIX.md
+      (EUR / yr) + 3 legal/ (0 PII).
       2) Audits .txt compagnons 1:1 cachés par inode (st_dev, st_ino) via ParquetTxtAuditMixin ;
       manifests/s3_upload_manifest.json distinguant artifact_role (deliverable upload_to_client_s3=true
       vs qa_companion_txt upload_to_client_s3=false) ; release_manifest.json tagué artifact_role
@@ -30,4 +32,4 @@ specifications:
       font-family, double halo #FFFFFF/#0F172A (0 paint-order), <clipPath> + 14 villes, fill statiques,
       tooltip CTM (< 1.5 MB).
     implementation: "config/ini/exports_dag.ini, config/ini/exp_assemble_portal_kits_and_map.ini, config/templates/exports/*.yaml, core/mixins/exp_assemble_portal_kits_and_map/*.py, core/logic_exp_assemble_portal_kits_and_map.py, executors/exec_exp_assemble_portal_kits_and_map.py & core/utils/logging/metrics_registry_sink.py"
-    test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py, test_REG_EXP_03_svg_xml_and_portal_maps.py, test_REG_EXP_03_flat_catalog_and_txt_audits.py, test_REG_EXP_03_datarade_html_portal.py"
+    test_binding: "test_REG_EXP_03_portal_kits_playbooks_and_svg.py, test_REG_EXP_03_svg_xml_and_portal_maps.py, test_REG_EXP_03_flat_catalog_and_txt_audits.py, test_REG_EXP_03_datarade_html_portal.py, test_REG_EXP_03_datarade_business_sql.py"

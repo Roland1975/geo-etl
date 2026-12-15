@@ -1,5 +1,6 @@
 # core/mixins/exp_assemble_portal_kits_and_map/__init__.py
 
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_business_sql import BUSINESS_SQL_DOC_FILENAME, ROLLUP_RES9_THEME_SLUG, THEME_TO_CONTRACT_ID, DataradeBusinessSqlMixin
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_flat_catalog import (
     DATARADE_EXPOSURE_CATEGORY_MAP,
     DATARADE_PACK_THEME_MAP,
@@ -43,6 +44,7 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_thematic_svgs imp
 __all__ = [
     "ASSET_SVG_FILENAMES",
     "BANNED_VIOLET_HEX_CODES",
+    "BUSINESS_SQL_DOC_FILENAME",
     "DATARADE_EXPOSURE_CATEGORY_MAP",
     "DATARADE_PACK_THEME_MAP",
     "DATARADE_SKU_FILE_PREFIX",
@@ -53,9 +55,12 @@ __all__ = [
     "PORTAL_PLAYBOOK_FILENAMES",
     "PORTAL_SQL_FILES",
     "ROLLUP_RES9_AGG_SPEC",
+    "ROLLUP_RES9_THEME_SLUG",
     "SKU_CANONICAL_PACKS_MAP",
     "THEMATIC_MAP_ASSET_FILENAMES",
+    "THEME_TO_CONTRACT_ID",
     "VIOLET_FREE_PALETTE",
+    "DataradeBusinessSqlMixin",
     "DataradeFlatCatalogMixin",
     "DataradeHtmlPortalMixin",
     "LotsInteractiveSvgMixin",

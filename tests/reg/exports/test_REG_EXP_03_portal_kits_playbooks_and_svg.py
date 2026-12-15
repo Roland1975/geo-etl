@@ -88,7 +88,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         glosses = ("~10 m", "~175 m", "official transit schedules", "building volume density", "no mobile tracking, GDPR-safe")
         portal = "datarade"
         p_dir = rel_dir / portal
-        assert len([p for p in (p_dir / "docs").iterdir() if p.is_file()]) == 5 and (p_dir / "docs" / "portal" / "index.html").is_file() and not (p_dir / "sql").exists() and not (p_dir / "notebooks").exists()
+        assert len([p for p in (p_dir / "docs").iterdir() if p.is_file()]) == 6 and (p_dir / "docs" / "BUSINESS_USE_CASES_AND_SQL.md").is_file() and (p_dir / "docs" / "portal" / "index.html").is_file() and not (p_dir / "sql").exists() and not (p_dir / "notebooks").exists()
         pmx_txt = (p_dir / "docs" / "PORTAL_OFFERS_AND_PRICING_MATRIX.md").read_text(encoding="utf-8")
         assert not unres_re.search(pmx_txt) and "../data/" not in pmx_txt and "data/canonical/" not in pmx_txt and "/ purchase" not in pmx_txt.lower() and "EUR 19500 / yr" in pmx_txt and "EUR 0 / yr" in pmx_txt and all(other not in pmx_txt.lower() for other in PORTAL_ORDER if other != portal)
         p_sample = p_dir / "data" / "free_sample" / "sample_arlon_lux_border" / "FREE_SAMPLE" / "sample_01_address_grid_res12.parquet"
@@ -103,7 +103,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         subs = re.findall(r"\*\*Short Subtitle \(<= 160 chars\)\*\*: `([^`]+)`", pb_txt)
         assert len(subs) == 13 and len(set(subs)) == 13 and all(0 < len(s) <= 160 for s in subs)
         assert pb_txt.count("(`PUBLIC_LISTING`") == 3 and pb_txt.count("(`PRIVATE_OFFER`") == 8 and pb_txt.count("(`FREE_SAMPLE`") == 2 and "Starts at EUR 19500 / yr" in pb_txt
-        assert "**Scoped Territories**: `8`" in pb_txt and "**Scoped Territories**: `8`" in ls_txt and "docs/portal/index.html" in pb_txt
+        assert "**Scoped Territories**: `8`" in pb_txt and "**Scoped Territories**: `8`" in ls_txt and "docs/portal/index.html" in pb_txt and "docs/BUSINESS_USE_CASES_AND_SQL.md" in pb_txt
         cl_low = (p_dir / "docs" / "CHANGELOG.md").read_text(encoding="utf-8").lower()
         assert all(other not in cl_low for other in PORTAL_ORDER if other != portal)
         with (p_dir / "docs" / "DATA_DICTIONARY.csv").open("r", encoding="utf-8", newline="") as fh:

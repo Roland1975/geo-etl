@@ -25,6 +25,7 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
         self.require_config_keys(
             "playbooks_and_legal_templates_yaml",
             "sql_and_notebook_templates_yaml",
+            "datarade_business_sql_templates_yaml",
             "s3_bucket_uri",
             "s3_region",
             "svg_max_bytes",

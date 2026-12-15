@@ -11,6 +11,7 @@ import yaml
 from core.base_processor import BaseProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import (
     PORTAL_ORDER,
+    DataradeBusinessSqlMixin,
     DataradeFlatCatalogMixin,
     DataradeHtmlPortalMixin,
     LotsInteractiveSvgMixin,
@@ -33,6 +34,7 @@ _ALLOWED_S3_REGIONS = frozenset({"eu-west-1", "eu-central-1"})
 
 
 class ExpAssemblePortalKitsAndMapProcessor(
+    DataradeBusinessSqlMixin,
     DataradeFlatCatalogMixin,
     DataradeHtmlPortalMixin,
     ParquetTxtAuditMixin,
@@ -119,26 +121,17 @@ class ExpAssemblePortalKitsAndMapProcessor(
             logger.error(tagged_msg)
             raise ValueError(tagged_msg)
 
-        for cfg_key in (
-            "exp_assemble_portal_kits_and_map.commercial_territories_cfg_csv",
-            "exp_assemble_portal_kits_and_map.commercial_portal_routing_cfg_csv",
-            "exp_assemble_portal_kits_and_map.commercial_columns_cfg_csv",
-            "exp_assemble_portal_kits_and_map.gtfs_sources_cfg_csv",
-        ):
+        for cfg_key in ("exp_assemble_portal_kits_and_map.commercial_territories_cfg_csv", "exp_assemble_portal_kits_and_map.commercial_portal_routing_cfg_csv", "exp_assemble_portal_kits_and_map.commercial_columns_cfg_csv", "exp_assemble_portal_kits_and_map.gtfs_sources_cfg_csv"):
             cfg_p = self._resolve_cfg_path(str(self.config[cfg_key]), base_root)
             if not cfg_p.is_file():
                 tagged_msg = f"[REG-EXP-03] [GLOBAL-ARC-25] Missing configured SSOT CSV '{cfg_key}': {cfg_p.as_posix()}"
                 logger.error(tagged_msg)
                 raise FileNotFoundError(tagged_msg)
 
-        pb_tpl_path = self._resolve_cfg_path(
-            str(self.config["exp_assemble_portal_kits_and_map.playbooks_and_legal_templates_yaml"]), base_root
-        )
-        sql_tpl_path = self._resolve_cfg_path(
-            str(self.config["exp_assemble_portal_kits_and_map.sql_and_notebook_templates_yaml"]), base_root
-        )
-        pb_templates = self._load_yaml_template(pb_tpl_path)
-        sql_templates = self._load_yaml_template(sql_tpl_path)
+        pb_templates = self._load_yaml_template(self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.playbooks_and_legal_templates_yaml"]), base_root))
+        sql_templates = self._load_yaml_template(self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.sql_and_notebook_templates_yaml"]), base_root))
+        biz_sql_templates = self._load_yaml_template(self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.datarade_business_sql_templates_yaml"]), base_root))
+        self.validate_business_sql_templates(biz_sql_templates)
 
         if not Path(canonical_root).is_dir() or not Path(rollups_root).is_dir():
             tagged_msg = (
@@ -243,18 +236,15 @@ class ExpAssemblePortalKitsAndMapProcessor(
             map_geom=map_geom, templates=pb_templates, svg_max_bytes=svg_max_bytes, catalog_version=catalog_version,
         )
         asset_svgs = [*editorial_svgs, *thematic_svgs]
+        biz_sql_res: Dict[str, Any] = {"path": None, "routes_count": 0, "rendered_queries_count": 0}
         html_portal_res: Dict[str, Any] = {"index_path": None, "pages": [], "pages_count": 0}
         if "datarade" in portal_scopes:
-            html_portal_res = self.render_datarade_html_portal(
-                portal_dir=rel_root / "datarade", scope=portal_scopes["datarade"], catalog=catalog,
-                territory_metrics=territory_metrics, deliverables=datarade_deliverables,
-                companions=datarade_companions, catalog_version=catalog_version, release_mode=release_mode,
-            )
+            biz_sql_res = self.render_datarade_business_sql_markdown(rel_root / "datarade", portal_scopes["datarade"], catalog, datarade_deliverables, biz_sql_templates, catalog_version, release_mode)
+            html_portal_res = self.render_datarade_html_portal(rel_root / "datarade", portal_scopes["datarade"], catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode)
         if prune_shared_staging_data and (rel_root / "data").exists():
             shutil.rmtree(rel_root / "data")
 
-        client_nb_cnt = sum(len(v) for v in nb_res["client_notebooks"].values())
-        qa_nb_cnt = 1 if nb_res["qa_notebook"] is not None else 0
+        client_nb_cnt, qa_nb_cnt = sum(len(v) for v in nb_res["client_notebooks"].values()), (1 if nb_res["qa_notebook"] is not None else 0)
         summary_metrics = {
             "territories_count": int(catalog["territories_count"]), "active_routes_count": int(docs_res["total_active_routes"]),
             "portal_kits_count": len(portal_scopes), "playbooks_count": len(docs_res["playbooks"]),
@@ -264,14 +254,11 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "portal_coverage_maps_count": len(maps_res["portal_maps"]), "portal_manifests_count": len(portal_scopes),
             "portal_pricing_matrices_count": len(portal_pricing_matrices), "portal_data_files_total": sum(portal_data_counts.values()),
             "txt_companions_count": txt_companions_count, "html_portal_pages_count": int(html_portal_res["pages_count"]),
+            "business_sql_queries_count": int(biz_sql_res["rendered_queries_count"]),
             "gtfs_operators_count": int(legal_res["gtfs_operators_count"]), "svg_size_bytes": int(maps_res["root_size_bytes"]),
             "res6_tiles_mapped": int(maps_res["res6_tiles_count"]),
         }
-        manifest_res = self.write_release_manifest_and_audit_report(
-            release_dir=rel_root, portal_scopes=portal_scopes, features_by_slug=features_by_slug,
-            reports_out_dir=reports_out_dir, lineage_meta=lineage, catalog_version=catalog_version,
-            release_mode=release_mode, summary_metrics=summary_metrics, export_ascii=export_ascii,
-        )
+        manifest_res = self.write_release_manifest_and_audit_report(rel_root, portal_scopes, features_by_slug, reports_out_dir, lineage, catalog_version, release_mode, summary_metrics, export_ascii)
         return {
             "portal_scopes": portal_scopes, "playbooks": docs_res["playbooks"], "listings": docs_res["listings"],
             "data_dictionaries": dict_paths, "changelogs": changelog_paths, "legal_files": legal_res["legal_files"],
@@ -280,9 +267,10 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "client_notebooks": nb_res["client_notebooks"], "master_pricing_matrix": master_pricing_matrix,
             "portal_pricing_matrices": portal_pricing_matrices, "portal_data_counts": portal_data_counts,
             "s3_upload_manifest": s3_upload_manifest, "txt_companions_count": txt_companions_count,
-            "html_portal_index": html_portal_res["index_path"], "html_portal_pages": html_portal_res["pages"],
-            "root_interactive_svg": maps_res["root_svg_path"], "interactive_svg": maps_res["mirror_svg_path"],
-            "portal_coverage_maps": maps_res["portal_maps"], "asset_svgs": asset_svgs,
-            "portal_manifests": manifest_res["portal_manifests"], "release_manifest": manifest_res["release_manifest"],
-            "reports": manifest_res["reports"], "audit_parquet": manifest_res["audit_parquet"], "summary_metrics": summary_metrics,
+            "datarade_business_sql_doc": biz_sql_res["path"], "html_portal_index": html_portal_res["index_path"],
+            "html_portal_pages": html_portal_res["pages"], "root_interactive_svg": maps_res["root_svg_path"],
+            "interactive_svg": maps_res["mirror_svg_path"], "portal_coverage_maps": maps_res["portal_maps"],
+            "asset_svgs": asset_svgs, "portal_manifests": manifest_res["portal_manifests"],
+            "release_manifest": manifest_res["release_manifest"], "reports": manifest_res["reports"],
+            "audit_parquet": manifest_res["audit_parquet"], "summary_metrics": summary_metrics,
         }
