@@ -41,15 +41,15 @@ skus:
         sql: |
           WITH agg AS (
             SELECT
-              s.country_iso2, s.municipality_name, s.street_name,
-              SUM(COALESCE(b.n_buildings, 0)) AS buildings_sum,
-              ROUND(AVG(b.floor_area_ratio_3d), 2) AS avg_far_3d,
-              ROUND(AVG(t.tt1_rail_station_transit_s), 0) AS avg_rail_tc_s,
+              s.country_iso2,
+              CASE WHEN s.country_iso2 = 'BE' THEN split_part(s.municipality_name, ' - ', 1) ELSE s.municipality_name END AS municipality_name,
+              s.street_name, SUM(COALESCE(b.n_buildings, 0)) AS buildings_sum,
+              ROUND(AVG(b.floor_area_ratio_3d), 2) AS avg_far_3d, ROUND(AVG(t.tt1_rail_station_transit_s), 0) AS avg_rail_tc_s,
               ROUND(AVG(s.lat), 5) AS centroid_lat, ROUND(AVG(s.lon), 5) AS centroid_lon
             FROM read_parquet('{tbl_01_address_grid_res12}') s
             JOIN read_parquet('{tbl_02_buildings_street_res12}') b USING (h3_res12)
             JOIN read_parquet('{tbl_05_transit_travel_times_res12}') t USING (h3_res12)
-            WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND NULLIF(TRIM(s.street_name), '') IS NOT NULL AND COALESCE(b.n_buildings, 0) > 0
+            WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND s.country_iso2 != 'UNKNOWN' AND NULLIF(TRIM(s.street_name), '') IS NOT NULL AND COALESCE(b.n_buildings, 0) > 0 AND t.tt1_rail_station_transit_s IS NOT NULL
             GROUP BY 1, 2, 3 HAVING COUNT(*) >= 3
           )
           SELECT * FROM agg ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY buildings_sum DESC, street_name ASC), buildings_sum DESC, street_name ASC LIMIT {preview_limit};
@@ -66,16 +66,15 @@ skus:
             "Insurance / ESG": "Quantifies urban cooling and green-space proximity for physical climate-risk scoring."
             "Mobility": "Surfaces low-stress residential streets conducive to daily pedestrian activity."
           sql: |
-            SELECT * FROM (
-              SELECT
-                country_iso2, municipality_name, street_name,
-                dist_park_perim_m, n_buildings,
-                ROUND(CAST(calm_street_ratio AS DOUBLE), 2) AS calm_street_ratio,
-                ROUND(CAST(true_canopy_ratio AS DOUBLE), 2) AS true_canopy_ratio, h3_res12
-              FROM read_parquet('{table_path}')
-              WHERE COALESCE(n_buildings, 0) > 0 AND dist_park_perim_m IS NOT NULL AND NULLIF(TRIM(street_name), '') IS NOT NULL
-              QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY dist_park_perim_m ASC, COALESCE(calm_street_ratio, 0.0) DESC, h3_res12 ASC) = 1
-            )
+            SELECT
+              country_iso2,
+              CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+              street_name, dist_park_perim_m, n_buildings,
+              ROUND(calm_street_ratio, 2) AS calm_street_ratio,
+              ROUND(true_canopy_ratio, 2) AS true_canopy_ratio, h3_res12
+            FROM read_parquet('{table_path}')
+            WHERE country_iso2 != 'UNKNOWN' AND COALESCE(n_buildings, 0) > 0 AND dist_park_perim_m IS NOT NULL AND NULLIF(TRIM(street_name), '') IS NOT NULL
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY dist_park_perim_m ASC, COALESCE(calm_street_ratio, 0.0) DESC, h3_res12 ASC) = 1
             ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY dist_park_perim_m ASC, calm_street_ratio DESC, h3_res12 ASC), dist_park_perim_m ASC, h3_res12 ASC
             LIMIT {preview_limit};
       03_commerce_poi_res12:
@@ -89,16 +88,15 @@ skus:
             "PropTech": "Supports mixed-use commercial rent benchmarking at street resolution."
             "Cross-Border": "Compares retail vibrancy across neighboring national markets in a single query."
           sql: |
-            SELECT * FROM (
-              SELECT
-                country_iso2, municipality_name, street_name,
-                local_poi_cnt,
-                ROUND(CAST(brand_affluence_score AS DOUBLE), 2) AS brand_affluence_score,
-                cat_grocery_10m_ped_cnt, h3_res12
-              FROM read_parquet('{table_path}')
-              WHERE COALESCE(local_poi_cnt, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
-              QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY local_poi_cnt DESC, COALESCE(brand_affluence_score, 0.0) DESC, h3_res12 ASC) = 1
-            )
+            SELECT
+              country_iso2,
+              CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+              street_name, local_poi_cnt,
+              ROUND(brand_affluence_score, 2) AS brand_affluence_score,
+              cat_grocery_10m_ped_cnt, h3_res12
+            FROM read_parquet('{table_path}')
+            WHERE country_iso2 != 'UNKNOWN' AND COALESCE(local_poi_cnt, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY local_poi_cnt DESC, COALESCE(brand_affluence_score, 0.0) DESC, h3_res12 ASC) = 1
             ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY local_poi_cnt DESC, brand_affluence_score DESC, h3_res12 ASC), local_poi_cnt DESC, h3_res12 ASC
             LIMIT {preview_limit};
       04_urban_poles_res12:
@@ -112,17 +110,17 @@ skus:
             "PropTech": "Quantifies polycentric centrality premiums for residential and office underwriting."
             "Mobility": "Combines commercial gravity with N3 urban-core transit travel time."
           sql: |
-            SELECT * FROM (
-              SELECT
-                country_iso2, municipality_name, street_name,
-                ROUND(CAST(gravity_n2_commercial_score AS DOUBLE), 2) AS gravity_n2_commercial,
-                ROUND(CAST(gravity_n3_urban_core_score AS DOUBLE), 2) AS gravity_n3_core,
-                tt1_n3_urban_core_transit_s, h3_res12
-              FROM read_parquet('{table_path}')
-              WHERE COALESCE(gravity_n2_commercial_score, 0.0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
-              QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY gravity_n2_commercial_score DESC, h3_res12 ASC) = 1
-            )
-            ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY gravity_n2_commercial DESC, h3_res12 ASC), gravity_n2_commercial DESC, h3_res12 ASC
+            SELECT
+              country_iso2,
+              CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+              street_name,
+              ROUND(gravity_n2_commercial_score, 2) AS gravity_n2_commercial,
+              ROUND(gravity_n3_urban_core_score, 2) AS gravity_n3_core,
+              tt1_n3_urban_core_transit_s, h3_res12
+            FROM read_parquet('{table_path}')
+            WHERE country_iso2 != 'UNKNOWN' AND COALESCE(gravity_n2_commercial_score, 0.0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY gravity_n2_commercial_score DESC, h3_res12 ASC) = 1
+            ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY gravity_n2_commercial_score DESC, h3_res12 ASC), gravity_n2_commercial DESC, h3_res12 ASC
             LIMIT {preview_limit};
       04_urban_poles_ref:
         - id: "pro_full_t04ref_q1"
@@ -160,11 +158,11 @@ skus:
               country_iso2_dominant AS country_iso2,
               n_buildings_sum,
               local_poi_cnt_sum,
-              ROUND(CAST(brand_affluence_score_avg AS DOUBLE), 2) AS avg_brand_affluence,
-              ROUND(CAST(xborder_local_share_pct AS DOUBLE), 1) AS xborder_local_pct,
+              ROUND(brand_affluence_score_avg, 2) AS avg_brand_affluence,
+              ROUND(xborder_local_share_pct, 1) AS xborder_local_pct,
               h3_res9_hex
             FROM read_parquet('{table_path}')
-            WHERE COALESCE(n_buildings_sum, 0) > 0
+            WHERE country_iso2_dominant != 'UNKNOWN' AND COALESCE(n_buildings_sum, 0) > 0
             ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2_dominant ORDER BY n_buildings_sum DESC, local_poi_cnt_sum DESC, h3_res9_hex ASC), n_buildings_sum DESC, h3_res9_hex ASC
             LIMIT {preview_limit};
 
@@ -185,15 +183,15 @@ skus:
         sql: |
           WITH agg AS (
             SELECT
-              s.country_iso2, s.municipality_name, s.street_name,
-              SUM(COALESCE(b.n_buildings, 0)) AS buildings_sum,
-              ROUND(AVG(b.floor_area_ratio_3d), 2) AS avg_far_3d,
-              ROUND(AVG(t.cat_public_transit_10m_ped_cnt), 1) AS avg_transit_10m_cnt,
+              s.country_iso2,
+              CASE WHEN s.country_iso2 = 'BE' THEN split_part(s.municipality_name, ' - ', 1) ELSE s.municipality_name END AS municipality_name,
+              s.street_name, SUM(COALESCE(b.n_buildings, 0)) AS buildings_sum,
+              ROUND(AVG(b.floor_area_ratio_3d), 2) AS avg_far_3d, ROUND(AVG(t.cat_public_transit_10m_ped_cnt), 1) AS avg_transit_10m_cnt,
               ROUND(AVG(s.lat), 5) AS centroid_lat, ROUND(AVG(s.lon), 5) AS centroid_lon
             FROM read_parquet('{tbl_01_address_grid_res12}') s
             JOIN read_parquet('{tbl_02_buildings_street_res12}') b USING (h3_res12)
             JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
-            WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND NULLIF(TRIM(s.street_name), '') IS NOT NULL AND COALESCE(b.n_buildings, 0) > 0
+            WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND s.country_iso2 != 'UNKNOWN' AND NULLIF(TRIM(s.street_name), '') IS NOT NULL AND COALESCE(b.n_buildings, 0) > 0
             GROUP BY 1, 2, 3 HAVING COUNT(*) >= 3
           )
           SELECT * FROM agg ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY buildings_sum DESC, street_name ASC), buildings_sum DESC, street_name ASC LIMIT {preview_limit};
@@ -211,12 +209,13 @@ skus:
           sql: |
             WITH agg AS (
               SELECT
-                country_iso2, municipality_name, postcode, street_name,
-                COUNT(*) AS res12_cells_cnt,
+                country_iso2,
+                CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+                postcode, street_name, COUNT(*) AS res12_cells_cnt,
                 ROUND(AVG(data_confidence_score), 3) AS avg_confidence_score,
                 ROUND(AVG(lat), 5) AS centroid_lat, ROUND(AVG(lon), 5) AS centroid_lon
               FROM read_parquet('{table_path}')
-              WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND NULLIF(TRIM(street_name), '') IS NOT NULL
+              WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND country_iso2 != 'UNKNOWN' AND NULLIF(TRIM(street_name), '') IS NOT NULL
               GROUP BY 1, 2, 3, 4
             )
             SELECT * FROM agg
@@ -234,16 +233,15 @@ skus:
             "Insurance / ESG": "Measures tree canopy and park proximity for urban microclimate assessment."
             "Mobility": "Pinpoints quiet streets favorable to active pedestrian mobility."
           sql: |
-            SELECT * FROM (
-              SELECT
-                country_iso2, municipality_name, street_name,
-                dist_park_perim_m, n_buildings,
-                ROUND(CAST(calm_street_ratio AS DOUBLE), 2) AS calm_street_ratio,
-                ROUND(CAST(true_canopy_ratio AS DOUBLE), 2) AS true_canopy_ratio, h3_res12
-              FROM read_parquet('{table_path}')
-              WHERE COALESCE(n_buildings, 0) > 0 AND dist_park_perim_m IS NOT NULL AND NULLIF(TRIM(street_name), '') IS NOT NULL
-              QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY dist_park_perim_m ASC, COALESCE(calm_street_ratio, 0.0) DESC, h3_res12 ASC) = 1
-            )
+            SELECT
+              country_iso2,
+              CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+              street_name, dist_park_perim_m, n_buildings,
+              ROUND(calm_street_ratio, 2) AS calm_street_ratio,
+              ROUND(true_canopy_ratio, 2) AS true_canopy_ratio, h3_res12
+            FROM read_parquet('{table_path}')
+            WHERE country_iso2 != 'UNKNOWN' AND COALESCE(n_buildings, 0) > 0 AND dist_park_perim_m IS NOT NULL AND NULLIF(TRIM(street_name), '') IS NOT NULL
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY dist_park_perim_m ASC, COALESCE(calm_street_ratio, 0.0) DESC, h3_res12 ASC) = 1
             ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY dist_park_perim_m ASC, calm_street_ratio DESC, h3_res12 ASC), dist_park_perim_m ASC, h3_res12 ASC
             LIMIT {preview_limit};
       03_commerce_poi_res12:
@@ -257,16 +255,15 @@ skus:
             "PropTech": "Quantifies mixed-use retail amenities lifting neighborhood residential appeal."
             "Mobility": "Highlights walkable grocery and commercial clusters within 10 minutes on foot."
           sql: |
-            SELECT * FROM (
-              SELECT
-                country_iso2, municipality_name, street_name,
-                local_poi_cnt,
-                ROUND(CAST(brand_affluence_score AS DOUBLE), 2) AS brand_affluence_score,
-                cat_grocery_10m_ped_cnt, h3_res12
-              FROM read_parquet('{table_path}')
-              WHERE COALESCE(local_poi_cnt, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
-              QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY local_poi_cnt DESC, COALESCE(brand_affluence_score, 0.0) DESC, h3_res12 ASC) = 1
-            )
+            SELECT
+              country_iso2,
+              CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+              street_name, local_poi_cnt,
+              ROUND(brand_affluence_score, 2) AS brand_affluence_score,
+              cat_grocery_10m_ped_cnt, h3_res12
+            FROM read_parquet('{table_path}')
+            WHERE country_iso2 != 'UNKNOWN' AND COALESCE(local_poi_cnt, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY local_poi_cnt DESC, COALESCE(brand_affluence_score, 0.0) DESC, h3_res12 ASC) = 1
             ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY local_poi_cnt DESC, brand_affluence_score DESC, h3_res12 ASC), local_poi_cnt DESC, h3_res12 ASC
             LIMIT {preview_limit};
       04_urban_poles_res12:
@@ -280,17 +277,17 @@ skus:
             "PropTech": "Captures polycentric location centrality driving property liquidity."
             "Cross-Border": "Compares pole accessibility seamlessly across adjacent jurisdictions."
           sql: |
-            SELECT * FROM (
-              SELECT
-                country_iso2, municipality_name, street_name,
-                ROUND(CAST(gravity_n2_commercial_score AS DOUBLE), 2) AS gravity_n2_commercial,
-                ROUND(CAST(gravity_n3_urban_core_score AS DOUBLE), 2) AS gravity_n3_core,
-                tt1_n3_urban_core_transit_s, h3_res12
-              FROM read_parquet('{table_path}')
-              WHERE COALESCE(gravity_n2_commercial_score, 0.0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
-              QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY gravity_n2_commercial_score DESC, h3_res12 ASC) = 1
-            )
-            ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY gravity_n2_commercial DESC, h3_res12 ASC), gravity_n2_commercial DESC, h3_res12 ASC
+            SELECT
+              country_iso2,
+              CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+              street_name,
+              ROUND(gravity_n2_commercial_score, 2) AS gravity_n2_commercial,
+              ROUND(gravity_n3_urban_core_score, 2) AS gravity_n3_core,
+              tt1_n3_urban_core_transit_s, h3_res12
+            FROM read_parquet('{table_path}')
+            WHERE country_iso2 != 'UNKNOWN' AND COALESCE(gravity_n2_commercial_score, 0.0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY gravity_n2_commercial_score DESC, h3_res12 ASC) = 1
+            ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY gravity_n2_commercial_score DESC, h3_res12 ASC), gravity_n2_commercial DESC, h3_res12 ASC
             LIMIT {preview_limit};
       04_urban_poles_ref:
         - id: "sample_t04ref_q1"
@@ -330,14 +327,15 @@ skus:
           "Insurance / ESG": "Links vertical housing stock to low-carbon rail commuting corridors."
         sql: |
           SELECT
-            b.country_iso2, b.municipality_name, b.street_name,
-            b.n_bosa_units, b.n_buildings,
-            ROUND(CAST(b.floor_area_ratio_3d AS DOUBLE), 2) AS far_3d,
+            b.country_iso2,
+            CASE WHEN b.country_iso2 = 'BE' THEN split_part(b.municipality_name, ' - ', 1) ELSE b.municipality_name END AS municipality_name,
+            b.street_name, b.n_bosa_units, b.n_buildings,
+            ROUND(b.floor_area_ratio_3d, 2) AS far_3d,
             t.tt1_rail_station_transit_s, b.h3_res12
           FROM read_parquet('{tbl_02_buildings_street_res12}') b
           JOIN read_parquet('{tbl_05_transit_travel_times_res12}') t USING (h3_res12)
-          WHERE COALESCE(b.n_buildings, 0) > 0 AND NULLIF(TRIM(b.street_name), '') IS NOT NULL
-          QUALIFY ROW_NUMBER() OVER (PARTITION BY b.country_iso2, b.municipality_name, b.street_name ORDER BY COALESCE(b.n_bosa_units, 0) DESC, COALESCE(t.tt1_rail_station_transit_s, 99999) ASC, b.h3_res12 ASC) = 1
+          WHERE b.country_iso2 != 'UNKNOWN' AND COALESCE(b.n_buildings, 0) > 0 AND NULLIF(TRIM(b.street_name), '') IS NOT NULL AND t.tt1_rail_station_transit_s IS NOT NULL
+          QUALIFY ROW_NUMBER() OVER (PARTITION BY b.country_iso2, b.municipality_name, b.street_name ORDER BY COALESCE(b.n_bosa_units, 0) DESC, t.tt1_rail_station_transit_s ASC, b.h3_res12 ASC) = 1
           ORDER BY b.n_bosa_units DESC, b.h3_res12 ASC
           LIMIT {preview_limit};
     tables: {}
@@ -358,12 +356,13 @@ skus:
             "PropTech": "Supports ground-floor commercial yield modeling across urban shopping streets."
           sql: |
             SELECT
-              country_iso2, municipality_name, street_name,
-              local_poi_cnt,
-              ROUND(CAST(brand_affluence_score AS DOUBLE), 2) AS brand_affluence_score,
+              country_iso2,
+              CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+              street_name, local_poi_cnt,
+              ROUND(brand_affluence_score, 2) AS brand_affluence_score,
               cat_grocery_10m_ped_cnt, h3_res12
             FROM read_parquet('{table_path}')
-            WHERE COALESCE(local_poi_cnt, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
+            WHERE country_iso2 != 'UNKNOWN' AND COALESCE(local_poi_cnt, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
             QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY local_poi_cnt DESC, COALESCE(brand_affluence_score, 0.0) DESC, h3_res12 ASC) = 1
             ORDER BY local_poi_cnt DESC, brand_affluence_score DESC, h3_res12 ASC
             LIMIT {preview_limit};
@@ -384,15 +383,14 @@ skus:
             "Cross-Border": "Compares multimodal transit intensity across all five corridor countries."
             "PropTech": "Highlights transit-oriented locations supporting car-light residential demand."
           sql: |
-            SELECT * FROM (
-              SELECT
-                country_iso2, municipality_name, street_name,
-                cat_public_transit_10m_ped_cnt, gtfs_distinct_operators_10m_walk_cnt,
-                tt1_bus_stop_walk_s, tt1_rail_station_transit_s, h3_res12
-              FROM read_parquet('{table_path}')
-              WHERE COALESCE(cat_public_transit_10m_ped_cnt, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
-              QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY cat_public_transit_10m_ped_cnt DESC, COALESCE(tt1_bus_stop_walk_s, 99999) ASC, h3_res12 ASC) = 1
-            )
+            SELECT
+              country_iso2,
+              CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+              street_name, cat_public_transit_10m_ped_cnt, gtfs_distinct_operators_10m_walk_cnt,
+              tt1_bus_stop_walk_s, tt1_rail_station_transit_s, h3_res12
+            FROM read_parquet('{table_path}')
+            WHERE country_iso2 != 'UNKNOWN' AND COALESCE(cat_public_transit_10m_ped_cnt, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY cat_public_transit_10m_ped_cnt DESC, COALESCE(tt1_bus_stop_walk_s, 99999) ASC, h3_res12 ASC) = 1
             ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY cat_public_transit_10m_ped_cnt DESC, h3_res12 ASC), cat_public_transit_10m_ped_cnt DESC, h3_res12 ASC
             LIMIT {preview_limit};
 
@@ -412,12 +410,14 @@ skus:
             "PropTech": "Identifies resilient green residential blocks attractive to ESG-mandated funds."
           sql: |
             SELECT
-              country_iso2, municipality_name, street_name,
-              ROUND(CAST(true_canopy_ratio AS DOUBLE), 3) AS true_canopy_ratio,
-              ROUND(CAST(built_coverage_2d AS DOUBLE), 3) AS built_coverage_2d,
+              country_iso2,
+              CASE WHEN country_iso2 = 'BE' THEN split_part(municipality_name, ' - ', 1) ELSE municipality_name END AS municipality_name,
+              street_name,
+              ROUND(true_canopy_ratio, 3) AS true_canopy_ratio,
+              ROUND(built_coverage_2d, 3) AS built_coverage_2d,
               n_buildings, dist_park_perim_m, h3_res12
             FROM read_parquet('{table_path}')
-            WHERE COALESCE(n_buildings, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
+            WHERE country_iso2 != 'UNKNOWN' AND COALESCE(n_buildings, 0) > 0 AND NULLIF(TRIM(street_name), '') IS NOT NULL
             QUALIFY ROW_NUMBER() OVER (PARTITION BY country_iso2, municipality_name, street_name ORDER BY COALESCE(true_canopy_ratio, 0.0) DESC, n_buildings DESC, h3_res12 ASC) = 1
             ORDER BY true_canopy_ratio DESC, n_buildings DESC, h3_res12 ASC
             LIMIT {preview_limit};
@@ -436,17 +436,16 @@ skus:
           "Industry / Logistics": "Ranks industrial clusters by motorway on-ramp proximity and EV charging readiness."
           "Cross-Border": "Balances Belgian and Dutch logistics corridors within a unified H3 framework."
         sql: |
-          SELECT * FROM (
-            SELECT
-              b.country_iso2, b.municipality_name, b.street_name,
-              b.local_industrial_cnt, b.n_buildings,
-              t.tt1_motorway_onramp_auto_s, t.tt1_ev_charging_auto_s, b.h3_res12
-            FROM read_parquet('{tbl_02_buildings_street_res12}') b
-            JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
-            WHERE COALESCE(b.n_buildings, 0) > 0 AND COALESCE(b.local_industrial_cnt, 0) > 0 AND NULLIF(TRIM(b.street_name), '') IS NOT NULL
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY b.country_iso2, b.municipality_name, b.street_name ORDER BY b.local_industrial_cnt DESC, COALESCE(t.tt1_motorway_onramp_auto_s, 99999) ASC, b.h3_res12 ASC) = 1
-          )
-          ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY local_industrial_cnt DESC, h3_res12 ASC), local_industrial_cnt DESC, h3_res12 ASC
+          SELECT
+            b.country_iso2,
+            CASE WHEN b.country_iso2 = 'BE' THEN split_part(b.municipality_name, ' - ', 1) ELSE b.municipality_name END AS municipality_name,
+            b.street_name, b.local_industrial_cnt, b.n_buildings,
+            t.tt1_motorway_onramp_auto_s, t.tt1_ev_charging_auto_s, b.h3_res12
+          FROM read_parquet('{tbl_02_buildings_street_res12}') b
+          JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
+          WHERE b.country_iso2 != 'UNKNOWN' AND COALESCE(b.n_buildings, 0) > 0 AND COALESCE(b.local_industrial_cnt, 0) > 0 AND NULLIF(TRIM(b.street_name), '') IS NOT NULL
+          QUALIFY ROW_NUMBER() OVER (PARTITION BY b.country_iso2, b.municipality_name, b.street_name ORDER BY b.local_industrial_cnt DESC, COALESCE(t.tt1_motorway_onramp_auto_s, 99999) ASC, b.h3_res12 ASC) = 1
+          ORDER BY ROW_NUMBER() OVER (PARTITION BY b.country_iso2 ORDER BY b.local_industrial_cnt DESC, b.h3_res12 ASC), b.local_industrial_cnt DESC, b.h3_res12 ASC
           LIMIT {preview_limit};
     tables: {}
 
@@ -465,16 +464,15 @@ skus:
           "Mobility": "Identifies high-frequency pedestrian transit corridors bridging national networks."
           "Retail": "Pinpoints transboundary commuter nodes capturing cross-border spending."
         sql: |
-          SELECT * FROM (
-            SELECT
-              s.country_iso2, s.municipality_name, s.street_name,
-              t.cat_public_transit_10m_ped_cnt, t.gtfs_distinct_countries_tc_cnt,
-              t.tt1_rail_station_transit_s, s.h3_res12
-            FROM read_parquet('{tbl_01_address_grid_res12}') s
-            JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
-            WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND COALESCE(s.is_xborder_local, FALSE) AND NULLIF(TRIM(s.street_name), '') IS NOT NULL
-            QUALIFY ROW_NUMBER() OVER (PARTITION BY s.country_iso2, s.municipality_name, s.street_name ORDER BY COALESCE(t.cat_public_transit_10m_ped_cnt, 0) DESC, s.h3_res12 ASC) = 1
-          )
-          ORDER BY ROW_NUMBER() OVER (PARTITION BY country_iso2 ORDER BY cat_public_transit_10m_ped_cnt DESC, h3_res12 ASC), cat_public_transit_10m_ped_cnt DESC, h3_res12 ASC
+          SELECT
+            s.country_iso2,
+            CASE WHEN s.country_iso2 = 'BE' THEN split_part(s.municipality_name, ' - ', 1) ELSE s.municipality_name END AS municipality_name,
+            s.street_name, t.cat_public_transit_10m_ped_cnt, t.gtfs_distinct_countries_tc_cnt,
+            t.tt1_rail_station_transit_s, s.h3_res12
+          FROM read_parquet('{tbl_01_address_grid_res12}') s
+          JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
+          WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND s.country_iso2 != 'UNKNOWN' AND COALESCE(s.is_xborder_local, FALSE) AND NULLIF(TRIM(s.street_name), '') IS NOT NULL
+          QUALIFY ROW_NUMBER() OVER (PARTITION BY s.country_iso2, s.municipality_name, s.street_name ORDER BY COALESCE(t.cat_public_transit_10m_ped_cnt, 0) DESC, s.h3_res12 ASC) = 1
+          ORDER BY ROW_NUMBER() OVER (PARTITION BY s.country_iso2 ORDER BY t.cat_public_transit_10m_ped_cnt DESC, s.h3_res12 ASC), t.cat_public_transit_10m_ped_cnt DESC, s.h3_res12 ASC
           LIMIT {preview_limit};
     tables: {}

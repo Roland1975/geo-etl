@@ -10,7 +10,7 @@ from shapely.geometry import LineString, Polygon
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import (
     BANNED_VIOLET_HEX_CODES, BUSINESS_SQL_ASSETS_SUBDIR, BUSINESS_SQL_DIRNAME, BUSINESS_SQL_DOC_FILENAME,
-    MINIMAP_CITY_REPULSION_PX, MINIMAP_MIN_REPULSION_PX, MINIMAP_SVG_MAX_BYTES, MINIMAP_VIEWPORT,
+    MINIMAP_CITY_REPULSION_PX, MINIMAP_MIN_HALF_SPAN_M, MINIMAP_MIN_REPULSION_PX, MINIMAP_SVG_MAX_BYTES, MINIMAP_VIEWPORT,
     DataradeSqlBasemapMixin, DataradeSqlSvgMapsMixin,
 )
 from core.parquet_contracts import ParquetContractValidator
@@ -45,7 +45,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             assert all(not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m) for m in meth_nodes)
         assert DataradeSqlSvgMapsMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__ and DataradeSqlBasemapMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__
         assert BUSINESS_SQL_DIRNAME == "business_sql" and BUSINESS_SQL_ASSETS_SUBDIR == "assets" and MINIMAP_SVG_MAX_BYTES == 150_000
-        assert MINIMAP_VIEWPORT == (16.0, 62.0, 496.0, 344.0) and MINIMAP_MIN_REPULSION_PX == 22.0 and MINIMAP_CITY_REPULSION_PX == 28.0
+        assert MINIMAP_VIEWPORT == (16.0, 62.0, 496.0, 344.0) and MINIMAP_MIN_REPULSION_PX == 22.0 and MINIMAP_CITY_REPULSION_PX == 28.0 and MINIMAP_MIN_HALF_SPAN_M == 1500.0 and MINIMAP_MIN_HALF_SPAN_M >= 1250.0
 
         # 2) Build contractual fixture (bilingual Uccle - Ukkel / Ixelles - Elsene, external halo pole + Overture v3 parks/roads around halo)
         v3, catalog = ParquetContractValidator(), validate_commercial_exports_catalog(root_dir=Path("."))
@@ -58,11 +58,12 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             (49.6600, 5.9150, "LU", "LU", "Steinfort", "Rue Lux", "OK"),
             (50.8170, 4.3570, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Orphan", "QA_ROUTING_ORPHAN_WALK"),
         ]
+        pts_be = [*pts_all[:5], (51.2200, 2.9200, "BE", "BE-VLG", "Oostende", "Rue Coast", "OK"), (50.8467, 4.3525, "BE", "BE-BRU", "Bruxelles - Brussel", "Grand-Place", "OK"), (50.8473, 4.3532, "BE", "BE-BRU", "Bruxelles - Brussel", "Rue au Beurre", "OK")]
         rel_dir = self.tmp_path / "release_v1.0"
         c_root, r_root = rel_dir / "data" / "canonical", rel_dir / "data" / "rollups"
         geo_meta = json.dumps({"version": "1.1.0", "primary_column": "geometry", "columns": {"geometry": {"encoding": "WKB", "geometry_types": ["Polygon"]}}}).encode("utf-8")
         tpl_by_mode: Dict[str, Dict[str, bytes]] = {}
-        for mode_k, pts in (("full", pts_all), ("bru", [p for p in pts_all if p[2] == "BE" and p[3] == "BE-BRU"])):
+        for mode_k, pts in (("full", pts_all), ("bru", [p for p in pts_all if p[2] == "BE" and p[3] == "BE-BRU"]), ("be", pts_be)):
             h12s = [h3.str_to_int(h3.latlng_to_cell(lat, lon, 12)) for lat, lon, *_ in pts]
             h9s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h), 9)) for h in h12s]
             h8s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h), 8)) for h in h12s]
@@ -73,9 +74,9 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             poles_rows.append({"pole_id": "'pole_halo_ext'", "pole_stratum_slug": "'N3_URBAN_CORE'", "pole_level_id": "'LEVEL_3_RES8_RING3'", "pole_elected_h3": halo_h9, "pole_elected_h3_res": 9, "pole_selection_regime": "'HALO_ABS'", "pole_gravity_loco_score": 99.5, "pole_entity_ring3_cnt": 80, "pole_target_res11": halo_h12, "pole_target_res9": halo_h9, "pole_target_res8": halo_h8, "pole_lat": 50.9200, "pole_lon": 4.5200, "is_external_halo_pole": True})
             pack_rows = {
                 "pack_spine_res12": [{"h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i], "lat": pts[i][0], "lon": pts[i][1], **adm(i), "language_zone": "'FR'", "region_scope": f"'{pts[i][3]}'", "region_name": "'Brussels'", "admin_province_name": "'Brussels'", "postcode": "'1180'", "is_xborder_local": True, "is_xborder_rail_hub": False, "data_confidence_score": 0.95, "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": f"'{pts[i][6]}'"} for i in range(len(pts))],
-                "pack_local_res12": [{"h3_res12": h12s[i], **adm(i), "road_class": "'residential'", "n_buildings": 4 + i, "n_addresses": 6 + i, "n_bosa_units": 8 + i, "built_coverage_2d": 0.35, "floor_area_ratio_3d": 1.2, "true_canopy_ratio": 0.22, "calm_street_ratio": 0.8, "dist_park_perim_m": 200 + i * 10, "local_industrial_cnt": 1 + i} for i in range(len(pts))],
-                "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": 3 + i, "brand_affluence_score": 0.65, "cat_grocery_10m_ped_cnt": 4, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
-                "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.5 + i, "gravity_n3_urban_core_score": 40.0, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
+                "pack_local_res12": [{"h3_res12": h12s[i], **adm(i), "road_class": "'residential'", "n_buildings": 4 + i, "n_addresses": 6 + i, "n_bosa_units": 8 + i, "built_coverage_2d": 0.11, "floor_area_ratio_3d": 1.26, "true_canopy_ratio": 0.11, "calm_street_ratio": 0.8, "dist_park_perim_m": 200 + i * 10, "local_industrial_cnt": 1 + i} for i in range(len(pts))],
+                "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": 3 + i, "brand_affluence_score": 0.11, "cat_grocery_10m_ped_cnt": 4, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
+                "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": (45.26 if pts[i][4] == "Bruxelles - Brussel" else 0.0) if mode_k == "be" else (25.5 + i), "gravity_n3_urban_core_score": 40.0, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
                 "poles_hierarchy_ref": poles_rows,
                 "pack_gtfs_tt_res12_mob": [{"h3_res12": h12s[i], **adm(i), "cat_public_transit_10m_ped_cnt": 5 + i, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
                 "pack_gtfs_tt_res12_full": [{"h3_res12": h12s[i], **adm(i), "cat_public_transit_10m_ped_cnt": 5 + i, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
@@ -83,7 +84,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             seen_r9: Dict[int, int] = {}
             for i, h9 in enumerate(h9s):
                 seen_r9.setdefault(h9, i)
-            r9_rows: List[Dict[str, Any]] = [{"h3_res9": h9, "h3_res9_hex": f"'{h9:x}'", "lat": pts[i][0], "lon": pts[i][1], "country_iso2_dominant": f"'{pts[i][2]}'", "active_cells_res12_cnt": 1, "n_buildings_sum": 12 + i, "n_addresses_sum": 8, "n_bosa_units_sum": 10, "local_poi_cnt_sum": 4, "local_transit_stop_cnt_sum": 3, "brand_affluence_score_avg": 0.65, "true_canopy_ratio_avg": 0.22, "built_coverage_2d_avg": 0.35, "tt1_rail_station_transit_s_med": 600, "tt1_n3_urban_core_auto_s_med": 700, "xborder_local_share_pct": 50.0} for h9, i in seen_r9.items()]
+            r9_rows: List[Dict[str, Any]] = [{"h3_res9": h9, "h3_res9_hex": f"'{h9:x}'", "lat": pts[i][0], "lon": pts[i][1], "country_iso2_dominant": f"'{pts[i][2]}'", "active_cells_res12_cnt": 1, "n_buildings_sum": 12 + i, "n_addresses_sum": 8, "n_bosa_units_sum": 10, "local_poi_cnt_sum": 4, "local_transit_stop_cnt_sum": 3, "brand_affluence_score_avg": 0.11, "true_canopy_ratio_avg": 0.11, "built_coverage_2d_avg": 0.11, "tt1_rail_station_transit_s_med": 600, "tt1_n3_urban_core_auto_s_med": 700, "xborder_local_share_pct": 50.0} for h9, i in seen_r9.items()]
             r9_geo_rows = [{**row, "geometry": f"ST_GeomFromText('POLYGON(({row['lon']} {row['lat']},{row['lon']+0.01} {row['lat']},{row['lon']+0.01} {row['lat']+0.01},{row['lon']} {row['lat']+0.01},{row['lon']} {row['lat']}))')"} for row in r9_rows]
             bmap = {pk: self.given_parquet(f"mm_{mode_k}_{pk}", v3.get_contract(pk), rows, filename=f"mm_{mode_k}_{pk}.parquet").read_bytes() for pk, rows in pack_rows.items()}
             bmap["rollup_res9"] = self.given_parquet(f"mm_{mode_k}_r9", v3.get_contract("rollup_res9"), r9_rows, filename=f"mm_{mode_k}_r9.parquet").read_bytes()
@@ -93,7 +94,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             bmap["rollup_geo_res9"] = geo_p.read_bytes()
             tpl_by_mode[mode_k] = bmap
         for slug in catalog["territories"]:
-            bm = tpl_by_mode["bru" if slug == "sample_brussels_uccle" else "full"]
+            bm = tpl_by_mode["bru" if slug == "sample_brussels_uccle" else ("be" if slug == "be_national" else "full")]
             for pk in ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "poles_hierarchy_ref", "pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"):
                 d = c_root / pk / f"territory={slug}"
                 d.mkdir(parents=True, exist_ok=True)
@@ -108,12 +109,12 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         ov_div_dir = ov_lake / "derived" / "divisions"
         ov_div_dir.mkdir(parents=True, exist_ok=True)
         (ov_div_dir / "country_envelopes.parquet").write_bytes(self.given_parquet("mm_env", v3.get_contract("country_envelopes"), [{"country_iso2": "'BE'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((2.5 49.5,6.4 49.5,6.4 51.5,2.5 51.5,2.5 49.5)))')"}, {"country_iso2": "'LU'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((5.7 49.4,6.5 49.4,6.5 50.2,5.7 50.2,5.7 49.4)))')"}], filename="country_envelopes.parquet").read_bytes())
-        (ov_div_dir / "division_L4_locality.parquet").write_bytes(self.given_parquet("mm_l4", v3.get_contract("overture_division_level_contour"), [{"division_id": "'d_uccle'", "country": "'BE'", "name": "'Uccle'", "subtype": "'locality'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.30 50.78,4.42 50.78,4.42 50.85,4.30 50.85,4.30 50.78)))')"}, {"division_id": "'d_arlon'", "country": "'BE'", "name": "'Arlon'", "subtype": "'locality'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((5.75 49.62,5.96 49.62,5.96 49.74,5.75 49.74,5.75 49.62)))')"}], filename="division_L4_locality.parquet").read_bytes())
-        park_polys = [Polygon([(4.32, 50.79), (4.42, 50.79), (4.42, 50.86), (4.32, 50.86)]), Polygon([(5.78, 49.64), (5.94, 49.64), (5.94, 49.72), (5.78, 49.72)]), Polygon([(4.49, 50.90), (4.55, 50.90), (4.55, 50.94), (4.49, 50.94)])]
+        (ov_div_dir / "division_L4_locality.parquet").write_bytes(self.given_parquet("mm_l4", v3.get_contract("overture_division_level_contour"), [{"division_id": "'d_uccle'", "country": "'BE'", "name": "'Uccle'", "subtype": "'locality'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.30 50.78,4.42 50.78,4.42 50.85,4.30 50.85,4.30 50.78)))')"}, {"division_id": "'d_bxl'", "country": "'BE'", "name": "'Bruxelles'", "subtype": "'locality'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.33 50.83,4.38 50.83,4.38 50.86,4.33 50.86,4.33 50.83)))')"}, {"division_id": "'d_arlon'", "country": "'BE'", "name": "'Arlon'", "subtype": "'locality'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((5.75 49.62,5.96 49.62,5.96 49.74,5.75 49.74,5.75 49.62)))')"}], filename="division_L4_locality.parquet").read_bytes())
+        park_polys = [Polygon([(4.32, 50.79), (4.42, 50.79), (4.42, 50.86), (4.32, 50.86)]), Polygon([(4.3540, 50.8455), (4.3560, 50.8455), (4.3560, 50.8468), (4.3540, 50.8468)]), Polygon([(5.78, 49.64), (5.94, 49.64), (5.94, 49.72), (5.78, 49.72)]), Polygon([(4.49, 50.90), (4.55, 50.90), (4.55, 50.94), (4.49, 50.94)])]
         bb_t = pa.struct([("xmin", pa.float64()), ("xmax", pa.float64()), ("ymin", pa.float64()), ("ymax", pa.float64())])
-        pq.write_table(pa.table({"subtype": ["park", "forest", "park"], "class": ["park", "forest", "park"], "geometry": pa.array([p.wkb for p in park_polys], type=pa.binary()), "bbox": pa.array([{"xmin": p.bounds[0], "xmax": p.bounds[2], "ymin": p.bounds[1], "ymax": p.bounds[3]} for p in park_polys], type=bb_t)}), (ov_lake / "raw_base_land_use_test.parquet").as_posix())
-        road_lns = [LineString([(4.31, 50.81), (4.41, 50.82)]), LineString([(5.77, 49.68), (5.95, 49.66)]), LineString([(4.48, 50.91), (4.56, 50.93)])]
-        pq.write_table(pa.table({"subtype": ["road", "road", "road"], "class": ["motorway", "primary", "primary"], "geometry": pa.array([ln.wkb for ln in road_lns], type=pa.binary()), "bbox": pa.array([{"xmin": ln.bounds[0], "xmax": ln.bounds[2], "ymin": ln.bounds[1], "ymax": ln.bounds[3]} for ln in road_lns], type=bb_t)}), (ov_lake / "raw_transportation_segment_test.parquet").as_posix())
+        pq.write_table(pa.table({"subtype": ["park", "park", "forest", "park"], "class": ["park", "park", "forest", "park"], "geometry": pa.array([p.wkb for p in park_polys], type=pa.binary()), "bbox": pa.array([{"xmin": p.bounds[0], "xmax": p.bounds[2], "ymin": p.bounds[1], "ymax": p.bounds[3]} for p in park_polys], type=bb_t)}), (ov_lake / "raw_base_land_use_test.parquet").as_posix())
+        road_lns = [LineString([(4.31, 50.81), (4.41, 50.82)]), LineString([(4.345, 50.846), (4.360, 50.848)]), LineString([(5.77, 49.68), (5.95, 49.66)]), LineString([(4.48, 50.91), (4.56, 50.93)])]
+        pq.write_table(pa.table({"subtype": ["road", "road", "road", "road"], "class": ["motorway", "tertiary", "primary", "primary"], "geometry": pa.array([ln.wkb for ln in road_lns], type=pa.binary()), "bbox": pa.array([{"xmin": ln.bounds[0], "xmax": ln.bounds[2], "ymin": ln.bounds[1], "ymax": ln.bounds[3]} for ln in road_lns], type=bb_t)}), (ov_lake / "raw_transportation_segment_test.parquet").as_posix())
 
         # 3) Run Stage 30 & verify 38 SQL / 38 preview tables / 30 SVGs (12 FREE_SAMPLE + 18 PRO_FULL, 0 PRIVATE_OFFER)
         cfg_s30 = dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True})
@@ -155,8 +156,15 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         t04ref_txt = (svg_dir / "dr_sample_brussels_free_sample_t04ref_q1.svg").read_text(encoding="utf-8")
         assert "· 99.50<" in t04ref_txt and '<g class="topo-parks" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.6"><path ' in t04ref_txt and '<g class="topo-roads-' in t04ref_txt
         assert "· 12<" in (svg_dir / "dr_be_public_pro_full_t06_q1.svg").read_text(encoding="utf-8")
+        be_t04_txt = (svg_dir / "dr_be_public_pro_full_t04_q1.svg").read_text(encoding="utf-8")
+        assert '<g class="topo-parks" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.6"><path ' in be_t04_txt and '<g class="topo-communes" fill="none" stroke="#CBD5E1" stroke-width="0.7" stroke-opacity="0.85"><path ' in be_t04_txt and '<g class="topo-roads-' in be_t04_txt
+        assert "0.109999" not in (p_dir / "docs" / BUSINESS_SQL_DIRNAME / "dr_be_public.md").read_text(encoding="utf-8") and "1.259999" not in (p_dir / "docs" / BUSINESS_SQL_DIRNAME / "dr_be_v1_proptech.md").read_text(encoding="utf-8")
 
-        # 5) Direct repulsion tests: 10 stacked markers (>=22px) + city label repulsion on exact Uccle coordinates (>= MINIMAP_CITY_REPULSION_PX=28px)
+        # 5) Direct viewport floor (>= 2500m / >= 3000m on <200m cluster in macro BE), repulsion & float32 cleanup tests
+        vp_b = proc.compute_sql_minimap_viewport_bounds([{"mx": 3923600.0, "my": 3097200.0}, {"mx": 3923720.0, "my": 3097340.0}], (3780000.0, 4060000.0, 2980000.0, 3200000.0), (3780000.0, 4060000.0, 2980000.0, 3200000.0), MINIMAP_VIEWPORT)
+        assert (vp_b[1] - vp_b[0]) >= 3000.0 and (vp_b[3] - vp_b[2]) >= 3000.0 and (vp_b[1] - vp_b[0]) >= 2500.0 and (vp_b[3] - vp_b[2]) >= 2500.0
+        pv_f32 = proc.execute_business_sql_previews(p_dir, [{"route_id": "dr_f32", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle", "multi_table": [], "tables": {"02_buildings_street_res12": [{"id": "q_f32", "question": "Float32?", "sql": "SELECT ROUND(true_canopy_ratio, 2) AS c, ROUND(floor_area_ratio_3d, 2) AS f, h3_res12 FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_02_buildings_street_res12.parquet') LIMIT 1;"}]}}])
+        assert pv_f32[("dr_f32", "q_f32")]["rows"][0][:2] == (0.11, 1.26)
         stacked = [{"rank": r, "px": 260.0, "py": 230.0, "kind": "direct", "label": f"Loc {r}"} for r in range(1, 11)]
         rep = proc.repel_sql_minimap_markers(stacked, MINIMAP_VIEWPORT, MINIMAP_MIN_REPULSION_PX)
         assert len(rep) == 10 and all(math.hypot(rep[j]["px"] - rep[i]["px"], rep[j]["py"] - rep[i]["py"]) >= MINIMAP_MIN_REPULSION_PX for i in range(10) for j in range(i + 1, 10))

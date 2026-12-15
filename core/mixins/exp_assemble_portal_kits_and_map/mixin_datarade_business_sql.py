@@ -20,20 +20,17 @@ THEME_TO_CONTRACT_ID: Dict[str, str] = {
     "05_transit_mobility_res12": "pack_gtfs_tt_res12_mob", "06_neighborhood_res9": "rollup_geo_res9",
 }
 
-_BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
-_UNRESOLVED_PH_RE = re.compile(r"\{[A-Za-z0-9_]+\}")
-_SQL_IDENT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
-_HARDCODED_LIMIT_RE = re.compile(r"\bLIMIT\s+\d+\b", re.IGNORECASE)
-_PREVIEW_LIMIT_END_RE = re.compile(r"\bLIMIT\s+\{preview_limit\}\s*;?\s*$", re.IGNORECASE)
+_BANNED_CRS_RE, _UNRESOLVED_PH_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE), re.compile(r"\{[A-Za-z0-9_]+\}")
+_SQL_IDENT_RE, _HARDCODED_LIMIT_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b"), re.compile(r"\bLIMIT\s+\d+\b", re.IGNORECASE)
+_PREVIEW_LIMIT_END_RE, _AGG_SQL_RE = re.compile(r"\bLIMIT\s+\{preview_limit\}\s*;?\s*$", re.IGNORECASE), re.compile(r"\bGROUP\s+BY\b|\bCOUNT\s*\(\s*\*\s*\)", re.IGNORECASE)
 _BV_QA_JARGON_RE = re.compile(r"\b(?:demonstrates?|proves?|validates?|showcases?|illustrates?|confirms?|schema|geoparquet|parquet|qa|audits?|auditable|evaluators?)\b", re.IGNORECASE)
 _SAMPLE_TERR_LEAK_RE = re.compile(r"\b(?:arlon|luxembourg(?:ish)?|be-lu|uccle|ixelles|brussels|stib|cfl|rgtr)\b", re.IGNORECASE)
 _RAW_H3_FIRST_COL_RE = re.compile(r"\bSELECT\s+(?:DISTINCT\s+)?(?:[A-Za-z0-9_]+\.)?(?:h3_res12|h3_res9_hex)\b", re.IGNORECASE)
-_AGG_SQL_RE = re.compile(r"\bGROUP\s+BY\b|\bCOUNT\s*\(\s*\*\s*\)", re.IGNORECASE)
-_BLD_FILTER_RE = re.compile(r"COALESCE\s*\(\s*(?:[A-Za-z0-9_]+\.)?n_buildings\s*,\s*0\s*\)\s*>\s*0", re.IGNORECASE)
-_POI_FILTER_RE = re.compile(r"COALESCE\s*\(\s*(?:[A-Za-z0-9_]+\.)?local_poi_cnt\s*,\s*0\s*\)\s*>\s*0", re.IGNORECASE)
+_BLD_FILTER_RE, _POI_FILTER_RE = re.compile(r"COALESCE\s*\(\s*(?:[A-Za-z0-9_]+\.)?n_buildings\s*,\s*0\s*\)\s*>\s*0", re.IGNORECASE), re.compile(r"COALESCE\s*\(\s*(?:[A-Za-z0-9_]+\.)?local_poi_cnt\s*,\s*0\s*\)\s*>\s*0", re.IGNORECASE)
+_SPLIT_MUNI_RE, _UNKNOWN_EXCL_RE = re.compile(r"split_part\s*\(\s*(?:[A-Za-z0-9_]+\.)?municipality_name\s*,\s*' - '\s*,\s*1\s*\)", re.IGNORECASE), re.compile(r"(?:[A-Za-z0-9_]+\.)?country_iso2(?:_dominant)?\s*(?:!=|<>)\s*'UNKNOWN'", re.IGNORECASE)
+_RAIL_NOT_NULL_RE, _OUTER_SELECT_WRAP_RE = re.compile(r"(?:[A-Za-z0-9_]+\.)?tt1_rail_station_transit_s\s+IS\s+NOT\s+NULL", re.IGNORECASE), re.compile(r"\bSELECT\s+\*\s+FROM\s*\(", re.IGNORECASE)
 _MD_BACKTICK_RE, _MD_CODE_REPL = re.compile(r"`([^`]+)`"), r"<code>\1</code>"
-_CANONICAL_SECTOR_SET = frozenset(CANONICAL_SECTOR_ANGLES)
-_BRUSSELS_FORBIDDEN_RE = re.compile(r"\b(?:luxembourg|cross-border)\b", re.IGNORECASE)
+_CANONICAL_SECTOR_SET, _BRUSSELS_FORBIDDEN_RE = frozenset(CANONICAL_SECTOR_ANGLES), re.compile(r"\b(?:luxembourg|cross-border)\b", re.IGNORECASE)
 
 
 class DataradeBusinessSqlMixin:
@@ -110,6 +107,10 @@ class DataradeBusinessSqlMixin:
                     raise ValueError(f"[REG-EXP-03] QA jargon in business_value or raw H3 first SELECT col in SQL '{qid}'.")
                 if not is_multi and not _AGG_SQL_RE.search(sql_txt) and ((theme_lbl == "02_buildings_street_res12" and not _BLD_FILTER_RE.search(sql_txt)) or (theme_lbl == "03_commerce_poi_res12" and not _POI_FILTER_RE.search(sql_txt))):
                     raise ValueError(f"[REG-EXP-03] Non-aggregated '{theme_lbl}' SQL '{qid}' missing mandatory > 0 building/POI filter.")
+                if ("municipality_name" in sql_txt and not _SPLIT_MUNI_RE.search(sql_txt)) or ("country_iso2" in sql_txt and not _UNKNOWN_EXCL_RE.search(sql_txt)):
+                    raise ValueError(f"[REG-EXP-03] SQL '{qid}' missing BE bilingual split_part or UNKNOWN country exclusion.")
+                if (qid in ("pro_full_m1", "v1_hero") and not _RAIL_NOT_NULL_RE.search(sql_txt)) or _OUTER_SELECT_WRAP_RE.search(sql_txt):
+                    raise ValueError(f"[REG-EXP-03] SQL '{qid}' missing rail IS NOT NULL filter or uses forbidden outer SELECT * FROM (...).")
                 blob = "\n".join([q_txt, bv_txt, qa_txt, sql_txt, *(str(v) for v in angles.values())])
                 if (sku_id == "FREE_SAMPLE" and _SAMPLE_TERR_LEAK_RE.search(blob)) or _BANNED_CRS_RE.search(blob) or any(hx.upper() in blob.upper() for hx in BANNED_VIOLET_HEX_CODES):
                     raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Sample leak, banned CRS or violet hex in SQL '{qid}'.")

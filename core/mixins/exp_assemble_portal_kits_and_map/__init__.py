@@ -14,6 +14,7 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_html_portal imp
 )
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_basemap import (
     MINIMAP_CITY_REPULSION_PX,
+    MINIMAP_MIN_HALF_SPAN_M,
     MINIMAP_MIN_REPULSION_PX,
     MINIMAP_VIEWPORT,
     DataradeSqlBasemapMixin,
@@ -64,6 +65,7 @@ __all__ = [
     "DATARADE_SKU_FILE_PREFIX",
     "DATARADE_SKU_FLAT_PACKS",
     "MINIMAP_CITY_REPULSION_PX",
+    "MINIMAP_MIN_HALF_SPAN_M",
     "MINIMAP_MIN_REPULSION_PX",
     "MINIMAP_SVG_MAX_BYTES",
     "MINIMAP_VIEWPORT",

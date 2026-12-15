@@ -16,10 +16,11 @@ MINIMAP_MIN_REPULSION_PX: float = 22.0
 MINIMAP_CITY_REPULSION_PX: float = 28.0
 MINIMAP_MAX_RADIUS_PX: float = 13.0
 MINIMAP_MIN_RADIUS_PX: float = 7.0
+MINIMAP_MIN_HALF_SPAN_M: float = 1500.0
 
 _FF: str = "DejaVu Sans, Arial, sans-serif"
 _PARK_CLASSES_SQL: str = "('park','recreation','nature_reserve','protected','forest','wood','national_park','state_park')"
-_ROAD_PRIO_SQL: str = "CASE class WHEN 'motorway' THEN 1 WHEN 'trunk' THEN 2 WHEN 'primary' THEN 3 ELSE 4 END"
+_ROAD_PRIO_SQL: str = "CASE class WHEN 'motorway' THEN 1 WHEN 'trunk' THEN 2 WHEN 'primary' THEN 3 WHEN 'secondary' THEN 4 ELSE 5 END"
 _LARGE_EXTENT_M: float = 120_000.0
 
 
@@ -66,8 +67,9 @@ class DataradeSqlBasemapMixin:
                 continue
             bx0, bx1, by0, by1 = (float(v) for v in b[:4])
             sx, sy = max(1.0, bx1 - bx0), max(1.0, by1 - by0)
-            px, py = max(sx * 0.15, 2500.0), max(sy * 0.15, 2500.0)
-            x0, x1, y0, y1, tol = bx0 - px, bx1 + px, by0 - py, by1 + py, max(20.0, min(800.0, max(sx, sy) / 350.0))
+            is_local = max(sx, sy) < 25_000.0
+            px, py = (sx * 0.12, sy * 0.12) if is_local else (max(sx * 0.15, 2500.0), max(sy * 0.15, 2500.0))
+            x0, x1, y0, y1, tol = bx0 - px, bx1 + px, by0 - py, by1 + py, max(10.0 if is_local else 20.0, min(800.0, max(sx, sy) / 350.0))
             corners = [inv_tf.transform(cx, cy) for cx in (x0, x1) for cy in (y0, y1)]
             lon0, lon1 = min(c[0] for c in corners), max(c[0] for c in corners)
             lat0, lat1 = min(c[1] for c in corners), max(c[1] for c in corners)
@@ -83,13 +85,13 @@ class DataradeSqlBasemapMixin:
                 if "lu" in src_meta:
                     esc, gm, has_bb = src_meta["lu"]
                     bb_f = f"bbox.xmax >= {lon0:.6f} AND bbox.xmin <= {lon1:.6f} AND bbox.ymax >= {lat0:.6f} AND bbox.ymin <= {lat1:.6f} AND " if has_bb else ""
-                    min_a = max(15000.0, sx * sy * 0.00025)
+                    min_a = max(10000.0 if is_local else 15000.0, sx * sy * 0.00025)
                     q_lu = f"WITH g AS (SELECT {gm} AS gm FROM read_parquet('{esc}') WHERE {bb_f}(subtype IN {_PARK_CLASSES_SQL} OR class IN {_PARK_CLASSES_SQL}) AND geometry IS NOT NULL) SELECT ST_AsWKB(ST_SimplifyPreserveTopology(gm, {tol:.1f})) FROM g WHERE ST_Intersects(gm, {env_sql}) AND ST_Area(gm) >= {min_a:.1f} ORDER BY ST_Area(gm) DESC LIMIT 90"
                     parks = [g for (rb,) in self.conn.execute(q_lu).fetchall() if rb is not None for g in (wkb.loads(bytes(rb)),) if not g.is_empty]
                 if "rd" in src_meta:
                     esc, gm, has_bb = src_meta["rd"]
                     bb_f = f"bbox.xmax >= {lon0:.6f} AND bbox.xmin <= {lon1:.6f} AND bbox.ymax >= {lat0:.6f} AND bbox.ymin <= {lat1:.6f} AND " if has_bb else ""
-                    cls_in = "('motorway','trunk','primary')" if max(sx, sy) > _LARGE_EXTENT_M else "('motorway','trunk','primary','secondary')"
+                    cls_in = "('motorway','trunk','primary')" if max(sx, sy) > _LARGE_EXTENT_M else ("('motorway','trunk','primary','secondary','tertiary')" if is_local else "('motorway','trunk','primary','secondary')")
                     q_rd = f"WITH g AS (SELECT class, {gm} AS gm FROM read_parquet('{esc}') WHERE {bb_f}subtype = 'road' AND class IN {cls_in} AND geometry IS NOT NULL) SELECT class, ST_AsWKB(ST_SimplifyPreserveTopology(gm, {tol:.1f})) FROM g WHERE ST_Intersects(gm, {env_sql}) ORDER BY {_ROAD_PRIO_SQL}, ST_Length(gm) DESC LIMIT 160"
                     roads = [(("major" if str(cn) in ("motorway", "trunk") else ("primary" if str(cn) == "primary" else "secondary")), g) for cn, rb in self.conn.execute(q_rd).fetchall() if rb is not None for g in (wkb.loads(bytes(rb)),) if not g.is_empty]
             except Exception as exc:
@@ -109,12 +111,12 @@ class DataradeSqlBasemapMixin:
         if points:
             pxs, pys = [float(p["mx"]) for p in points], [float(p["my"]) for p in points]
             x0, x1, y0, y1 = min(pxs), max(pxs), min(pys), max(pys)
-            cx, cy, hx, hy = (x0 + x1) * 0.5, (y0 + y1) * 0.5, max((x1 - x0) * 0.70, 1500.0), max((y1 - y0) * 0.70, 1500.0)
+            cx, cy, hx, hy = (x0 + x1) * 0.5, (y0 + y1) * 0.5, max((x1 - x0) * 0.70, MINIMAP_MIN_HALF_SPAN_M), max((y1 - y0) * 0.70, MINIMAP_MIN_HALF_SPAN_M)
             min_x, max_x, min_y, max_y = cx - hx, cx + hx, cy - hy, cy + hy
             if terr_bounds is not None:
                 tx0, tx1, ty0, ty1 = (float(v) for v in terr_bounds[:4])
-                tpx, tpy = max((tx1 - tx0) * 0.10, 1500.0), max((ty1 - ty0) * 0.10, 1500.0)
-                hpx, hpy = max((x1 - x0) * 0.12, 1500.0), max((y1 - y0) * 0.12, 1500.0)
+                tpx, tpy = max((tx1 - tx0) * 0.10, MINIMAP_MIN_HALF_SPAN_M), max((ty1 - ty0) * 0.10, MINIMAP_MIN_HALF_SPAN_M)
+                hpx, hpy = max((x1 - x0) * 0.12, MINIMAP_MIN_HALF_SPAN_M), max((y1 - y0) * 0.12, MINIMAP_MIN_HALF_SPAN_M)
                 min_x, max_x = max(min_x, min(tx0 - tpx, x0 - hpx)), min(max_x, max(tx1 + tpx, x1 + hpx))
                 min_y, max_y = max(min_y, min(ty0 - tpy, y0 - hpy)), min(max_y, max(ty1 + tpy, y1 + hpy))
         elif terr_bounds is not None:

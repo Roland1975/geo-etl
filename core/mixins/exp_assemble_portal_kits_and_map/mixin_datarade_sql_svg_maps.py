@@ -70,7 +70,7 @@ class DataradeSqlSvgMapsMixin:
                 if cache_k not in sql_cache:
                     try:
                         cur = conn.execute(sql_q)
-                        cols, rows = [str(d[0]) for d in (cur.description or [])], [tuple(r) for r in cur.fetchall()]
+                        cols, rows = [str(d[0]) for d in (cur.description or [])], [tuple(round(v, 5) if isinstance(v, float) and math.isfinite(v) else v for v in r) for r in cur.fetchall()]
                     except Exception as exc:
                         logger.error("[REG-EXP-03] [GLOBAL-ARC-27] DuckDB preview failed for '%s': %s", qid, exc)
                         raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-27] DuckDB preview failed for '{qid}': {exc}") from exc
@@ -183,7 +183,8 @@ class DataradeSqlSvgMapsMixin:
 
         repelled = self.repel_sql_minimap_markers([{**p, "px": ox + (float(p["mx"]) - min_x) * sc, "py": oy + (max_y - float(p["my"])) * sc} for p in points], vp)
         bm_cache = map_geom["_terr_basemap_cache"] if "_terr_basemap_cache" in map_geom else {}
-        underlay_svg, overlay_svg = self.render_clipped_topographic_basemap(bm_cache[t_slug] if t_slug in bm_cache else {}, map_geom["country_rings_xy"], map_geom["cities"], vp, bounds, [(float(m["px"]), float(m["py"])) for m in repelled], t_slug)
+        bm_key = f"__local__{r_id}__{qid}" if f"__local__{r_id}__{qid}" in bm_cache else t_slug
+        underlay_svg, overlay_svg = self.render_clipped_topographic_basemap(bm_cache[bm_key] if bm_key in bm_cache else {}, map_geom["country_rings_xy"], map_geom["cities"], vp, bounds, [(float(m["px"]), float(m["py"])) for m in repelled], t_slug)
 
         markers: List[str] = []
         for m in repelled:
@@ -254,8 +255,21 @@ class DataradeSqlSvgMapsMixin:
             bm_b = (min(all_x), max(all_x), min(all_y), max(all_y)) if (all_x and all_y) else t_b
             terr_union_cache[t_slug] = {"rings": rings, "bounds": t_b, "basemap_bounds": bm_b}
 
+        fb_b = (float(map_geom["bounds"][0]), float(map_geom["bounds"][1]), float(map_geom["bounds"][2]), float(map_geom["bounds"][3]))
+        local_bm_reqs: Dict[str, Dict[str, Any]] = {}
+        for bdl in svg_bundles:
+            r_id, t_slug = str(bdl["route_id"]), str(bdl["territory_slug"])
+            t_b = terr_union_cache[t_slug]["bounds"] if t_slug in terr_union_cache else None
+            t_span = max(float(t_b[1]) - float(t_b[0]), float(t_b[3]) - float(t_b[2])) if t_b is not None else max(fb_b[1] - fb_b[0], fb_b[3] - fb_b[2])
+            for q_item in [*bdl["multi_table"], *(sq for qs in bdl["tables"].values() for sq in qs)]:
+                qid = str(q_item["id"])
+                pts = list(previews[(r_id, qid)]["points"]) if (r_id, qid) in previews else []
+                if pts:
+                    vp_b = self.compute_sql_minimap_viewport_bounds(pts, t_b, fb_b, MINIMAP_VIEWPORT)
+                    if max(vp_b[1] - vp_b[0], vp_b[3] - vp_b[2]) < max(25_000.0, 0.45 * t_span):
+                        local_bm_reqs[f"__local__{r_id}__{qid}"] = {"bounds": vp_b, "basemap_bounds": vp_b}
         metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
-        terr_basemap_cache = self.extract_territory_sql_basemaps(overture_divisions_dir, terr_union_cache, metric_crs)
+        terr_basemap_cache = self.extract_territory_sql_basemaps(overture_divisions_dir, {**terr_union_cache, **local_bm_reqs}, metric_crs)
         enriched_geom = {**map_geom, "_terr_union_cache": terr_union_cache, "_terr_basemap_cache": terr_basemap_cache}
         assets_dir = Path(portal_dir) / "docs" / BUSINESS_SQL_DIRNAME / BUSINESS_SQL_ASSETS_SUBDIR
         assets_dir.mkdir(parents=True, exist_ok=True)
