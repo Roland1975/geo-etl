@@ -169,9 +169,10 @@ class DataradeSqlSvgMapsMixin:
                 cg = pg.intersection(cbox)
                 for part in (list(cg.geoms) if hasattr(cg, "geoms") else [cg]):
                     if isinstance(part, Polygon) and not part.is_empty:
-                        pts = [(round(ox + (x - min_x) * sc, 1), round(oy + (max_y - y) * sc, 1)) for x, y in part.exterior.coords]
-                        if len(pts) >= 3:
-                            lot_paths_l.append(f'<path d="M{pts[0][0]} {pts[0][1]}' + "".join(f"L{px} {py}" for px, py in pts[1:]) + 'Z"/>')
+                        sp = part.simplify(max(10.0, 1.8 / max(sc, 1e-9)), preserve_topology=True)
+                        raw_p = [(round(ox + (x - min_x) * sc), round(oy + (max_y - y) * sc)) for x, y in (sp.exterior.coords if isinstance(sp, Polygon) and not sp.is_empty else ())]
+                        pts = [pt for i, pt in enumerate(raw_p[:-1] if len(raw_p) > 1 and raw_p[-1] == raw_p[0] else raw_p) if i == 0 or pt != raw_p[i - 1]]
+                        if len(pts) >= 3: lot_paths_l.append(f'<path d="M{pts[0][0]} {pts[0][1]}' + "".join(f"L{px} {py}" for px, py in pts[1:]) + 'Z"/>')
 
         repelled = self.repel_sql_minimap_markers([{**p, "px": ox + (float(p["mx"]) - min_x) * sc, "py": oy + (max_y - float(p["my"])) * sc} for p in points], vp)
         bm_cache = map_geom["_terr_basemap_cache"] if "_terr_basemap_cache" in map_geom else {}

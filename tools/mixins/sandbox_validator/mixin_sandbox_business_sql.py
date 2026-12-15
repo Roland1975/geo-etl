@@ -1,8 +1,7 @@
 # tools/mixins/sandbox_validator/mixin_sandbox_business_sql.py
 
-import html
+import html, re
 from pathlib import Path
-import re
 from typing import Any, Dict, List, Sequence, Set, Tuple
 import xml.etree.ElementTree as ET
 
@@ -24,6 +23,11 @@ _READ_PARQUET_PATH_RE = re.compile(r"read_parquet\s*\(\s*'([^']+)'\s*\)", re.IGN
 _L1_BUSINESS_SQL_HREF_RE = re.compile(r"""href\s*=\s*["']\.\./BUSINESS_USE_CASES_AND_SQL\.md["']""", re.IGNORECASE)
 _JOIN_KW_RE = re.compile(r"\bjoin\b", re.IGNORECASE)
 _MEM_LIMIT_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?\s*(?:MB|GB|M|G)$", re.IGNORECASE)
+_RAW_H3_TOKEN_RE = re.compile(r"\b\d{10,}\b|\b8[0-9a-f]{14}\b", re.IGNORECASE)
+_SVG_CLIP_REF_RE = re.compile(r"""clip-path\s*=\s*["']url\(#[^"']+\)["']""", re.IGNORECASE)
+_BV_QA_JARGON_RE = re.compile(r"\b(?:demonstrates?|proves?|validates?|showcases?|illustrates?|confirms?|schema|geoparquet|parquet|qa|audits?|auditable|evaluators?)\b", re.IGNORECASE)
+_MD_BV_LINE_RE = re.compile(r"(?m)^-\s+\*\*Business and Commercial Value\*\*:\s*(.+)$")
+_HTML_ANGLE_LIST_RE = re.compile(r'<ul\s+class="angle-list">(.*?)</ul>', re.DOTALL | re.IGNORECASE)
 
 
 class SandboxBusinessSqlMixin:
@@ -60,6 +64,7 @@ class SandboxBusinessSqlMixin:
             if r_txt.count("Business and Commercial Value") < len(blocks) or r_txt.count("Technical and QA Proof") < len(blocks):
                 errs.append(f"missing_double_value:{rel_md}")
             if len(_MD_TABLE_SEP_RE.findall(r_txt)) < len(blocks): errs.append(f"missing_md_preview_table:{rel_md}")
+            if any(_BV_QA_JARGON_RE.search(m) for m in _MD_BV_LINE_RE.findall(r_txt)): errs.append(f"bv_qa_jargon_leak:{rel_md}")
             for idx, raw_sql in enumerate(blocks, start=1):
                 sql_txt = raw_sql.strip()
                 if not sql_txt:
@@ -87,8 +92,10 @@ class SandboxBusinessSqlMixin:
                 except ET.ParseError as exc:
                     errs.append(f"invalid_svg_xml:{rel_svg}:{exc}")
                 else:
-                    n_txt = sum(1 for el in s_root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip())
-                    if n_txt < 4: errs.append(f"svg_insufficient_text:{rel_svg}:{n_txt}")
+                    txt_vals = ["".join(el.itertext()).strip() for el in s_root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip()]
+                    if len(txt_vals) < 4: errs.append(f"svg_insufficient_text:{rel_svg}:{len(txt_vals)}")
+                    if not any(el.tag == "clipPath" or el.tag.endswith("}clipPath") for el in s_root.iter()) or not _SVG_CLIP_REF_RE.search(s_txt): errs.append(f"svg_missing_clip_path:{rel_svg}")
+                    if any(_RAW_H3_TOKEN_RE.search(tv) for tv in txt_vals): errs.append(f"svg_raw_h3_preview_label:{rel_svg}")
         if errs:
             raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Datarade business SQL Markdown validation failed ({len(errs)} issues): {errs[:8]}")
         return {"doc_path": doc_path.as_posix(), "split_files_count": len(split_links), "svg_minimaps_validated": len(checked_svgs), "queries": queries, "queries_count": len(queries)}
@@ -114,6 +121,9 @@ class SandboxBusinessSqlMixin:
             blocks = _HTML_SQL_BLOCK_RE.findall(raw)
             if len(blocks) != 2: errs.append(f"invalid_level{depth}_sql_block_count:{rel_html}:{len(blocks)}")
             if raw.count('class="copy-sql-btn"') != 2: errs.append(f"missing_copy_sql_btn:{rel_html}")
+            ang_lists = _HTML_ANGLE_LIST_RE.findall(raw)
+            if len(ang_lists) != 2 or any('class="angle-pill"' not in al or 'class="angle-desc"' not in al for al in ang_lists): errs.append(f"missing_html_angle_list:{rel_html}:{len(ang_lists)}")
+            if "`" in raw: errs.append(f"raw_backtick_in_html_card:{rel_html}")
             if depth == 4:
                 tbl_links = _HTML_TBL_LINK_RE.findall(raw)
                 if len(tbl_links) < 2: errs.append(f"missing_level4_tbl_links:{rel_html}:{len(tbl_links)}")
@@ -146,15 +156,10 @@ class SandboxBusinessSqlMixin:
         if level5_pages < 1: errs.append("missing_level5_deliverable_pages")
         if errs:
             raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Datarade HTML portal business SQL validation failed ({len(errs)} issues): {errs[:8]}")
-        return {
-            "level4_pages": level4_pages, "level5_pages": level5_pages, "html_sql_blocks_checked": html_sql_blocks_checked,
-            "html_preview_tables_checked": html_preview_tables_checked, "html_sql_maps_checked": html_sql_maps_checked, "html_queries": html_queries,
-        }
+        return {"level4_pages": level4_pages, "level5_pages": level5_pages, "html_sql_blocks_checked": html_sql_blocks_checked, "html_preview_tables_checked": html_preview_tables_checked, "html_sql_maps_checked": html_sql_maps_checked, "html_queries": html_queries}
 
     @classmethod
-    def execute_duckdb_business_sql_queries(
-        cls: Any, portal_dir: Path, queries: Sequence[str], memory_limit: str = "4GB", threads: int = 4,
-    ) -> Dict[str, Any]:
+    def execute_duckdb_business_sql_queries(cls: Any, portal_dir: Path, queries: Sequence[str], memory_limit: str = "4GB", threads: int = 4) -> Dict[str, Any]:
         """Executes 100% of business SQL queries in offline DuckDB (load_spatial=False) anchored via file_search_path and enforces >= 1 row."""
         p_dir, mem_clean = Path(portal_dir).resolve(), str(memory_limit).strip()
         if not p_dir.is_dir(): raise FileNotFoundError(f"[REG-EXP-04] Missing Datarade portal directory: {p_dir.as_posix()}")
@@ -182,9 +187,7 @@ class SandboxBusinessSqlMixin:
         return {"status": "PASS", "queries_executed": len(queries), "total_rows_returned": total_rows}
 
     @classmethod
-    def validate_datarade_business_sql_duckdb(
-        cls: Any, portal_dir: Path, memory_limit: str = "4GB", threads: int = 4,
-    ) -> Dict[str, Any]:
+    def validate_datarade_business_sql_duckdb(cls: Any, portal_dir: Path, memory_limit: str = "4GB", threads: int = 4) -> Dict[str, Any]:
         """Orchestrates split Markdown/SVG validation, HTML Level 1/4/5 card checks, deduplication and real DuckDB execution."""
         md_res, html_res = cls.extract_business_sql_from_markdown(portal_dir), cls.validate_html_portal_sql_cards(portal_dir)
         unique_queries: List[str] = list(dict.fromkeys([*md_res["queries"], *html_res["html_queries"]]))

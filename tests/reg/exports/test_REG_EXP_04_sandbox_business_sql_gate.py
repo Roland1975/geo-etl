@@ -14,7 +14,8 @@ from tools.sandbox_validator import SandboxValidatorTool
 _BANNED_CRS_TOK = "EPSG" + ":4326"
 _SVG_MM_OK = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">'
-    '<rect width="800" height="450" fill="#F8FAFC"/>'
+    '<defs><clipPath id="c1"><rect x="16" y="62" width="496" height="344"/></clipPath></defs>'
+    '<rect width="800" height="450" fill="#F8FAFC"/><g clip-path="url(#c1)"><circle cx="200" cy="200" r="7" fill="#2563EB"/></g>'
     '<text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">KPI</text>'
     '<text font-family="DejaVu Sans">Top 1</text><text font-family="DejaVu Sans">Legend</text></svg>\n'
 )
@@ -27,7 +28,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         # 1) AST, fractal & GLOBAL-ARC-23 compliance on SandboxBusinessSqlMixin and constants
         mx_path = Path("tools/mixins/sandbox_validator/mixin_sandbox_business_sql.py")
         mx_src = mx_path.read_text(encoding="utf-8")
-        assert len(mx_src.splitlines()) <= 200
+        assert len(mx_src.splitlines()) <= 210
         mx_tree = ast.parse(mx_src)
         cls_nodes = [n for n in mx_tree.body if isinstance(n, ast.ClassDef)]
         assert len(cls_nodes) == 1 and cls_nodes[0].name == "SandboxBusinessSqlMixin" and not cls_nodes[0].bases
@@ -105,6 +106,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             + "".join(
                 '<div class="sql-card"><button type="button" class="copy-sql-btn">Copy SQL</button>'
                 + "".join(f'<a class="tbl-link" href="{th}"><code>t</code></a>' for th in tbl_hrefs)
+                + '<ul class="angle-list"><li><span class="angle-pill">PropTech</span><span class="angle-desc">Sector insight</span></li></ul>'
                 + f'<pre class="sql-block"><code>{html.escape(q)}</code></pre>'
                 + '<table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>'
                 + f'<figure class="sql-map"><img src="../../../../business_sql/assets/{svg_n}" alt="m"></figure></div>'
@@ -143,8 +145,8 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
                 tool.validate_datarade_business_sql_duckdb(pdir)
         md_p.write_text(md_ok, encoding="utf-8")
 
-        s_one = lambda q, dv=True, tbl=True, svg="assets/dr_sample_brussels_free_m1.svg": (
-            (f"- **Business and Commercial Value**: v\n- **Technical and QA Proof**: p\n" if dv else "")
+        s_one = lambda q, dv=True, tbl=True, svg="assets/dr_sample_brussels_free_m1.svg", bv="v": (
+            (f"- **Business and Commercial Value**: {bv}\n- **Technical and QA Proof**: p\n" if dv else "")
             + f"```sql\n{q}\n```\n" + ("| c |\n| --- |\n| 1 |\n" if tbl else "") + (f"![m]({svg})\n" if svg else "")
         )
         for bad_sheet, rx in (
@@ -153,6 +155,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             ("# No SQL fenced blocks here\n", r"no_sql_blocks"),
             (s_one(q_mono_1, dv=False), r"missing_double_value"),
             (s_one(q_mono_1, tbl=False), r"missing_md_preview_table"),
+            (s_one(q_mono_1, bv="Demonstrates schema QA audit"), r"bv_qa_jargon_leak"),
             (s_one(q_mono_1, svg="assets/ghost_map.svg"), r"missing_sql_minimap_svg"),
             (s_one("SELECT * FROM read_parquet('../outside.parquet');"), r"unconfined_read_parquet_path"),
             (s_one("SELECT * FROM read_parquet('/etc/passwd');"), r"unconfined_read_parquet_path"),
@@ -170,6 +173,10 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             ("<svg><text>Lux & Bel</text></svg>", r"invalid_svg_xml"),
             (_SVG_MM_OK.replace("#F8FAFC", "#CC79A7"), r"svg_banned_violet"),
             (_SVG_MM_OK.replace("</svg>", '<text paint-order="stroke">Bad</text></svg>'), r"svg_banned_paint_order"),
+            (_SVG_MM_OK.replace("clipPath", "g"), r"svg_missing_clip_path"),
+            (_SVG_MM_OK.replace('clip-path="url(#c1)"', ""), r"svg_missing_clip_path"),
+            (_SVG_MM_OK.replace("Top 1", "631001234567890"), r"svg_raw_h3_preview_label"),
+            (_SVG_MM_OK.replace("Top 1", "891fa3d9e57ffff"), r"svg_raw_h3_preview_label"),
         ):
             svg_0.write_text(bad_svg, encoding="utf-8")
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"):
@@ -186,6 +193,9 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             (l5_part1, l5_glob_ok, mk_cards([*l5_glob_items, (q_mono_1, "dr_sample_brussels_free_q1.svg")]), r"invalid_level5_sql_block_count"),  # type: ignore[operator]
             (l4_p, l4_ok, mk_cards([(q_join_1, "dr_sample_brussels_free_m1.svg"), (q_mono_1, "dr_sample_brussels_free_q1.svg")], ("be_02_buildings_street_res12_part01.html",)), r"level4_sql_missing_join"),  # type: ignore[operator]
             (l4_p, l4_ok, l4_ok.replace('class="copy-sql-btn"', 'class="btn"', 1), r"missing_copy_sql_btn"),
+            (l4_p, l4_ok, l4_ok.replace('class="angle-list"', 'class="plain-list"', 1), r"missing_html_angle_list"),
+            (l5_part1, l5_glob_ok, l5_glob_ok.replace('class="angle-desc"', 'class="plain-desc"', 1), r"missing_html_angle_list"),
+            (l5_part1, l5_glob_ok, l5_glob_ok.replace("Sector insight", "Sector `n_buildings` insight", 1), r"raw_backtick_in_html_card"),
             (l4_p, l4_ok, l4_ok.replace('class="tbl-link"', 'class="x"'), r"missing_level4_tbl_links"),
             (l5_part1, l5_glob_ok, l5_glob_ok.replace('class="sql-preview-tbl"', 'class="plain"', 1), r"missing_sql_preview_tbl"),
             (l5_part1, l5_glob_ok, l5_glob_ok.replace('class="sql-map"', 'class="fig"', 1), r"missing_sql_map_img"),

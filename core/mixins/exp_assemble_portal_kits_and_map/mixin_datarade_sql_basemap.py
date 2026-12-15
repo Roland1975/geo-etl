@@ -66,7 +66,7 @@ class DataradeSqlBasemapMixin:
             bx0, bx1, by0, by1 = (float(v) for v in b[:4])
             sx, sy = max(1.0, bx1 - bx0), max(1.0, by1 - by0)
             px, py = max(sx * 0.15, 2500.0), max(sy * 0.15, 2500.0)
-            x0, x1, y0, y1, tol = bx0 - px, bx1 + px, by0 - py, by1 + py, max(20.0, min(400.0, max(sx, sy) / 600.0))
+            x0, x1, y0, y1, tol = bx0 - px, bx1 + px, by0 - py, by1 + py, max(20.0, min(800.0, max(sx, sy) / 350.0))
             corners = [inv_tf.transform(cx, cy) for cx in (x0, x1) for cy in (y0, y1)]
             lon0, lon1 = min(c[0] for c in corners), max(c[0] for c in corners)
             lat0, lat1 = min(c[1] for c in corners), max(c[1] for c in corners)
@@ -77,19 +77,19 @@ class DataradeSqlBasemapMixin:
             try:
                 if "l4" in src_meta:
                     esc, gm, _ = src_meta["l4"]
-                    q_l4 = f"WITH s AS (SELECT {gm} AS gm FROM read_parquet('{esc}') WHERE geometry IS NOT NULL) SELECT ST_AsWKB(ST_SimplifyPreserveTopology(ST_Intersection(gm, {env_sql}), {tol:.1f})) FROM s WHERE ST_Intersects(gm, {env_sql}) ORDER BY ST_Area(gm) DESC LIMIT 160"
+                    q_l4 = f"WITH s AS (SELECT {gm} AS gm FROM read_parquet('{esc}') WHERE geometry IS NOT NULL) SELECT ST_AsWKB(ST_SimplifyPreserveTopology(ST_Intersection(gm, {env_sql}), {tol:.1f})) FROM s WHERE ST_Intersects(gm, {env_sql}) ORDER BY ST_Area(gm) DESC LIMIT 120"
                     communes = [g for (rb,) in self.conn.execute(q_l4).fetchall() if rb is not None for g in (wkb.loads(bytes(rb)),) if not g.is_empty]
                 if "lu" in src_meta:
                     esc, gm, has_bb = src_meta["lu"]
                     bb_f = f"bbox.xmax >= {lon0:.6f} AND bbox.xmin <= {lon1:.6f} AND bbox.ymax >= {lat0:.6f} AND bbox.ymin <= {lat1:.6f} AND " if has_bb else ""
                     min_a = max(15000.0, sx * sy * 0.00025)
-                    q_lu = f"WITH g AS (SELECT {gm} AS gm FROM read_parquet('{esc}') WHERE {bb_f}(subtype IN {_PARK_CLASSES_SQL} OR class IN {_PARK_CLASSES_SQL}) AND geometry IS NOT NULL) SELECT ST_AsWKB(ST_SimplifyPreserveTopology(gm, {tol:.1f})) FROM g WHERE ST_Intersects(gm, {env_sql}) AND ST_Area(gm) >= {min_a:.1f} ORDER BY ST_Area(gm) DESC LIMIT 120"
+                    q_lu = f"WITH g AS (SELECT {gm} AS gm FROM read_parquet('{esc}') WHERE {bb_f}(subtype IN {_PARK_CLASSES_SQL} OR class IN {_PARK_CLASSES_SQL}) AND geometry IS NOT NULL) SELECT ST_AsWKB(ST_SimplifyPreserveTopology(gm, {tol:.1f})) FROM g WHERE ST_Intersects(gm, {env_sql}) AND ST_Area(gm) >= {min_a:.1f} ORDER BY ST_Area(gm) DESC LIMIT 90"
                     parks = [g for (rb,) in self.conn.execute(q_lu).fetchall() if rb is not None for g in (wkb.loads(bytes(rb)),) if not g.is_empty]
                 if "rd" in src_meta:
                     esc, gm, has_bb = src_meta["rd"]
                     bb_f = f"bbox.xmax >= {lon0:.6f} AND bbox.xmin <= {lon1:.6f} AND bbox.ymax >= {lat0:.6f} AND bbox.ymin <= {lat1:.6f} AND " if has_bb else ""
                     cls_in = "('motorway','trunk','primary')" if max(sx, sy) > _LARGE_EXTENT_M else "('motorway','trunk','primary','secondary')"
-                    q_rd = f"WITH g AS (SELECT class, {gm} AS gm FROM read_parquet('{esc}') WHERE {bb_f}subtype = 'road' AND class IN {cls_in} AND geometry IS NOT NULL) SELECT class, ST_AsWKB(ST_SimplifyPreserveTopology(gm, {tol:.1f})) FROM g WHERE ST_Intersects(gm, {env_sql}) ORDER BY {_ROAD_PRIO_SQL}, ST_Length(gm) DESC LIMIT 220"
+                    q_rd = f"WITH g AS (SELECT class, {gm} AS gm FROM read_parquet('{esc}') WHERE {bb_f}subtype = 'road' AND class IN {cls_in} AND geometry IS NOT NULL) SELECT class, ST_AsWKB(ST_SimplifyPreserveTopology(gm, {tol:.1f})) FROM g WHERE ST_Intersects(gm, {env_sql}) ORDER BY {_ROAD_PRIO_SQL}, ST_Length(gm) DESC LIMIT 160"
                     roads = [(("major" if str(cn) in ("motorway", "trunk") else ("primary" if str(cn) == "primary" else "secondary")), g) for cn, rb in self.conn.execute(q_rd).fetchall() if rb is not None for g in (wkb.loads(bytes(rb)),) if not g.is_empty]
             except Exception as exc:
                 logger.error("[REG-EXP-03] [GLOBAL-ARC-27] Overture basemap extraction failed for territory '%s': %s", t_slug, exc)
@@ -185,7 +185,7 @@ class DataradeSqlBasemapMixin:
         min_x, max_x, min_y, max_y = (float(v) for v in bounds)
         sx, sy = max(1.0, max_x - min_x), max(1.0, max_y - min_y)
         sc = min(vw / sx, vh / sy)
-        ox, oy = vx + (vw - sx * sc) * 0.5, vy + (vh - sy * sc) * 0.5
+        ox, oy, px_tol = vx + (vw - sx * sc) * 0.5, vy + (vh - sy * sc) * 0.5, max(10.0, 1.8 / max(sc, 1e-9))
         cbox = box(min_x - sx * 0.015, min_y - sy * 0.015, max_x + sx * 0.015, max_y + sy * 0.015)
         vp_box = box(min_x, min_y, max_x, max_y)
 
@@ -204,9 +204,10 @@ class DataradeSqlBasemapMixin:
                 for part in (list(cg.geoms) if hasattr(cg, "geoms") else [cg]):
                     if not isinstance(part, Polygon) or part.is_empty:
                         continue
-                    pts = [(round(ox + (x - min_x) * sc, 1), round(oy + (max_y - y) * sc, 1)) for x, y in part.exterior.coords]
-                    if len(pts) >= 3:
-                        land_paths.append(f'<path d="M{pts[0][0]} {pts[0][1]}' + "".join(f"L{px} {py}" for px, py in pts[1:]) + 'Z"/>')
+                    sp = part.simplify(px_tol, preserve_topology=True)
+                    raw_p = [(round(ox + (x - min_x) * sc), round(oy + (max_y - y) * sc)) for x, y in (sp.exterior.coords if isinstance(sp, Polygon) and not sp.is_empty else ())]
+                    pts = [pt for i, pt in enumerate(raw_p[:-1] if len(raw_p) > 1 and raw_p[-1] == raw_p[0] else raw_p) if i == 0 or pt != raw_p[i - 1]]
+                    if len(pts) >= 3: land_paths.append(f'<path d="M{pts[0][0]} {pts[0][1]}' + "".join(f"L{px} {py}" for px, py in pts[1:]) + 'Z"/>')
                     vis = part.intersection(vp_box)
                     if not vis.is_empty and vis.area > best_a:
                         rp = vis.representative_point()
@@ -226,9 +227,10 @@ class DataradeSqlBasemapMixin:
                 cg = gv.intersection(cbox)
                 for part in (list(cg.geoms) if isinstance(cg, MultiPolygon) or hasattr(cg, "geoms") else [cg]):
                     if isinstance(part, Polygon) and not part.is_empty:
-                        pts = [(round(ox + (x - min_x) * sc, 1), round(oy + (max_y - y) * sc, 1)) for x, y in part.exterior.coords]
-                        if len(pts) >= 3:
-                            poly_layers[lk].append(f'<path d="M{pts[0][0]} {pts[0][1]}' + "".join(f"L{px} {py}" for px, py in pts[1:]) + 'Z"/>')
+                        sp = part.simplify(px_tol, preserve_topology=True)
+                        raw_p = [(round(ox + (x - min_x) * sc), round(oy + (max_y - y) * sc)) for x, y in (sp.exterior.coords if isinstance(sp, Polygon) and not sp.is_empty else ())]
+                        pts = [pt for i, pt in enumerate(raw_p[:-1] if len(raw_p) > 1 and raw_p[-1] == raw_p[0] else raw_p) if i == 0 or pt != raw_p[i - 1]]
+                        if len(pts) >= 3: poly_layers[lk].append(f'<path d="M{pts[0][0]} {pts[0][1]}' + "".join(f"L{px} {py}" for px, py in pts[1:]) + 'Z"/>')
 
         rd_buckets: Dict[str, List[str]] = {"secondary": [], "primary": [], "major": []}
         for grp, rg_raw in (terr_basemap["roads"] if "roads" in terr_basemap else ()):
@@ -237,8 +239,10 @@ class DataradeSqlBasemapMixin:
             cg = rg_raw.intersection(cbox)
             for part in (list(cg.geoms) if isinstance(cg, MultiLineString) or hasattr(cg, "geoms") else [cg]):
                 if isinstance(part, LineString) and len(part.coords) >= 2:
-                    pts = [(round(ox + (x - min_x) * sc, 1), round(oy + (max_y - y) * sc, 1)) for x, y in part.coords]
-                    rd_buckets[grp if grp in rd_buckets else "secondary"].append(f'<path d="M{pts[0][0]} {pts[0][1]}' + "".join(f"L{px} {py}" for px, py in pts[1:]) + '"/>')
+                    sp = part.simplify(px_tol, preserve_topology=False)
+                    raw_p = [(round(ox + (x - min_x) * sc), round(oy + (max_y - y) * sc)) for x, y in (sp.coords if isinstance(sp, LineString) and len(sp.coords) >= 2 else ())]
+                    pts = [pt for i, pt in enumerate(raw_p) if i == 0 or pt != raw_p[i - 1]]
+                    if len(pts) >= 2: rd_buckets[grp if grp in rd_buckets else "secondary"].append(f'<path d="M{pts[0][0]} {pts[0][1]}' + "".join(f"L{px} {py}" for px, py in pts[1:]) + '"/>')
         road_svg = "".join(f'<g class="topo-roads-{k}" stroke-width="{sw}">{"".join(rd_buckets[k])}</g>' for k, sw in (("secondary", "0.8"), ("primary", "1.1"), ("major", "1.5")) if rd_buckets[k])
 
         tier_set = {"major", "sample"} if (t_slug.startswith("sample_") or max(sx, sy) < 80_000.0) else {"major"}

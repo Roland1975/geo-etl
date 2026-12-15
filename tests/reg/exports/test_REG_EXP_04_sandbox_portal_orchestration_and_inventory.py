@@ -25,7 +25,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             ("tools/mixins/sandbox_validator/mixin_sandbox_gis_assets.py", "SandboxGisAssetsMixin", 212, 1),
             ("tools/mixins/sandbox_validator/mixin_sandbox_lakehouse_sql.py", "SandboxLakehouseSqlMixin", 212, 1),
             ("tools/mixins/sandbox_validator/mixin_sandbox_flat_portal.py", "SandboxFlatPortalMixin", 175, 3),
-            ("tools/mixins/sandbox_validator/mixin_sandbox_business_sql.py", "SandboxBusinessSqlMixin", 200, 3),
+            ("tools/mixins/sandbox_validator/mixin_sandbox_business_sql.py", "SandboxBusinessSqlMixin", 210, 3),
         ):
             mx_lines = Path(rel_mx).read_text(encoding="utf-8").splitlines()
             assert len(mx_lines) <= max_l
@@ -67,7 +67,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         q_s2 = "SELECT qa_status_code, COUNT(*) AS n_cells FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet') GROUP BY 1;"
         q_j1 = "SELECT a.h3_res12, p.pole_id FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet') a CROSS JOIN read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_04_urban_poles_ref.parquet') p LIMIT 5;"
         q_j2 = "SELECT COUNT(*) AS n_pairs FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet') a CROSS JOIN read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet') g;"
-        svg_mm = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450"><rect width="800" height="450" fill="#F8FAFC"/><text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">KPI</text><text font-family="DejaVu Sans">Top 1</text><text font-family="DejaVu Sans">Legend</text></svg>'
+        svg_mm = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450"><defs><clipPath id="c1"><rect x="16" y="62" width="496" height="344"/></clipPath></defs><rect width="800" height="450" fill="#F8FAFC"/><g clip-path="url(#c1)"><circle cx="200" cy="200" r="7" fill="#2563EB"/></g><text font-family="DejaVu Sans">Title</text><text font-family="DejaVu Sans">KPI</text><text font-family="DejaVu Sans">Top 1</text><text font-family="DejaVu Sans">Legend</text></svg>'
         mm_dir = pdir / "docs/business_sql/assets"; mm_dir.mkdir(parents=True, exist_ok=True)
         for qid in ("m1", "m2", "q1", "q2"): (mm_dir / f"dr_sample_brussels_free_{qid}.svg").write_text(svg_mm, encoding="utf-8")
         (pdir / "docs/business_sql/dr_sample_brussels_free.md").write_text("\n\n".join(f"- **Business and Commercial Value**: val {qid}\n- **Technical and QA Proof**: proof {qid}\n```sql\n{q}\n```\n| col |\n| --- |\n| 1 |\n![Visual Preview — {qid}](assets/dr_sample_brussels_free_{qid}.svg)" for qid, q in (("m1", q_j1), ("m2", q_j2), ("q1", q_s1), ("q2", q_s2))) + "\n", encoding="utf-8")
@@ -83,7 +83,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             elif rel_f == "docs/portal/index.html": fp.write_text('<!DOCTYPE html><html><head><link rel="stylesheet" href="style.css"></head><body><a href="sample_brussels_uccle/index.html">Sample</a><a href="../DATA_DICTIONARY.csv">Dict</a><a href="../BUSINESS_USE_CASES_AND_SQL.md">SQL</a></body></html>\n', encoding="utf-8")
             elif rel_f not in ("manifests/release_manifest.json", "manifests/s3_upload_manifest.json"):
                 fp.write_text(f"# datarade {rel_f} (sample_brussels_uccle ok)\n", encoding="utf-8")
-        mk_c: Any = lambda items, l4=False: "".join(f'<div class="sql-card"><button type="button" class="copy-sql-btn">Copy SQL</button>' + ('<a class="tbl-link" href="sample_01_address_grid_res12.html"><code>t</code></a>' if l4 else '') + f'<pre class="sql-block"><code>{q}</code></pre><table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table><figure class="sql-map"><img src="../../../../business_sql/assets/dr_sample_brussels_free_{qid}.svg" alt="m"></figure></div>' for qid, q in items)
+        mk_c: Any = lambda items, l4=False: "".join(f'<div class="sql-card"><button type="button" class="copy-sql-btn">Copy SQL</button>' + ('<a class="tbl-link" href="sample_01_address_grid_res12.html"><code>t</code></a>' if l4 else '') + '<ul class="angle-list"><li><span class="angle-pill">PropTech</span><span class="angle-desc">Urban insight</span></li></ul>' + f'<pre class="sql-block"><code>{q}</code></pre><table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table><figure class="sql-map"><img src="../../../../business_sql/assets/dr_sample_brussels_free_{qid}.svg" alt="m"></figure></div>' for qid, q in items)
         for hp, body in (
             (pdir / "docs/portal/sample_brussels_uccle/index.html", '<a href="../index.html">Home</a><a href="free_sample/index.html">Free</a>'),
             (pdir / "docs/portal/sample_brussels_uccle/free_sample/index.html", '<a href="FREE_SAMPLE/index.html">SKU</a>'),
