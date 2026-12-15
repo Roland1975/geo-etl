@@ -12,6 +12,7 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.sandbox_validator import (
     ALL_SANDBOX_GATES,
     TEST_GUIDE_REF,
+    SandboxBusinessSqlMixin,
     SandboxFlatPortalMixin,
     SandboxGisAssetsMixin,
     SandboxLakehouseSqlMixin,
@@ -21,7 +22,7 @@ from tools.mixins.sandbox_validator import (
 logger = logging.getLogger(__name__)
 
 
-class SandboxValidatorTool(SandboxFlatPortalMixin, SandboxPortalOrchestratorMixin, SandboxGisAssetsMixin, SandboxLakehouseSqlMixin, BaseCLITool):
+class SandboxValidatorTool(SandboxBusinessSqlMixin, SandboxFlatPortalMixin, SandboxPortalOrchestratorMixin, SandboxGisAssetsMixin, SandboxLakehouseSqlMixin, BaseCLITool):
     """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Ephemeral offline per-portal 5-gate Fail-Fast commercial release validator."""
 
     @staticmethod

@@ -103,7 +103,7 @@ class TrackedDuckDBConnection:
         return self._conn.sql(*args, **kwargs)
 
 
-def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> duckdb.DuckDBPyConnection:
+def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main", *, load_spatial: bool = True) -> duckdb.DuckDBPyConnection:
     """[GLOBAL-ARC-1], [GLOBAL-ARC-10], [GLOBAL-ARC-23] & [GLOBAL-ARC-42] Connection factory."""
     global _SPATIAL_INSTALLED
     try:
@@ -148,16 +148,17 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main") -> d
             conn.execute(f"PRAGMA memory_limit='{mem_limit}'")
             conn.execute(f"PRAGMA threads={threads_limit}")
             conn.execute("PRAGMA disable_progress_bar")
-        with _EXTENSION_LOCK:
-            try:
-                conn.execute("LOAD spatial;")
-                _SPATIAL_INSTALLED = True
-            except duckdb.Error:
-                if not _SPATIAL_INSTALLED:
-                    conn.execute("INSTALL spatial;")
+        if load_spatial:
+            with _EXTENSION_LOCK:
+                try:
+                    conn.execute("LOAD spatial;")
                     _SPATIAL_INSTALLED = True
-                conn.execute("LOAD spatial;")
-        conn.execute("SET geometry_always_xy = true;")
+                except duckdb.Error:
+                    if not _SPATIAL_INSTALLED:
+                        conn.execute("INSTALL spatial;")
+                        _SPATIAL_INSTALLED = True
+                    conn.execute("LOAD spatial;")
+            conn.execute("SET geometry_always_xy = true;")
     except Exception as e:
         try:
             conn.close()

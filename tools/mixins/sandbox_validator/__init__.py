@@ -1,5 +1,9 @@
 # tools/mixins/sandbox_validator/__init__.py
 
+from tools.mixins.sandbox_validator.mixin_sandbox_business_sql import (
+    BUSINESS_SQL_DOC_REL,
+    SandboxBusinessSqlMixin,
+)
 from tools.mixins.sandbox_validator.mixin_sandbox_flat_portal import (
     SandboxFlatPortalMixin,
 )
@@ -26,6 +30,7 @@ from tools.mixins.sandbox_validator.mixin_sandbox_portal_orchestrator import (
 
 __all__ = [
     "ALL_SANDBOX_GATES",
+    "BUSINESS_SQL_DOC_REL",
     "EXPECTED_ASSET_SVGS",
     "INTERNAL_QA_NOTEBOOK_REL",
     "PORTAL_CLIENT_NOTEBOOKS",
@@ -36,6 +41,7 @@ __all__ = [
     "REQUIRED_KV_META_KEYS",
     "SQL_DIALECT_TARGETS",
     "TEST_GUIDE_REF",
+    "SandboxBusinessSqlMixin",
     "SandboxFlatPortalMixin",
     "SandboxGisAssetsMixin",
     "SandboxLakehouseSqlMixin",

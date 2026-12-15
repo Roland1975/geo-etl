@@ -28,13 +28,13 @@ _COMMON_KIT_FILES: Tuple[str, ...] = (
 )
 PORTAL_REQUIRED_KIT_FILES: Dict[str, Tuple[str, ...]] = {
     "snowflake": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_SNOWFLAKE.md", "docs/LISTING_SNOWFLAKE.md", "legal/CUSTOM_EULA_SNOWFLAKE.md", "sql/snowflake_ddl_and_views.sql", "sql/snowflake_usage_examples.sql", "notebooks/quickstart_snowflake.ipynb", "reports/coverage_map_snowflake.svg"),
-    "datarade": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_DATARADE.md", "docs/LISTING_DATARADE.md", "legal/DIRECT_B2B_EULA_TEMPLATE.md", "reports/coverage_map_datarade.svg", "manifests/s3_upload_manifest.json", "docs/portal/index.html", "docs/portal/style.css"),
+    "datarade": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_DATARADE.md", "docs/LISTING_DATARADE.md", "docs/BUSINESS_USE_CASES_AND_SQL.md", "legal/DIRECT_B2B_EULA_TEMPLATE.md", "reports/coverage_map_datarade.svg", "manifests/s3_upload_manifest.json", "docs/portal/index.html", "docs/portal/style.css"),
     "databricks": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_DATABRICKS.md", "docs/README_DATABRICKS.md", "legal/CUSTOM_EULA_DATABRICKS.md", "manifests/delta_sharing_config.json", "sql/databricks_views_v1_v6.sql", "notebooks/quickstart_databricks.ipynb", "reports/coverage_map_databricks.svg"),
     "carto": (*_COMMON_KIT_FILES, "docs/PUBLISH_PLAYBOOK_CARTO.md", "docs/LISTING_CARTO.md", "legal/EULA_CARTO_SPATIAL.md", "sql/carto_workflows_join.sql", "reports/coverage_map_carto.svg"),
 }
 PORTAL_EXCLUSIVE_FILENAMES: Dict[str, FrozenSet[str]] = {
     "snowflake": frozenset({"PUBLISH_PLAYBOOK_SNOWFLAKE.md", "LISTING_SNOWFLAKE.md", "CUSTOM_EULA_SNOWFLAKE.md", "snowflake_ddl_and_views.sql", "snowflake_usage_examples.sql", "quickstart_snowflake.ipynb", "coverage_map_snowflake.svg"}),
-    "datarade": frozenset({"PUBLISH_PLAYBOOK_DATARADE.md", "LISTING_DATARADE.md", "DIRECT_B2B_EULA_TEMPLATE.md", "coverage_map_datarade.svg"}),
+    "datarade": frozenset({"PUBLISH_PLAYBOOK_DATARADE.md", "LISTING_DATARADE.md", "BUSINESS_USE_CASES_AND_SQL.md", "DIRECT_B2B_EULA_TEMPLATE.md", "coverage_map_datarade.svg"}),
     "databricks": frozenset({"PUBLISH_PLAYBOOK_DATABRICKS.md", "README_DATABRICKS.md", "CUSTOM_EULA_DATABRICKS.md", "delta_sharing_config.json", "databricks_views_v1_v6.sql", "quickstart_databricks.ipynb", "coverage_map_databricks.svg"}),
     "carto": frozenset({"PUBLISH_PLAYBOOK_CARTO.md", "LISTING_CARTO.md", "EULA_CARTO_SPATIAL.md", "carto_workflows_join.sql", "coverage_map_carto.svg"}),
 }

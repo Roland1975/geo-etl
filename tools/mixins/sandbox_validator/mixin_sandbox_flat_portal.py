@@ -168,4 +168,5 @@ class SandboxFlatPortalMixin:
             "layout": cls.validate_flat_catalog_layout(release_dir, portal, active_portals=active_portals),
             "s3_manifest": cls.validate_s3_upload_manifest(p_dir, portal_manifest),
             "html_portal": cls.validate_html_portal_links(p_dir),
+            "business_sql": cls.validate_datarade_business_sql_duckdb(p_dir),
         }

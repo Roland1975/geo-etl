@@ -93,8 +93,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "params=[" in s50_line and "creates=[" in s50_line
         t_lines = tree_out.read_text(encoding="utf-8").splitlines(keepends=True)
         tree_bytes = len(tree_txt.encode("utf-8"))
-        assert len(t_lines) <= 1340, f"tmp/repo_tree.txt exceeded 1340 lines: {len(t_lines)} L"
-        assert tree_bytes <= 184000, f"tmp/repo_tree.txt exceeded 184000 B: {tree_bytes} B"
+        assert len(t_lines) <= 1380, f"tmp/repo_tree.txt exceeded 1380 lines: {len(t_lines)} L"
+        assert tree_bytes <= 192000, f"tmp/repo_tree.txt exceeded 192000 B: {tree_bytes} B"
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
             assert slice_bytes < 36000, f"Slice L{st + 1}..{st + 200} exceeded 36000 B: {slice_bytes} B"
@@ -122,7 +122,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         t_exact = next(ln for ln in t_plain if ln.startswith("tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_pure_udfs.py "))
         t_ext = next(ln for ln in t_plain if ln.startswith("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py "))
         assert " - " not in t_exact and "- +and_header_validation" in t_ext
-        assert "def execute(7)" in tree_txt and "def get_duckdb_connection(2)" in tree_txt
+        assert "def execute(7)" in tree_txt and "def get_duckdb_connection(3)" in tree_txt
         gtfs_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/enrich_gtfs_layer_res12/01_gtfs_snapping_and_nuisances.sql "))
         bp_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql "))
         eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))
