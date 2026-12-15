@@ -4,7 +4,8 @@ import ast
 import json
 from pathlib import Path
 import re
-from typing import Dict, List
+from typing import Any, Dict, List, Set
+import xml.etree.ElementTree as ET
 import h3
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -24,8 +25,11 @@ from core.utils.config.exports_catalog_loader import (
 from tests.base_test import BaseGeoETLTest
 
 _BANNED_CRS_STR = "EPSG" + ":4326"
-_HREF_RE = re.compile(r'href="([^"]+)"')
+_LINK_RE = re.compile(r'(?:href|src)="([^"]+)"')
 _TH_RE = re.compile(r"<thead><tr>(.*?)</tr></thead>", re.DOTALL)
+_TBL_LINK_RE = re.compile(r'<a class="tbl-link" href="([^"]+)">')
+_PV_TBL_RE = re.compile(r'<table class="sql-preview-tbl"><thead><tr>(.*?)</tr></thead><tbody>(.*?)</tbody></table>', re.DOTALL)
+_MAP_IMG_RE = re.compile(r'<figure class="sql-map"><img src="([^"]+)"', re.DOTALL)
 _UNRESOLVED_PH_RE = re.compile(r"\{[A-Za-z0-9_]+\}")
 
 
@@ -45,41 +49,36 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         for m in meth_nodes:
             assert not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m)
 
-        # 2) Build full contractual fixture (Res 12 mono + multi-part _part01/_part02 + Res 9 GeoParquet/GPKG/CSV.gz)
+        # 2) Build full contractual fixture (>=3 cells sharing Uccle/Rue Portal/BE + Arlon ENCLAVE_BARRIER + LU + QA_ROUTING_ORPHAN_WALK)
         v3 = ParquetContractValidator()
         catalog = validate_commercial_exports_catalog(root_dir=Path("."))
         pts = [
-            (50.815, 4.355, "BE", "BE-BRU", "Uccle"),
-            (49.683, 5.817, "BE", "BE-WAL", "Arlon"),
-            (49.660, 5.915, "LU", "LU", "Steinfort"),
+            (50.8150, 4.3550, "BE", "BE-BRU", "Uccle", "Rue Portal", "OK"),
+            (50.8155, 4.3555, "BE", "BE-BRU", "Uccle", "Rue Portal", "OK"),
+            (50.8160, 4.3560, "BE", "BE-BRU", "Uccle", "Rue Portal", "OK"),
+            (49.6830, 5.8170, "BE", "BE-WAL", "Arlon", "Rue Arlon", "ENCLAVE_BARRIER"),
+            (49.6600, 5.9150, "LU", "LU", "Steinfort", "Rue Lux", "OK"),
+            (50.8170, 4.3570, "BE", "BE-BRU", "Uccle", "Rue Orphan", "QA_ROUTING_ORPHAN_WALK"),
         ]
-        h12s = sorted(h3.str_to_int(h3.latlng_to_cell(lat, lon, 12)) for lat, lon, _, _, _ in pts)
+        h12s = [h3.str_to_int(h3.latlng_to_cell(lat, lon, 12)) for lat, lon, *_ in pts]
         h9s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h), 9)) for h in h12s]
         h8s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h), 8)) for h in h12s]
-        spine_rows = [
-            {
-                "h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i],
-                "lat": pts[i][0], "lon": pts[i][1], "country_iso2": f"'{pts[i][2]}'", "region_scope": f"'{pts[i][3]}'",
-                "municipality_name": f"'{pts[i][4]}'", "street_name": "'Rue Portal'", "is_xborder_local": True,
-                "is_xborder_rail_hub": False, "data_confidence_score": 0.95, "qa_status_code": "'OK'",
-            }
-            for i in range(len(pts))
-        ]
-        id_rows = [{"h3_res12": h} for h in h12s]
-        poles_rows = [{"pole_id": f"'p_{i}'", "pole_stratum_slug": "'N2_COMMERCE'", "country_iso2": "'BE'", "lat": pts[i][0], "lon": pts[i][1]} for i in range(len(pts))]
-        r9_rows = [{"h3_res9": h9s[i], "h3_res9_hex": f"'{h9s[i]:x}'", "lat": pts[i][0], "lon": pts[i][1], "country_iso2_dominant": f"'{pts[i][2]}'", "active_cells_res12_cnt": 1} for i in range(len(pts))]
-        r9_geo_rows = [
-            {**r9_rows[i], "geometry": f"ST_GeomFromText('POLYGON(({pts[i][1]} {pts[i][0]},{pts[i][1]+0.01} {pts[i][0]},{pts[i][1]+0.01} {pts[i][0]+0.01},{pts[i][1]} {pts[i][0]+0.01},{pts[i][1]} {pts[i][0]}))')"}
-            for i in range(len(pts))
-        ]
+        spine_rows = [{"h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i], "lat": pts[i][0], "lon": pts[i][1], "country_iso2": f"'{pts[i][2]}'", "language_zone": "'FR'", "region_scope": f"'{pts[i][3]}'", "region_name": "'Wallonia'", "admin_province_name": "'Luxembourg'", "municipality_name": f"'{pts[i][4]}'", "postcode": "'1180'", "street_name": f"'{pts[i][5]}'", "is_xborder_local": True, "is_xborder_rail_hub": False, "data_confidence_score": 0.95, "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": f"'{pts[i][6]}'"} for i in range(len(pts))]
+        local_rows = [{"h3_res12": h12s[i], "road_class": "'residential'", "n_buildings": 4 + i, "n_addresses": 6 + i, "n_bosa_units": 8 + i, "built_coverage_2d": 0.35, "floor_area_ratio_3d": 1.2, "true_canopy_ratio": 0.22, "calm_street_ratio": 0.8, "dist_park_perim_m": 200, "local_industrial_cnt": 1 + i} for i in range(len(pts))]
+        mag_rows = [{"h3_res12": h12s[i], "local_poi_cnt": 3 + i, "brand_affluence_score": 0.65, "cat_grocery_10m_ped_cnt": 4, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))]
+        pole_r12_rows = [{"h3_res12": h12s[i], "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.0, "gravity_n3_urban_core_score": 40.0, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))]
+        poles_rows = [{"pole_id": f"'p_{i}'", "pole_stratum_slug": "'N2_COMMERCE'", "pole_level_id": "'LEVEL_2_RES10_RING3'", "pole_elected_h3": h9s[i], "pole_elected_h3_res": 9, "pole_selection_regime": "'URBAN_ABS'", "pole_gravity_loco_score": 45.0 + i, "pole_entity_ring3_cnt": 15 + i, "pole_target_res11": h12s[i], "pole_target_res9": h9s[i], "pole_target_res8": h8s[i], "pole_lat": pts[i][0], "pole_lon": pts[i][1], "is_external_halo_pole": False} for i in range(len(pts))]
+        gtfs_rows = [{"h3_res12": h12s[i], "cat_public_transit_10m_ped_cnt": 5 + i, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))]
+        seen_r9: Dict[int, int] = {}
+        for i, h9 in enumerate(h9s):
+            seen_r9.setdefault(h9, i)
+        r9_rows: List[Dict[str, Any]] = [{"h3_res9": h9, "h3_res9_hex": f"'{h9:x}'", "lat": pts[i][0], "lon": pts[i][1], "country_iso2_dominant": f"'{pts[i][2]}'", "active_cells_res12_cnt": 1, "n_buildings_sum": 5, "n_addresses_sum": 8, "n_bosa_units_sum": 10, "local_poi_cnt_sum": 4, "local_transit_stop_cnt_sum": 3, "brand_affluence_score_avg": 0.65, "true_canopy_ratio_avg": 0.22, "built_coverage_2d_avg": 0.35, "tt1_rail_station_transit_s_med": 600, "tt1_n3_urban_core_auto_s_med": 700, "xborder_local_share_pct": 50.0} for h9, i in seen_r9.items()]
+        r9_geo_rows = [{**row, "geometry": f"ST_GeomFromText('POLYGON(({row['lon']} {row['lat']},{row['lon']+0.01} {row['lat']},{row['lon']+0.01} {row['lat']+0.01},{row['lon']} {row['lat']+0.01},{row['lon']} {row['lat']}))')"} for row in r9_rows]
 
         rel_dir = self.tmp_path / "release_v1.0"
         c_root, r_root = rel_dir / "data" / "canonical", rel_dir / "data" / "rollups"
-        mono_packs = ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "poles_hierarchy_ref", "pack_gtfs_tt_res12_mob")
-        tpl_bytes: Dict[str, bytes] = {}
-        for pk in (*mono_packs, "pack_gtfs_tt_res12_full"):
-            rows = spine_rows if pk == "pack_spine_res12" else (poles_rows if pk == "poles_hierarchy_ref" else id_rows)
-            tpl_bytes[pk] = self.given_parquet(f"hp_{pk}", v3.get_contract(pk), rows, filename=f"hp_{pk}.parquet").read_bytes()
+        pack_rows_map: Dict[str, List[Dict[str, Any]]] = {"pack_spine_res12": spine_rows, "pack_local_res12": local_rows, "pack_magnets_res12_pro": mag_rows, "pack_poles_hierarchy_res12": pole_r12_rows, "poles_hierarchy_ref": poles_rows, "pack_gtfs_tt_res12_mob": gtfs_rows, "pack_gtfs_tt_res12_full": gtfs_rows}
+        tpl_bytes = {pk: self.given_parquet(f"hp_{pk}", v3.get_contract(pk), rows, filename=f"hp_{pk}.parquet").read_bytes() for pk, rows in pack_rows_map.items()}
         r9_pq_b = self.given_parquet("hp_r9", v3.get_contract("rollup_res9"), r9_rows, filename="hp_r9.parquet").read_bytes()
         geo_p = self.given_parquet("hp_r9_geo", v3.get_contract("rollup_geo_res9"), r9_geo_rows, filename="hp_r9_geo.parquet")
         geo_tbl = pq.read_table(geo_p.as_posix())
@@ -88,14 +87,12 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         geo_b = geo_p.read_bytes()
 
         for slug in catalog["territories"]:
-            for pk in mono_packs:
+            for pk, raw_b in tpl_bytes.items():
                 d = c_root / pk / f"territory={slug}"
                 d.mkdir(parents=True, exist_ok=True)
-                (d / "part-00000.parquet").write_bytes(tpl_bytes[pk])
-            full_d = c_root / "pack_gtfs_tt_res12_full" / f"territory={slug}"
-            full_d.mkdir(parents=True, exist_ok=True)
-            (full_d / "part-00000.parquet").write_bytes(tpl_bytes["pack_gtfs_tt_res12_full"])
-            (full_d / "part-00001.parquet").write_bytes(tpl_bytes["pack_gtfs_tt_res12_full"])
+                (d / "part-00000.parquet").write_bytes(raw_b)
+                if pk == "pack_gtfs_tt_res12_full":
+                    (d / "part-00001.parquet").write_bytes(raw_b)
             for sub_p, fn, raw_b in (
                 (r_root / "parquet" / "rollup_res9" / f"territory={slug}", "rollup_res9.parquet", r9_pq_b),
                 (r_root / "geoparquet" / "rollup_geo_res9" / f"territory={slug}", "rollup_geo_res9.geoparquet", geo_b),
@@ -114,12 +111,12 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
             root_dir=Path("."),
         )
 
-        # 3) Dark-theme style.css checks (0 zebra striping, 0 banned violet hex)
+        # 3) Dark-theme style.css checks (0 zebra striping, 0 banned violet hex, rich SQL/preview/map/button classes)
         p_dir = rel_dir / "datarade"
         portal_root = p_dir / "docs" / "portal"
         css_txt = (portal_root / "style.css").read_text(encoding="utf-8")
         assert all(hx in css_txt for hx in ("#0B1120", "#0F172A", "#22D3EE", "#F59E0B", "#EC4899"))
-        assert ".sql-card" in css_txt and "pre.sql-block" in css_txt
+        assert all(cls in css_txt for cls in (".sql-card", "pre.sql-block", ".copy-sql-btn", ".angle-badges", ".angle-pill", ".sql-preview-wrap", ".sql-preview-tbl", ".sql-map", ".tbl-link"))
         assert not any(bad in css_txt.lower() for bad in ("nth-child", "nth-of-type", "even", "odd"))
         assert not any(hx.upper() in css_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
 
@@ -144,22 +141,41 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
 
         idx_txt = (portal_root / "index.html").read_text(encoding="utf-8")
         assert 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in idx_txt and "Business Use Cases and SQL" in idx_txt
+        checked_svgs: Set[Path] = set()
+        p_dir_res = p_dir.resolve()
         for page in html_pages:
             txt = page.read_text(encoding="utf-8")
-            assert _BANNED_CRS_STR not in txt.upper() and not any(hx.upper() in txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
+            assert "function copySql(" in txt and _BANNED_CRS_STR not in txt.upper() and not any(hx.upper() in txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
             assert not _UNRESOLVED_PH_RE.search(txt), f"Unresolved placeholder in {page}"
             rel_parts = page.relative_to(portal_root).parts
             expected_depth = 1 if len(rel_parts) == 1 else (len(rel_parts) if rel_parts[-1] == "index.html" else len(rel_parts) + 1)
             assert txt.count("crumb-sep") == expected_depth - 1, f"Breadcrumb mismatch on {page}"
-            if expected_depth == 4:
-                assert txt.count('<div class="sql-card">') == 2 and txt.count('<pre class="sql-block">') == 2 and "JOIN" in txt.upper()
-            elif expected_depth == 5:
-                assert txt.count('<div class="sql-card">') == 2 and txt.count('<pre class="sql-block">') == 2 and "read_parquet(" in txt.lower()
-            hrefs = _HREF_RE.findall(txt)
-            assert hrefs, f"No hrefs on {page}"
-            for href in hrefs:
-                assert not href.startswith(("/", "http://", "https://", "file://")), f"Non-relative href {href} in {page}"
-                assert (page.parent / href).resolve().is_file(), f"Broken href '{href}' in {page}"
+            if expected_depth in (4, 5):
+                assert txt.count('<div class="sql-card">') == 2 and txt.count('<pre class="sql-block">') == 2 and txt.count('class="copy-sql-btn"') == 2
+                assert "Business &amp; Commercial Value" in txt and "Technical &amp; QA Proof" in txt and txt.count('<div class="angle-badges">') == 2 and txt.count('class="angle-pill"') >= 2
+                pv_tbls = _PV_TBL_RE.findall(txt)
+                assert len(pv_tbls) == 2 and all(1 <= tb.count("<tr>") <= 10 for _, tb in pv_tbls), f"Preview tables mismatch on {page}"
+                map_srcs = _MAP_IMG_RE.findall(txt)
+                assert len(map_srcs) == 2, f"SQL minimaps mismatch on {page}"
+                for ms in map_srcs:
+                    svg_p = (page.parent / ms).resolve()
+                    assert svg_p.is_file() and svg_p.is_relative_to(p_dir_res)
+                    if svg_p not in checked_svgs:
+                        svg_txt = svg_p.read_text(encoding="utf-8")
+                        assert ET.fromstring(svg_txt).attrib["viewBox"] == "0 0 800 450" and "paint-order" not in svg_txt.lower() and not any(hx.upper() in svg_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
+                        checked_svgs.add(svg_p)
+                if expected_depth == 4:
+                    tbl_links = _TBL_LINK_RE.findall(txt)
+                    assert "JOIN" in txt.upper() and len(tbl_links) >= 2 and all(tl.endswith(".html") and (page.parent / tl).resolve().is_file() for tl in tbl_links)
+                else:
+                    assert "read_parquet(" in txt.lower()
+            links = _LINK_RE.findall(txt)
+            assert links, f"No href/src links on {page}"
+            for lnk in links:
+                assert not lnk.startswith(("/", "http://", "https://", "file://")), f"Non-relative link {lnk} in {page}"
+                res_lnk = (page.parent / lnk).resolve()
+                assert res_lnk.is_file() and res_lnk.is_relative_to(p_dir_res), f"Broken/escaped link '{lnk}' in {page}"
+        assert len(checked_svgs) == 174
 
         # 5) Strict 4-col Res 12 vs 5-col Res 9 schema tables, SQL paths, .txt companion links, manifests & playbook link
         p1_txt, p2_txt, r9_txt = p1_html.read_text(encoding="utf-8"), p2_html.read_text(encoding="utf-8"), r9_html.read_text(encoding="utf-8")

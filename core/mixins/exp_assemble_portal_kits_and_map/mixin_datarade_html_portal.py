@@ -73,13 +73,23 @@ _PORTAL_DARK_CSS = (
     "td{background:var(--panel);color:var(--txt-2);padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top;}tbody tr:hover td{background:#1E293B;}\n"
     "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--cyan);}code.agg{color:var(--amber);}\n"
     ".sql-card{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:8px;padding:14px 16px;margin:12px 0;}\n"
-    ".sql-card h3{font-size:15px;font-weight:600;color:var(--txt);margin-bottom:6px;}\n"
+    ".sql-card-hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:6px;}.sql-card h3{font-size:15px;font-weight:600;color:var(--txt);margin:0;}\n"
+    ".copy-sql-btn{background:var(--bg);color:var(--cyan);border:1px solid var(--cyan);border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;}.copy-sql-btn:hover{background:#164E63;color:var(--txt);}\n"
+    ".tbl-link{color:var(--cyan);text-decoration:underline;text-underline-offset:2px;}.tbl-link:hover,.tbl-link:hover code{color:var(--amber);}\n"
     ".sql-meta{font-size:12px;color:var(--muted);margin-bottom:6px;}.sql-dv{font-size:13px;color:var(--txt-2);margin-bottom:6px;}.sql-dv strong{color:var(--amber);}\n"
     ".sql-qa{font-size:12px;color:var(--muted);margin-bottom:8px;}.sql-qa strong{color:var(--cyan);}\n"
     ".angle-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}.angle-pill{background:var(--bg);border:1px solid var(--border-hi);border-radius:999px;padding:2px 9px;font-size:11px;color:var(--txt-2);}\n"
-    "pre.sql-block{background:var(--bg);border:1px solid var(--border-hi);border-radius:6px;padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;color:var(--txt-2);}\n"
-    "pre.sql-block code{color:var(--txt-2);font-size:12px;}\n"
+    "pre.sql-block{background:var(--bg);border:1px solid var(--border-hi);border-radius:6px;padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;color:var(--txt-2);}pre.sql-block code{color:var(--txt-2);font-size:12px;}\n"
+    ".sql-preview-wrap{overflow-x:auto;margin:10px 0;}.sql-preview-tbl{width:100%;margin:0;font-size:12px;}.sql-preview-tbl th,.sql-preview-tbl td{padding:6px 9px;white-space:nowrap;}\n"
+    ".sql-map{margin:12px 0 4px;background:var(--bg);border:1px solid var(--border-hi);border-radius:8px;padding:8px;}.sql-map img{display:block;width:100%;max-width:800px;height:auto;border-radius:4px;margin:0 auto;}.sql-map figcaption{font-size:11px;color:var(--muted);text-align:center;margin-top:6px;}\n"
     "footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);}\n"
+)
+_COPY_SQL_JS = (
+    "function copySql(b){var c=b.closest('.sql-card');var el=c&&c.querySelector('pre.sql-block code');if(!el){return;}"
+    "var t=el.textContent||'';var ok=function(){b.textContent='Copied!';setTimeout(function(){b.textContent='Copy SQL';},1400);};"
+    "var fb=function(){var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';"
+    "document.body.appendChild(a);a.select();try{document.execCommand('copy');}catch(_e){}document.body.removeChild(a);ok();};"
+    "if(navigator.clipboard&&navigator.clipboard.writeText){try{navigator.clipboard.writeText(t).then(ok,fb);}catch(_e){fb();}}else{fb();}}"
 )
 
 
@@ -113,14 +123,12 @@ class DataradeHtmlPortalMixin:
             esc_lbl = html.escape(label)
             crumbs.append(f'<a href="{html.escape(Path(os.path.relpath(target, page_path.parent)).as_posix(), quote=True)}">{esc_lbl}</a>' if target is not None else f'<span class="crumb-current">{esc_lbl}</span>')
         return (
-            '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
-            f"<title>{html.escape(title)} — Datarade Catalog ({html.escape(catalog_version)})</title>\n"
-            f'<link rel="stylesheet" href="{html.escape(css_href, quote=True)}">\n</head>\n<body>\n'
+            f'<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{html.escape(title)} — Datarade Catalog ({html.escape(catalog_version)})</title>'
+            f'<link rel="stylesheet" href="{html.escape(css_href, quote=True)}"></head>\n<body>\n'
             f'<header class="topbar"><nav class="breadcrumb" aria-label="Breadcrumb">{"".join(crumbs)}</nav></header>\n'
-            f'<main class="wrap">{body_html}'
-            f"<footer>Datarade Commercial Catalog {html.escape(catalog_version)} | OGC:CRS84 | INT32/INT64 | 0 PII (GDPR-safe)</footer>\n"
-            "</main>\n</body>\n</html>\n"
+            f'<main class="wrap">{body_html}<footer>Datarade Commercial Catalog {html.escape(catalog_version)} | OGC:CRS84 | INT32/INT64 | 0 PII (GDPR-safe)</footer></main>\n'
+            f"<script>{_COPY_SQL_JS}</script>\n</body>\n</html>\n"
         )
 
     def _build_deliverable_schema_rows(
@@ -153,6 +161,8 @@ class DataradeHtmlPortalMixin:
         territory_metrics: Mapping[str, Mapping[str, Any]], deliverables: Sequence[Mapping[str, Any]],
         companions: Sequence[Mapping[str, Any]], catalog_version: str, release_mode: str,
         business_sql_templates: Optional[Mapping[str, Any]] = None, preview_limit: int = 10,
+        sql_previews: Optional[Mapping[Tuple[str, str], Mapping[str, Any]]] = None,
+        sql_svg_paths: Optional[Mapping[Tuple[str, str], Path]] = None,
     ) -> Dict[str, Any]:
         """4. Renders the 5-level multi-page HTML portal under release_v1.0/datarade/docs/portal/ with 100% relative links."""
         try:
@@ -165,8 +175,7 @@ class DataradeHtmlPortalMixin:
             raise ValueError("[REG-EXP-03] Cannot render Datarade HTML portal with empty deliverables list.")
         if business_sql_templates is None:
             raise ValueError("[REG-EXP-03] Missing business_sql_templates for Datarade HTML portal rendering.")
-        p_dir = Path(portal_dir)
-        portal_root = p_dir / "docs" / "portal"
+        p_dir, portal_root = Path(portal_dir), Path(portal_dir) / "docs" / "portal"
         if portal_root.exists():
             shutil.rmtree(portal_root)
         css_path = self._write_portal_file(portal_root / "style.css", _PORTAL_DARK_CSS)
@@ -180,8 +189,7 @@ class DataradeHtmlPortalMixin:
             routes_by_tc.setdefault((t_slug, cat), []).append(r)
         delivs_by_tcs: Dict[Tuple[str, str, str], Dict[str, List[Mapping[str, Any]]]] = {}
         for d in deliverables:
-            key = (str(d["territory_slug"]), str(d["category"]), str(d["sku_id"]))
-            delivs_by_tcs.setdefault(key, {}).setdefault(Path(str(d["path"])).name.split(".", 1)[0], []).append(d)
+            delivs_by_tcs.setdefault((str(d["territory_slug"]), str(d["category"]), str(d["sku_id"])), {}).setdefault(Path(str(d["path"])).name.split(".", 1)[0], []).append(d)
 
         pages: List[Path] = []
         inode_cache: Dict[Tuple[int, int], List[Tuple[str, ...]]] = {}
@@ -190,23 +198,8 @@ class DataradeHtmlPortalMixin:
         # Level 1: portal/index.html
         l1_targets = [("Data Dictionary (CSV)", p_dir / "docs/DATA_DICTIONARY.csv"), ("Offers & Pricing Matrix", p_dir / "docs/PORTAL_OFFERS_AND_PRICING_MATRIX.md"), ("Publish Playbook", p_dir / "docs/PUBLISH_PLAYBOOK_DATARADE.md"), ("Business Use Cases and SQL", p_dir / "docs" / BUSINESS_SQL_DOC_FILENAME), ("Coverage Map (SVG)", p_dir / "reports/coverage_map_datarade.svg"), *[(sn, p_dir / "assets" / sn) for sn in ASSET_SVG_FILENAMES]]
         l1_links = [f'<a class="pill" href="{html.escape(Path(os.path.relpath(tp, idx_path.parent)).as_posix(), quote=True)}">{html.escape(lbl)}</a>' for lbl, tp in l1_targets if tp.is_file()]
-        t_cards = [
-            f'<div class="card"><h3><a href="{html.escape(ts, quote=True)}/index.html">{html.escape(str(territories[ts]["display_name"]))}</a></h3>'
-            f'<p class="lead"><code>{html.escape(ts)}</code> &middot; {html.escape(str(territories[ts]["coverage_completeness"]))}</p>'
-            f'<p>Routes: <strong>{len(routes_by_terr[ts])}</strong> | Res 12: <strong>{int(territory_metrics[ts]["res12_cells"]):,}</strong> | '
-            f'Res 9: <strong>{int(territory_metrics[ts]["res9_cells"]):,}</strong> | ZSTD: <strong>{float(territory_metrics[ts]["total_zstd_mb"]):.2f} MB</strong></p></div>'
-            for ts in routed_terrs
-        ]
-        l1_body = (
-            f"<h1>Datarade Commercial Data Catalog ({html.escape(catalog_version)})</h1>"
-            f'<p class="lead">Release Mode: <strong>{html.escape(release_mode)}</strong> | CRS: <code>OGC:CRS84</code> | Strict INT32/INT64 | 0 PII</p>'
-            f'<div class="kpi-grid"><div class="kpi"><div class="kpi-val">{len(scope["routes"])}</div><div class="kpi-lbl">Active Routes</div></div>'
-            f'<div class="kpi"><div class="kpi-val">{len(routed_terrs)}</div><div class="kpi-lbl">Scoped Territories</div></div>'
-            f'<div class="kpi"><div class="kpi-val">{len(deliverables)}</div><div class="kpi-lbl">Flat Deliverables</div></div>'
-            '<div class="kpi"><div class="kpi-val">OGC:CRS84</div><div class="kpi-lbl">0 PII Compliant</div></div></div>'
-            f'<h2>Catalog Documentation & Visual Assets</h2><div class="link-row">{"".join(l1_links)}</div>'
-            f'<h2>Territories ({len(routed_terrs)})</h2><div class="card-grid">{"".join(t_cards)}</div>'
-        )
+        t_cards = [f'<div class="card"><h3><a href="{html.escape(ts, quote=True)}/index.html">{html.escape(str(territories[ts]["display_name"]))}</a></h3><p class="lead"><code>{html.escape(ts)}</code> &middot; {html.escape(str(territories[ts]["coverage_completeness"]))}</p><p>Routes: <strong>{len(routes_by_terr[ts])}</strong> | Res 12: <strong>{int(territory_metrics[ts]["res12_cells"]):,}</strong> | Res 9: <strong>{int(territory_metrics[ts]["res9_cells"]):,}</strong> | ZSTD: <strong>{float(territory_metrics[ts]["total_zstd_mb"]):.2f} MB</strong></p></div>' for ts in routed_terrs]
+        l1_body = f'<h1>Datarade Commercial Data Catalog ({html.escape(catalog_version)})</h1><p class="lead">Release Mode: <strong>{html.escape(release_mode)}</strong> | CRS: <code>OGC:CRS84</code> | Strict INT32/INT64 | 0 PII</p><div class="kpi-grid"><div class="kpi"><div class="kpi-val">{len(scope["routes"])}</div><div class="kpi-lbl">Active Routes</div></div><div class="kpi"><div class="kpi-val">{len(routed_terrs)}</div><div class="kpi-lbl">Scoped Territories</div></div><div class="kpi"><div class="kpi-val">{len(deliverables)}</div><div class="kpi-lbl">Flat Deliverables</div></div><div class="kpi"><div class="kpi-val">OGC:CRS84</div><div class="kpi-lbl">0 PII Compliant</div></div></div><h2>Catalog Documentation & Visual Assets</h2><div class="link-row">{"".join(l1_links)}</div><h2>Territories ({len(routed_terrs)})</h2><div class="card-grid">{"".join(t_cards)}</div>'
         pages.append(self._write_portal_file(idx_path, self._render_html_shell(idx_path, portal_root, "Catalog", [("Catalog", None)], l1_body, catalog_version)))
 
         # Levels 2..5: Territory -> Category -> SKU -> Deliverable
@@ -217,38 +210,25 @@ class DataradeHtmlPortalMixin:
             map_link = f'<div class="link-row"><a class="pill" href="{html.escape(Path(os.path.relpath(map_svg, t_page.parent)).as_posix(), quote=True)}">Territory Coverage Map ({html.escape(map_svg.name)})</a></div>' if map_svg.is_file() else ""
             active_cats = [c for c in _CAT_ORDER if (t_slug, c) in routes_by_tc]
             cat_cards = [f'<div class="card"><span class="badge badge-{c}">{html.escape(_CAT_LABELS[c])}</span><h3><a href="{c}/index.html">{html.escape(_CAT_LABELS[c])}</a></h3><p>Offers: <strong>{len(routes_by_tc[(t_slug, c)])}</strong></p></div>' for c in active_cats]
-            t_body = (
-                f"<h1>{html.escape(t_name)}</h1>"
-                f'<p class="lead">Slug: <code>{html.escape(t_slug)}</code> | Completeness: <strong>{html.escape(str(t_info["coverage_completeness"]))}</strong></p>'
-                f'<div class="kpi-grid"><div class="kpi"><div class="kpi-val">{int(m_info["res12_cells"]):,}</div><div class="kpi-lbl">H3 Res 12 Cells</div></div>'
-                f'<div class="kpi"><div class="kpi-val">{int(m_info["res9_cells"]):,}</div><div class="kpi-lbl">H3 Res 9 Hexes</div></div>'
-                f'<div class="kpi"><div class="kpi-val">{int(m_info["res6_tiles"]):,}</div><div class="kpi-lbl">H3 Res 6 Tiles</div></div>'
-                f'<div class="kpi"><div class="kpi-val">{float(m_info["total_zstd_mb"]):.2f} MB</div><div class="kpi-lbl">ZSTD Volume</div></div></div>'
-                f'<div class="caveat"><strong>Boundary Caveat:</strong> {html.escape(str(t_info["bounds_caveat_note"]))}</div>'
-                f'{map_link}<h2>Offer Categories</h2><div class="card-grid">{"".join(cat_cards)}</div>'
-            )
+            t_body = f'<h1>{html.escape(t_name)}</h1><p class="lead">Slug: <code>{html.escape(t_slug)}</code> | Completeness: <strong>{html.escape(str(t_info["coverage_completeness"]))}</strong></p><div class="kpi-grid"><div class="kpi"><div class="kpi-val">{int(m_info["res12_cells"]):,}</div><div class="kpi-lbl">H3 Res 12 Cells</div></div><div class="kpi"><div class="kpi-val">{int(m_info["res9_cells"]):,}</div><div class="kpi-lbl">H3 Res 9 Hexes</div></div><div class="kpi"><div class="kpi-val">{int(m_info["res6_tiles"]):,}</div><div class="kpi-lbl">H3 Res 6 Tiles</div></div><div class="kpi"><div class="kpi-val">{float(m_info["total_zstd_mb"]):.2f} MB</div><div class="kpi-lbl">ZSTD Volume</div></div></div><div class="caveat"><strong>Boundary Caveat:</strong> {html.escape(str(t_info["bounds_caveat_note"]))}</div>{map_link}<h2>Offer Categories</h2><div class="card-grid">{"".join(cat_cards)}</div>'
             pages.append(self._write_portal_file(t_page, self._render_html_shell(t_page, portal_root, t_name, [("Catalog", idx_path), (t_name, None)], t_body, catalog_version)))
 
             for cat in active_cats:
                 cat_lbl, c_page, c_routes = _CAT_LABELS[cat], portal_root / t_slug / cat / "index.html", routes_by_tc[(t_slug, cat)]
-                sku_rows = [
-                    f'<tr><td><a href="{html.escape(str(r["sku_id"]), quote=True)}/index.html"><code>{html.escape(str(r["sku_id"]))}</code></a></td>'
-                    f'<td>{html.escape(str(r["portal_title_template"]))}</td><td><strong>{html.escape(str(r["portal_pricing_hint"]))}</strong></td>'
-                    f'<td><code>{html.escape(" | ".join(r["required_formats"]))}</code></td></tr>'
-                    for r in c_routes
-                ]
-                c_body = (
-                    f'<h1>{html.escape(t_name)} — <span class="badge badge-{cat}">{html.escape(cat_lbl)}</span></h1>'
-                    f"<table><thead><tr><th>SKU</th><th>Commercial Title</th><th>Annual Pricing</th><th>Formats</th></tr></thead><tbody>{''.join(sku_rows)}</tbody></table>"
-                )
+                sku_rows = [f'<tr><td><a href="{html.escape(str(r["sku_id"]), quote=True)}/index.html"><code>{html.escape(str(r["sku_id"]))}</code></a></td><td>{html.escape(str(r["portal_title_template"]))}</td><td><strong>{html.escape(str(r["portal_pricing_hint"]))}</strong></td><td><code>{html.escape(" | ".join(r["required_formats"]))}</code></td></tr>' for r in c_routes]
+                c_body = f'<h1>{html.escape(t_name)} — <span class="badge badge-{cat}">{html.escape(cat_lbl)}</span></h1><table><thead><tr><th>SKU</th><th>Commercial Title</th><th>Annual Pricing</th><th>Formats</th></tr></thead><tbody>{"".join(sku_rows)}</tbody></table>'
                 pages.append(self._write_portal_file(c_page, self._render_html_shell(c_page, portal_root, f"{t_name} - {cat_lbl}", [("Catalog", idx_path), (t_name, t_page), (cat_lbl, None)], c_body, catalog_version)))
 
                 for r in c_routes:
-                    route_sql = self.build_route_business_sql_bundle(r, deliverables, business_sql_templates, preview_limit=lim_int)
                     sku_id, s_page = str(r["sku_id"]), portal_root / t_slug / cat / str(r["sku_id"]) / "index.html"
+                    stem_groups = delivs_by_tcs[(t_slug, cat, sku_id)] if (t_slug, cat, sku_id) in delivs_by_tcs else {}
+                    theme_hrefs: Dict[str, str] = {}
+                    for st_k, st_grp in sorted(stem_groups.items()):
+                        pq_it = next((x for x in st_grp if str(x["ext"]) in (".parquet", ".geoparquet")), st_grp[0])
+                        theme_hrefs.setdefault(str(pq_it["theme_slug"]), f"{st_k}.html")
+                    route_sql = self.build_route_business_sql_bundle(r, deliverables, business_sql_templates, preview_limit=lim_int, theme_hrefs=theme_hrefs, sql_previews=sql_previews, sql_svg_paths=sql_svg_paths, html_page_dir=s_page.parent)
                     eula_p = p_dir / "legal" / str(r["eula_template"])
                     eula_html = f' | EULA: <a href="{html.escape(Path(os.path.relpath(eula_p, s_page.parent)).as_posix(), quote=True)}">{html.escape(eula_p.name)}</a>' if eula_p.is_file() else ""
-                    stem_groups = delivs_by_tcs[(t_slug, cat, sku_id)] if (t_slug, cat, sku_id) in delivs_by_tcs else {}
                     deliv_rows: List[str] = []
                     for stem, grp in sorted(stem_groups.items()):
                         exts = ", ".join(sorted(str(x["ext"]) for x in grp))
@@ -266,20 +246,8 @@ class DataradeHtmlPortalMixin:
                         else:
                             thead = "<tr><th>#</th><th>Feature</th><th>SQL Type</th><th>License</th></tr>"
                             tbody = "".join(f"<tr><td>{i}</td><td><code>{html.escape(c)}</code></td><td><code>{html.escape(st)}</code></td><td>{html.escape(lc)}</td></tr>" for i, c, st, lc in schema_rows)
-                        d_body = (
-                            f"<h1><code>{html.escape(stem)}</code></h1>"
-                            f'<p class="lead">SKU: <strong>{html.escape(sku_id)}</strong> | Formats: <code>{html.escape(exts)}</code> | '
-                            f'Resolution: <strong>{"H3 Res 9 (Neighborhood Rollup)" if is_r9 else "H3 Res 12 (Tabular Parquet)"}</strong></p>'
-                            f"{d_comp}<h2>Schema & Feature Lineage ({len(schema_rows)} Columns)</h2><table><thead>{thead}</thead><tbody>{tbody}</tbody></table>"
-                            f"{route_sql['tables_html'][theme_slug]}"
-                        )
+                        d_body = f'<h1><code>{html.escape(stem)}</code></h1><p class="lead">SKU: <strong>{html.escape(sku_id)}</strong> | Formats: <code>{html.escape(exts)}</code> | Resolution: <strong>{"H3 Res 9 (Neighborhood Rollup)" if is_r9 else "H3 Res 12 (Tabular Parquet)"}</strong></p>{d_comp}<h2>Schema & Feature Lineage ({len(schema_rows)} Columns)</h2><table><thead>{thead}</thead><tbody>{tbody}</tbody></table>{route_sql["tables_html"][theme_slug]}'
                         pages.append(self._write_portal_file(d_page, self._render_html_shell(d_page, portal_root, stem, [("Catalog", idx_path), (t_name, t_page), (cat_lbl, c_page), (sku_id, s_page), (stem, None)], d_body, catalog_version)))
-                    s_body = (
-                        f"<h1>{html.escape(str(r['portal_title_template']))}</h1>"
-                        f'<p class="lead">Route: <code>{html.escape(str(r["route_id"]))}</code> | Mode: <span class="badge badge-{cat}">{html.escape(str(r["exposure_mode"]))}</span> | '
-                        f'Pricing: <strong>{html.escape(str(r["portal_pricing_hint"]))}</strong> | Formats: <code>{html.escape(" | ".join(r["required_formats"]))}</code>{eula_html}</p>'
-                        f"<h2>Deliverables ({len(stem_groups)})</h2><table><thead><tr><th>Deliverable</th><th>Formats</th><th>QA Companion (.txt)</th></tr></thead><tbody>{''.join(deliv_rows)}</tbody></table>"
-                        f"{route_sql['multi_table_html']}"
-                    )
+                    s_body = f'<h1>{html.escape(str(r["portal_title_template"]))}</h1><p class="lead">Route: <code>{html.escape(str(r["route_id"]))}</code> | Mode: <span class="badge badge-{cat}">{html.escape(str(r["exposure_mode"]))}</span> | Pricing: <strong>{html.escape(str(r["portal_pricing_hint"]))}</strong> | Formats: <code>{html.escape(" | ".join(r["required_formats"]))}</code>{eula_html}</p><h2>Deliverables ({len(stem_groups)})</h2><table><thead><tr><th>Deliverable</th><th>Formats</th><th>QA Companion (.txt)</th></tr></thead><tbody>{"".join(deliv_rows)}</tbody></table>{route_sql["multi_table_html"]}'
                     pages.append(self._write_portal_file(s_page, self._render_html_shell(s_page, portal_root, f"{sku_id} - {t_name}", [("Catalog", idx_path), (t_name, t_page), (cat_lbl, c_page), (sku_id, None)], s_body, catalog_version)))
         return {"portal_root": portal_root, "index_path": idx_path, "css_path": css_path, "pages": pages, "pages_count": len(pages)}

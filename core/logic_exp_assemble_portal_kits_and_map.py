@@ -250,7 +250,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             sql_previews = self.execute_business_sql_previews(dr_dir, dr_bundles)
             sql_maps_res = self.render_datarade_sql_minimap_svgs(dr_dir, dr_bundles, sql_previews, map_geom, catalog_version)
             biz_sql_res = self.render_datarade_business_sql_markdown(dr_dir, dr_scope, catalog, datarade_deliverables, biz_sql_templates, catalog_version, release_mode, preview_limit=business_sql_preview_rows, sql_previews=sql_previews, sql_svg_paths=sql_maps_res["svg_paths"])
-            html_portal_res = self.render_datarade_html_portal(dr_dir, dr_scope, catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode, biz_sql_templates, preview_limit=business_sql_preview_rows)
+            html_portal_res = self.render_datarade_html_portal(dr_dir, dr_scope, catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode, biz_sql_templates, preview_limit=business_sql_preview_rows, sql_previews=sql_previews, sql_svg_paths=sql_maps_res["svg_paths"])
         if prune_shared_staging_data and (rel_root / "data").exists():
             shutil.rmtree(rel_root / "data")
 

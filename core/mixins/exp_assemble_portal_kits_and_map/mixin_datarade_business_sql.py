@@ -101,11 +101,7 @@ class DataradeBusinessSqlMixin:
                 seen_ids.add(qid)
                 multi_q_cnt += 1 if is_multi else 0
                 table_q_cnt += 0 if is_multi else 1
-        return {
-            "skus_count": len(DATARADE_SKU_FLAT_PACKS), "table_pairs_count": table_pairs_cnt,
-            "table_queries_count": table_q_cnt, "multi_table_queries_count": multi_q_cnt,
-            "total_queries_count": table_q_cnt + multi_q_cnt, "territory_contexts_count": len(tc),
-        }
+        return {"skus_count": len(DATARADE_SKU_FLAT_PACKS), "table_pairs_count": table_pairs_cnt, "table_queries_count": table_q_cnt, "multi_table_queries_count": multi_q_cnt, "total_queries_count": table_q_cnt + multi_q_cnt, "territory_contexts_count": len(tc)}
 
     def resolve_route_duckdb_table_paths(self: Any, route: Mapping[str, Any], deliverables: Sequence[Mapping[str, Any]]) -> Dict[str, str]:
         """2. Resolves buyer-relative DuckDB read_parquet paths per active theme (mono-file, _part*.parquet glob, or canonical fallback)."""
@@ -128,10 +124,12 @@ class DataradeBusinessSqlMixin:
         return resolved
 
     def build_route_business_sql_bundle(
-        self: Any, route: Mapping[str, Any], deliverables: Sequence[Mapping[str, Any]],
-        templates: Mapping[str, Any], preview_limit: int = 10,
+        self: Any, route: Mapping[str, Any], deliverables: Sequence[Mapping[str, Any]], templates: Mapping[str, Any],
+        preview_limit: int = 10, theme_hrefs: Optional[Mapping[str, str]] = None,
+        sql_previews: Optional[Mapping[Tuple[str, str], Mapping[str, Any]]] = None,
+        sql_svg_paths: Optional[Mapping[Tuple[str, str], Path]] = None, html_page_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """3. Renders all single-table and multi-table DuckDB SQL queries and HTML cards for a Datarade route with preview_limit."""
+        """3. Renders single-table & multi-table DuckDB SQL queries and rich HTML cards (Copy SQL, clickable tables, Top-N & SVG maps)."""
         try:
             lim_int = -1 if isinstance(preview_limit, bool) else int(preview_limit)
         except (TypeError, ValueError) as exc:
@@ -139,7 +137,7 @@ class DataradeBusinessSqlMixin:
         if lim_int < 1:
             raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid preview_limit={preview_limit!r} (expected integer >= 1).")
         spec = self.resolve_datarade_route_flat_specs(route)
-        sku_id, t_slug = str(spec["sku_id"]), str(spec["territory_slug"])
+        r_id, sku_id, t_slug = str(spec["route_id"]), str(spec["sku_id"]), str(spec["territory_slug"])
         if sku_id not in templates["skus"]:
             raise KeyError(f"[REG-EXP-03] Missing business SQL template definitions for SKU '{sku_id}'.")
         tc_map = templates["territory_context"] if "territory_context" in templates and isinstance(templates["territory_context"], Mapping) else {}
@@ -148,46 +146,55 @@ class DataradeBusinessSqlMixin:
         terr_ctx, sku_cfg = str(tc_map[t_slug]).strip(), templates["skus"][sku_id]
         table_paths = self.resolve_route_duckdb_table_paths(route, deliverables)
         multi_ctx: Dict[str, Any] = {**{f"tbl_{t}": p for t, p in table_paths.items()}, "preview_limit": lim_int}
-        rendered_tables: Dict[str, List[Dict[str, Any]]] = {}
+        rendered_tables: Dict[str, List[Dict[str, Any]]] = {t: [] for t in table_paths}
+        rendered_multi: List[Dict[str, Any]] = []
+        cards_by_grp: Dict[str, List[str]] = {**{t: [] for t in table_paths}, "__multi__": []}
+        raw_items: List[Tuple[bool, str, int, Mapping[str, Any]]] = [*((False, th, qi, e) for th in table_paths for qi, e in enumerate(sku_cfg["tables"][th], 1)), *((True, "__multi__", mi, e) for mi, e in enumerate(sku_cfg["multi_table"], 1))]
+        for is_m, grp_k, idx_n, entry in raw_items:
+            try:
+                sql_out = str(entry["sql"]).strip().format(**(multi_ctx if is_m else {"table_path": table_paths[grp_k], "preview_limit": lim_int}))
+            except (KeyError, ValueError, IndexError) as exc:
+                raise ValueError(f"[REG-EXP-03] Failed formatting SQL '{entry['id']}' for route '{r_id}': {exc}") from exc
+            if _UNRESOLVED_PH_RE.search(sql_out) or _BANNED_CRS_RE.search(sql_out):
+                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Unresolved placeholder or banned CRS in SQL '{entry['id']}'.")
+            qid, q_txt, bv_txt, qa_txt = (str(entry[k]).strip() for k in ("id", "question", "business_value", "technical_qa_proof"))
+            angles = {str(k): str(v).strip() for k, v in entry["sector_angles"].items()}
+            if is_m:
+                req_tbls = [str(t) for t in entry["required_tables"]]
+                rendered_multi.append({"id": qid, "question": q_txt, "business_value": bv_txt, "technical_qa_proof": qa_txt, "sector_angles": angles, "required_tables": req_tbls, "table_paths": {t: table_paths[t] for t in req_tbls}, "sql": sql_out})
+                joined_html = ", ".join(f'<a class="tbl-link" href="{html.escape(str(theme_hrefs[t]), quote=True)}"><code>{html.escape(t)}</code></a>' if (theme_hrefs is not None and t in theme_hrefs) else f"<code>{html.escape(t)}</code>" for t in req_tbls)
+                num_lbl, meta_html = f"M{idx_n}", f"Query ID: <code>{html.escape(qid)}</code> | Joined Tables: {joined_html}"
+            else:
+                t_path = table_paths[grp_k]
+                rendered_tables[grp_k].append({"id": qid, "question": q_txt, "business_value": bv_txt, "technical_qa_proof": qa_txt, "sector_angles": angles, "theme_slug": grp_k, "contract_id": THEME_TO_CONTRACT_ID[grp_k], "table_path": t_path, "sql": sql_out})
+                num_lbl, meta_html = f"Q{idx_n}", f"Query ID: <code>{html.escape(qid)}</code> | Target: <code>{html.escape(t_path)}</code>"
+            pills = "".join(f'<span class="angle-pill" title="{html.escape(av, quote=True)}">{html.escape(ak)}</span>' for ak, av in angles.items())
+            pv_html = ""
+            if sql_previews is not None and (r_id, qid) in sql_previews:
+                pv = sql_previews[(r_id, qid)]
+                if bool(pv["skipped_missing_files"]):
+                    pv_html = f'<p class="sql-meta">DuckDB Preview (TOP {lim_int}): skipped (partial fixture).</p>'
+                elif not pv["rows"]:
+                    pv_html = f'<p class="sql-meta">DuckDB Preview (TOP {lim_int}): 0 rows returned.</p>'
+                else:
+                    th_h = "".join(f"<th>{html.escape(str(c))}</th>" for c in pv["columns"])
+                    tr_h = "".join("<tr>" + "".join(f"<td>{'NULL' if v is None else html.escape(str(v).replace(chr(10), ' ').replace(chr(13), ' '))}</td>" for v in rw) + "</tr>" for rw in list(pv["rows"])[:lim_int])
+                    pv_html = f'<div class="sql-preview-wrap"><table class="sql-preview-tbl"><thead><tr>{th_h}</tr></thead><tbody>{tr_h}</tbody></table></div>'
+            map_html = ""
+            if sql_svg_paths is not None and html_page_dir is not None and (r_id, qid) in sql_svg_paths and Path(sql_svg_paths[(r_id, qid)]).is_file():
+                rel_svg = Path(os.path.relpath(Path(sql_svg_paths[(r_id, qid)]), html_page_dir)).as_posix()
+                map_html = f'<figure class="sql-map"><img src="{html.escape(rel_svg, quote=True)}" alt="Spatial preview - {html.escape(qid, quote=True)}" loading="lazy"><figcaption>Spatial preview (OGC:CRS84) — <code>{html.escape(qid)}</code></figcaption></figure>'
+            cards_by_grp[grp_k].append(f'<div class="sql-card"><div class="sql-card-hdr"><h3>{num_lbl}. {html.escape(q_txt)}</h3><button type="button" class="copy-sql-btn" onclick="copySql(this)">Copy SQL</button></div><p class="sql-meta">{meta_html}</p><p class="sql-dv"><strong>Business &amp; Commercial Value:</strong> {html.escape(bv_txt)}</p><p class="sql-qa"><strong>Technical &amp; QA Proof:</strong> {html.escape(qa_txt)}</p><div class="angle-badges">{pills}</div><pre class="sql-block"><code>{html.escape(sql_out)}</code></pre>{pv_html}{map_html}</div>')
         tables_html: Dict[str, str] = {}
         for theme, t_path in table_paths.items():
-            q_list: List[Dict[str, Any]] = []
-            t_cards: List[str] = []
-            for q_idx, entry in enumerate(sku_cfg["tables"][theme], start=1):
-                try:
-                    sql_out = str(entry["sql"]).strip().format(table_path=t_path, preview_limit=lim_int)
-                except (KeyError, ValueError, IndexError) as exc:
-                    raise ValueError(f"[REG-EXP-03] Failed formatting SQL '{entry['id']}' for route '{spec['route_id']}': {exc}") from exc
-                if _UNRESOLVED_PH_RE.search(sql_out) or _BANNED_CRS_RE.search(sql_out):
-                    raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Unresolved placeholder or banned CRS in SQL '{entry['id']}'.")
-                qid, q_txt, bv_txt, qa_txt = (str(entry[k]).strip() for k in ("id", "question", "business_value", "technical_qa_proof"))
-                angles = {str(k): str(v).strip() for k, v in entry["sector_angles"].items()}
-                q_list.append({"id": qid, "question": q_txt, "business_value": bv_txt, "technical_qa_proof": qa_txt, "sector_angles": angles, "theme_slug": theme, "contract_id": THEME_TO_CONTRACT_ID[theme], "table_path": t_path, "sql": sql_out})
-                pills = "".join(f'<span class="angle-pill" title="{html.escape(av, quote=True)}">{html.escape(ak)}</span>' for ak, av in angles.items())
-                t_cards.append(f'<div class="sql-card"><h3>Q{q_idx}. {html.escape(q_txt)}</h3><p class="sql-meta">Query ID: <code>{html.escape(qid)}</code> | Target: <code>{html.escape(t_path)}</code></p><p class="sql-dv"><strong>Business &amp; Commercial Value:</strong> {html.escape(bv_txt)}</p><p class="sql-qa"><strong>Technical &amp; QA Proof:</strong> {html.escape(qa_txt)}</p><div class="angle-badges">{pills}</div><pre class="sql-block"><code>{html.escape(sql_out)}</code></pre></div>')
-            t_frag = f'<h2>Business Questions &amp; Executable DuckDB SQL ({len(t_cards)})</h2><p class="lead">Run from <code>datarade/</code> kit root via DuckDB. Target: <code>{html.escape(t_path)}</code></p>{"".join(t_cards)}'
+            t_frag = f'<h2>Business Questions &amp; Executable DuckDB SQL ({len(cards_by_grp[theme])})</h2><p class="lead">Run from <code>datarade/</code> kit root via DuckDB. Target: <code>{html.escape(t_path)}</code></p>{"".join(cards_by_grp[theme])}'
             if _UNRESOLVED_PH_RE.search(t_frag) or _BANNED_CRS_RE.search(t_frag) or any(hx.upper() in t_frag.upper() for hx in BANNED_VIOLET_HEX_CODES):
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation in single-table HTML fragment '{theme}' for route '{spec['route_id']}'.")
-            rendered_tables[theme], tables_html[theme] = q_list, t_frag
-        rendered_multi: List[Dict[str, Any]] = []
-        m_cards: List[str] = []
-        for m_idx, entry in enumerate(sku_cfg["multi_table"], start=1):
-            try:
-                sql_out = str(entry["sql"]).strip().format(**multi_ctx)
-            except (KeyError, ValueError, IndexError) as exc:
-                raise ValueError(f"[REG-EXP-03] Failed formatting multi-table SQL '{entry['id']}' for route '{spec['route_id']}': {exc}") from exc
-            if _UNRESOLVED_PH_RE.search(sql_out) or _BANNED_CRS_RE.search(sql_out):
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Unresolved placeholder or banned CRS in multi-table SQL '{entry['id']}'.")
-            qid, q_txt, bv_txt, qa_txt = (str(entry[k]).strip() for k in ("id", "question", "business_value", "technical_qa_proof"))
-            angles, req_tbls = {str(k): str(v).strip() for k, v in entry["sector_angles"].items()}, [str(t) for t in entry["required_tables"]]
-            rendered_multi.append({"id": qid, "question": q_txt, "business_value": bv_txt, "technical_qa_proof": qa_txt, "sector_angles": angles, "required_tables": req_tbls, "table_paths": {t: table_paths[t] for t in req_tbls}, "sql": sql_out})
-            joined_html = ", ".join(f"<code>{html.escape(t)}</code>" for t in req_tbls)
-            pills = "".join(f'<span class="angle-pill" title="{html.escape(av, quote=True)}">{html.escape(ak)}</span>' for ak, av in angles.items())
-            m_cards.append(f'<div class="sql-card"><h3>M{m_idx}. {html.escape(q_txt)}</h3><p class="sql-meta">Query ID: <code>{html.escape(qid)}</code> | Joined Tables: {joined_html}</p><p class="sql-dv"><strong>Business &amp; Commercial Value:</strong> {html.escape(bv_txt)}</p><p class="sql-qa"><strong>Technical &amp; QA Proof:</strong> {html.escape(qa_txt)}</p><div class="angle-badges">{pills}</div><pre class="sql-block"><code>{html.escape(sql_out)}</code></pre></div>')
-        multi_table_html = f'<h2>Multi-Table Cross-Join Business Questions ({len(m_cards)})</h2><p class="lead">Run from <code>datarade/</code> kit root via DuckDB. Joins active tables in <code>{html.escape(str(spec["rel_dir"]))}/</code>.</p>{"".join(m_cards)}'
+                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation in single-table HTML fragment '{theme}' for route '{r_id}'.")
+            tables_html[theme] = t_frag
+        multi_table_html = f'<h2>Multi-Table Cross-Join Business Questions ({len(cards_by_grp["__multi__"])})</h2><p class="lead">Run from <code>datarade/</code> kit root via DuckDB. Joins active tables in <code>{html.escape(str(spec["rel_dir"]))}/</code>.</p>{"".join(cards_by_grp["__multi__"])}'
         if _UNRESOLVED_PH_RE.search(multi_table_html) or _BANNED_CRS_RE.search(multi_table_html) or any(hx.upper() in multi_table_html.upper() for hx in BANNED_VIOLET_HEX_CODES):
-            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation in multi-table HTML fragment for route '{spec['route_id']}'.")
-        return {"route_id": str(spec["route_id"]), "sku_id": sku_id, "sku_label": str(sku_cfg["sku_label"]).strip(), "decision_focus": str(sku_cfg["decision_focus"]).strip(), "territory_slug": t_slug, "territory_context": terr_ctx, "preview_limit": lim_int, "category": str(spec["category"]), "prefix": str(spec["prefix"]), "rel_dir": str(spec["rel_dir"]), "table_paths": table_paths, "tables": rendered_tables, "multi_table": rendered_multi, "tables_html": tables_html, "multi_table_html": multi_table_html}
+            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation in multi-table HTML fragment for route '{r_id}'.")
+        return {"route_id": r_id, "sku_id": sku_id, "sku_label": str(sku_cfg["sku_label"]).strip(), "decision_focus": str(sku_cfg["decision_focus"]).strip(), "territory_slug": t_slug, "territory_context": terr_ctx, "preview_limit": lim_int, "category": str(spec["category"]), "prefix": str(spec["prefix"]), "rel_dir": str(spec["rel_dir"]), "table_paths": table_paths, "tables": rendered_tables, "multi_table": rendered_multi, "tables_html": tables_html, "multi_table_html": multi_table_html}
 
     def render_datarade_business_sql_markdown(
         self: Any, portal_dir: Path, scope: Mapping[str, Any], catalog: Mapping[str, Any],
@@ -212,15 +219,8 @@ class DataradeBusinessSqlMixin:
         bundles = [self.build_route_business_sql_bundle(r, deliverables, templates, preview_limit=lim_int) for r in routes]
         rendered_cnt, territories = sum(len(b["multi_table"]) + sum(len(qs) for qs in b["tables"].values()) for b in bundles), catalog["territories"]
         header_txt = str(templates["markdown_header"]).format(catalog_version=catalog_version, release_mode=release_mode, routes_count=len(routes), territories_count=len(scope["routed_territories"]), skus_count=stats["skus_count"], rendered_queries_count=rendered_cnt).rstrip()
-        idx_lines: List[str] = [
-            header_txt, "",
-            f"> **Modular Navigation**: Each of the `{len(routes)}` active Datarade routes has its own standalone Markdown sheet under `{BUSINESS_SQL_DIRNAME}/` with Top-{lim_int} DuckDB preview tables and static Option A spatial preview maps under `{BUSINESS_SQL_DIRNAME}/{BUSINESS_SQL_ASSETS_SUBDIR}/`.",
-            "", "## Active Datarade Routes Index",
-            "| # | Route ID | Territory | SKU | Exposure | Pricing | Tables | Queries | Preview Limit |",
-            "| ---: | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: |",
-        ]
-        docs_dir = Path(portal_dir) / "docs"
-        split_dir = docs_dir / BUSINESS_SQL_DIRNAME
+        idx_lines: List[str] = [header_txt, "", f"> **Modular Navigation**: Each of the `{len(routes)}` active Datarade routes has its own standalone Markdown sheet under `{BUSINESS_SQL_DIRNAME}/` with Top-{lim_int} DuckDB preview tables and static Option A spatial preview maps under `{BUSINESS_SQL_DIRNAME}/{BUSINESS_SQL_ASSETS_SUBDIR}/`.", "", "## Active Datarade Routes Index", "| # | Route ID | Territory | SKU | Exposure | Pricing | Tables | Queries | Preview Limit |", "| ---: | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: |"]
+        docs_dir, split_dir = Path(portal_dir) / "docs", Path(portal_dir) / "docs" / BUSINESS_SQL_DIRNAME
         split_dir.mkdir(parents=True, exist_ok=True)
         for stale_md in split_dir.glob("*.md"):
             stale_md.unlink()
@@ -230,19 +230,8 @@ class DataradeBusinessSqlMixin:
             t_name = str(territories[t_slug]["display_name"]) if t_slug in territories else t_slug
             q_total = len(bdl["multi_table"]) + sum(len(qs) for qs in bdl["tables"].values())
             idx_lines.append(f"| {idx} | [`{r_id}`]({BUSINESS_SQL_DIRNAME}/{r_id}.md) | {t_name} (`{t_slug}`) | `{bdl['sku_id']}` | `{route['exposure_mode']}` | {route['portal_pricing_hint']} | {len(bdl['table_paths'])} | {q_total} | TOP {lim_int} |")
-            r_lines: List[str] = [
-                f"# {idx}. `{r_id}` — {t_name} (`{bdl['sku_id']}`)", "", f"[Back to Business Use Cases & SQL Index](../{BUSINESS_SQL_DOC_FILENAME})", "",
-                f"- **Offer**: {route['portal_title_template']} | **Exposure**: `{route['exposure_mode']}` | **Pricing**: `{route['portal_pricing_hint']}` | **Preview Limit**: `TOP {lim_int}`",
-                f"- **Data Directory**: `{bdl['rel_dir']}/` | **Decision Focus**: {bdl['decision_focus']}",
-                f"- **Territory Context**: {bdl['territory_context']}", "", "## Multi-Table Cross-Join Business Questions",
-            ]
-            q_blocks: List[Tuple[Optional[str], str, Optional[str], Mapping[str, Any]]] = [
-                (None, f"### M{m_i}. {mq['question']}", f"- **Query ID**: `{mq['id']}` | **Joined Tables**: {', '.join(f'`{t}`' for t in mq['required_tables'])}", mq)
-                for m_i, mq in enumerate(bdl["multi_table"], start=1)
-            ] + [
-                (f"### Table `{theme}` (`{bdl['table_paths'][theme]}`)" if q_i == 1 else None, f"**Q{q_i}. {sq['question']}** (`{sq['id']}`)", None, sq)
-                for theme, q_items in bdl["tables"].items() for q_i, sq in enumerate(q_items, start=1)
-            ]
+            r_lines: List[str] = [f"# {idx}. `{r_id}` — {t_name} (`{bdl['sku_id']}`)", "", f"[Back to Business Use Cases & SQL Index](../{BUSINESS_SQL_DOC_FILENAME})", "", f"- **Offer**: {route['portal_title_template']} | **Exposure**: `{route['exposure_mode']}` | **Pricing**: `{route['portal_pricing_hint']}` | **Preview Limit**: `TOP {lim_int}`", f"- **Data Directory**: `{bdl['rel_dir']}/` | **Decision Focus**: {bdl['decision_focus']}", f"- **Territory Context**: {bdl['territory_context']}", "", "## Multi-Table Cross-Join Business Questions"]
+            q_blocks: List[Tuple[Optional[str], str, Optional[str], Mapping[str, Any]]] = [(None, f"### M{m_i}. {mq['question']}", f"- **Query ID**: `{mq['id']}` | **Joined Tables**: {', '.join(f'`{t}`' for t in mq['required_tables'])}", mq) for m_i, mq in enumerate(bdl["multi_table"], start=1)] + [(f"### Table `{theme}` (`{bdl['table_paths'][theme]}`)" if q_i == 1 else None, f"**Q{q_i}. {sq['question']}** (`{sq['id']}`)", None, sq) for theme, q_items in bdl["tables"].items() for q_i, sq in enumerate(q_items, start=1)]
             single_hdr = False
             for sec_hdr, title_ln, meta_ln, q_obj in q_blocks:
                 if sec_hdr is not None:
