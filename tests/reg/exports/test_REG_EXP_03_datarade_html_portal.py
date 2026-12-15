@@ -116,7 +116,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         portal_root = p_dir / "docs" / "portal"
         css_txt = (portal_root / "style.css").read_text(encoding="utf-8")
         assert all(hx in css_txt for hx in ("#0B1120", "#0F172A", "#22D3EE", "#F59E0B", "#EC4899"))
-        assert all(cls in css_txt for cls in (".sql-card", "pre.sql-block", ".copy-sql-btn", ".angle-badges", ".angle-pill", ".sql-preview-wrap", ".sql-preview-tbl", ".sql-map", ".tbl-link"))
+        assert all(cls in css_txt for cls in (".sql-card", "pre.sql-block", ".copy-sql-btn", ".angle-list", ".angle-pill", ".angle-desc", ".sql-preview-wrap", ".sql-preview-tbl", ".sql-map", ".tbl-link"))
         assert not any(bad in css_txt.lower() for bad in ("nth-child", "nth-of-type", "even", "odd"))
         assert not any(hx.upper() in css_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
 
@@ -152,7 +152,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
             assert txt.count("crumb-sep") == expected_depth - 1, f"Breadcrumb mismatch on {page}"
             if expected_depth in (4, 5):
                 assert txt.count('<div class="sql-card">') == 2 and txt.count('<pre class="sql-block">') == 2 and txt.count('class="copy-sql-btn"') == 2
-                assert "Business &amp; Commercial Value" in txt and "Technical &amp; QA Proof" in txt and txt.count('<div class="angle-badges">') == 2 and txt.count('class="angle-pill"') >= 2
+                assert "Business &amp; Commercial Value" in txt and "Technical &amp; QA Proof" in txt and txt.count('<ul class="angle-list">') == 2 and txt.count('class="angle-pill"') >= 2 and txt.count('class="angle-desc"') >= 2 and "`" not in txt
                 pv_tbls = _PV_TBL_RE.findall(txt)
                 assert len(pv_tbls) == 2 and all(1 <= tb.count("<tr>") <= 10 for _, tb in pv_tbls), f"Preview tables mismatch on {page}"
                 map_srcs = _MAP_IMG_RE.findall(txt)
@@ -192,7 +192,11 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
             portal_entries = [f for f in mf_files if str(f["path"]).startswith(prefix)]
             assert len(portal_entries) == len(html_pages) + 1 and all(f["artifact_role"] == "portal_kit_doc" for f in portal_entries)
 
-        # 6) Negative Fail-Fast guards: forbidden internal column in Res 12 Parquet, empty deliverables & missing business_sql_templates
+        # 6) Unit test Markdown backtick -> <code> conversion & negative Fail-Fast guards
+        bt_tpl = {"territory_context": {"sample_brussels_uccle": "Uccle urban slice."}, "skus": {"FREE_SAMPLE": {"sku_label": "Sample", "decision_focus": "Focus", "tables": {t: [{"id": f"q_{t}_{i}", "question": "Check `street_name` rank?", "business_value": "Targets `built_coverage_2d` leaders.", "technical_qa_proof": "Checks `h3_res12`.", "sector_angles": {"PropTech": "Uses `floor_area_ratio_3d` metric."}, "sql": "SELECT street_name, h3_res12 FROM read_parquet('{table_path}') LIMIT {preview_limit};"} for i in (1, 2)] for t in ("01_address_grid_res12", "02_buildings_street_res12", "03_commerce_poi_res12", "04_urban_poles_res12", "04_urban_poles_ref", "05_transit_mobility_res12", "06_neighborhood_res9")}, "multi_table": [{"id": f"m_{i}", "question": "Join `n_buildings`?", "business_value": "Correlates `local_poi_cnt`.", "technical_qa_proof": "Verifies `h3_res12`.", "sector_angles": {"Retail": "Ranks `brand_affluence_score`."}, "required_tables": ["01_address_grid_res12", "02_buildings_street_res12"], "sql": "SELECT a.street_name, a.h3_res12 FROM read_parquet('{tbl_01_address_grid_res12}') a JOIN read_parquet('{tbl_02_buildings_street_res12}') b ON a.h3_res12 = b.h3_res12 LIMIT {preview_limit};"} for i in (1, 2)]}}}
+        bt_bdl = proc.build_route_business_sql_bundle(next(r for r in scope["routes"] if r["sku_id"] == "FREE_SAMPLE"), [], bt_tpl, preview_limit=5)
+        bt_all = bt_bdl["multi_table_html"] + "".join(bt_bdl["tables_html"].values())
+        assert all(tok in bt_all for tok in ("<code>built_coverage_2d</code>", "<code>floor_area_ratio_3d</code>", "<code>local_poi_cnt</code>", "<code>brand_affluence_score</code>")) and "`" not in bt_all
         bad_pq = self.tmp_path / "bad_internal.parquet"
         pq.write_table(pa.table({"h3_res12": pa.array([1], type=pa.int64()), "ov_secret_id": pa.array(["x"])}), bad_pq.as_posix())
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):

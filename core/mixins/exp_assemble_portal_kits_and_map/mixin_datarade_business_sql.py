@@ -33,6 +33,7 @@ _RAW_H3_FIRST_COL_RE = re.compile(r"\bSELECT\s+(?:DISTINCT\s+)?(?:[A-Za-z0-9_]+\
 _AGG_SQL_RE = re.compile(r"\bGROUP\s+BY\b|\bCOUNT\s*\(\s*\*\s*\)", re.IGNORECASE)
 _BLD_FILTER_RE = re.compile(r"COALESCE\s*\(\s*(?:[A-Za-z0-9_]+\.)?n_buildings\s*,\s*0\s*\)\s*>\s*0", re.IGNORECASE)
 _POI_FILTER_RE = re.compile(r"COALESCE\s*\(\s*(?:[A-Za-z0-9_]+\.)?local_poi_cnt\s*,\s*0\s*\)\s*>\s*0", re.IGNORECASE)
+_MD_BACKTICK_RE, _MD_CODE_REPL = re.compile(r"`([^`]+)`"), r"<code>\1</code>"
 _CANONICAL_SECTOR_SET = frozenset(CANONICAL_SECTOR_ANGLES)
 
 
@@ -185,7 +186,8 @@ class DataradeBusinessSqlMixin:
                 t_path = table_paths[grp_k]
                 rendered_tables[grp_k].append({"id": qid, "question": q_txt, "business_value": bv_txt, "technical_qa_proof": qa_txt, "sector_angles": angles, "theme_slug": grp_k, "contract_id": THEME_TO_CONTRACT_ID[grp_k], "table_path": t_path, "sql": sql_out})
                 num_lbl, meta_html = f"Q{idx_n}", f"Query ID: <code>{html.escape(qid)}</code> | Target: <code>{html.escape(t_path)}</code>"
-            pills = "".join(f'<span class="angle-pill" title="{html.escape(av, quote=True)}">{html.escape(ak)}</span>' for ak, av in angles.items())
+            angle_items = "".join(f'<li><span class="angle-pill">{html.escape(ak)}</span><span class="angle-desc">{_MD_BACKTICK_RE.sub(_MD_CODE_REPL, html.escape(av)).replace("`", "")}</span></li>' for ak, av in angles.items())
+            q_html, bv_html, qa_html = (_MD_BACKTICK_RE.sub(_MD_CODE_REPL, html.escape(s)).replace("`", "") for s in (q_txt, bv_txt, qa_txt))
             pv_html = ""
             if sql_previews is not None and (r_id, qid) in sql_previews:
                 pv = sql_previews[(r_id, qid)]
@@ -201,15 +203,15 @@ class DataradeBusinessSqlMixin:
             if sql_svg_paths is not None and html_page_dir is not None and (r_id, qid) in sql_svg_paths and Path(sql_svg_paths[(r_id, qid)]).is_file():
                 rel_svg = Path(os.path.relpath(Path(sql_svg_paths[(r_id, qid)]), html_page_dir)).as_posix()
                 map_html = f'<figure class="sql-map"><img src="{html.escape(rel_svg, quote=True)}" alt="Spatial preview - {html.escape(qid, quote=True)}" loading="lazy"><figcaption>Spatial preview (OGC:CRS84) — <code>{html.escape(qid)}</code></figcaption></figure>'
-            cards_by_grp[grp_k].append(f'<div class="sql-card"><div class="sql-card-hdr"><h3>{num_lbl}. {html.escape(q_txt)}</h3><button type="button" class="copy-sql-btn" onclick="copySql(this)">Copy SQL</button></div><p class="sql-meta">{meta_html}</p><p class="sql-dv"><strong>Business &amp; Commercial Value:</strong> {html.escape(bv_txt)}</p><p class="sql-qa"><strong>Technical &amp; QA Proof:</strong> {html.escape(qa_txt)}</p><div class="angle-badges">{pills}</div><pre class="sql-block"><code>{html.escape(sql_out)}</code></pre>{pv_html}{map_html}</div>')
+            cards_by_grp[grp_k].append(f'<div class="sql-card"><div class="sql-card-hdr"><h3>{num_lbl}. {q_html}</h3><button type="button" class="copy-sql-btn" onclick="copySql(this)">Copy SQL</button></div><p class="sql-meta">{meta_html}</p><p class="sql-dv"><strong>Business &amp; Commercial Value:</strong> {bv_html}</p><p class="sql-qa"><strong>Technical &amp; QA Proof:</strong> {qa_html}</p><ul class="angle-list">{angle_items}</ul><pre class="sql-block"><code>{html.escape(sql_out)}</code></pre>{pv_html}{map_html}</div>')
         tables_html: Dict[str, str] = {}
         for theme, t_path in table_paths.items():
             t_frag = f'<h2>Business Questions &amp; Executable DuckDB SQL ({len(cards_by_grp[theme])})</h2><p class="lead">Run from <code>datarade/</code> kit root via DuckDB. Target: <code>{html.escape(t_path)}</code></p>{"".join(cards_by_grp[theme])}'
-            if _UNRESOLVED_PH_RE.search(t_frag) or _BANNED_CRS_RE.search(t_frag) or any(hx.upper() in t_frag.upper() for hx in BANNED_VIOLET_HEX_CODES):
+            if _UNRESOLVED_PH_RE.search(t_frag) or _BANNED_CRS_RE.search(t_frag) or "`" in t_frag or any(hx.upper() in t_frag.upper() for hx in BANNED_VIOLET_HEX_CODES):
                 raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation in single-table HTML fragment '{theme}' for route '{r_id}'.")
             tables_html[theme] = t_frag
         multi_table_html = f'<h2>Multi-Table Cross-Join Business Questions ({len(cards_by_grp["__multi__"])})</h2><p class="lead">Run from <code>datarade/</code> kit root via DuckDB. Joins active tables in <code>{html.escape(str(spec["rel_dir"]))}/</code>.</p>{"".join(cards_by_grp["__multi__"])}'
-        if _UNRESOLVED_PH_RE.search(multi_table_html) or _BANNED_CRS_RE.search(multi_table_html) or any(hx.upper() in multi_table_html.upper() for hx in BANNED_VIOLET_HEX_CODES):
+        if _UNRESOLVED_PH_RE.search(multi_table_html) or _BANNED_CRS_RE.search(multi_table_html) or "`" in multi_table_html or any(hx.upper() in multi_table_html.upper() for hx in BANNED_VIOLET_HEX_CODES):
             raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation in multi-table HTML fragment for route '{r_id}'.")
         return {"route_id": r_id, "sku_id": sku_id, "sku_label": str(sku_cfg["sku_label"]).strip(), "decision_focus": str(sku_cfg["decision_focus"]).strip(), "territory_slug": t_slug, "territory_context": terr_ctx, "preview_limit": lim_int, "category": str(spec["category"]), "prefix": str(spec["prefix"]), "rel_dir": str(spec["rel_dir"]), "table_paths": table_paths, "tables": rendered_tables, "multi_table": rendered_multi, "tables_html": tables_html, "multi_table_html": multi_table_html}
 

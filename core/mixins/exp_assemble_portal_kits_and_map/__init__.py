@@ -12,6 +12,11 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_html_portal imp
     ROLLUP_RES9_AGG_SPEC,
     DataradeHtmlPortalMixin,
 )
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_basemap import (
+    MINIMAP_MIN_REPULSION_PX,
+    MINIMAP_VIEWPORT,
+    DataradeSqlBasemapMixin,
+)
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_svg_maps import (
     BUSINESS_SQL_ASSETS_SUBDIR,
     BUSINESS_SQL_DIRNAME,
@@ -57,7 +62,9 @@ __all__ = [
     "DATARADE_PACK_THEME_MAP",
     "DATARADE_SKU_FILE_PREFIX",
     "DATARADE_SKU_FLAT_PACKS",
+    "MINIMAP_MIN_REPULSION_PX",
     "MINIMAP_SVG_MAX_BYTES",
+    "MINIMAP_VIEWPORT",
     "PORTAL_LISTING_FILENAMES",
     "PORTAL_NOTEBOOK_KEYS",
     "PORTAL_ORDER",
@@ -72,6 +79,7 @@ __all__ = [
     "DataradeBusinessSqlMixin",
     "DataradeFlatCatalogMixin",
     "DataradeHtmlPortalMixin",
+    "DataradeSqlBasemapMixin",
     "DataradeSqlSvgMapsMixin",
     "LotsInteractiveSvgMixin",
     "ParquetTxtAuditMixin",

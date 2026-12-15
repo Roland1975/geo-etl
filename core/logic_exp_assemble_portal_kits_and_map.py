@@ -10,19 +10,10 @@ import yaml
 
 from core.base_processor import BaseProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import (
-    PORTAL_ORDER,
-    DataradeBusinessSqlMixin,
-    DataradeFlatCatalogMixin,
-    DataradeHtmlPortalMixin,
-    DataradeSqlSvgMapsMixin,
-    LotsInteractiveSvgMixin,
-    ParquetTxtAuditMixin,
-    PortalKitScopingMixin,
-    PortalPlaybooksAndDocsMixin,
-    PortalPricingMatricesMixin,
-    PortalSqlAndNotebooksMixin,
-    PortalSvgMapsMixin,
-    PortalThematicSvgMapsMixin,
+    PORTAL_ORDER, DataradeBusinessSqlMixin, DataradeFlatCatalogMixin, DataradeHtmlPortalMixin,
+    DataradeSqlBasemapMixin, DataradeSqlSvgMapsMixin, LotsInteractiveSvgMixin, ParquetTxtAuditMixin,
+    PortalKitScopingMixin, PortalPlaybooksAndDocsMixin, PortalPricingMatricesMixin,
+    PortalSqlAndNotebooksMixin, PortalSvgMapsMixin, PortalThematicSvgMapsMixin,
 )
 from core.utils.config.exports_catalog_loader import validate_commercial_exports_catalog
 from core.utils.config.ssot_footprint_preflight import load_ssot_csv_rows
@@ -35,19 +26,10 @@ _ALLOWED_S3_REGIONS = frozenset({"eu-west-1", "eu-central-1"})
 
 
 class ExpAssemblePortalKitsAndMapProcessor(
-    DataradeBusinessSqlMixin,
-    DataradeFlatCatalogMixin,
-    DataradeHtmlPortalMixin,
-    DataradeSqlSvgMapsMixin,
-    ParquetTxtAuditMixin,
-    PortalKitScopingMixin,
-    PortalPlaybooksAndDocsMixin,
-    PortalPricingMatricesMixin,
-    PortalSqlAndNotebooksMixin,
-    PortalThematicSvgMapsMixin,
-    PortalSvgMapsMixin,
-    LotsInteractiveSvgMixin,
-    BaseProcessor,
+    DataradeBusinessSqlMixin, DataradeFlatCatalogMixin, DataradeHtmlPortalMixin, DataradeSqlBasemapMixin,
+    DataradeSqlSvgMapsMixin, ParquetTxtAuditMixin, PortalKitScopingMixin, PortalPlaybooksAndDocsMixin,
+    PortalPricingMatricesMixin, PortalSqlAndNotebooksMixin, PortalThematicSvgMapsMixin, PortalSvgMapsMixin,
+    LotsInteractiveSvgMixin, BaseProcessor,
 ):
     """
     [REG-EXP-03], [GLOBAL-ARC-10], [GLOBAL-ARC-11], [GLOBAL-ARC-25], [GLOBAL-ARC-27],
@@ -248,7 +230,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             dr_dir, dr_scope = rel_root / "datarade", portal_scopes["datarade"]
             dr_bundles = [self.build_route_business_sql_bundle(r, datarade_deliverables, biz_sql_templates, preview_limit=business_sql_preview_rows) for r in dr_scope["routes"]]
             sql_previews = self.execute_business_sql_previews(dr_dir, dr_bundles)
-            sql_maps_res = self.render_datarade_sql_minimap_svgs(dr_dir, dr_bundles, sql_previews, map_geom, catalog_version)
+            sql_maps_res = self.render_datarade_sql_minimap_svgs(dr_dir, dr_bundles, sql_previews, map_geom, catalog_version, overture_divisions_dir=overture_divisions_dir)
             biz_sql_res = self.render_datarade_business_sql_markdown(dr_dir, dr_scope, catalog, datarade_deliverables, biz_sql_templates, catalog_version, release_mode, preview_limit=business_sql_preview_rows, sql_previews=sql_previews, sql_svg_paths=sql_maps_res["svg_paths"])
             html_portal_res = self.render_datarade_html_portal(dr_dir, dr_scope, catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode, biz_sql_templates, preview_limit=business_sql_preview_rows, sql_previews=sql_previews, sql_svg_paths=sql_maps_res["svg_paths"])
         if prune_shared_staging_data and (rel_root / "data").exists():
