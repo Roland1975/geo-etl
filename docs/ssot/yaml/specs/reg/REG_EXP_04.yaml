@@ -22,16 +22,16 @@ specifications:
       0 CRS legacy, 0 rollup_res8 non routé, ET.fromstring() + >= 4 <text> + 0 paint-order + 0 legacy 05a/b/c + 05_map_*),
       porte flat_portal (SandboxFlatPortalMixin + SandboxBusinessSqlMixin : 0 portail inactif, 0 canonical/rollups, conformité 01..06, parité .txt 1:1,
       s3_upload_manifest.json artifact_role deliverable/qa_companion_txt, cohérence release_manifest.json, 0 zebra CSS, 100% liens relatifs docs/portal/,
-      index BUSINESS_USE_CASES_AND_SQL.md [digest 21 blocs invalid_showcase_digest_blocks] + 13 fiches docs/business_sql/ (29 SQL / 21 SVGs : 6/6 FREE_SAMPLE, 3/3 PUBLIC_LISTING, 1/0 + missing_private_sample_link / unexpected_private_svg_ref privé,
-      mono_country_xborder_leak, brussels_lux_leak L2..5 bannissant sample_arlon_lux_border, double valeur + bv_qa_jargon_leak [This demonstrates autorisé], Top-N, 21 SVG 800x450 ET.fromstring >= 4 <text> 0 violet/paint-order
-      + svg_missing_clip_path + svg_raw_h3_preview_label), lien Niv.1 ../BUSINESS_USE_CASES_AND_SQL.md, parité HTML 1:1 L4/L5
-      (6/3/1 cartes L4 id="sql-{qid}" missing_level4_sql_card_id, 0 carte L5 + ancres locales & inter-routes #sql-sample_m6 résolues contre l4_card_ids missing_level5_sql_anchor_link/broken_level5_sql_anchor_link,
-      pre.sql-block, copy-sql-btn, ul.angle-list missing_html_angle_list, raw_backtick_in_html_card, a.tbl-link, sql-preview-tbl, figure.sql-map, unexpected_private_sql_map) et DuckDB >= 1 ligne
-      + unknown_country_iso2 / null_rail_tc_s de 100% des 29 requêtes B2B dédupliquées via core.engine.get_duckdb_connection(..., load_spatial=False) + memory_limit='4GB' / threads=4 / file_search_path),
+      index BUSINESS_USE_CASES_AND_SQL.md [digest 33 blocs invalid_showcase_digest_blocks] + 13 fiches docs/business_sql/ (41 SQL / 33 SVGs : 12/12 FREE_SAMPLE [6+6 quick_alternative_sql], 3/3 PUBLIC_LISTING, 1/0 + missing_private_sample_link / unexpected_private_svg_ref privé,
+      mono_country_xborder_leak, brussels_lux_leak L2..5 bannissant sample_arlon_lux_border, double valeur + bv_qa_jargon_leak [This demonstrates autorisé], Top-N, 33 SVG 1200x560 épurés ET.fromstring >= 4 <text> 0 violet/paint-order
+      + svg_invalid_viewbox + svg_forbidden_legacy_label + svg_missing_clip_path + svg_raw_h3_preview_label), lien Niv.1 ../BUSINESS_USE_CASES_AND_SQL.md, parité HTML 1:1 L4/L5
+      (6+6 .sql-alt missing_html_sql_alt / 3 / 1 cartes L4 id="sql-{qid}" missing_level4_sql_card_id, 0 carte L5 + ancres locales & inter-routes #sql-sample_m6 résolues contre l4_card_ids missing_level5_sql_anchor_link/broken_level5_sql_anchor_link,
+      pre.sql-block, copy-sql-btn, ul.angle-list missing_html_angle_list, raw_backtick_in_html_card, a.tbl-link, sql-preview-tbl, figure.sql-map, unexpected_private_sql_map) et DuckDB >= 1 ligne primaires + tolérance 0 ligne alt rurale (garde globale >= 1)
+      + unknown_country_iso2 / null_rail_tc_s de 100% des 41 requêtes B2B dédupliquées via core.engine.get_duckdb_connection(..., load_spatial=False) + memory_limit='4GB' / threads=4 / file_search_path),
       Porte 1a (0 uint*/int8/int16 Arrow, Z-Order, 4 kv_metadata, parité num_rows), Porte 1b (Delta/Iceberg, SKIP
       datarade), Porte 2 (sqlglot, SKIP datarade), Porte 3 (nbconvert _internal_qa executive_demo.ipynb, SKIP datarade),
       Porte 4a/4b plat (*_06_neighborhood_res9.{geoparquet,gpkg,csv.gz} GeoParquet 1.1 OGC:CRS84 + parité directe
-      contre .geoparquet voisin hors geometry/bbox) et Porte 5 (14 PNGs 1600x900 pour 15 SVGs, 21 mini-cartes SVG
+      contre .geoparquet voisin hors geometry/bbox) et Porte 5 (14 PNGs 1600x900 pour 15 SVGs, 33 mini-cartes SVG
       non rastérisées, stddev > 5.0, < 500 KB, pixel-diff <text> éditoriaux + 05_map_*). Guide : docs/guides/GEO_SANDBOX_TEST_GUIDE.md.
     implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py, tools/mixins/sandbox_validator/*.py & docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
     test_binding: "test_REG_EXP_04_sandbox_validator_gates.py, test_REG_EXP_04_sandbox_portal_orchestration_and_inventory.py, test_REG_EXP_04_sandbox_business_sql_gate.py"

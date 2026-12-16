@@ -153,7 +153,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                     svg_p = (page.parent / ms).resolve()
                     assert svg_p.is_file() and svg_p.is_relative_to(p_dir_res)
                     if svg_p not in checked_svgs:
-                        assert ET.fromstring(svg_p.read_text(encoding="utf-8")).attrib["viewBox"] == "0 0 800 450"
+                        assert ET.fromstring(svg_p.read_text(encoding="utf-8")).attrib["viewBox"] == "0 0 1200 560"
                         checked_svgs.add(svg_p)
             links = _LINK_RE.findall(txt)
             assert links

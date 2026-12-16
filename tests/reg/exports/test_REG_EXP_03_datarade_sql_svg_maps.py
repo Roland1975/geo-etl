@@ -27,7 +27,7 @@ _RAW_H3_TEXT_RE = re.compile(r"\b\d{10,}\b|\b8[0-9a-f]{14}\b", re.IGNORECASE)
 
 
 class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-27] [GLOBAL-ARC-31] 33 topographic Option A SVG minimaps, 19 cities, contextual legend & union basemap."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-27] [GLOBAL-ARC-31] 33 clean 1200x560 topographic Option A SVG minimaps, 19 cities & union basemap."""
 
     def test_REG_EXP_03_datarade_sql_svg_maps(self) -> None:
         # 1) AST, fractal & MRO guardrails + 19 reference cities in playbooks_and_legal_templates.yaml
@@ -46,7 +46,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             assert all(not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m) for m in meth_nodes)
         assert DataradeSqlSvgMapsMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__ and DataradeSqlBasemapMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__
         assert BUSINESS_SQL_DIRNAME == "business_sql" and BUSINESS_SQL_ASSETS_SUBDIR == "assets" and MINIMAP_SVG_MAX_BYTES == 150_000
-        assert MINIMAP_VIEWPORT == (16.0, 62.0, 496.0, 344.0) and MINIMAP_MIN_REPULSION_PX == 22.0 and MINIMAP_CITY_REPULSION_PX == 22.0 and MINIMAP_MIN_HALF_SPAN_M == 1500.0
+        assert MINIMAP_VIEWPORT == (16.0, 82.0, 780.0, 462.0) and MINIMAP_MIN_REPULSION_PX == 22.0 and MINIMAP_CITY_REPULSION_PX == 22.0 and MINIMAP_MIN_HALF_SPAN_M == 1500.0
         pb_cities = yaml.safe_load(Path("config/templates/exports/playbooks_and_legal_templates.yaml").read_text(encoding="utf-8"))["map_reference_cities"]
         assert len(pb_cities) == 19 and {"Steinfort", "Mamer", "Capellen", "Thionville", "Bastogne"}.issubset({c["name"] for c in pb_cities})
 
@@ -141,25 +141,25 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             total_sql, total_svg_links, total_preview_tables = total_sql + len(r_sqls), total_svg_links + len(r_svgs), total_preview_tables + len(re.findall(r"(?m)^\| --- \|", r_txt))
         assert total_sql == 41 and total_svg_links == 33 and total_preview_tables == 41
 
-        # 4) Validate 33/33 SVGs: contextual 1-symbol legend, bilingual abbreviation, metric_col, *_alt.svg, topography & zero float32 noise
+        # 4) Validate 33/33 clean 1200x560 SVGs: uncluttered header, wrapped question/locations (0 ellipsis), *_alt.svg, topography & zero float32 noise
         svg_dir = p_dir / "docs" / BUSINESS_SQL_DIRNAME / BUSINESS_SQL_ASSETS_SUBDIR
         svg_files = sorted(svg_dir.glob("*.svg"))
         assert len(svg_files) == 33 and sum(f.name.startswith("dr_sample_") for f in svg_files) == 24 and sum(f.name.endswith("_alt.svg") for f in svg_files) == 12 and all(f.name.startswith(("dr_sample_", "dr_corridor_public_", "dr_be_public_", "dr_lu_cb_public_")) for f in svg_files)
+        banned_legacy = ("SQL Spatial Preview", "Topographic Legend", "Mapped Points:", "Static Option A", "SKU:", "Territory:", "Query ID:", "Datarade |")
         for svg_p in svg_files:
             s_txt = svg_p.read_text(encoding="utf-8")
-            assert svg_p.stat().st_size < MINIMAP_SVG_MAX_BYTES and 'fill="#F8FAFC"' in s_txt and "paint-order" not in s_txt.lower()
-            assert '<rect x="16" y="62" width="496" height="344" rx="8"/>' in s_txt and "Uccle - Ukkel" not in s_txt and "Ixelles - Elsene" not in s_txt
+            assert svg_p.stat().st_size < MINIMAP_SVG_MAX_BYTES and 'fill="#F8FAFC"' in s_txt and "paint-order" not in s_txt.lower() and not any(bl in s_txt for bl in banned_legacy)
+            assert '<rect x="16" y="82" width="780" height="462" rx="8"/>' in s_txt and 'x="812" y="82" width="372" height="462"' in s_txt and "Uccle - Ukkel" not in s_txt and "Ixelles - Elsene" not in s_txt
             root = ET.fromstring(s_txt)
             t_nodes = [el for el in root.iter(f"{_SVG_NS}text") if "".join(el.itertext()).strip()]
-            assert root.attrib["viewBox"] == "0 0 800 450" and len(t_nodes) >= 4 and not any(_RAW_H3_TEXT_RE.search("".join(el.itertext())) for el in t_nodes)
+            assert root.attrib["viewBox"] == "0 0 1200 560" and len(t_nodes) >= 4 and not any(_RAW_H3_TEXT_RE.search("".join(el.itertext())) for el in t_nodes)
         m1_svg = (svg_dir / "dr_sample_brussels_free_sample_m1.svg").read_text(encoding="utf-8")
+        m1_alt_svg, m6_svg = (svg_dir / "dr_sample_brussels_free_sample_m1_alt.svg").read_text(encoding="utf-8"), (svg_dir / "dr_sample_brussels_free_sample_m6.svg").read_text(encoding="utf-8")
         be_m1_svg = (svg_dir / "dr_be_public_pro_full_m1.svg").read_text(encoding="utf-8")
-        assert "Direct Ranked Location (1..10)" in m1_svg and "Representative Centroid" not in m1_svg and 'font-size="9"' in m1_svg and "… (BE) · 27<" in m1_svg
-        m1_lbls = re.findall(r'<text x="538" y="(?:214|229|244|259|274|289)"[^>]*font-size="9"[^>]*>\d+\. ([^<]+)</text>', m1_svg)
-        assert m1_lbls and all(len(lb) <= 40 for lb in m1_lbls) and any(lb.endswith("… (BE) · 27") for lb in m1_lbls)
-        assert "Representative Centroid (1..10)" in be_m1_svg and "Direct Ranked Location" not in be_m1_svg and "· 12<" in (svg_dir / "dr_sample_brussels_free_sample_m1_alt.svg").read_text(encoding="utf-8")
-        assert "· 0.80<" in (svg_dir / "dr_sample_brussels_free_sample_m4.svg").read_text(encoding="utf-8") and "· 0.95<" in (svg_dir / "dr_sample_brussels_free_sample_m6.svg").read_text(encoding="utf-8")
-        assert "· 14<" in (svg_dir / "dr_be_public_pro_full_m3.svg").read_text(encoding="utf-8")
+        assert ">dr_sample_brussels_free<" in m1_svg and "| sample_m1" not in m1_svg and 'data-marker-kind="direct"' in m1_svg and "Chaussée de Waterloo Longue — Uccle (BE) · 27<" in m1_svg and "…" not in m1_svg
+        assert ">dr_sample_brussels_free — Quick Alternative<" in m1_alt_svg and "| sample_m1_alt" not in m1_alt_svg and "· 12<" in m1_alt_svg
+        assert 'y="48"' in m6_svg and 'y="65"' in m6_svg and "..." not in m6_svg and "· 0.95<" in m6_svg and 'data-marker-kind="centroid"' in be_m1_svg
+        assert "· 0.80<" in (svg_dir / "dr_sample_brussels_free_sample_m4.svg").read_text(encoding="utf-8") and "· 14<" in (svg_dir / "dr_be_public_pro_full_m3.svg").read_text(encoding="utf-8")
         be_m2_txt = (svg_dir / "dr_be_public_pro_full_m2.svg").read_text(encoding="utf-8")
         assert '<g class="topo-parks" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.6"><path ' in be_m2_txt and '<g class="topo-communes" fill="none" stroke="#CBD5E1" stroke-width="0.7" stroke-opacity="0.85"><path ' in be_m2_txt and '<g class="topo-roads-' in be_m2_txt
         assert "0.109999" not in (p_dir / "docs" / BUSINESS_SQL_DIRNAME / "dr_be_public.md").read_text(encoding="utf-8") and "1.259999" not in (p_dir / "docs" / BUSINESS_SQL_DIRNAME / "dr_be_v1_proptech.md").read_text(encoding="utf-8")
@@ -169,26 +169,28 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         assert (vp_b[1] - vp_b[0]) >= 3000.0 and (vp_b[3] - vp_b[2]) >= 3000.0
         pv_f32 = proc.execute_business_sql_previews(p_dir, [{"route_id": "dr_f32", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle", "multi_table": [], "tables": {"02_buildings_street_res12": [{"id": "q_f32", "question": "Float32?", "sql": "SELECT ROUND(true_canopy_ratio::DOUBLE, 2) AS c, ROUND(floor_area_ratio_3d::DOUBLE, 2) AS f, h3_res12 FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_02_buildings_street_res12.parquet') LIMIT 1;"}]}}])
         assert pv_f32[("dr_f32", "q_f32")]["rows"][0][:2] == (0.11, 1.26)
-        stacked = [{"rank": r, "px": 260.0, "py": 230.0, "kind": "direct", "label": f"Loc {r}"} for r in range(1, 11)]
+        stacked = [{"rank": r, "px": 406.0, "py": 313.0, "kind": "direct", "label": f"Loc {r}"} for r in range(1, 11)]
         rep = proc.repel_sql_minimap_markers(stacked, MINIMAP_VIEWPORT, MINIMAP_MIN_REPULSION_PX)
         assert len(rep) == 10 and all(math.hypot(rep[j]["px"] - rep[i]["px"], rep[j]["py"] - rep[i]["py"]) >= MINIMAP_MIN_REPULSION_PX for i in range(10) for j in range(i + 1, 10))
-        _, ov_svg = proc.render_clipped_topographic_basemap({}, {}, [{"name": "Uccle", "tier": "sample", "mx": 5000.0, "my": 5000.0}], MINIMAP_VIEWPORT, (0.0, 10000.0, 0.0, 10000.0), [(264.0, 234.0, 13.0)], "sample_brussels_uccle")
+        _, ov_svg = proc.render_clipped_topographic_basemap({}, {}, [{"name": "Uccle", "tier": "sample", "mx": 5000.0, "my": 5000.0}], MINIMAP_VIEWPORT, (0.0, 10000.0, 0.0, 10000.0), [(406.0, 313.0, 13.0)], "sample_brussels_uccle")
         m_txt = re.search(r'<text x="([0-9.]+)" y="([0-9.]+)" text-anchor="(start|end|middle)"[^>]*fill="#0F172A"[^>]*>Uccle</text>', ov_svg)
         assert m_txt is not None
         lx, ly, anc, ew = float(m_txt.group(1)), float(m_txt.group(2)), m_txt.group(3), max(24.0, len("Uccle") * 6.8)
         bx0, bx1 = (lx, lx + ew) if anc == "start" else ((lx - ew, lx) if anc == "end" else (lx - ew * 0.5, lx + ew * 0.5))
-        assert math.hypot(max(bx0 - 264.0, 0.0, 264.0 - bx1), max((ly - 12.0) - 234.0, 0.0, 234.0 - ly)) - 13.0 >= 4.0
-        assert math.hypot(max(bx0 - 264.0, 0.0, 264.0 - bx1), max((ly - 12.0) - 234.0, 0.0, 234.0 - ly)) <= MINIMAP_CITY_REPULSION_PX + 0.5
+        assert math.hypot(max(bx0 - 406.0, 0.0, 406.0 - bx1), max((ly - 12.0) - 313.0, 0.0, 313.0 - ly)) - 13.0 >= 4.0
+        assert math.hypot(max(bx0 - 406.0, 0.0, 406.0 - bx1), max((ly - 12.0) - 313.0, 0.0, 313.0 - ly)) <= MINIMAP_CITY_REPULSION_PX + 0.5
         _, ov_wm = proc.render_clipped_topographic_basemap({}, {"BE": [[(0.0, 0.0), (10000.0, 0.0), (10000.0, 10000.0), (0.0, 10000.0), (0.0, 0.0)]]}, [{"name": "Uccle", "tier": "sample", "mx": 5000.0, "my": 5000.0}], MINIMAP_VIEWPORT, (0.0, 10000.0, 0.0, 10000.0), [], "sample_brussels_uccle")
         m_wm = re.search(r'<text x="([0-9.]+)" y="([0-9.]+)" text-anchor="(start|end|middle)"[^>]*fill="#0F172A"[^>]*>Uccle</text>', ov_wm)
         assert m_wm is not None and ">BE<" in ov_wm
         wlx, wly, wanc = float(m_wm.group(1)), float(m_wm.group(2)), m_wm.group(3)
         wbx0, wbx1 = (wlx, wlx + ew) if wanc == "start" else ((wlx - ew, wlx) if wanc == "end" else (wlx - ew * 0.5, wlx + ew * 0.5))
-        assert wbx1 < 251.0 or wbx0 > 277.0 or wly < 221.0 or (wly - 12.0) > 237.0
-        _, ov_blocked = proc.render_clipped_topographic_basemap({}, {}, [{"name": "Uccle", "tier": "sample", "mx": 5000.0, "my": 5000.0}], MINIMAP_VIEWPORT, (0.0, 10000.0, 0.0, 10000.0), [(264.0 + dx, 234.0 + dy, 13.0) for dx in (-22.0, 0.0, 22.0) for dy in (-22.0, 0.0, 22.0)], "sample_brussels_uccle")
+        assert wbx1 < 393.0 or wbx0 > 419.0 or wly < 300.0 or (wly - 12.0) > 316.0
+        _, ov_blocked = proc.render_clipped_topographic_basemap({}, {}, [{"name": "Uccle", "tier": "sample", "mx": 5000.0, "my": 5000.0}], MINIMAP_VIEWPORT, (0.0, 10000.0, 0.0, 10000.0), [(406.0 + dx, 313.0 + dy, 13.0) for dx in (-22.0, 0.0, 22.0) for dy in (-22.0, 0.0, 22.0)], "sample_brussels_uccle")
         assert "Uccle" not in ov_blocked
         mg_stub = {"raw_hex_xy": {}, "slug_r6": {}, "bounds": (0.0, 10000.0, 0.0, 10000.0), "country_rings_xy": {}, "cities": []}
         bdl_stub, q_stub = {"route_id": "dr_t", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle"}, {"id": "q_t", "question": "Leader check?"}
+        s_zero, _ = proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [], "spatial_mode": "footprint"}, mg_stub, "v1.0")
+        assert "Footprint-only preview (0 pts)" in s_zero and len([el for el in ET.fromstring(s_zero).iter(f"{_SVG_NS}text") if "".join(el.itertext()).strip()]) >= 4
         with patch.object(proc, "repel_sql_minimap_markers", return_value=[{"rank": 1, "px": 200.0, "py": 200.0, "orig_px": 215.0, "orig_py": 200.0, "r": 13.0, "kind": "direct"}]):
             s_near, _ = proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [{"rank": 1, "mx": 5000.0, "my": 5000.0, "kind": "direct", "label": "A"}], "spatial_mode": "direct"}, mg_stub, "v1.0")
         assert 'stroke-dasharray="2,2"' not in s_near and 'r="2.2"' not in s_near

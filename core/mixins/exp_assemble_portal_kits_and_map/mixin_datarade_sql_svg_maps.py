@@ -1,6 +1,6 @@
 # core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_sql_svg_maps.py
 
-import html, logging, math, os, re
+import html, logging, math, os, re, textwrap
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import xml.etree.ElementTree as ET
@@ -30,7 +30,7 @@ _NON_METRIC_COLS = frozenset({"h3_res12", "h3_res12_hex", "h3_res9", "h3_res9_he
 
 
 class DataradeSqlSvgMapsMixin:
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 33 Option A 800x450 SVG minimaps."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 33 clean Option A 1200x560 SVG minimaps."""
 
     def execute_business_sql_previews(
         self: Any, portal_dir: Path, bundles: Sequence[Mapping[str, Any]], memory_limit: str = "4GB", threads: int = 4,
@@ -131,8 +131,7 @@ class DataradeSqlSvgMapsMixin:
                     m_fmt = f"{int(round(fv)):,}" if (isinstance(val, int) or abs(fv - round(fv)) < 1e-6) else f"{fv:.2f}"
                     m_str = f"{m_fmt} {metric_unit.strip()}" if metric_unit and metric_unit.strip() else m_fmt
                     break
-            tail = f"{cc_sfx}{' · ' + m_str if m_str else ''}"
-            lbl = (f"{base_loc[:max(4, 40 - len(tail) - 1)].rstrip(' —-')}…{tail}" if len(base_loc) + len(tail) > 40 else f"{base_loc}{tail}")
+            lbl = f"{base_loc}{cc_sfx}{' · ' + m_str if m_str else ''}"
             points.append({"rank": rk, "lat": f_lat, "lon": f_lon, "mx": float(mx), "my": float(my), "kind": kind, "label": (f"Location #{rk}" if _RAW_H3_TOKEN_RE.search(lbl) else lbl)})
         kinds = {str(p["kind"]) for p in points}
         return points, ("footprint" if not kinds else ("mixed" if len(kinds) > 1 else next(iter(kinds))))
@@ -141,10 +140,10 @@ class DataradeSqlSvgMapsMixin:
         self: Any, bundle: Mapping[str, Any], query_item: Mapping[str, Any],
         preview: Mapping[str, Any], map_geom: Mapping[str, Any], catalog_version: str,
     ) -> Tuple[str, int]:
-        """3. Renders a static 800x450 light-mode topographic B2B SQL preview minimap SVG (strict clipPath x=16..512, repulsion >=22px, 0 raw H3)."""
-        r_id, sku_id, t_slug = str(bundle["route_id"]), str(bundle["sku_id"]), str(bundle["territory_slug"])
+        """3. Renders a clean static 1200x560 light-mode topographic B2B SQL preview minimap SVG (strict clipPath x=16..796, repulsion >=22px, 0 raw H3)."""
+        r_id, t_slug = str(bundle["route_id"]), str(bundle["territory_slug"])
         qid, q_txt = str(query_item["id"]), str(query_item["question"]).strip()
-        points, smode, vp = (list(preview["points"]) if "points" in preview else []), (str(preview["spatial_mode"]) if "spatial_mode" in preview else "footprint"), MINIMAP_VIEWPORT
+        points, vp = (list(preview["points"]) if "points" in preview else []), MINIMAP_VIEWPORT
 
         cache = map_geom["_terr_union_cache"] if "_terr_union_cache" in map_geom else {}
         if t_slug in cache:
@@ -192,34 +191,33 @@ class DataradeSqlSvgMapsMixin:
             glyph = (f'<circle cx="{px_s:.1f}" cy="{py_s:.1f}" r="{r_px:.1f}" fill="{_SAPPHIRE_DARK}" fill-opacity="0.92" stroke="#FFFFFF" stroke-width="1.8"/>' if m["kind"] == "direct" else f'<circle cx="{px_s:.1f}" cy="{py_s:.1f}" r="{r_px + 2.4:.1f}" fill="{_TEAL_CORE}" fill-opacity="0.16" stroke="{_TEAL_CORE}" stroke-width="1.3" stroke-dasharray="3,2"/><circle cx="{px_s:.1f}" cy="{py_s:.1f}" r="{r_px:.1f}" fill="{_TEAL_CORE}" fill-opacity="0.92" stroke="#FFFFFF" stroke-width="1.6"/>')
             markers.append(f'<g data-marker-kind="{html.escape(str(m["kind"]))}" data-rank="{rk}">{ldr}{glyph}<text x="{px_s:.1f}" y="{py_s:.1f}" text-anchor="middle" dominant-baseline="central" font-family="{_FF}" font-size="{"9.5" if r_px >= 10.0 else "8.5"}" font-weight="700" fill="#FFFFFF" stroke="none">{rk}</text></g>')
 
-        clip_id, q_short = f"clip-mm-{r_id}-{qid}", (q_txt if len(q_txt) <= 84 else (q_txt[:81] + "..."))
-        top_loc = [f'<text x="538" y="{214 + i * 15}" font-family="{_FF}" font-size="9" fill="#334155">{i + 1}. {html.escape(str(p["label"]))}</text>' for i, p in enumerate(points[:6])] or [f'<text x="538" y="214" font-family="{_FF}" font-size="9" fill="#64748B">Footprint-only preview (0 pts)</text>']
+        clip_id, hdr_lbl = f"clip-mm-{r_id}-{qid}", (f"{r_id} — Quick Alternative" if qid.endswith("_alt") else r_id)
+        q_w = textwrap.wrap(q_txt, width=118, break_long_words=False, break_on_hyphens=False) or [q_txt]
+        q_svg = [f'<text x="16" y="{48 + qi * 17}" font-family="{_FF}" font-size="13" fill="#334155">{html.escape(ql)}</text>' for qi, ql in enumerate([q_w[0], " ".join(q_w[1:])] if len(q_w) > 2 else q_w)]
+        top_loc: List[str] = []
+        for i, p in enumerate(points[:10]):
+            pw = textwrap.wrap(f"{i + 1}. {p['label']}", width=54, break_long_words=False, break_on_hyphens=False) or [f"{i + 1}. {p['label']}"]
+            plines = [pw[0], " ".join(pw[1:])] if len(pw) > 2 else pw
+            top_loc.append(f'<text x="826" y="{132 + i * 40}" font-family="{_FF}" font-size="10" fill="#334155">{html.escape(plines[0])}</text>')
+            if len(plines) > 1: top_loc.append(f'<text x="838" y="{146 + i * 40}" font-family="{_FF}" font-size="10" fill="#334155">{html.escape(plines[1])}</text>')
+        top_loc = top_loc or [f'<text x="826" y="132" font-family="{_FF}" font-size="10" fill="#64748B">Footprint-only preview (0 pts)</text>']
         svg_text = "\n".join([
             '<?xml version="1.0" encoding="UTF-8"?>',
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">',
-            f'<defs><clipPath id="{html.escape(clip_id)}"><rect x="16" y="62" width="496" height="344" rx="8"/></clipPath></defs>',
-            f'<rect width="800" height="450" fill="#F8FAFC"/><rect x="0" y="0" width="800" height="8" fill="{_SAPPHIRE_DARK}"/>',
-            f'<text x="16" y="30" font-family="{_FF}" font-size="14" font-weight="700" fill="#0F172A">{html.escape(r_id)} | {html.escape(qid)}</text>',
-            f'<text x="16" y="49" font-family="{_FF}" font-size="11" fill="#334155">{html.escape(q_short)}</text>',
-            f'<g clip-path="url(#{html.escape(clip_id)})"><rect x="16" y="62" width="496" height="344" fill="#E0F2FE"/>{underlay_svg}<g class="territory-footprint" fill="{_SAPPHIRE_MID}" fill-opacity="0.16" stroke="{_SAPPHIRE_DARK}" stroke-width="1.5">{"".join(lot_paths_l)}</g>{overlay_svg}<g class="sql-preview-markers">{"".join(markers)}</g></g>',
-            '<rect x="16" y="62" width="496" height="344" rx="8" fill="none" stroke="#CBD5E1" stroke-width="1.2"/><rect x="526" y="62" width="258" height="344" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>',
-            f'<text x="538" y="84" font-family="{_FF}" font-size="11.5" font-weight="700" fill="#0F172A">SQL Spatial Preview</text><text x="538" y="102" font-family="{_FF}" font-size="10" fill="#475569">SKU: {html.escape(sku_id)}</text><text x="538" y="117" font-family="{_FF}" font-size="10" fill="#475569">Territory: {html.escape(t_slug[:28])}</text><text x="538" y="132" font-family="{_FF}" font-size="10" fill="#475569">Query ID: {html.escape(qid)}</text>',
-            f'<rect x="538" y="142" width="234" height="42" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/><text x="546" y="158" font-family="{_FF}" font-size="10" font-weight="700" fill="{_SAPPHIRE_DARK}">Mapped Points: {len(points)}</text><text x="546" y="174" font-family="{_FF}" font-size="10" fill="#334155">Mode: {html.escape(smode)}</text>',
-            f'<text x="538" y="199" font-family="{_FF}" font-size="10.5" font-weight="700" fill="#0F172A">Top Preview Locations</text>', *top_loc,
-            f'<rect x="538" y="308" width="234" height="88" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/><text x="546" y="324" font-family="{_FF}" font-size="10" font-weight="700" fill="#0F172A">Topographic Legend</text>',
-            (f'<circle cx="554" cy="346" r="5.5" fill="{_SAPPHIRE_DARK}" stroke="#FFFFFF" stroke-width="1.2"/><text x="566" y="349" font-family="{_FF}" font-size="9.5" fill="#334155">Direct Ranked Location (1..10)</text>' if smode == "direct" else (f'<circle cx="554" cy="346" r="7.0" fill="{_TEAL_CORE}" fill-opacity="0.16" stroke="{_TEAL_CORE}" stroke-width="1.2" stroke-dasharray="3,2"/><circle cx="554" cy="346" r="5.0" fill="{_TEAL_CORE}" stroke="#FFFFFF" stroke-width="1.2"/><text x="566" y="349" font-family="{_FF}" font-size="9.5" fill="#334155">Representative Centroid (1..10)</text>' if smode == "centroid" else (f'<circle cx="554" cy="340" r="5.5" fill="{_SAPPHIRE_DARK}" stroke="#FFFFFF" stroke-width="1.2"/><text x="566" y="343" font-family="{_FF}" font-size="9.5" fill="#334155">Direct Ranked Location (1..10)</text><circle cx="554" cy="357" r="6.5" fill="{_TEAL_CORE}" fill-opacity="0.16" stroke="{_TEAL_CORE}" stroke-width="1.1" stroke-dasharray="3,2"/><circle cx="554" cy="357" r="4.8" fill="{_TEAL_CORE}" stroke="#FFFFFF" stroke-width="1.1"/><text x="566" y="360" font-family="{_FF}" font-size="9.5" fill="#334155">Representative Centroid (1..10)</text>' if smode == "mixed" else f'<text x="548" y="349" font-family="{_FF}" font-size="9.5" fill="#64748B">Footprint Preview (0 points)</text>'))),
-            f'<rect x="548" y="369" width="12" height="8" rx="2" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.8"/><text x="566" y="376" font-family="{_FF}" font-size="9.5" fill="#334155">Parks/Forests</text><line x1="646" y1="373" x2="660" y2="373" stroke="#475569" stroke-width="1.6" stroke-dasharray="4,2"/><text x="666" y="376" font-family="{_FF}" font-size="9.5" fill="#334155">Borders</text>',
-            f'<rect x="548" y="382" width="12" height="8" rx="2" fill="{_SAPPHIRE_MID}" fill-opacity="0.18" stroke="{_SAPPHIRE_DARK}" stroke-width="1.1"/><text x="566" y="389" font-family="{_FF}" font-size="9.5" fill="#334155">Territory</text><line x1="646" y1="386" x2="660" y2="386" stroke="#CBD5E1" stroke-width="1.5"/><text x="666" y="389" font-family="{_FF}" font-size="9.5" fill="#334155">Roads</text>',
-            f'<text x="16" y="432" font-family="{_FF}" font-size="10" fill="#475569">OGC:CRS84 | Static Option A SQL Topographic Map (0 Overlap)</text><text x="784" y="432" text-anchor="end" font-family="{_FF}" font-size="10" font-weight="600" fill="#0F172A">Datarade | {html.escape(catalog_version)}</text>',
-            "</svg>",
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560">',
+            f'<defs><clipPath id="{html.escape(clip_id)}"><rect x="16" y="82" width="780" height="462" rx="8"/></clipPath></defs>',
+            f'<rect width="1200" height="560" fill="#F8FAFC"/><rect x="0" y="0" width="1200" height="8" fill="{_SAPPHIRE_DARK}"/>',
+            f'<text x="16" y="28" font-family="{_FF}" font-size="14" font-weight="700" fill="#0F172A">{html.escape(hdr_lbl)}</text>', *q_svg,
+            f'<g clip-path="url(#{html.escape(clip_id)})"><rect x="16" y="82" width="780" height="462" fill="#E0F2FE"/>{underlay_svg}<g class="territory-footprint" fill="{_SAPPHIRE_MID}" fill-opacity="0.16" stroke="{_SAPPHIRE_DARK}" stroke-width="1.5">{"".join(lot_paths_l)}</g>{overlay_svg}<g class="sql-preview-markers">{"".join(markers)}</g></g>',
+            '<rect x="16" y="82" width="780" height="462" rx="8" fill="none" stroke="#CBD5E1" stroke-width="1.2"/><rect x="812" y="82" width="372" height="462" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>',
+            f'<text x="826" y="108" font-family="{_FF}" font-size="12" font-weight="700" fill="#0F172A">Top Preview Locations</text>', *top_loc, "</svg>",
         ]) + "\n"
 
         try:
             root = ET.fromstring(svg_text)
         except ET.ParseError as exc:
             raise ValueError(f"[REG-EXP-03] Invalid XML in SQL minimap SVG '{r_id}_{qid}.svg': {exc}") from exc
-        if (root.attrib["viewBox"] if "viewBox" in root.attrib else None) != "0 0 800 450" or (root.attrib["width"] if "width" in root.attrib else None) != "800" or (root.attrib["height"] if "height" in root.attrib else None) != "450":
-            raise ValueError(f"[REG-EXP-03] SQL minimap SVG '{r_id}_{qid}.svg' must declare 800x450 canvas.")
+        if (root.attrib["viewBox"] if "viewBox" in root.attrib else None) != "0 0 1200 560" or (root.attrib["width"] if "width" in root.attrib else None) != "1200" or (root.attrib["height"] if "height" in root.attrib else None) != "560":
+            raise ValueError(f"[REG-EXP-03] SQL minimap SVG '{r_id}_{qid}.svg' must declare 1200x560 canvas.")
         if "paint-order" in svg_text.lower() or _BANNED_CRS_RE.search(svg_text) or any(hx.upper() in svg_text.upper() for hx in BANNED_VIOLET_HEX_CODES):
             raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation (paint-order/CRS/violet) in SQL minimap '{r_id}_{qid}.svg'.")
         texts = [el for el in root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip()]

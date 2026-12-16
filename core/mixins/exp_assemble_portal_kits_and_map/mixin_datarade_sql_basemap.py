@@ -11,7 +11,7 @@ from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon,
 
 logger = logging.getLogger(__name__)
 
-MINIMAP_VIEWPORT: Tuple[float, float, float, float] = (16.0, 62.0, 496.0, 344.0)
+MINIMAP_VIEWPORT: Tuple[float, float, float, float] = (16.0, 82.0, 780.0, 462.0)
 MINIMAP_MIN_REPULSION_PX: float = 22.0
 MINIMAP_CITY_REPULSION_PX: float = 22.0
 MINIMAP_MAX_RADIUS_PX: float = 13.0
