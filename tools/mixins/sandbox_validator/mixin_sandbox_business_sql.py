@@ -144,6 +144,7 @@ class SandboxBusinessSqlMixin:
             if is_priv and map_srcs: errs.append(f"unexpected_private_sql_map:{rel_html}:{len(map_srcs)}")
             elif depth == 5 and map_srcs: errs.append(f"unexpected_level5_sql_map:{rel_html}:{len(map_srcs)}")
             elif not is_priv and len(map_srcs) != n_blocks: errs.append(f"missing_sql_map_img:{rel_html}:{len(map_srcs)}/{n_blocks}")
+            if (is_priv or depth == 5) and 'class="imap-shell"' in raw: errs.append(f"unexpected_private_imap_shell:{rel_html}")
             for ms in map_srcs:
                 mp = (html_p.parent / ms.split("#", 1)[0].split("?", 1)[0]).resolve()
                 if not mp.is_relative_to(p_dir) or not mp.is_file() or mp.suffix.lower() != ".svg": errs.append(f"broken_sql_map_img:{rel_html}:{ms}")

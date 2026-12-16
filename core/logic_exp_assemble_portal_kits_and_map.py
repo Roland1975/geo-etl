@@ -101,6 +101,9 @@ class ExpAssemblePortalKitsAndMapProcessor(
         if business_sql_preview_rows < 1:
             logger.error("[REG-EXP-03] [GLOBAL-ARC-25] Invalid business_sql_preview_rows=%r (expected >= 1).", raw_preview_rows)
             raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid business_sql_preview_rows={raw_preview_rows!r} (expected >= 1).")
+        raw_bbox_overrides = str(self.config["exp_assemble_portal_kits_and_map.sql_minimap_bbox_overrides"])
+        metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
+        bbox_overrides = self.parse_map_view_overrides(raw_bbox_overrides, metric_crs)
 
         if not s3_bucket_uri.startswith("s3://") or s3_region not in _ALLOWED_S3_REGIONS:
             tagged_msg = f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid AWS S3 startup config: s3_bucket_uri={s3_bucket_uri!r}, s3_region={s3_region!r} (expected s3://... in {sorted(_ALLOWED_S3_REGIONS)})."
@@ -208,6 +211,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             overture_divisions_dir=overture_divisions_dir, simplify_tol_m=simplify_tol_m,
             reference_cities=pb_templates["map_reference_cities"],
         )
+        map_geom["_bbox_overrides"] = bbox_overrides
         svg_dir = Path(run_reports_dir) if run_reports_dir is not None else (rel_root.parent / "reports")
         maps_res = self.render_portal_and_root_coverage_maps(
             release_dir=rel_root, run_reports_dir=svg_dir, portal_scopes=portal_scopes, catalog=catalog,

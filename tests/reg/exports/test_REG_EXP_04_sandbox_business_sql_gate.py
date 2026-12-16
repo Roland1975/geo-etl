@@ -57,10 +57,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         s_pq = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet"
         p_pq = "data/public/be_national/PRO_FULL/be_02_buildings_street_res12_part*.parquet"
         g_pq = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet"
-        qs_s: List[Tuple[str, str]] = [
-            (f"m{i}", f"SELECT a.h3_res12, a.n_buildings, p.local_poi_cnt FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE a.n_buildings >= {i - 1} ORDER BY p.local_poi_cnt DESC LIMIT {i};")
-            for i in range(1, 6)
-        ] + [("m6", f"SELECT g.h3_res9_hex, g.n_buildings_sum, COUNT(*) AS n_c FROM read_parquet('{g_pq}') g CROSS JOIN read_parquet('{s_pq}') a GROUP BY 1, 2 ORDER BY 2 DESC LIMIT 2;")]
+        qs_s: List[Tuple[str, str]] = [(f"m{i}", f"SELECT a.h3_res12, a.n_buildings, p.local_poi_cnt FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE a.n_buildings >= {i - 1} ORDER BY p.local_poi_cnt DESC LIMIT {i};") for i in range(1, 6)] + [("m6", f"SELECT g.h3_res9_hex, g.n_buildings_sum, COUNT(*) AS n_c FROM read_parquet('{g_pq}') g CROSS JOIN read_parquet('{s_pq}') a GROUP BY 1, 2 ORDER BY 2 DESC LIMIT 2;")]
         qs_s_alt: List[Tuple[str, str]] = [(f"m{i}_alt", f"SELECT a.h3_res12, a.n_buildings FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE a.n_buildings >= {i - 1} ORDER BY a.n_buildings ASC LIMIT {i};") for i in range(1, 6)] + [("m6_alt", f"SELECT a.h3_res12 FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE 1 = 0 LIMIT 2;")]
         qs_p: List[Tuple[str, str]] = [(f"pm{i}", f"SELECT a.h3_res12, p.local_poi_cnt FROM read_parquet('{s_pq}') a INNER JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE p.local_poi_cnt >= {i} ORDER BY p.local_poi_cnt DESC LIMIT {i + 1};") for i in range(1, 4)]
         q_v1 = f"SELECT a.h3_res12, p.local_poi_cnt FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE a.n_buildings >= 2 LIMIT 2;"
@@ -85,7 +82,10 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
 
         # Enriched HTML portal Level 1 / 4 / 5 pages across all 3 exposure modes (6/3/1 L4 cards + 6 .sql-alt + L5 anchor links)
         portal_root = pdir / "docs/portal"; l1_p = portal_root / "index.html"; l1_p.parent.mkdir(parents=True, exist_ok=True)
-        l1_ok = '<!DOCTYPE html><html><body><a href="../BUSINESS_USE_CASES_AND_SQL.md">Business SQL</a></body></html>\n'
+        (portal_root / "style.css").write_text(":root{--bg:#0B1120;--cyan:#22D3EE;}body{background:var(--bg);}\n", encoding="utf-8")
+        js_p, js_ok = portal_root / "interactive_map.js", "(function(){'use strict';var ok='OGC:CRS84';})();\n"
+        js_p.write_text(js_ok, encoding="utf-8")
+        l1_ok = '<!DOCTYPE html><html><head><link rel="stylesheet" href="style.css"><script src="interactive_map.js" defer></script></head><body><a href="../BUSINESS_USE_CASES_AND_SQL.md">Business SQL</a></body></html>\n'
         l1_p.write_text(l1_ok, encoding="utf-8")
         mk_cards: Any = lambda items, tbl_hrefs=(), extra="", with_map=True, with_id=True, alts=(): (
             "<!DOCTYPE html><html><body>" + "".join(
@@ -93,8 +93,8 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
                 + "".join(f'<a class="tbl-link" href="{th}"><code>t</code></a>' for th in tbl_hrefs)
                 + '<ul class="angle-list"><li><span class="angle-pill">PropTech</span><span class="angle-desc">Sector insight</span></li></ul>'
                 + f'<pre class="sql-block"><code>{html.escape(q)}</code></pre><table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>'
-                + (f'<figure class="sql-map"><img src="../../../../business_sql/assets/{svg_n}" alt="m"></figure>' if with_map and svg_n else "")
-                + (f'<div class="sql-alt"><button type="button" class="copy-sql-btn">Copy SQL</button><pre class="sql-block"><code>{html.escape(alts[i][1])}</code></pre>' + ('<p class="sql-meta">DuckDB Preview (TOP 10): 0 rows returned.</p>' if alts[i][0] == "m6_alt" else '<table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>') + f'<figure class="sql-map"><img src="../../../../business_sql/assets/dr_sample_brussels_free_{alts[i][0]}.svg" alt="a"></figure></div>' if i < len(alts) else "") + "</div>"
+                + (f'<figure class="sql-map"><img src="../../../../business_sql/assets/{svg_n}" alt="m"><div class="imap-shell" data-imap="{{}}"></div></figure>' if with_map and svg_n else "")
+                + (f'<div class="sql-alt"><button type="button" class="copy-sql-btn">Copy SQL</button><pre class="sql-block"><code>{html.escape(alts[i][1])}</code></pre>' + ('<p class="sql-meta">DuckDB Preview (TOP 10): 0 rows returned.</p>' if alts[i][0] == "m6_alt" else '<table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>') + f'<figure class="sql-map"><img src="../../../../business_sql/assets/dr_sample_brussels_free_{alts[i][0]}.svg" alt="a"><div class="imap-shell" data-imap="{{}}"></div></figure></div>' if i < len(alts) else "") + "</div>"
                 for i, (qid, q, svg_n) in enumerate(items)
             ) + extra + "</body></html>\n"
         )
@@ -106,17 +106,13 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         l2_s_ok = l3_s_ok = "<!DOCTYPE html><html><body>Brussels Uccle overview</body></html>\n"
         l2_sample.write_text(l2_s_ok, encoding="utf-8"); l3_sample.write_text(l3_s_ok, encoding="utf-8")
         l4_sample, l4_pub, l4_v1 = d_s_html / "index.html", d_p_html / "index.html", d_v1_html / "index.html"
-        l5_s = [d_s_html / "s_1.html", d_s_html / "s_2.html"]
-        l5_p = [d_p_html / "be_02_part01.html", d_p_html / "be_02_part02.html", d_p_html / "p_2.html"]
-        l5_v1 = [d_v1_html / "v1_01.html", d_v1_html / "v1_02.html"]
+        l5_s, l5_p, l5_v1 = [d_s_html / "s_1.html", d_s_html / "s_2.html"], [d_p_html / "be_02_part01.html", d_p_html / "be_02_part02.html", d_p_html / "p_2.html"], [d_v1_html / "v1_01.html", d_v1_html / "v1_02.html"]
         for hp in l5_s: hp.write_text(mk_l5(["m1", "m6"]), encoding="utf-8")
-        l5_p0_ok = mk_l5(["pm1", "pm2"])
-        l5_p2_ok = '<!DOCTYPE html><html><body><ul><li><a class="tbl-link" href="../../../sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html#sql-m6"><code>M6</code></a></li></ul></body></html>\n'
+        l5_p0_ok, l5_p2_ok = mk_l5(["pm1", "pm2"]), '<!DOCTYPE html><html><body><ul><li><a class="tbl-link" href="../../../sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html#sql-m6"><code>M6</code></a></li></ul></body></html>\n'
         for hp in l5_p[:2]: hp.write_text(l5_p0_ok, encoding="utf-8")
         l5_p[2].write_text(l5_p2_ok, encoding="utf-8")
         for hp in l5_v1: hp.write_text(mk_l5(["v1"]), encoding="utf-8")
-        l4_s_ok = mk_cards([(qid, q, f"dr_sample_brussels_free_{qid}.svg") for qid, q in qs_s], ("s_1.html", "s_2.html"), alts=qs_s_alt)
-        l4_p_ok = mk_cards([(qid, q, f"dr_be_public_{qid}.svg") for qid, q in qs_p], ("be_02_part01.html", "p_2.html"))
+        l4_s_ok, l4_p_ok = mk_cards([(qid, q, f"dr_sample_brussels_free_{qid}.svg") for qid, q in qs_s], ("s_1.html", "s_2.html"), alts=qs_s_alt), mk_cards([(qid, q, f"dr_be_public_{qid}.svg") for qid, q in qs_p], ("be_02_part01.html", "p_2.html"))
         l4_v1_ok = mk_cards([("v1", q_v1, "")], ("v1_01.html", "v1_02.html"), _PRIV_HTML_LINKS, False)
         for hp, txt in ((l4_sample, l4_s_ok), (l4_pub, l4_p_ok), (l4_v1, l4_v1_ok)): hp.write_text(txt, encoding="utf-8")
 
@@ -173,11 +169,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
         svg_0.write_text(_SVG_MM_OK, encoding="utf-8")
 
-        for bad_q, rx in (
-            (["SELECT * FROM read_parquet('../esc.parquet');"], r"Unconfined read_parquet path"), ([], r"Cannot execute empty"),
-            (["SELECT 'UNKNOWN' AS country_iso2;"], r"unknown_country_iso2"), (["SELECT 'UNKNOWN' AS country_iso2_dominant;"], r"unknown_country_iso2"),
-            (["SELECT 'BE' AS country_iso2, CAST(NULL AS DOUBLE) AS avg_rail_tc_s;"], r"null_rail_tc_s"),
-        ):
+        for bad_q, rx in ((["SELECT * FROM read_parquet('../esc.parquet');"], r"Unconfined read_parquet path"), ([], r"Cannot execute empty"), (["SELECT 'UNKNOWN' AS country_iso2;"], r"unknown_country_iso2"), (["SELECT 'UNKNOWN' AS country_iso2_dominant;"], r"unknown_country_iso2"), (["SELECT 'BE' AS country_iso2, CAST(NULL AS DOUBLE) AS avg_rail_tc_s;"], r"null_rail_tc_s")):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.execute_duckdb_business_sql_queries(pdir, bad_q)
         with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*All quick_alternative_sql queries returned 0 rows globally"):
             tool.execute_duckdb_business_sql_queries(pdir, ["SELECT 1 AS x WHERE 1 = 0;"], allow_zero_row_queries=["SELECT 1 AS x WHERE 1 = 0;"])
@@ -204,7 +196,16 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             (l4_pub, l4_p_ok, l4_p_ok.replace('class="sql-map"', 'class="fig"', 1), r"missing_sql_map_img"),
             (l4_v1, l4_v1_ok, l4_v1_ok.replace(_PRIV_HTML_LINKS, ""), r"missing_private_sample_link"),
             (l4_v1, l4_v1_ok, mk_cards([("v1", q_v1, "dr_sample_brussels_free_m1.svg")], ("v1_01.html", "v1_02.html"), _PRIV_HTML_LINKS, True), r"unexpected_private_sql_map"),
+            (l4_v1, l4_v1_ok, l4_v1_ok + '<div class="imap-shell" data-imap="{}"></div>', r"unexpected_private_imap_shell"),
+            (l5_p[0], l5_p0_ok, l5_p0_ok + '<div class="imap-shell" data-imap="{}"></div>', r"unexpected_private_imap_shell"),
         ):
             target_hp.write_text(bad_txt, encoding="utf-8")
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
             target_hp.write_text(orig_txt, encoding="utf-8")
+        arlon_stub = portal_root / "sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html"
+        arlon_stub.parent.mkdir(parents=True, exist_ok=True); arlon_stub.write_text("<!DOCTYPE html><html><body>Arlon</body></html>\n", encoding="utf-8")
+        assert tool.validate_html_portal_links(pdir)["status"] == "PASS"
+        for bad_js, rx in ((f"var c='{_BANNED_CRS_TOK}';", r"banned_crs"), ("var v='#CC79A7';", r"banned_violet_hex"), ("var s=`tpl`;", r"raw_backtick_js")):
+            js_p.write_text(bad_js, encoding="utf-8")
+            with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_html_portal_links(pdir)
+        js_p.write_text(js_ok, encoding="utf-8")

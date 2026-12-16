@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import load_config
+from core.mixins.exp_assemble_portal_kits_and_map import DataradeInteractiveMapMixin
 from core.utils.utils_dag_routing import get_dag_spec
 from tools.base_tool import BaseCLITool
 from tools.mixins.toggle_aliases import (
@@ -47,6 +48,7 @@ class ToggleAliasesTool(
         cls,
         *args: Any,
         parent_run_override: Optional[str] = None,
+        map_view_override: Optional[str] = None,
         **kwargs: Any,
     ) -> Path:
         args_list: List[Any] = list(args)
@@ -59,8 +61,21 @@ class ToggleAliasesTool(
         cli_overrides: Dict[str, Any] = {}
         has_base = baseline_run is not None and bool(str(baseline_run).strip())
         has_parent = parent_run_override is not None and bool(str(parent_run_override).strip())
-        if has_base or has_parent:
+        raw_mv = "" if map_view_override is None else str(map_view_override)
+        has_map_view = bool(raw_mv.strip())
+        clean_mv = ""
+        if has_map_view:
+            if any(ch in raw_mv for ch in ("\n", "\r", '"')):
+                logger.error("[REG-EXP-03] [GLOBAL-ARC-25] Invalid control/quote character in --map-view override: %r", raw_mv)
+                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid control/quote character in --map-view override: {raw_mv!r}.")
+            clean_mv = ";".join(tok.strip() for tok in raw_mv.strip().strip('"').strip("'").split(";") if tok.strip())
+            if not clean_mv:
+                logger.error("[REG-EXP-03] [GLOBAL-ARC-25] Empty --map-view override after normalization: %r", raw_mv)
+                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Empty --map-view override after normalization: {raw_mv!r}.")
+        if has_base or has_parent or has_map_view:
             base_cfg = load_config(ini_dir_name=str(ini_dir_name), apply_override=False)
+            if has_map_view:
+                DataradeInteractiveMapMixin().parse_map_view_overrides(clean_mv, str(base_cfg["global.metric_crs"]))
             target_runs_dir = Path(runs_base_dir) if runs_base_dir is not None else Path(str(base_cfg["global.output_base_dir"]))
             if has_base:
                 resolved_base = cls.resolve_cli_run_pin(str(baseline_run), target_runs_dir, dag_name=dag_name)
@@ -93,6 +108,21 @@ class ToggleAliasesTool(
         ov_path = super().generate_override_file(*args_list, **kwargs)
         if parent_path is not None:
             cls.inject_parent_run_into_override(ov_path, parent_path, execution_order=execution_order, cli_overrides=cli_overrides)
+        if clean_mv:
+            mv_line = f'sql_minimap_bbox_overrides = "{clean_mv}"'
+            blocks = [b for b in ov_path.read_text(encoding="utf-8").strip().split("\n\n") if b.strip()]
+            updated_s30, new_blocks = False, []
+            for blk in blocks:
+                lines = blk.splitlines()
+                if lines and lines[0].strip() == "[exp_assemble_portal_kits_and_map]":
+                    kept = [ln for ln in lines if not ("=" in ln and not ln.lstrip().startswith((";", "#", "[")) and ln.split("=", 1)[0].strip() == "sql_minimap_bbox_overrides")]
+                    new_blocks.append("\n".join([*kept, mv_line]))
+                    updated_s30 = True
+                else:
+                    new_blocks.append(blk)
+            if not updated_s30:
+                new_blocks.append(f"[exp_assemble_portal_kits_and_map]\n{mv_line}")
+            ov_path.write_text("\n\n".join(new_blocks) + "\n", encoding="utf-8")
         return ov_path
 
     def execute(self, *args: Any, **kwargs: Any) -> Path:
@@ -138,6 +168,7 @@ if __name__ == "__main__":
     parser.add_argument("--parent-run", type=str, default=None)
     parser.add_argument("--graph-hash", type=str, default=None)
     parser.add_argument("--res6-scope", type=str, default=None)
+    parser.add_argument("--map-view", type=str, default=None)
     parser.add_argument("--lean", action="store_true")
     args = parser.parse_args()
     base_cfg = load_config(apply_override=False)
@@ -159,6 +190,7 @@ if __name__ == "__main__":
         parent_run_override=args.parent_run,
         graph_hash_override=args.graph_hash,
         res6_scope_override=args.res6_scope,
+        map_view_override=args.map_view,
     )
     print(f"✅ Override file generated: {created.as_posix()}")
     print_audit(exec_order, dag_name=str(dag_spec["name"]))

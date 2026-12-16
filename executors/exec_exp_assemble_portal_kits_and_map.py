@@ -90,10 +90,10 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
         logger.info("Starting Executor: EXPORTS Stage 30 Portal Kits & Interactive SVG Map under stage '%s'.", self.dag_id)
         self.require_config_keys(
             "playbooks_and_legal_templates_yaml", "sql_and_notebook_templates_yaml", "datarade_business_sql_templates_yaml",
-            "business_sql_preview_rows", "s3_bucket_uri", "s3_region", "svg_max_bytes", "svg_simplify_tolerance_m",
-            "commercial_territories_cfg_csv", "commercial_portal_routing_cfg_csv", "commercial_columns_cfg_csv",
-            "gtfs_sources_cfg_csv", "export_ascii_reports", "exp_build_canonical_packs.catalog_version",
-            "exp_build_canonical_packs.release_mode", "global.metric_crs",
+            "business_sql_preview_rows", "sql_minimap_bbox_overrides", "s3_bucket_uri", "s3_region", "svg_max_bytes",
+            "svg_simplify_tolerance_m", "commercial_territories_cfg_csv", "commercial_portal_routing_cfg_csv",
+            "commercial_columns_cfg_csv", "gtfs_sources_cfg_csv", "export_ascii_reports",
+            "exp_build_canonical_packs.catalog_version", "exp_build_canonical_packs.release_mode", "global.metric_crs",
         )
         raw_root = self.resolve_workspace_root()
         base_dir = raw_root if (raw_root / "config" / "csv").is_dir() else Path(".")

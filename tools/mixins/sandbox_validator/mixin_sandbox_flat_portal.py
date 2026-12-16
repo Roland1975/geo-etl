@@ -118,22 +118,24 @@ class SandboxFlatPortalMixin:
 
     @classmethod
     def validate_html_portal_links(cls: Any, portal_dir: Path) -> Dict[str, Any]:
-        """Validates docs/portal/ CSS palette (0 zebra, 0 violet, 0 legacy CRS) and 100% relative confined href/src links."""
+        """Validates docs/portal/ CSS/JS hygiene (0 zebra, 0 violet, 0 legacy CRS, 0 backtick JS) and 100% relative confined links."""
         p_dir = Path(portal_dir).resolve()
         portal_root = p_dir / "docs" / "portal"
-        idx_p, css_p, errs = portal_root / "index.html", portal_root / "style.css", []
-        if not idx_p.is_file():
-            errs.append("missing_portal_index_html")
-        if not css_p.is_file():
-            errs.append("missing_portal_style_css")
+        idx_p, css_p, js_p, errs = portal_root / "index.html", portal_root / "style.css", portal_root / "interactive_map.js", []
+        if not idx_p.is_file(): errs.append("missing_portal_index_html")
+        if not css_p.is_file(): errs.append("missing_portal_style_css")
         else:
             css_raw = css_p.read_text(encoding="utf-8")
             if _ZEBRA_CSS_RE.search(css_raw): errs.append("forbidden_zebra_css:docs/portal/style.css")
             if _BANNED_CRS_RE.search(css_raw): errs.append("banned_crs:docs/portal/style.css")
             if any(hx in css_raw.upper() for hx in _BANNED_VIOLET_HEX): errs.append("banned_violet_hex:docs/portal/style.css")
+        if js_p.is_file():
+            js_raw = js_p.read_text(encoding="utf-8")
+            if _BANNED_CRS_RE.search(js_raw): errs.append("banned_crs:docs/portal/interactive_map.js")
+            if any(hx in js_raw.upper() for hx in _BANNED_VIOLET_HEX): errs.append("banned_violet_hex:docs/portal/interactive_map.js")
+            if "`" in js_raw: errs.append("raw_backtick_js:docs/portal/interactive_map.js")
         html_pages = sorted(portal_root.rglob("*.html")) if portal_root.is_dir() else []
-        if not html_pages:
-            errs.append("no_portal_html_pages")
+        if not html_pages: errs.append("no_portal_html_pages")
         links_checked = 0
         for html_p in html_pages:
             raw, rel_html = html_p.read_text(encoding="utf-8"), html_p.relative_to(p_dir).as_posix()

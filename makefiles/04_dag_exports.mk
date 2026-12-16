@@ -17,26 +17,30 @@ exports:
 #   make exp-activate stages="10-40" parent_run=ISO_20261212T125842_2026-11-18.0_benelux_border_corridor_benelux_fr_de
 #   make exp-activate stages="10-40" parent_run=pin:baseline_benelux_fr_de
 #   make exp-activate stages="40" parent_run=ISO_20261212T125842_2026-11-18.0_benelux_border_corridor_benelux_fr_de
+#   make exp-activate stages="30-40" parent_run=pin:baseline_benelux_fr_de map_view="dr_sample_brussels_free:sample_m1:4.34000,50.80500,4.38000,50.82500"
 exp-activate:
 	@STAGES="$(if $(stages),$(stages),$(aliases))"; \
-	if [ -z "$$STAGES" ]; then echo "❌ Usage: make exp-activate stages=\"10-40\" [parent_run=<ISO_*|pin:alias>] [toi=...] [dataset=...] [release=...]"; exit 1; fi; \
+	if [ -z "$$STAGES" ]; then echo "❌ Usage: make exp-activate stages=\"10-40\" [parent_run=<ISO_*|pin:alias>] [toi=...] [dataset=...] [release=...] [map_view=...]"; exit 1; fi; \
 	CMD="python tools/toggle_aliases.py --dag exports --stages \"$$STAGES\""; \
 	if [ -n "$(parent_run)" ]; then CMD="$$CMD --parent-run \"$(parent_run)\""; fi; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
 	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
+	if [ -n "$(map_view)" ]; then CMD="$$CMD --map-view \"$(map_view)\""; fi; \
 	$(EXEC_SH) "$$CMD"
 
 # Purpose: Rebuild EXPORTS documentation, SQL catalogs, SVG minimaps and HTML portal incrementally (stages 30-40)
 # Examples:
 #   make exp-docs
 #   make exp-docs parent_run=pin:baseline_benelux_fr_de
+#   make exp-docs map_view="dr_sample_brussels_free:sample_m1:4.34000,50.80500,4.38000,50.82500"
 exp-docs:
 	@PARENT="$(if $(parent_run),$(parent_run),pin:baseline_benelux_fr_de)"; \
 	CMD="python tools/toggle_aliases.py --dag exports --stages \"30-40\" --parent-run \"$$PARENT\""; \
 	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
 	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
+	if [ -n "$(map_view)" ]; then CMD="$$CMD --map-view \"$(map_view)\""; fi; \
 	$(EXEC_SH) "$$CMD" && $(EXEC_PY) main.py --dag exports
 
 # Purpose: Build the ephemeral offline geo-sandbox validation image (Dockerfile.sandbox, profile sandbox)
