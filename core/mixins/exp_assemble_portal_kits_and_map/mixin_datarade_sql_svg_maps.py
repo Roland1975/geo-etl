@@ -120,8 +120,8 @@ class DataradeSqlSvgMapsMixin:
             st = "" if (st_r.upper() in _BAD_LABEL_VALS or _RAW_H3_TOKEN_RE.search(st_r)) else st_r
             mu = "" if (mu_r.upper() in _BAD_LABEL_VALS or _RAW_H3_TOKEN_RE.search(mu_r)) else (mu_r.split(" - ", 1)[0].strip() if " - " in mu_r else mu_r)
             cc = "" if (cc_r.upper() in _BAD_LABEL_VALS or _RAW_H3_TOKEN_RE.search(cc_r)) else cc_r
-            loc = f"{st} — {mu}" if (st and mu) else (st or mu or next((str(rec[c]).strip() for c in cat_cols if c in rec and rec[c] is not None and str(rec[c]).strip().upper() not in _BAD_LABEL_VALS and not _RAW_H3_TOKEN_RE.search(str(rec[c]).strip())), ""))
-            loc = f"{loc} ({cc})" if (loc and cc and loc.upper() != cc.upper()) else (loc or cc or f"Location #{rk}")
+            base_loc = f"{st} — {mu}" if (st and mu) else (st or mu or next((str(rec[c]).strip() for c in cat_cols if c in rec and rec[c] is not None and str(rec[c]).strip().upper() not in _BAD_LABEL_VALS and not _RAW_H3_TOKEN_RE.search(str(rec[c]).strip())), ""))
+            cc_sfx, base_loc = (f" ({cc})" if (base_loc and cc and base_loc.upper() != cc.upper()) else ""), (base_loc or cc or f"Location #{rk}")
             m_str = ""
             m_cands = ([metric_col] if (metric_col and metric_col in rec) else []) + [c for c in col_names if c != metric_col and c not in _NON_METRIC_COLS and not c.startswith(("h3_", "rep_h3_")) and not c.endswith(("_lat", "_lon", "_hex"))]
             for c in m_cands:
@@ -131,10 +131,8 @@ class DataradeSqlSvgMapsMixin:
                     m_fmt = f"{int(round(fv)):,}" if (isinstance(val, int) or abs(fv - round(fv)) < 1e-6) else f"{fv:.2f}"
                     m_str = f"{m_fmt} {metric_unit.strip()}" if metric_unit and metric_unit.strip() else m_fmt
                     break
-            sfx = f" · {m_str}" if m_str else ""
-            if len(loc) + len(sfx) > 36:
-                loc = loc[:max(4, 36 - len(sfx) - 1)].rstrip() + "…"
-            lbl = f"{loc}{sfx}"
+            tail = f"{cc_sfx}{' · ' + m_str if m_str else ''}"
+            lbl = (f"{base_loc[:max(4, 40 - len(tail) - 1)].rstrip(' —-')}…{tail}" if len(base_loc) + len(tail) > 40 else f"{base_loc}{tail}")
             points.append({"rank": rk, "lat": f_lat, "lon": f_lon, "mx": float(mx), "my": float(my), "kind": kind, "label": (f"Location #{rk}" if _RAW_H3_TOKEN_RE.search(lbl) else lbl)})
         kinds = {str(p["kind"]) for p in points}
         return points, ("footprint" if not kinds else ("mixed" if len(kinds) > 1 else next(iter(kinds))))
@@ -189,12 +187,13 @@ class DataradeSqlSvgMapsMixin:
         markers: List[str] = []
         for m in repelled:
             px_s, py_s, ox_s, oy_s, r_px, rk = float(m["px"]), float(m["py"]), float(m["orig_px"]), float(m["orig_py"]), float(m["r"]), int(m["rank"])
-            ldr = f'<line x1="{ox_s:.1f}" y1="{oy_s:.1f}" x2="{px_s:.1f}" y2="{py_s:.1f}" stroke="#475569" stroke-width="1" stroke-dasharray="2,2"/><circle cx="{ox_s:.1f}" cy="{oy_s:.1f}" r="2.2" fill="#0F172A"/>' if math.hypot(px_s - ox_s, py_s - oy_s) > 6.0 else ""
+            dot = f'<circle cx="{ox_s:.1f}" cy="{oy_s:.1f}" r="2.2" fill="#0F172A"/>' if all(math.hypot(ox_s - float(o["px"]), oy_s - float(o["py"])) >= float(o["r"]) + 6.0 for o in repelled) else ""
+            ldr = (f'<line x1="{ox_s:.1f}" y1="{oy_s:.1f}" x2="{px_s:.1f}" y2="{py_s:.1f}" stroke="#475569" stroke-width="1" stroke-dasharray="2,2"/>{dot}' if math.hypot(px_s - ox_s, py_s - oy_s) > r_px + 6.0 else "")
             glyph = (f'<circle cx="{px_s:.1f}" cy="{py_s:.1f}" r="{r_px:.1f}" fill="{_SAPPHIRE_DARK}" fill-opacity="0.92" stroke="#FFFFFF" stroke-width="1.8"/>' if m["kind"] == "direct" else f'<circle cx="{px_s:.1f}" cy="{py_s:.1f}" r="{r_px + 2.4:.1f}" fill="{_TEAL_CORE}" fill-opacity="0.16" stroke="{_TEAL_CORE}" stroke-width="1.3" stroke-dasharray="3,2"/><circle cx="{px_s:.1f}" cy="{py_s:.1f}" r="{r_px:.1f}" fill="{_TEAL_CORE}" fill-opacity="0.92" stroke="#FFFFFF" stroke-width="1.6"/>')
             markers.append(f'<g data-marker-kind="{html.escape(str(m["kind"]))}" data-rank="{rk}">{ldr}{glyph}<text x="{px_s:.1f}" y="{py_s:.1f}" text-anchor="middle" dominant-baseline="central" font-family="{_FF}" font-size="{"9.5" if r_px >= 10.0 else "8.5"}" font-weight="700" fill="#FFFFFF" stroke="none">{rk}</text></g>')
 
         clip_id, q_short = f"clip-mm-{r_id}-{qid}", (q_txt if len(q_txt) <= 84 else (q_txt[:81] + "..."))
-        top_loc = [f'<text x="538" y="{214 + i * 15}" font-family="{_FF}" font-size="9.5" fill="#334155">{i + 1}. {html.escape(str(p["label"]))}</text>' for i, p in enumerate(points[:6])] or [f'<text x="538" y="214" font-family="{_FF}" font-size="9.5" fill="#64748B">Footprint-only preview (0 pts)</text>']
+        top_loc = [f'<text x="538" y="{214 + i * 15}" font-family="{_FF}" font-size="9" fill="#334155">{i + 1}. {html.escape(str(p["label"]))}</text>' for i, p in enumerate(points[:6])] or [f'<text x="538" y="214" font-family="{_FF}" font-size="9" fill="#64748B">Footprint-only preview (0 pts)</text>']
         svg_text = "\n".join([
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">',

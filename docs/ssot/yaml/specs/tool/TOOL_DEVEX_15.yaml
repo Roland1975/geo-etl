@@ -25,8 +25,9 @@ specifications:
       n'émet CERTIFIED_COMMERCIAL (+ commande make pin dag=exports alias=commercial_v1_0 target=<EXP_RUN_ID>
       force=1 ; 0 symlink data/exports/active) que si release_mode == COMMERCIAL ET la capsule parente ISO
       porte active_toi == benelux_fr_de (dataset hors TEST_ONLY) ; sinon BLOCKED_TEST_ONLY / ValueError.
-      4) Surface CLI dédiée makefiles/04_dag_exports.mk (4 cibles .PHONY 100% anglais : exports,
-      exp-activate, sandbox-build, sandbox-validate ; 0 référence data/exports/active ; section
+      4) Surface CLI dédiée makefiles/04_dag_exports.mk (5 cibles .PHONY 100% anglais : exports,
+      exp-activate, exp-docs [rejeu incrémental stages="30-40" + hydratation staging zéro-copie],
+      sandbox-build, sandbox-validate ; 0 référence data/exports/active ; section
       [DAG: EXPORTS]) et double garde WKB EXPORTS O(1) dans tools/audit_parquet_meta.py (dag=exports,
       nomenclature plate *_06_neighborhood_res9 -> QGIS_WKB_REQUIRED, *_res12*/*_04_urban_poles_ref ->
       SCALAR_WKB_FORBIDDEN).

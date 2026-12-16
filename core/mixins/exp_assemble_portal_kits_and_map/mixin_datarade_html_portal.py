@@ -198,6 +198,9 @@ class DataradeHtmlPortalMixin:
         pages: List[Path] = []
         inode_cache: Dict[Tuple[int, int], List[Tuple[str, ...]]] = {}
         idx_path, routed_terrs = portal_root / "index.html", list(routes_by_terr.keys())
+        fs_skus = business_sql_templates["skus"] if ("skus" in business_sql_templates and isinstance(business_sql_templates["skus"], Mapping)) else {}
+        fs_multi = fs_skus["FREE_SAMPLE"]["multi_table"] if ("FREE_SAMPLE" in fs_skus and isinstance(fs_skus["FREE_SAMPLE"], Mapping) and "multi_table" in fs_skus["FREE_SAMPLE"]) else ()
+        m6_q = next((str(q["question"]).strip() for q in fs_multi if isinstance(q, Mapping) and str(q["id"]) == "sample_m6"), "Assemble a unified 5-table ML feature matrix on h3_res12 with sample_weight.")
 
         # Level 1: portal/index.html
         l1_targets = [("Data Dictionary (CSV)", p_dir / "docs/DATA_DICTIONARY.csv"), ("Offers & Pricing Matrix", p_dir / "docs/PORTAL_OFFERS_AND_PRICING_MATRIX.md"), ("Publish Playbook", p_dir / "docs/PUBLISH_PLAYBOOK_DATARADE.md"), ("Business Use Cases and SQL", p_dir / "docs" / BUSINESS_SQL_DOC_FILENAME), ("Coverage Map (SVG)", p_dir / "reports/coverage_map_datarade.svg"), *[(sn, p_dir / "assets" / sn) for sn in ASSET_SVG_FILENAMES]]
@@ -252,9 +255,15 @@ class DataradeHtmlPortalMixin:
                             tbody = "".join(f"<tr><td>{i}</td><td><code>{html.escape(c)}</code></td><td><code>{html.escape(st)}</code></td><td>{html.escape(lc)}</td></tr>" for i, c, st, lc in schema_rows)
                         res_lbl = "H3 Res 9 (Neighborhood Rollup)" if is_r9 else ("H3 Res 9 / 10 / 11 (Elected Urban Poles Reference)" if theme_slug == "04_urban_poles_ref" else "H3 Res 12 (Tabular Parquet)")
                         indexed_mq = [(mi, mq) for mi, mq in enumerate(route_sql["multi_table"], start=1)]
-                        rel_qs = [(mi, mq) for mi, mq in indexed_mq if theme_slug in mq["required_tables"]] or indexed_mq
-                        rel_items = "".join(f'<li><a class="tbl-link" href="index.html#sql-{html.escape(str(mq["id"]), quote=True)}"><code>M{mi}. {html.escape(str(mq["id"]))}</code></a> — {html.escape(str(mq["question"]).replace("`", ""))}</li>' for mi, mq in rel_qs)
-                        rel_sql_html = f'<h2>Related Multi-Table Business SQL ({len(rel_qs)})</h2><ul class="rel-sql-list">{rel_items}</ul>' if rel_qs else ""
+                        direct_rel_qs = [(mi, mq) for mi, mq in indexed_mq if theme_slug in mq["required_tables"]]
+                        sample_t = str(r["sample_territory_slug"]).strip()
+                        m6_href = ("index.html#sql-sample_m6" if cat == "free_sample" else (Path(os.path.relpath(portal_root / sample_t / "free_sample" / "FREE_SAMPLE" / "index.html", d_page.parent)).as_posix() + "#sql-sample_m6" if sample_t in routes_by_terr else ""))
+                        if not direct_rel_qs and theme_slug == "04_urban_poles_ref" and m6_href:
+                            rel_sql_html = f'<h2>Related Multi-Table Business SQL (1)</h2><ul class="rel-sql-list"><li><a class="tbl-link" href="{html.escape(m6_href, quote=True)}"><code>M6. sample_m6</code></a> — {html.escape(m6_q.replace("`", ""))}</li></ul>'
+                        else:
+                            rel_qs = direct_rel_qs or indexed_mq
+                            rel_items = "".join(f'<li><a class="tbl-link" href="index.html#sql-{html.escape(str(mq["id"]), quote=True)}"><code>M{mi}. {html.escape(str(mq["id"]))}</code></a> — {html.escape(str(mq["question"]).replace("`", ""))}</li>' for mi, mq in rel_qs)
+                            rel_sql_html = f'<h2>Related Multi-Table Business SQL ({len(rel_qs)})</h2><ul class="rel-sql-list">{rel_items}</ul>' if rel_qs else ""
                         d_body = f'<h1><code>{html.escape(stem)}</code></h1><p class="lead">SKU: <strong>{html.escape(sku_id)}</strong> | Formats: <code>{html.escape(exts)}</code> | Resolution: <strong>{res_lbl}</strong></p>{d_comp}<h2>Schema &amp; Feature Lineage ({len(schema_rows)} Columns)</h2><table><thead>{thead}</thead><tbody>{tbody}</tbody></table>{rel_sql_html}{route_sql["tables_html"][theme_slug]}'
                         pages.append(self._write_portal_file(d_page, self._render_html_shell(d_page, portal_root, stem, [("Catalog", idx_path), (t_name, t_page), (cat_lbl, c_page), (sku_id, s_page), (stem, None)], d_body, catalog_version)))
                     priv_extra = ""

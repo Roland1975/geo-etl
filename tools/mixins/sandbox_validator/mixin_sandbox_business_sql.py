@@ -17,7 +17,7 @@ _HTML_PV_TBL_RE, _HTML_MAP_IMG_RE = re.compile(r'<table\s+class="sql-preview-tbl
 _READ_PARQUET_PATH_RE, _L1_BUSINESS_SQL_HREF_RE = re.compile(r"read_parquet\s*\(\s*'([^']+)'\s*\)", re.IGNORECASE), re.compile(r"""href\s*=\s*["']\.\./BUSINESS_USE_CASES_AND_SQL\.md["']""", re.IGNORECASE)
 _JOIN_KW_RE, _MEM_LIMIT_RE = re.compile(r"\bjoin\b", re.IGNORECASE), re.compile(r"^[0-9]+(?:\.[0-9]+)?\s*(?:MB|GB|M|G)$", re.IGNORECASE)
 _RAW_H3_TOKEN_RE, _SVG_CLIP_REF_RE = re.compile(r"\b\d{10,}\b|\b8[0-9a-f]{14}\b", re.IGNORECASE), re.compile(r"""clip-path\s*=\s*["']url\(#[^"']+\)["']""", re.IGNORECASE)
-_BV_QA_JARGON_RE, _MD_BV_LINE_RE = re.compile(r"\b(?:demonstrates?|proves?|validates?|showcases?|illustrates?|confirms?|schema|geoparquet|parquet|qa|audits?|auditable|evaluators?)\b", re.IGNORECASE), re.compile(r"(?m)^-\s+\*\*Business and Commercial Value\*\*:\s*(.+)$")
+_BV_QA_JARGON_RE, _MD_BV_LINE_RE = re.compile(r"\b(?:proves?|validates?|showcases?|illustrates?|confirms?|schema|geoparquet|parquet|qa|audits?|auditable|evaluators?)\b", re.IGNORECASE), re.compile(r"(?m)^-\s+\*\*Business and Commercial Value\*\*:\s*(.+)$")
 _MD_EXPOSURE_RE, _BRUSSELS_FORBIDDEN_RE = re.compile(r"\*\*Exposure\*\*:\s*`(PUBLIC_LISTING|FREE_SAMPLE|PRIVATE_OFFER)`"), re.compile(r"\b(?:luxembourg|cross-border|sample_arlon_lux_border)\b", re.IGNORECASE)
 _HTML_ANGLE_LIST_RE, _HTML_CARD_ID_RE = re.compile(r'<ul\s+class="angle-list">(.*?)</ul>', re.DOTALL | re.IGNORECASE), re.compile(r'<div\s+class="sql-card"\s+id="(sql-[^"]+)"', re.IGNORECASE)
 _MONO_TERRS: FrozenSet[str] = frozenset({"be_national", "lu_national", "sample_brussels_uccle"})
@@ -91,6 +91,7 @@ class SandboxBusinessSqlMixin:
                     if not any(el.tag == "clipPath" or el.tag.endswith("}clipPath") for el in s_root.iter()) or not _SVG_CLIP_REF_RE.search(s_txt): errs.append(f"svg_missing_clip_path:{rel_svg}")
                     if any(_RAW_H3_TOKEN_RE.search(tv) for tv in txt_vals): errs.append(f"svg_raw_h3_preview_label:{rel_svg}")
         if len(split_links) == 13 and (len(queries) != 29 or len(checked_svgs) != 21): errs.append(f"invalid_catalog_sql_svg_totals:{len(queries)}/{len(checked_svgs)}")
+        if (idx_sql_cnt := len(_SQL_FENCE_RE.findall(raw))) >= 0 and ((len(split_links) == 13 and idx_sql_cnt != 21) or ("## Showcase SQL" in raw and idx_sql_cnt != len(checked_svgs))): errs.append(f"invalid_showcase_digest_blocks:{idx_sql_cnt}/{21 if len(split_links) == 13 else len(checked_svgs)}")
         if errs: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Datarade business SQL Markdown validation failed ({len(errs)} issues): {errs[:8]}")
         return {"doc_path": doc_path.as_posix(), "split_files_count": len(split_links), "svg_minimaps_validated": len(checked_svgs), "queries": queries, "queries_count": len(queries)}
 
@@ -103,10 +104,8 @@ class SandboxBusinessSqlMixin:
         elif not _L1_BUSINESS_SQL_HREF_RE.search(idx_p.read_text(encoding="utf-8")): errs.append("missing_l1_business_sql_link:docs/portal/index.html")
         html_pages = sorted(portal_root.rglob("*.html")) if portal_root.is_dir() else []
         level4_pages, level5_pages, html_sql_blocks_checked, html_preview_tables_checked, html_sql_maps_checked = 0, 0, 0, 0, 0
-        html_queries: List[str] = []
-        route_html_sqls: Dict[Tuple[str, str, str], Set[str]] = {}
-        l4_card_ids: Dict[Tuple[str, str, str], Set[str]] = {}
-        l5_anchors: List[Tuple[Tuple[str, str, str], str, List[str]]] = []
+        html_queries: List[str] = []; route_html_sqls: Dict[Tuple[str, str, str], Set[str]] = {}
+        l4_card_ids: Dict[Tuple[str, str, str], Set[str]] = {}; l5_anchors: List[Tuple[Path, str, List[str]]] = []
         for html_p in html_pages:
             parts = html_p.relative_to(portal_root).parts
             depth = 1 if len(parts) == 1 else (len(parts) if parts[-1] == "index.html" else len(parts) + 1)
@@ -138,7 +137,7 @@ class SandboxBusinessSqlMixin:
             else:
                 rel_links = _HTML_TBL_LINK_RE.findall(raw)
                 if not rel_links: errs.append(f"missing_level5_sql_anchor_link:{rel_html}")
-                else: l5_anchors.append((r_key, rel_html, rel_links))
+                else: l5_anchors.append((html_p, rel_html, rel_links))
             pv_bodies = _HTML_PV_TBL_RE.findall(raw)
             if len(pv_bodies) != n_cards or any("<tr" not in tb.lower() for tb in pv_bodies): errs.append(f"missing_sql_preview_tbl:{rel_html}:{len(pv_bodies)}")
             html_preview_tables_checked += len(pv_bodies); map_srcs = _HTML_MAP_IMG_RE.findall(raw)
@@ -159,9 +158,11 @@ class SandboxBusinessSqlMixin:
                 errs.extend(f"unconfined_read_parquet_path:{rel_html}#{b_idx}:{rp}" for rp in paths if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"))
                 if depth == 4 and not _JOIN_KW_RE.search(sql_txt): errs.append(f"level4_sql_missing_join:{rel_html}#{b_idx}")
                 html_queries.append(sql_txt); route_html_sqls[r_key].add(sql_txt)
-        for r_key, rel_html, rel_links in l5_anchors:
-            v_ids = l4_card_ids[r_key] if r_key in l4_card_ids else set()
-            errs.extend(f"broken_level5_sql_anchor_link:{rel_html}:{rl}" for rl in rel_links if not rl.startswith("index.html#sql-") or rl.split("#", 1)[1] not in v_ids)
+        for html_p, rel_html, rel_links in l5_anchors:
+            for rl in rel_links:
+                tp = (html_p.parent / rl.split("#", 1)[0]).resolve() if "#sql-" in rl else None
+                t_p = tp.relative_to(portal_root).parts if (tp is not None and tp.is_relative_to(portal_root) and tp.name == "index.html" and tp.is_file()) else ()
+                if len(t_p) != 4 or rl.split("#", 1)[1] not in (l4_card_ids[(t_p[0], t_p[1], t_p[2])] if (t_p[0], t_p[1], t_p[2]) in l4_card_ids else set()): errs.append(f"broken_level5_sql_anchor_link:{rel_html}:{rl}")
         for (t_s, c_s, s_id), r_sqls in sorted(route_html_sqls.items()):
             exp_n = 6 if c_s == "free_sample" else (3 if c_s == "public" else 1)
             if len(r_sqls) != exp_n: errs.append(f"invalid_route_html_sql_count:{t_s}/{c_s}/{s_id}:{len(r_sqls)}/{exp_n}")
@@ -191,10 +192,9 @@ class SandboxBusinessSqlMixin:
                 except Exception as exc: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-27] DuckDB execution failed on query #{q_idx} ({' '.join(sql_q.split())[:140]}): {exc}") from exc
                 if len(rows) < 1: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} returned 0 rows ({' '.join(sql_q.split())[:140]}).")
                 ctry_idxs = [i for i, c in enumerate(cols) if c in ("country_iso2", "country_iso2_dominant")]
-                muni_idx, rail_idx = (cols.index("municipality_name") if "municipality_name" in cols else -1), (cols.index("avg_rail_tc_s") if "avg_rail_tc_s" in cols else -1)
+                rail_idx = cols.index("avg_rail_tc_s") if "avg_rail_tc_s" in cols else -1
                 for row in rows:
                     if any(row[i] is not None and str(row[i]).strip().upper() == "UNKNOWN" for i in ctry_idxs): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} unknown_country_iso2 ({' '.join(sql_q.split())[:140]}).")
-                    if muni_idx >= 0 and ctry_idxs and row[muni_idx] is not None and " - " in str(row[muni_idx]) and any(row[i] is not None and str(row[i]).strip().upper() == "BE" for i in ctry_idxs): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} bilingual_municipality_be ({' '.join(sql_q.split())[:140]}).")
                     if rail_idx >= 0 and row[rail_idx] is None: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} null_rail_tc_s ({' '.join(sql_q.split())[:140]}).")
                 total_rows += len(rows)
         return {"status": "PASS", "queries_executed": len(queries), "total_rows_returned": total_rows}

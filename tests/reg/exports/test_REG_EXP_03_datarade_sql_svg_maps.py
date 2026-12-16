@@ -46,7 +46,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             assert all(not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m) for m in meth_nodes)
         assert DataradeSqlSvgMapsMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__ and DataradeSqlBasemapMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__
         assert BUSINESS_SQL_DIRNAME == "business_sql" and BUSINESS_SQL_ASSETS_SUBDIR == "assets" and MINIMAP_SVG_MAX_BYTES == 150_000
-        assert MINIMAP_VIEWPORT == (16.0, 62.0, 496.0, 344.0) and MINIMAP_MIN_REPULSION_PX == 22.0 and MINIMAP_CITY_REPULSION_PX == 28.0 and MINIMAP_MIN_HALF_SPAN_M == 1500.0
+        assert MINIMAP_VIEWPORT == (16.0, 62.0, 496.0, 344.0) and MINIMAP_MIN_REPULSION_PX == 22.0 and MINIMAP_CITY_REPULSION_PX == 22.0 and MINIMAP_MIN_HALF_SPAN_M == 1500.0
         pb_cities = yaml.safe_load(Path("config/templates/exports/playbooks_and_legal_templates.yaml").read_text(encoding="utf-8"))["map_reference_cities"]
         assert len(pb_cities) == 19 and {"Steinfort", "Mamer", "Capellen", "Thionville", "Bastogne"}.issubset({c["name"] for c in pb_cities})
 
@@ -152,7 +152,9 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             assert root.attrib["viewBox"] == "0 0 800 450" and len(t_nodes) >= 4 and not any(_RAW_H3_TEXT_RE.search("".join(el.itertext())) for el in t_nodes)
         m1_svg = (svg_dir / "dr_sample_brussels_free_sample_m1.svg").read_text(encoding="utf-8")
         m2_svg = (svg_dir / "dr_sample_brussels_free_sample_m2.svg").read_text(encoding="utf-8")
-        assert "Representative Centroid (1..10)" in m1_svg and "Direct Ranked Location" not in m1_svg and "· 18<" in m1_svg
+        assert "Representative Centroid (1..10)" in m1_svg and "Direct Ranked Location" not in m1_svg and 'font-size="9"' in m1_svg and "… (BE) · 18<" in m1_svg
+        m1_lbls = re.findall(r'<text x="538" y="(?:214|229|244|259|274|289)"[^>]*font-size="9"[^>]*>\d+\. ([^<]+)</text>', m1_svg)
+        assert m1_lbls and all(len(lb) <= 40 for lb in m1_lbls) and any(lb.endswith("… (BE) · 18") for lb in m1_lbls)
         assert "Direct Ranked Location (1..10)" in m2_svg and "Representative Centroid" not in m2_svg
         assert "· 0.80<" in (svg_dir / "dr_sample_brussels_free_sample_m4.svg").read_text(encoding="utf-8")
         assert "· 0.95<" in (svg_dir / "dr_sample_brussels_free_sample_m6.svg").read_text(encoding="utf-8")
@@ -172,10 +174,26 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         _, ov_svg = proc.render_clipped_topographic_basemap({}, {}, [{"name": "Uccle", "tier": "sample", "mx": 5000.0, "my": 5000.0}], MINIMAP_VIEWPORT, (0.0, 10000.0, 0.0, 10000.0), [(264.0, 234.0, 13.0)], "sample_brussels_uccle")
         m_txt = re.search(r'<text x="([0-9.]+)" y="([0-9.]+)" text-anchor="(start|end|middle)"[^>]*fill="#0F172A"[^>]*>Uccle</text>', ov_svg)
         assert m_txt is not None
-        lx, ly, anc = float(m_txt.group(1)), float(m_txt.group(2)), m_txt.group(3)
-        ew = max(24.0, len("Uccle") * 6.8)
+        lx, ly, anc, ew = float(m_txt.group(1)), float(m_txt.group(2)), m_txt.group(3), max(24.0, len("Uccle") * 6.8)
         bx0, bx1 = (lx, lx + ew) if anc == "start" else ((lx - ew, lx) if anc == "end" else (lx - ew * 0.5, lx + ew * 0.5))
-        assert math.hypot(max(bx0 - 264.0, 0.0, 264.0 - bx1), max((ly - 12.0) - 234.0, 0.0, 234.0 - ly)) - 13.0 >= MINIMAP_CITY_REPULSION_PX
+        assert math.hypot(max(bx0 - 264.0, 0.0, 264.0 - bx1), max((ly - 12.0) - 234.0, 0.0, 234.0 - ly)) - 13.0 >= 4.0
+        assert math.hypot(max(bx0 - 264.0, 0.0, 264.0 - bx1), max((ly - 12.0) - 234.0, 0.0, 234.0 - ly)) <= MINIMAP_CITY_REPULSION_PX + 0.5
+        _, ov_wm = proc.render_clipped_topographic_basemap({}, {"BE": [[(0.0, 0.0), (10000.0, 0.0), (10000.0, 10000.0), (0.0, 10000.0), (0.0, 0.0)]]}, [{"name": "Uccle", "tier": "sample", "mx": 5000.0, "my": 5000.0}], MINIMAP_VIEWPORT, (0.0, 10000.0, 0.0, 10000.0), [], "sample_brussels_uccle")
+        m_wm = re.search(r'<text x="([0-9.]+)" y="([0-9.]+)" text-anchor="(start|end|middle)"[^>]*fill="#0F172A"[^>]*>Uccle</text>', ov_wm)
+        assert m_wm is not None and ">BE<" in ov_wm
+        wlx, wly, wanc = float(m_wm.group(1)), float(m_wm.group(2)), m_wm.group(3)
+        wbx0, wbx1 = (wlx, wlx + ew) if wanc == "start" else ((wlx - ew, wlx) if wanc == "end" else (wlx - ew * 0.5, wlx + ew * 0.5))
+        assert wbx1 < 251.0 or wbx0 > 277.0 or wly < 221.0 or (wly - 12.0) > 237.0
+        _, ov_blocked = proc.render_clipped_topographic_basemap({}, {}, [{"name": "Uccle", "tier": "sample", "mx": 5000.0, "my": 5000.0}], MINIMAP_VIEWPORT, (0.0, 10000.0, 0.0, 10000.0), [(264.0 + dx, 234.0 + dy, 13.0) for dx in (-22.0, 0.0, 22.0) for dy in (-22.0, 0.0, 22.0)], "sample_brussels_uccle")
+        assert "Uccle" not in ov_blocked
+        mg_stub = {"raw_hex_xy": {}, "slug_r6": {}, "bounds": (0.0, 10000.0, 0.0, 10000.0), "country_rings_xy": {}, "cities": []}
+        bdl_stub, q_stub = {"route_id": "dr_t", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle"}, {"id": "q_t", "question": "Leader check?"}
+        with patch.object(proc, "repel_sql_minimap_markers", return_value=[{"rank": 1, "px": 200.0, "py": 200.0, "orig_px": 215.0, "orig_py": 200.0, "r": 13.0, "kind": "direct"}]):
+            s_near, _ = proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [{"rank": 1, "mx": 5000.0, "my": 5000.0, "kind": "direct", "label": "A"}], "spatial_mode": "direct"}, mg_stub, "v1.0")
+        assert 'stroke-dasharray="2,2"' not in s_near and 'r="2.2"' not in s_near
+        with patch.object(proc, "repel_sql_minimap_markers", return_value=[{"rank": 1, "px": 200.0, "py": 200.0, "orig_px": 240.0, "orig_py": 200.0, "r": 13.0, "kind": "direct"}, {"rank": 2, "px": 245.0, "py": 200.0, "orig_px": 245.0, "orig_py": 200.0, "r": 12.0, "kind": "direct"}]):
+            s_dot_hide, _ = proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [{"rank": 1, "mx": 5000.0, "my": 5000.0, "kind": "direct", "label": "A"}], "spatial_mode": "direct"}, mg_stub, "v1.0")
+        assert 'stroke-dasharray="2,2"' in s_dot_hide and 'r="2.2"' not in s_dot_hide
         bm_src = Path("core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_sql_basemap.py").read_text(encoding="utf-8")
         assert "sx * 0.22" in bm_src and "sy * 0.22" in bm_src
 

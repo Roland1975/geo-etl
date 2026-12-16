@@ -74,7 +74,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         mk_sheet: Any = lambda rid, exp, pairs, svg=True: "\n\n".join([
             f"# {rid}\n- **Offer**: {rid} | **Exposure**: `{exp}`",
             *([_PRIV_MD_LINKS] if exp == "PRIVATE_OFFER" else []),
-            *(f"- **Business and Commercial Value**: value {qid}\n- **Technical and QA Proof**: proof {qid}\n- **Sector Angles (1)**: **PropTech**: insight\n```sql\n{sql_s}\n```\n| col |\n| --- |\n| 1 |" + (f"\n![Visual Preview — {qid}](assets/{rid}_{qid}.svg)" if svg else "") for qid, sql_s in pairs),
+            *(f"- **Business and Commercial Value**: This demonstrates value {qid}\n- **Technical and QA Proof**: proof {qid}\n- **Sector Angles (1)**: **PropTech**: insight\n```sql\n{sql_s}\n```\n| col |\n| --- |\n| 1 |" + (f"\n![Visual Preview — {qid}](assets/{rid}_{qid}.svg)" if svg else "") for qid, sql_s in pairs),
         ]) + "\n"
         for rid, pairs in (("dr_sample_brussels_free", qs_s), ("dr_be_public", qs_p)):
             for qid, _ in pairs: (assets_dir / f"{rid}_{qid}.svg").write_text(_SVG_MM_OK, encoding="utf-8")
@@ -82,7 +82,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         s1_ok, s2_ok = mk_sheet("dr_sample_brussels_free", "FREE_SAMPLE", qs_s, True), mk_sheet("dr_be_public", "PUBLIC_LISTING", qs_p, True)
         s3_ok = mk_sheet("dr_be_v1_proptech", "PRIVATE_OFFER", [("v1", q_v1)], False)
         for sp, txt in ((s1_p, s1_ok), (s2_p, s2_ok), (s3_p, s3_ok)): sp.write_text(txt, encoding="utf-8")
-        md_ok = "# Datarade Business SQL\n" + "\n".join(f"- [{r}](business_sql/{r}.md)" for r in ("dr_sample_brussels_free", "dr_be_public", "dr_be_v1_proptech")) + "\n"
+        md_ok = "# Datarade Business SQL\n" + "\n".join(f"- [{r}](business_sql/{r}.md)" for r in ("dr_sample_brussels_free", "dr_be_public", "dr_be_v1_proptech")) + "\n\n## Showcase SQL & Top-10 Previews (9 Blocks)\n" + "\n".join(f"```sql\n{sq}\n```" for _, sq in [*qs_s, *qs_p]) + "\n"
         md_p.write_text(md_ok, encoding="utf-8")
 
         # Enriched HTML portal Level 1 / 4 / 5 pages across all 3 exposure modes (6/3/1 multi-table L4 cards with id="sql-..." + L5 anchor links)
@@ -112,7 +112,9 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         l5_v1 = [d_v1_html / "v1_01.html", d_v1_html / "v1_02.html"]
         for hp in l5_s: hp.write_text(mk_l5(["m1", "m6"]), encoding="utf-8")
         l5_p0_ok = mk_l5(["pm1", "pm2"])
-        for hp in l5_p: hp.write_text(l5_p0_ok, encoding="utf-8")
+        l5_p2_ok = '<!DOCTYPE html><html><body><ul><li><a class="tbl-link" href="../../../sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html#sql-m6"><code>M6</code></a></li></ul></body></html>\n'
+        for hp in l5_p[:2]: hp.write_text(l5_p0_ok, encoding="utf-8")
+        l5_p[2].write_text(l5_p2_ok, encoding="utf-8")
         for hp in l5_v1: hp.write_text(mk_l5(["v1"]), encoding="utf-8")
         l4_s_ok = mk_cards([(qid, q, f"dr_sample_brussels_free_{qid}.svg") for qid, q in qs_s], ("s_1.html", "s_2.html"))
         l4_p_ok = mk_cards([(qid, q, f"dr_be_public_{qid}.svg") for qid, q in qs_p], ("be_02_part01.html", "p_2.html"))
@@ -125,12 +127,12 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         assert res["status"] == "PASS" and res["split_files_count"] == 3 and res["svg_minimaps_validated"] == 9
         assert res["markdown_queries_count"] == 10 and res["duckdb_queries_executed"] == 10 and res["total_rows_returned"] >= 10
         assert res["level4_pages"] == 3 and res["level5_pages"] == 7 and res["html_sql_maps_checked"] == 9
-        assert tool.execute_duckdb_business_sql_queries(pdir, ["SELECT 'BE' AS country_iso2, 'Uccle' AS municipality_name, 420.0 AS avg_rail_tc_s;"])["status"] == "PASS"
+        assert tool.execute_duckdb_business_sql_queries(pdir, ["SELECT 'BE' AS country_iso2, 'Uccle - Ukkel' AS municipality_name, 420.0 AS avg_rail_tc_s;"])["status"] == "PASS"
 
         # 5) Fail-Fast negative guards: index, split sheets, 6/3/1 counts, mono-country xborder, SVG, DuckDB & HTML L4/L5 anchors
         md_p.unlink()
         with pytest.raises(FileNotFoundError, match=r"\[REG-EXP-04\]"): tool.validate_datarade_business_sql_duckdb(pdir)
-        for bad_idx, rx in (("# No links\n", r"missing_split_route_links"), ("# Idx\n- [g](business_sql/ghost.md)\n", r"missing_split_sheet")):
+        for bad_idx, rx in (("# No links\n", r"missing_split_route_links"), ("# Idx\n- [g](business_sql/ghost.md)\n", r"missing_split_sheet"), (md_ok.rsplit("```sql", 1)[0], r"invalid_showcase_digest_blocks")):
             md_p.write_text(bad_idx, encoding="utf-8")
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
         md_p.write_text(md_ok, encoding="utf-8")
@@ -151,7 +153,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             (s1_p, s1_ok, s1_ok + "\nLuxembourg cross-border note\n", r"brussels_lux_leak"),
             (s1_p, s1_ok, s1_ok + "\nSee sample_arlon_lux_border\n", r"brussels_lux_leak"),
             (s2_p, s2_ok, s2_ok + "\n- **Sector Angles (1)**: **Cross-Border**: leaked\n", r"mono_country_xborder_leak"),
-            (s1_p, s1_ok, s1_ok.replace("value m1", "Demonstrates schema QA audit"), r"bv_qa_jargon_leak"),
+            (s1_p, s1_ok, s1_ok.replace("This demonstrates value m1", "This demonstrates schema QA audit"), r"bv_qa_jargon_leak"),
             (s1_p, s1_ok, s_one(qs_s[0][1], dv=False), r"missing_double_value"),
             (s1_p, s1_ok, s_one(qs_s[0][1], tbl=False), r"missing_md_preview_table"),
             (s1_p, s1_ok, s1_ok.replace("assets/dr_sample_brussels_free_m1.svg", "assets/ghost.svg"), r"missing_sql_minimap_svg"),
@@ -175,7 +177,6 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         for bad_q, rx in (
             (["SELECT * FROM read_parquet('../esc.parquet');"], r"Unconfined read_parquet path"), ([], r"Cannot execute empty"),
             (["SELECT 'UNKNOWN' AS country_iso2;"], r"unknown_country_iso2"), (["SELECT 'UNKNOWN' AS country_iso2_dominant;"], r"unknown_country_iso2"),
-            (["SELECT 'BE' AS country_iso2, 'Uccle - Ukkel' AS municipality_name;"], r"bilingual_municipality_be"),
             (["SELECT 'BE' AS country_iso2, CAST(NULL AS DOUBLE) AS avg_rail_tc_s;"], r"null_rail_tc_s"),
         ):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.execute_duckdb_business_sql_queries(pdir, bad_q)
@@ -191,6 +192,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             (l5_p[0], l5_p0_ok, mk_cards([("pm1", qs_p[0][1], "dr_be_public_pm1.svg")]), r"invalid_level5_sql_block_count"),
             (l5_p[0], l5_p0_ok, "<!DOCTYPE html><html><body>No anchor</body></html>\n", r"missing_level5_sql_anchor_link"),
             (l5_p[0], l5_p0_ok, mk_l5(["ghost_id"]), r"broken_level5_sql_anchor_link"),
+            (l5_p[2], l5_p2_ok, l5_p2_ok.replace("#sql-m6", "#sql-ghost"), r"broken_level5_sql_anchor_link"),
             (l4_pub, l4_p_ok, mk_cards([("pm1", q_no_join, "dr_be_public_pm1.svg"), ("pm2", qs_p[1][1], "dr_be_public_pm2.svg"), ("pm3", qs_p[2][1], "dr_be_public_pm3.svg")], ("be_02_part01.html", "p_2.html")), r"level4_sql_missing_join"),
             (l4_pub, l4_p_ok, l4_p_ok.replace('class="copy-sql-btn"', 'class="btn"', 1), r"missing_copy_sql_btn"),
             (l4_pub, l4_p_ok, l4_p_ok.replace('class="angle-list"', 'class="plain"', 1), r"missing_html_angle_list"),

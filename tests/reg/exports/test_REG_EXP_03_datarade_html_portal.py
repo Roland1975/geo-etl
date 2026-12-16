@@ -135,7 +135,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                 assert n_cards == 0 and "Schema &amp; Feature Lineage" in txt and "Schema & Feature Lineage" not in txt
                 assert "<h2>Related Multi-Table Business SQL (" in txt and '<ul class="rel-sql-list">' in txt
                 rel_hrefs = _TBL_LINK_RE.findall(txt)
-                assert rel_hrefs and all(rh.startswith("index.html#sql-") for rh in rel_hrefs)
+                assert rel_hrefs and all(rh.startswith("index.html#sql-") or (page.name.endswith("_04_urban_poles_ref.html") and rh.endswith("/free_sample/FREE_SAMPLE/index.html#sql-sample_m6")) for rh in rel_hrefs)
                 l5_rel_pages += 1
                 if page.name.endswith("_04_urban_poles_ref.html"):
                     assert "H3 Res 9 / 10 / 11 (Elected Urban Poles Reference)" in txt
@@ -173,6 +173,15 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         assert m_r12 is not None and m_r12.group(1) == "<th>#</th><th>Feature</th><th>SQL Type</th><th>License</th>"
         assert m_r9 is not None and m_r9.group(1) == "<th>#</th><th>Feature</th><th>SQL Type</th><th>Neighborhood Aggregation (from Res 12)</th><th>License</th>"
         assert len(ROLLUP_RES9_AGG_SPEC) == 31 and "pro_full_05_transit_travel_times_res12_part01.txt" in p1_txt and "index.html#sql-pro_full_m3" in r9_txt
+        for p_rel, exp_href in (
+            ("be_national/public/PRO_FULL/pro_full_04_urban_poles_ref.html", "../../../sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html#sql-sample_m6"),
+            ("be_national/private/V2_RETAIL_FRANCHISE/v2_retail_04_urban_poles_ref.html", "../../../sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html#sql-sample_m6"),
+            ("benelux_fr_de_corridor/public/PRO_FULL/pro_full_04_urban_poles_ref.html", "../../../sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html#sql-sample_m6"),
+            ("lu_crossborder_basin/public/PRO_FULL/pro_full_04_urban_poles_ref.html", "../../../sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html#sql-sample_m6"),
+            ("sample_brussels_uccle/free_sample/FREE_SAMPLE/sample_04_urban_poles_ref.html", "index.html#sql-sample_m6"),
+        ):
+            pr_txt = (portal_root / p_rel).read_text(encoding="utf-8")
+            assert f'href="{exp_href}"' in pr_txt and "Related Multi-Table Business SQL (1)" in pr_txt and "pro_full_m1" not in pr_txt and "Related Multi-Table Business SQL (3)" not in pr_txt
         assert "docs/portal/index.html" in (p_dir / "docs" / "PUBLISH_PLAYBOOK_DATARADE.md").read_text(encoding="utf-8")
         for mf_p, prefix in ((p_dir / "manifests" / "release_manifest.json", "docs/portal/"), (rel_dir / "manifests" / "release_manifest.json", "datarade/docs/portal/")):
             portal_entries = [f for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"] if str(f["path"]).startswith(prefix)]
