@@ -30,7 +30,7 @@ _NON_METRIC_COLS = frozenset({"h3_res12", "h3_res12_hex", "h3_res9", "h3_res9_he
 
 
 class DataradeSqlSvgMapsMixin:
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 21 Option A 800x450 SVG minimaps."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 33 Option A 800x450 SVG minimaps."""
 
     def execute_business_sql_previews(
         self: Any, portal_dir: Path, bundles: Sequence[Mapping[str, Any]], memory_limit: str = "4GB", threads: int = 4,
@@ -47,15 +47,15 @@ class DataradeSqlSvgMapsMixin:
         for bdl in bundles:
             r_id = str(bdl["route_id"])
             for q_item in [*bdl["multi_table"], *(sq for qs in bdl["tables"].values() for sq in qs)]:
-                qid, sql_q = str(q_item["id"]), str(q_item["sql"]).strip()
-                m_col = str(q_item["metric_col"]).strip() if ("metric_col" in q_item and q_item["metric_col"] is not None) else ""
+                base_id, m_col = str(q_item["id"]), (str(q_item["metric_col"]).strip() if ("metric_col" in q_item and q_item["metric_col"] is not None) else "")
                 m_unit = str(q_item["metric_unit"]).strip() if ("metric_unit" in q_item and q_item["metric_unit"] is not None) else ""
-                paths = _READ_PARQUET_PATH_RE.findall(sql_q)
-                if not paths:
-                    raise ValueError(f"[REG-EXP-03] Missing read_parquet() target in SQL '{qid}' for route '{r_id}'.")
-                if any(rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/") for rp in paths):
-                    raise ValueError(f"[REG-EXP-03] Unconfined read_parquet path in SQL '{qid}' for route '{r_id}'.")
-                plan_items.append((r_id, qid, sql_q, m_col, m_unit, all((bool(list(p_dir.glob(rp))) if "*" in rp else (p_dir / rp).is_file()) for rp in paths)))
+                alt_sql = str(q_item["quick_alternative_sql"]).strip() if ("quick_alternative_sql" in q_item and q_item["quick_alternative_sql"]) else ""
+                for qid, sql_q, mc in [(base_id, str(q_item["sql"]).strip(), m_col), *([(f"{base_id}_alt", alt_sql, "")] if alt_sql else [])]:
+                    paths = _READ_PARQUET_PATH_RE.findall(sql_q)
+                    if not paths: raise ValueError(f"[REG-EXP-03] Missing read_parquet() target in SQL '{qid}' for route '{r_id}'.")
+                    if any(rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/") for rp in paths):
+                        raise ValueError(f"[REG-EXP-03] Unconfined read_parquet path in SQL '{qid}' for route '{r_id}'.")
+                    plan_items.append((r_id, qid, sql_q, mc, m_unit, all((bool(list(p_dir.glob(rp))) if "*" in rp else (p_dir / rp).is_file()) for rp in paths)))
 
         results: Dict[Tuple[str, str], Dict[str, Any]] = {}
         sql_cache: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
@@ -237,8 +237,14 @@ class DataradeSqlSvgMapsMixin:
         previews: Mapping[Tuple[str, str], Mapping[str, Any]], map_geom: Mapping[str, Any], catalog_version: str,
         overture_divisions_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """4. Precomputes per-territory H3 unions & viewport-union Overture v3 topographic basemaps once and writes 21 Option A SVG minimaps (FREE_SAMPLE + PRO_FULL)."""
+        """4. Precomputes per-territory H3 unions & viewport-union Overture v3 topographic basemaps once and writes 33 Option A SVG minimaps (FREE_SAMPLE + PRO_FULL)."""
         svg_bundles = [b for b in bundles if (bool(b["generate_svg"]) if "generate_svg" in b else str(b["sku_id"]) in ("FREE_SAMPLE", "PRO_FULL"))]
+        svg_q_specs: List[Tuple[Mapping[str, Any], Dict[str, Any]]] = []
+        for bdl in svg_bundles:
+            for q in [*bdl["multi_table"], *(sq for qs in bdl["tables"].values() for sq in qs)]:
+                svg_q_specs.append((bdl, dict(q)))
+                if "quick_alternative_sql" in q and str(q["quick_alternative_sql"]).strip():
+                    svg_q_specs.append((bdl, {"id": f"{q['id']}_alt", "question": str(q["quick_alternative_question"]).strip()}))
         raw_hex, slug_r6 = map_geom["raw_hex_xy"], map_geom["slug_r6"]
         terr_union_cache: Dict[str, Dict[str, Any]] = {}
         for t_slug in dict.fromkeys(str(b["territory_slug"]) for b in svg_bundles):
@@ -248,46 +254,39 @@ class DataradeSqlSvgMapsMixin:
             rings = [[(float(x), float(y)) for x, y in g.exterior.coords] for g in m_geoms if hasattr(g, "exterior") and len(g.exterior.coords) >= 3]
             rxs, rys = [pt[0] for rg in rings for pt in rg], [pt[1] for rg in rings for pt in rg]
             t_b = (min(rxs), max(rxs), min(rys), max(rys)) if (rxs and rys) else None
-            pxs = [float(p["mx"]) for b in svg_bundles if str(b["territory_slug"]) == t_slug for q in [*b["multi_table"], *(sq for qs in b["tables"].values() for sq in qs)] for p in (previews[(str(b["route_id"]), str(q["id"]))]["points"] if (str(b["route_id"]), str(q["id"])) in previews else ())]
-            pys = [float(p["my"]) for b in svg_bundles if str(b["territory_slug"]) == t_slug for q in [*b["multi_table"], *(sq for qs in b["tables"].values() for sq in qs)] for p in (previews[(str(b["route_id"]), str(q["id"]))]["points"] if (str(b["route_id"]), str(q["id"])) in previews else ())]
+            pxs = [float(p["mx"]) for b, q in svg_q_specs if str(b["territory_slug"]) == t_slug for p in (previews[(str(b["route_id"]), str(q["id"]))]["points"] if (str(b["route_id"]), str(q["id"])) in previews else ())]
+            pys = [float(p["my"]) for b, q in svg_q_specs if str(b["territory_slug"]) == t_slug for p in (previews[(str(b["route_id"]), str(q["id"]))]["points"] if (str(b["route_id"]), str(q["id"])) in previews else ())]
             all_x, all_y = ([t_b[0], t_b[1]] if t_b else []) + pxs, ([t_b[2], t_b[3]] if t_b else []) + pys
             bm_b = (min(all_x), max(all_x), min(all_y), max(all_y)) if (all_x and all_y) else t_b
             terr_union_cache[t_slug] = {"rings": rings, "bounds": t_b, "basemap_bounds": bm_b}
 
         fb_b = (float(map_geom["bounds"][0]), float(map_geom["bounds"][1]), float(map_geom["bounds"][2]), float(map_geom["bounds"][3]))
         local_bm_reqs: Dict[str, Dict[str, Any]] = {}
-        for bdl in svg_bundles:
-            r_id, t_slug = str(bdl["route_id"]), str(bdl["territory_slug"])
+        for bdl, q_item in svg_q_specs:
+            r_id, t_slug, qid = str(bdl["route_id"]), str(bdl["territory_slug"]), str(q_item["id"])
             t_b = terr_union_cache[t_slug]["bounds"] if t_slug in terr_union_cache else None
             t_span = max(float(t_b[1]) - float(t_b[0]), float(t_b[3]) - float(t_b[2])) if t_b is not None else max(fb_b[1] - fb_b[0], fb_b[3] - fb_b[2])
-            for q_item in [*bdl["multi_table"], *(sq for qs in bdl["tables"].values() for sq in qs)]:
-                qid = str(q_item["id"])
-                pts = list(previews[(r_id, qid)]["points"]) if (r_id, qid) in previews else []
-                vp_b = self.compute_sql_minimap_viewport_bounds(pts, t_b, fb_b, MINIMAP_VIEWPORT)
-                if t_slug in terr_union_cache:
-                    bm_cur = terr_union_cache[t_slug]["basemap_bounds"]
-                    terr_union_cache[t_slug]["basemap_bounds"] = vp_b if bm_cur is None else (min(bm_cur[0], vp_b[0]), max(bm_cur[1], vp_b[1]), min(bm_cur[2], vp_b[2]), max(bm_cur[3], vp_b[3]))
-                if pts and max(vp_b[1] - vp_b[0], vp_b[3] - vp_b[2]) < max(25_000.0, 0.45 * t_span):
-                    local_bm_reqs[f"__local__{r_id}__{qid}"] = {"bounds": vp_b, "basemap_bounds": vp_b}
+            pts = list(previews[(r_id, qid)]["points"]) if (r_id, qid) in previews else []
+            vp_b = self.compute_sql_minimap_viewport_bounds(pts, t_b, fb_b, MINIMAP_VIEWPORT)
+            if t_slug in terr_union_cache:
+                bm_cur = terr_union_cache[t_slug]["basemap_bounds"]
+                terr_union_cache[t_slug]["basemap_bounds"] = vp_b if bm_cur is None else (min(bm_cur[0], vp_b[0]), max(bm_cur[1], vp_b[1]), min(bm_cur[2], vp_b[2]), max(bm_cur[3], vp_b[3]))
+            if pts and max(vp_b[1] - vp_b[0], vp_b[3] - vp_b[2]) < max(25_000.0, 0.45 * t_span):
+                local_bm_reqs[f"__local__{r_id}__{qid}"] = {"bounds": vp_b, "basemap_bounds": vp_b}
         metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
         terr_basemap_cache = self.extract_territory_sql_basemaps(overture_divisions_dir, {**terr_union_cache, **local_bm_reqs}, metric_crs)
         enriched_geom = {**map_geom, "_terr_union_cache": terr_union_cache, "_terr_basemap_cache": terr_basemap_cache}
         assets_dir = Path(portal_dir) / "docs" / BUSINESS_SQL_DIRNAME / BUSINESS_SQL_ASSETS_SUBDIR
         assets_dir.mkdir(parents=True, exist_ok=True)
-        for stale_svg in assets_dir.glob("*.svg"):
-            stale_svg.unlink()
+        for stale_svg in assets_dir.glob("*.svg"): stale_svg.unlink()
 
         svg_paths: Dict[Tuple[str, str], Path] = {}
         total_bytes = 0
-        for bdl in svg_bundles:
-            r_id = str(bdl["route_id"])
-            for q_item in [*bdl["multi_table"], *(sq for qs in bdl["tables"].values() for sq in qs)]:
-                qid = str(q_item["id"])
-                prev = previews[(r_id, qid)] if (r_id, qid) in previews else {"columns": [], "rows": [], "points": [], "spatial_mode": "footprint", "skipped_missing_files": True}
-                svg_txt, size_b = self._render_single_sql_minimap_svg(bdl, q_item, prev, enriched_geom, catalog_version)
-                out_p = assets_dir / f"{r_id}_{qid}.svg"
-                tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.svg")
-                tmp_p.write_text(svg_txt, encoding="utf-8")
-                os.replace(tmp_p, out_p)
-                svg_paths[(r_id, qid)], total_bytes = out_p, total_bytes + size_b
+        for bdl, q_item in svg_q_specs:
+            r_id, qid = str(bdl["route_id"]), str(q_item["id"])
+            prev = previews[(r_id, qid)] if (r_id, qid) in previews else {"columns": [], "rows": [], "points": [], "spatial_mode": "footprint", "skipped_missing_files": True}
+            svg_txt, size_b = self._render_single_sql_minimap_svg(bdl, q_item, prev, enriched_geom, catalog_version)
+            out_p = assets_dir / f"{r_id}_{qid}.svg"
+            tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.svg"); tmp_p.write_text(svg_txt, encoding="utf-8"); os.replace(tmp_p, out_p)
+            svg_paths[(r_id, qid)], total_bytes = out_p, total_bytes + size_b
         return {"assets_dir": assets_dir, "svg_paths": svg_paths, "svgs_count": len(svg_paths), "total_bytes": total_bytes}

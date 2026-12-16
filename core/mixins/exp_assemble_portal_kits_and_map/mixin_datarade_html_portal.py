@@ -85,11 +85,12 @@ _PORTAL_DARK_CSS = (
     ".rel-sql-list{list-style:none;display:flex;flex-direction:column;gap:8px;margin:10px 0 20px;padding:0;}.rel-sql-list li{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:6px;padding:8px 12px;font-size:13px;color:var(--txt-2);}\n"
     "pre.sql-block{background:var(--bg);border:1px solid var(--border-hi);border-radius:6px;padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;color:var(--txt-2);}pre.sql-block code{color:var(--txt-2);font-size:12px;}\n"
     ".sql-preview-wrap{overflow-x:auto;margin:10px 0;}.sql-preview-tbl{width:100%;margin:0;font-size:12px;}.sql-preview-tbl th,.sql-preview-tbl td{padding:6px 9px;white-space:nowrap;}\n"
-    ".sql-map{margin:12px 0 4px;background:var(--bg);border:1px solid var(--border-hi);border-radius:8px;padding:8px;}.sql-map img{display:block;width:100%;max-width:800px;height:auto;border-radius:4px;margin:0 auto;}.sql-map figcaption{font-size:11px;color:var(--muted);text-align:center;margin-top:6px;}\n"
+    ".sql-map{margin:12px 0 4px;background:var(--bg);border:1px solid var(--border-hi);border-radius:8px;padding:8px;}.sql-map img{display:block;width:100%;max-width:1200px;height:auto;border-radius:4px;margin:0 auto;}.sql-map figcaption{font-size:11px;color:var(--muted);text-align:center;margin-top:6px;}\n"
+    ".sql-alt{margin-top:14px;padding-top:12px;border-top:1px dashed var(--border-hi);}.sql-alt h4{font-size:14px;font-weight:600;color:var(--amber);margin:0;}\n"
     "footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);}\n"
 )
 _COPY_SQL_JS = (
-    "function copySql(b){var c=b.closest('.sql-card');var el=c&&c.querySelector('pre.sql-block code');if(!el){return;}"
+    "function copySql(b){var c=b.closest('.sql-alt,.sql-card');var el=c&&c.querySelector('pre.sql-block code');if(!el){return;}"
     "var t=el.textContent||'';var ok=function(){b.textContent='Copied!';setTimeout(function(){b.textContent='Copy SQL';},1400);};"
     "var fb=function(){var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';"
     "document.body.appendChild(a);a.select();try{document.execCommand('copy');}catch(_e){}document.body.removeChild(a);ok();};"
@@ -272,9 +273,9 @@ class DataradeHtmlPortalMixin:
                             hero_links = [f'<a class="tbl-link" href="{html.escape(theme_hrefs[th], quote=True)}"><code>{html.escape(th)}</code></a>' for th, qs in route_sql["tables"].items() if qs and th in theme_hrefs]
                             if hero_links:
                                 priv_extra += f'<div class="caveat"><strong>Hero Single-Table Business SQL:</strong> View the executable DuckDB query and Top-{lim_int} preview on {", ".join(hero_links)}.</div>'
-                        s_links = [f'<a class="pill" href="{html.escape(Path(os.path.relpath(portal_root / st_s / "free_sample" / "FREE_SAMPLE" / "index.html", s_page.parent)).as_posix(), quote=True)}">{html.escape(s_lbl)}</a>' for st_s, s_lbl in (("sample_brussels_uccle", "Free Sample: Brussels Uccle (6 SVGs)"), ("sample_arlon_lux_border", "Free Sample: Arlon-Luxembourg Border (6 SVGs)")) if st_s in routes_by_terr]
+                        s_links = [f'<a class="pill" href="{html.escape(Path(os.path.relpath(portal_root / st_s / "free_sample" / "FREE_SAMPLE" / "index.html", s_page.parent)).as_posix(), quote=True)}">{html.escape(s_lbl)}</a>' for st_s, s_lbl in (("sample_brussels_uccle", "Free Sample: Brussels Uccle (12 SVGs)"), ("sample_arlon_lux_border", "Free Sample: Arlon-Luxembourg Border (12 SVGs)")) if st_s in routes_by_terr]
                         if s_links:
-                            priv_extra += f'<div class="caveat"><strong>Explore 12 Spatial Preview SVG Minimaps:</strong> Full 6-query topographic map suites are published on our free sample offers.</div><div class="link-row">{"".join(s_links)}</div>'
+                            priv_extra += f'<div class="caveat"><strong>Explore 24 Spatial Preview SVG Minimaps:</strong> Full 12-query topographic map suites (6 primary + 6 quick alternatives) are published on our free sample offers.</div><div class="link-row">{"".join(s_links)}</div>'
                     s_body = f'<h1>{html.escape(str(r["portal_title_template"]))}</h1><p class="lead">Route: <code>{html.escape(str(r["route_id"]))}</code> | Mode: <span class="badge badge-{cat}">{html.escape(str(r["exposure_mode"]))}</span> | Pricing: <strong>{html.escape(str(r["portal_pricing_hint"]))}</strong> | Formats: <code>{html.escape(" | ".join(r["required_formats"]))}</code>{eula_html}</p><h2>Deliverables ({len(stem_groups)})</h2><table><thead><tr><th>Deliverable</th><th>Formats</th><th>QA Companion (.txt)</th></tr></thead><tbody>{"".join(deliv_rows)}</tbody></table>{route_sql["multi_table_html"]}{priv_extra}'
                     pages.append(self._write_portal_file(s_page, self._render_html_shell(s_page, portal_root, f"{sku_id} - {t_name}", [("Catalog", idx_path), (t_name, t_page), (cat_lbl, c_page), (sku_id, None)], s_body, catalog_version)))
         return {"portal_root": portal_root, "index_path": idx_path, "css_path": css_path, "pages": pages, "pages_count": len(pages)}
