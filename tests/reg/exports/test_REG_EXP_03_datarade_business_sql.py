@@ -136,6 +136,7 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
         assert len(route_docs) == 13 and all(f"({BUSINESS_SQL_DIRNAME}/{rid}.md)" in idx_txt for rid in route_docs)
         bru_txt, be_pub_txt = all_route_txts["dr_sample_brussels_free"], all_route_txts["dr_be_public"]
         assert "luxembourg" not in bru_txt.lower() and "cross-border" not in bru_txt.lower() and "sample_weight" in bru_txt and "calm_street_ratio" in bru_txt and bru_txt.count("#### Quick Alternative — ") == 6 and bru_txt.count("_alt.svg)") == 6
+        assert '<div class="tbl-wrap sql-preview-wrap"><table class="sql-preview-tbl">' in (p_dir / "docs/portal/sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html").read_text(encoding="utf-8")
         assert "**Cross-Border**:" not in be_pub_txt and "**Cross-Border**:" in all_route_txts["dr_corridor_public"]
         for rid, rtxt in all_route_txts.items():
             assert all(bad not in rtxt for bad in ("| UNKNOWN |", "Rue UnknownMax", "0.109999", "1.259999")) and "SELECT * FROM (" not in rtxt.upper() and "## Single-Table" not in rtxt

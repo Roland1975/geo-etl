@@ -27,6 +27,7 @@ _RAW_H3_TOKEN_RE = re.compile(r"\b\d{10,}\b|\b8[0-9a-f]{14}\b", re.IGNORECASE)
 _BAD_LABEL_VALS = frozenset({"", "UNSPECIFIED", "UNNAMED_STREET", "UNKNOWN", "NULL", "NONE"})
 _FALLBACK_CAT_COLS: Tuple[str, ...] = ("region_scope", "region_name", "admin_province_name", "province_name", "road_class", "pole_stratum_slug", "pole_level_id", "qa_status_code", "language_zone")
 _NON_METRIC_COLS = frozenset({"h3_res12", "h3_res12_hex", "h3_res9", "h3_res9_hex", "h3_res8", "rep_h3_res12", "lat", "lon", "pole_lat", "pole_lon", "centroid_lat", "centroid_lon", "pole_id", "pole_elected_h3", "pole_elected_h3_res", "pole_target_res11", "pole_target_res9", "pole_target_res8", "country_iso2", "country_iso2_dominant", "municipality_name", "street_name", "postcode", "region_scope", "region_name", "admin_province_name", "province_name", "language_zone", "qa_status_code", "road_class", "pole_level_id", "pole_stratum_slug"})
+_RATIO_METRIC_TOKENS: Tuple[str, ...] = ("ratio", "weight", "far", "score", "affluence", "canopy", "purity", "share_pct")
 
 
 class DataradeSqlSvgMapsMixin:
@@ -128,7 +129,7 @@ class DataradeSqlSvgMapsMixin:
                 val = rec[c]
                 if val is not None and not isinstance(val, bool) and isinstance(val, (int, float)) and math.isfinite(float(val)) and abs(float(val)) < 1e9:
                     fv = float(val)
-                    m_fmt = f"{int(round(fv)):,}" if (isinstance(val, int) or abs(fv - round(fv)) < 1e-6) else f"{fv:.2f}"
+                    m_fmt = f"{fv:.2f}" if (isinstance(val, float) and (any(tk in c.lower() for tk in _RATIO_METRIC_TOKENS) or abs(fv - round(fv)) >= 1e-6)) else f"{int(round(fv)):,}"
                     m_str = f"{m_fmt} {metric_unit.strip()}" if metric_unit and metric_unit.strip() else m_fmt
                     break
             lbl = f"{base_loc}{cc_sfx}{' · ' + m_str if m_str else ''}"
@@ -157,8 +158,8 @@ class DataradeSqlSvgMapsMixin:
             rxs, rys = [pt[0] for rg in terr_rings for pt in rg], [pt[1] for rg in terr_rings for pt in rg]
             terr_bounds = (min(rxs), max(rxs), min(rys), max(rys)) if (rxs and rys) else None
 
-        fb_raw = map_geom["bounds"]
-        bounds = self.compute_sql_minimap_viewport_bounds(points, terr_bounds, (float(fb_raw[0]), float(fb_raw[1]), float(fb_raw[2]), float(fb_raw[3])), vp)
+        fb_raw, ov_map = map_geom["bounds"], (map_geom["_bbox_overrides"] if ("_bbox_overrides" in map_geom and isinstance(map_geom["_bbox_overrides"], Mapping)) else {})
+        bounds = ov_map[(r_id, qid)] if (r_id, qid) in ov_map else self.compute_sql_minimap_viewport_bounds(points, terr_bounds, (float(fb_raw[0]), float(fb_raw[1]), float(fb_raw[2]), float(fb_raw[3])), vp)
         min_x, max_x, min_y, max_y = bounds
         sx, sy = max(1.0, max_x - min_x), max(1.0, max_y - min_y)
         sc = min(vp[2] / sx, vp[3] / sy)
@@ -259,17 +260,18 @@ class DataradeSqlSvgMapsMixin:
             terr_union_cache[t_slug] = {"rings": rings, "bounds": t_b, "basemap_bounds": bm_b}
 
         fb_b = (float(map_geom["bounds"][0]), float(map_geom["bounds"][1]), float(map_geom["bounds"][2]), float(map_geom["bounds"][3]))
+        ov_map = map_geom["_bbox_overrides"] if ("_bbox_overrides" in map_geom and isinstance(map_geom["_bbox_overrides"], Mapping)) else {}
         local_bm_reqs: Dict[str, Dict[str, Any]] = {}
         for bdl, q_item in svg_q_specs:
             r_id, t_slug, qid = str(bdl["route_id"]), str(bdl["territory_slug"]), str(q_item["id"])
             t_b = terr_union_cache[t_slug]["bounds"] if t_slug in terr_union_cache else None
             t_span = max(float(t_b[1]) - float(t_b[0]), float(t_b[3]) - float(t_b[2])) if t_b is not None else max(fb_b[1] - fb_b[0], fb_b[3] - fb_b[2])
             pts = list(previews[(r_id, qid)]["points"]) if (r_id, qid) in previews else []
-            vp_b = self.compute_sql_minimap_viewport_bounds(pts, t_b, fb_b, MINIMAP_VIEWPORT)
+            vp_b = ov_map[(r_id, qid)] if (r_id, qid) in ov_map else self.compute_sql_minimap_viewport_bounds(pts, t_b, fb_b, MINIMAP_VIEWPORT)
             if t_slug in terr_union_cache:
                 bm_cur = terr_union_cache[t_slug]["basemap_bounds"]
                 terr_union_cache[t_slug]["basemap_bounds"] = vp_b if bm_cur is None else (min(bm_cur[0], vp_b[0]), max(bm_cur[1], vp_b[1]), min(bm_cur[2], vp_b[2]), max(bm_cur[3], vp_b[3]))
-            if pts and max(vp_b[1] - vp_b[0], vp_b[3] - vp_b[2]) < max(25_000.0, 0.45 * t_span):
+            if (pts or (r_id, qid) in ov_map) and max(vp_b[1] - vp_b[0], vp_b[3] - vp_b[2]) < max(25_000.0, 0.45 * t_span):
                 local_bm_reqs[f"__local__{r_id}__{qid}"] = {"bounds": vp_b, "basemap_bounds": vp_b}
         metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
         terr_basemap_cache = self.extract_territory_sql_basemaps(overture_divisions_dir, {**terr_union_cache, **local_bm_reqs}, metric_crs)

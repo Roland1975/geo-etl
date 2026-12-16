@@ -1,13 +1,13 @@
 # tests/reg/exports/test_REG_EXP_03_datarade_html_portal.py
 
-import ast, json, re
+import ast, html, json, re
 from pathlib import Path
 from typing import Any, Dict, List, Set
 import xml.etree.ElementTree as ET
 import h3, pyarrow as pa, pyarrow.parquet as pq, pytest
 
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
-from core.mixins.exp_assemble_portal_kits_and_map import BANNED_VIOLET_HEX_CODES, ROLLUP_RES9_AGG_SPEC
+from core.mixins.exp_assemble_portal_kits_and_map import BANNED_VIOLET_HEX_CODES, INTERACTIVE_MAP_JS_FILENAME, ROLLUP_RES9_AGG_SPEC, DataradeInteractiveMapMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.exports_catalog_loader import validate_commercial_exports_catalog
 from tests.base_test import BaseGeoETLTest
@@ -19,23 +19,24 @@ _TBL_LINK_RE = re.compile(r'<a class="tbl-link" href="([^"]+)">')
 _SQL_CARD_ID_RE = re.compile(r'<div class="sql-card" id="(sql-[^"]+)">')
 _PV_TBL_RE = re.compile(r'<table class="sql-preview-tbl"><thead><tr>(.*?)</tr></thead><tbody>(.*?)</tbody></table>', re.DOTALL)
 _MAP_IMG_RE = re.compile(r'<figure class="sql-map"><img src="([^"]+)"', re.DOTALL)
-_UNRESOLVED_PH_RE = re.compile(r"\{[A-Za-z0-9_]+\}")
+_UNRESOLVED_PH_RE, _IMAP_DATA_RE = re.compile(r"\{[A-Za-z0-9_]+\}"), re.compile(r'<div class="imap-shell" data-imap="([^"]+)">')
 
 
 class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
     """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-31] 5-level dark-theme Datarade HTML portal (29 L4 cards, 12 .sql-alt, 41 SQL, 33 SVGs, L5 anchors)."""
 
     def test_REG_EXP_03_datarade_html_portal(self) -> None:
-        # 1) AST & fractal checks on mixin_datarade_html_portal.py (<= 295 L, 4 defs, 0 nested def, 0 banned violet hex)
-        mixin_p = Path("core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_html_portal.py")
-        src = mixin_p.read_text(encoding="utf-8")
-        assert len(src.splitlines()) <= 295 and not any(hx.upper() in src.upper() for hx in BANNED_VIOLET_HEX_CODES)
-        tree = ast.parse(src)
-        cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
-        assert len(cls_nodes) == 1 and cls_nodes[0].name == "DataradeHtmlPortalMixin" and not cls_nodes[0].bases
-        meth_nodes = [n for n in cls_nodes[0].body if isinstance(n, ast.FunctionDef)]
-        assert len(meth_nodes) == 4 and not [n for n in tree.body if isinstance(n, ast.FunctionDef)]
-        assert all(not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m) for m in meth_nodes)
+        # 1) AST & fractal checks on mixin_datarade_html_portal.py & mixin_datarade_interactive_map.py (<= 295 L, 4 defs, 0 nested/free def, 0 violet/CRS)
+        for rel_mx, cls_n in (("core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_html_portal.py", "DataradeHtmlPortalMixin"), ("core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_interactive_map.py", "DataradeInteractiveMapMixin")):
+            src = Path(rel_mx).read_text(encoding="utf-8")
+            assert len(src.splitlines()) <= 295 and _BANNED_CRS_STR not in src.upper() and not any(hx.upper() in src.upper() for hx in BANNED_VIOLET_HEX_CODES)
+            tree = ast.parse(src)
+            cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+            assert len(cls_nodes) == 1 and cls_nodes[0].name == cls_n and not cls_nodes[0].bases
+            meth_nodes = [n for n in cls_nodes[0].body if isinstance(n, ast.FunctionDef)]
+            assert len(meth_nodes) == 4 and not [n for n in tree.body if isinstance(n, ast.FunctionDef)]
+            assert all(not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m) for m in meth_nodes)
+        assert DataradeInteractiveMapMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__
 
         # 2) Build enriched contractual fixture covering 41/41 DuckDB queries (QA_MISSING_ADMIN on UNKNOWN, low-FAR Rue Villa, >=14 transit stops, 16-col poles_ref)
         v3, catalog = ParquetContractValidator(), validate_commercial_exports_catalog(root_dir=Path("."))
@@ -102,7 +103,9 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         p_dir, portal_root = rel_dir / "datarade", rel_dir / "datarade" / "docs" / "portal"
         css_txt = (portal_root / "style.css").read_text(encoding="utf-8")
         assert all(hx in css_txt for hx in ("#0B1120", "#0F172A", "#22D3EE", "#F59E0B", "#EC4899")) and not any(bad in css_txt.lower() for bad in ("nth-child", "nth-of-type", "even", "odd"))
-        assert all(cls in css_txt for cls in (".sql-card", ".sql-alt", "max-width:1200px", "pre.sql-block", ".copy-sql-btn", ".angle-list", ".angle-pill", ".angle-desc", ".rel-sql-list", ".sql-preview-wrap", ".sql-preview-tbl", ".sql-map", ".tbl-link"))
+        assert all(cls in css_txt for cls in (".sql-card", ".sql-alt", "max-width:1200px", "pre.sql-block", ".copy-sql-btn", ".angle-list", ".angle-pill", ".angle-desc", ".rel-sql-list", ".tbl-wrap", ".sql-preview-wrap", ".sql-preview-tbl", ".sql-map", ".tbl-link", ".imap-shell", ".imap-toolbar", ".imap-canvas", ".imap-cmdbar", "@media print"))
+        js_txt = (portal_root / INTERACTIVE_MAP_JS_FILENAME).read_text(encoding="utf-8")
+        assert all(tok in js_txt for tok in ("maplibre-gl", "preserveDrawingBuffer", "make exp-docs map_view=")) and "`" not in js_txt and _BANNED_CRS_STR not in js_txt.upper() and not any(hx.upper() in js_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
         html_pages: List[Path] = res["html_portal_pages"]
         scope = res["portal_scopes"]["datarade"]
         assert res["html_portal_index"] == portal_root / "index.html" and 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in (portal_root / "index.html").read_text(encoding="utf-8")
@@ -112,7 +115,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         bru_depths: Set[int] = set()
         for page in html_pages:
             txt = page_texts[page.resolve()]
-            assert "function copySql(" in txt and "b.closest('.sql-alt,.sql-card')" in txt and _BANNED_CRS_STR not in txt.upper() and not any(hx.upper() in txt.upper() for hx in BANNED_VIOLET_HEX_CODES) and not _UNRESOLVED_PH_RE.search(txt) and "`" not in txt
+            assert "function copySql(" in txt and "b.closest('.sql-alt,.sql-card')" in txt and f'{INTERACTIVE_MAP_JS_FILENAME}" defer></script>' in txt and _BANNED_CRS_STR not in txt.upper() and not any(hx.upper() in txt.upper() for hx in BANNED_VIOLET_HEX_CODES) and not _UNRESOLVED_PH_RE.search(txt) and "`" not in txt
             rel_parts = page.relative_to(portal_root).parts
             expected_depth = 1 if len(rel_parts) == 1 else (len(rel_parts) if rel_parts[-1] == "index.html" else len(rel_parts) + 1)
             assert txt.count("crumb-sep") == expected_depth - 1
@@ -129,7 +132,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                 assert txt.count('<pre class="sql-block">') == n_blocks and txt.count('class="copy-sql-btn"') == n_blocks and txt.count('<ul class="angle-list">') == n_cards
                 assert "Business &amp; Commercial Value" in txt and "Technical &amp; QA Proof" in txt and "JOIN" in txt.upper() and len(_TBL_LINK_RE.findall(txt)) >= 2
                 pv_tbls = _PV_TBL_RE.findall(txt)
-                assert len(pv_tbls) == n_blocks and all(1 <= tb.count("<tr>") <= 10 for _, tb in pv_tbls)
+                assert len(pv_tbls) == n_blocks and txt.count('<div class="tbl-wrap sql-preview-wrap"><table class="sql-preview-tbl">') == n_blocks and all(1 <= tb.count("<tr>") <= 10 for _, tb in pv_tbls)
                 for _, tb in pv_tbls:
                     assert all(bad not in tb for bad in ("<td>UNKNOWN</td>", "Rue UnknownMax", "0.109999", "1.259999"))
             elif expected_depth == 5:
@@ -143,12 +146,14 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                     poles_ref_pages += 1
             map_srcs = _MAP_IMG_RE.findall(txt)
             if is_priv:
-                assert len(map_srcs) == 0, f"Unexpected SVG on private page {page}"
+                assert len(map_srcs) == 0 and '<div class="imap-shell"' not in txt, f"Unexpected SVG/imap on private page {page}"
                 if expected_depth == 4:
                     assert "sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html" in txt and "sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html" in txt and "12 SVGs" in txt and "Explore 24 Spatial Preview SVG Minimaps" in txt
                     priv_l4_sample_links += 1
             else:
-                assert len(map_srcs) == n_blocks
+                imap_raws = _IMAP_DATA_RE.findall(txt)
+                assert len(map_srcs) == n_blocks and txt.count('<div class="imap-shell"') == n_blocks and len(imap_raws) == n_blocks
+                assert all({"route_id", "query_key", "points"}.issubset(json.loads(html.unescape(jp))) for jp in imap_raws)
                 for ms in map_srcs:
                     svg_p = (page.parent / ms).resolve()
                     assert svg_p.is_file() and svg_p.is_relative_to(p_dir_res)
@@ -186,7 +191,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         assert "docs/portal/index.html" in (p_dir / "docs" / "PUBLISH_PLAYBOOK_DATARADE.md").read_text(encoding="utf-8")
         for mf_p, prefix in ((p_dir / "manifests" / "release_manifest.json", "docs/portal/"), (rel_dir / "manifests" / "release_manifest.json", "datarade/docs/portal/")):
             portal_entries = [f for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"] if str(f["path"]).startswith(prefix)]
-            assert len(portal_entries) == len(html_pages) + 1 and all(f["artifact_role"] == "portal_kit_doc" for f in portal_entries)
+            assert len(portal_entries) == len(html_pages) + 2 and all(f["artifact_role"] == "portal_kit_doc" for f in portal_entries)
 
         # 5) Unit test Markdown backtick -> <code> conversion & negative Fail-Fast guards
         bt_tpl = {"territory_context": {"sample_brussels_uccle": "Uccle urban slice."}, "skus": {"FREE_SAMPLE": {"sku_label": "Sample", "decision_focus": "Focus", "tables": {}, "multi_table": [{"id": "m_bt", "question": "Join `n_buildings`?", "business_value": "Correlates `local_poi_cnt`.", "technical_qa_proof": "Verifies `h3_res12`.", "metric_col": "n_buildings", "sector_angles": {"Retail": "Ranks `brand_affluence_score`.", "Cross-Border": "Hidden on BE."}, "required_tables": ["01_address_grid_res12", "02_buildings_street_res12"], "sql": "SELECT a.street_name, b.n_buildings, a.h3_res12 FROM read_parquet('{tbl_01_address_grid_res12}') a JOIN read_parquet('{tbl_02_buildings_street_res12}') b ON a.h3_res12 = b.h3_res12 LIMIT {preview_limit};"}]}}}

@@ -11,8 +11,8 @@ import yaml
 from core.base_processor import BaseProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import (
     PORTAL_ORDER, DataradeBusinessSqlMixin, DataradeFlatCatalogMixin, DataradeHtmlPortalMixin,
-    DataradeSqlBasemapMixin, DataradeSqlSvgMapsMixin, LotsInteractiveSvgMixin, ParquetTxtAuditMixin,
-    PortalKitScopingMixin, PortalPlaybooksAndDocsMixin, PortalPricingMatricesMixin,
+    DataradeInteractiveMapMixin, DataradeSqlBasemapMixin, DataradeSqlSvgMapsMixin, LotsInteractiveSvgMixin,
+    ParquetTxtAuditMixin, PortalKitScopingMixin, PortalPlaybooksAndDocsMixin, PortalPricingMatricesMixin,
     PortalSqlAndNotebooksMixin, PortalSvgMapsMixin, PortalThematicSvgMapsMixin,
 )
 from core.utils.config.exports_catalog_loader import validate_commercial_exports_catalog
@@ -26,10 +26,10 @@ _ALLOWED_S3_REGIONS = frozenset({"eu-west-1", "eu-central-1"})
 
 
 class ExpAssemblePortalKitsAndMapProcessor(
-    DataradeBusinessSqlMixin, DataradeFlatCatalogMixin, DataradeHtmlPortalMixin, DataradeSqlBasemapMixin,
-    DataradeSqlSvgMapsMixin, ParquetTxtAuditMixin, PortalKitScopingMixin, PortalPlaybooksAndDocsMixin,
-    PortalPricingMatricesMixin, PortalSqlAndNotebooksMixin, PortalThematicSvgMapsMixin, PortalSvgMapsMixin,
-    LotsInteractiveSvgMixin, BaseProcessor,
+    DataradeBusinessSqlMixin, DataradeFlatCatalogMixin, DataradeHtmlPortalMixin, DataradeInteractiveMapMixin,
+    DataradeSqlBasemapMixin, DataradeSqlSvgMapsMixin, ParquetTxtAuditMixin, PortalKitScopingMixin,
+    PortalPlaybooksAndDocsMixin, PortalPricingMatricesMixin, PortalSqlAndNotebooksMixin,
+    PortalThematicSvgMapsMixin, PortalSvgMapsMixin, LotsInteractiveSvgMixin, BaseProcessor,
 ):
     """
     [REG-EXP-03], [GLOBAL-ARC-10], [GLOBAL-ARC-11], [GLOBAL-ARC-25], [GLOBAL-ARC-27],

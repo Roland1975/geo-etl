@@ -188,10 +188,11 @@ class DataradeBusinessSqlMixin:
                         pv_cols = [str(c) for c in pv["columns"]]
                         th_h = "".join(f"<th>{html.escape(c)}</th>" for c in pv_cols)
                         tr_h = "".join("<tr>" + "".join(f"<td>{'NULL' if v is None else (f'{v:.5f}' if (c in _COORD_COLS or c.endswith(('_lat', '_lon'))) else f'{v:.2f}') if isinstance(v, float) else html.escape(str(v).replace(chr(10), ' ').replace(chr(13), ' '))}</td>" for c, v in zip(pv_cols, rw)) + "</tr>" for rw in list(pv["rows"])[:lim_int])
-                        pv_h = f'<div class="sql-preview-wrap"><table class="sql-preview-tbl"><thead><tr>{th_h}</tr></thead><tbody>{tr_h}</tbody></table></div>'
-                if sql_svg_paths is not None and html_page_dir is not None and (r_id, qk) in sql_svg_paths and Path(sql_svg_paths[(r_id, qk)]).is_file():
+                        pv_h = f'<div class="tbl-wrap sql-preview-wrap"><table class="sql-preview-tbl"><thead><tr>{th_h}</tr></thead><tbody>{tr_h}</tbody></table></div>'
+                if sku_id in ("FREE_SAMPLE", "PRO_FULL") and sql_svg_paths is not None and html_page_dir is not None and (r_id, qk) in sql_svg_paths and Path(sql_svg_paths[(r_id, qk)]).is_file():
                     rel_svg = Path(os.path.relpath(Path(sql_svg_paths[(r_id, qk)]), html_page_dir)).as_posix()
-                    mp_h = f'<figure class="sql-map"><img src="{html.escape(rel_svg, quote=True)}" alt="Spatial preview - {html.escape(qk, quote=True)}" loading="lazy"><figcaption>Spatial preview (OGC:CRS84) — <code>{html.escape(qk)}</code></figcaption></figure>'
+                    pts_w = list(sql_previews[(r_id, qk)]["points"]) if (sql_previews is not None and (r_id, qk) in sql_previews and "points" in sql_previews[(r_id, qk)]) else []
+                    mp_h = self.render_interactive_map_widget(r_id, qk, (alt_q if qk.endswith("_alt") else q_txt), pts_w, rel_svg, territory_slug=t_slug)
                 pm_html[qk] = (pv_h, mp_h)
             pv_html, map_html = pm_html[qid]
             alt_box = (f'<div class="sql-alt"><div class="sql-card-hdr"><h4>Quick Alternative: {alt_q_html}</h4><button type="button" class="copy-sql-btn" onclick="copySql(this)">Copy SQL</button></div><pre class="sql-block"><code>{html.escape(alt_sql_out)}</code></pre>{pm_html[f"{qid}_alt"][0]}{pm_html[f"{qid}_alt"][1]}</div>' if alt_sql_out else "")

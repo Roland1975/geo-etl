@@ -12,6 +12,10 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_html_portal imp
     ROLLUP_RES9_AGG_SPEC,
     DataradeHtmlPortalMixin,
 )
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_interactive_map import (
+    INTERACTIVE_MAP_JS_FILENAME,
+    DataradeInteractiveMapMixin,
+)
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_basemap import (
     MINIMAP_CITY_REPULSION_PX,
     MINIMAP_MIN_HALF_SPAN_M,
@@ -64,6 +68,7 @@ __all__ = [
     "DATARADE_PACK_THEME_MAP",
     "DATARADE_SKU_FILE_PREFIX",
     "DATARADE_SKU_FLAT_PACKS",
+    "INTERACTIVE_MAP_JS_FILENAME",
     "MINIMAP_CITY_REPULSION_PX",
     "MINIMAP_MIN_HALF_SPAN_M",
     "MINIMAP_MIN_REPULSION_PX",
@@ -83,6 +88,7 @@ __all__ = [
     "DataradeBusinessSqlMixin",
     "DataradeFlatCatalogMixin",
     "DataradeHtmlPortalMixin",
+    "DataradeInteractiveMapMixin",
     "DataradeSqlBasemapMixin",
     "DataradeSqlSvgMapsMixin",
     "LotsInteractiveSvgMixin",

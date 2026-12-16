@@ -10,6 +10,7 @@ import pyarrow.parquet as pq
 
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_business_sql import BUSINESS_SQL_DOC_FILENAME
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_flat_catalog import DATARADE_EXPOSURE_CATEGORY_MAP
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_interactive_map import INTERACTIVE_MAP_JS_FILENAME
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import BANNED_VIOLET_HEX_CODES
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks import ASSET_SVG_FILENAMES
 from core.utils.config.exports_catalog_loader import FORBIDDEN_INTERNAL_COL_PATTERNS
@@ -84,7 +85,7 @@ _PORTAL_DARK_CSS = (
     ".angle-desc{color:var(--txt-2);}\n"
     ".rel-sql-list{list-style:none;display:flex;flex-direction:column;gap:8px;margin:10px 0 20px;padding:0;}.rel-sql-list li{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:6px;padding:8px 12px;font-size:13px;color:var(--txt-2);}\n"
     "pre.sql-block{background:var(--bg);border:1px solid var(--border-hi);border-radius:6px;padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;color:var(--txt-2);}pre.sql-block code{color:var(--txt-2);font-size:12px;}\n"
-    ".sql-preview-wrap{overflow-x:auto;margin:10px 0;}.sql-preview-tbl{width:100%;margin:0;font-size:12px;}.sql-preview-tbl th,.sql-preview-tbl td{padding:6px 9px;white-space:nowrap;}\n"
+    ".tbl-wrap,.sql-preview-wrap{overflow-x:auto;width:100%;margin:10px 0;}.sql-preview-tbl{width:100%;margin:0;font-size:11px;overflow:visible;}.sql-preview-tbl th,.sql-preview-tbl td{padding:4px 6px;white-space:nowrap;}\n"
     ".sql-map{margin:12px 0 4px;background:var(--bg);border:1px solid var(--border-hi);border-radius:8px;padding:8px;}.sql-map img{display:block;width:100%;max-width:1200px;height:auto;border-radius:4px;margin:0 auto;}.sql-map figcaption{font-size:11px;color:var(--muted);text-align:center;margin-top:6px;}\n"
     ".sql-alt{margin-top:14px;padding-top:12px;border-top:1px dashed var(--border-hi);}.sql-alt h4{font-size:14px;font-weight:600;color:var(--amber);margin:0;}\n"
     "footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);}\n"
@@ -121,6 +122,7 @@ class DataradeHtmlPortalMixin:
     ) -> str:
         """2. Wraps page content in a dark-theme HTML5 shell with relative CSS and 1-N breadcrumb navigation."""
         css_href = Path(os.path.relpath(portal_root / "style.css", page_path.parent)).as_posix()
+        js_href = Path(os.path.relpath(portal_root / INTERACTIVE_MAP_JS_FILENAME, page_path.parent)).as_posix()
         crumbs: List[str] = []
         for idx, (label, target) in enumerate(breadcrumbs):
             if idx > 0:
@@ -133,7 +135,7 @@ class DataradeHtmlPortalMixin:
             f'<link rel="stylesheet" href="{html.escape(css_href, quote=True)}"></head>\n<body>\n'
             f'<header class="topbar"><nav class="breadcrumb" aria-label="Breadcrumb">{"".join(crumbs)}</nav></header>\n'
             f'<main class="wrap">{body_html}<footer>Datarade Commercial Catalog {html.escape(catalog_version)} | OGC:CRS84 | INT32/INT64 | 0 PII (GDPR-safe)</footer></main>\n'
-            f"<script>{_COPY_SQL_JS}</script>\n</body>\n</html>\n"
+            f'<script>{_COPY_SQL_JS}</script><script src="{html.escape(js_href, quote=True)}" defer></script>\n</body>\n</html>\n'
         )
 
     def _build_deliverable_schema_rows(
@@ -183,7 +185,8 @@ class DataradeHtmlPortalMixin:
         p_dir, portal_root = Path(portal_dir), Path(portal_dir) / "docs" / "portal"
         if portal_root.exists():
             shutil.rmtree(portal_root)
-        css_path = self._write_portal_file(portal_root / "style.css", _PORTAL_DARK_CSS)
+        css_path = self._write_portal_file(portal_root / "style.css", _PORTAL_DARK_CSS + self.build_interactive_map_css())
+        js_path = self._write_portal_file(portal_root / INTERACTIVE_MAP_JS_FILENAME, self.build_interactive_map_js())
         territories, columns_cfg = catalog["territories"], catalog["columns"]
         comp_by_target: Dict[str, Path] = {str(c["target_deliverable_path"]): Path(c["path"]) for c in companions}
         routes_by_terr: Dict[str, List[Mapping[str, Any]]] = {}
@@ -278,4 +281,4 @@ class DataradeHtmlPortalMixin:
                             priv_extra += f'<div class="caveat"><strong>Explore 24 Spatial Preview SVG Minimaps:</strong> Full 12-query topographic map suites (6 primary + 6 quick alternatives) are published on our free sample offers.</div><div class="link-row">{"".join(s_links)}</div>'
                     s_body = f'<h1>{html.escape(str(r["portal_title_template"]))}</h1><p class="lead">Route: <code>{html.escape(str(r["route_id"]))}</code> | Mode: <span class="badge badge-{cat}">{html.escape(str(r["exposure_mode"]))}</span> | Pricing: <strong>{html.escape(str(r["portal_pricing_hint"]))}</strong> | Formats: <code>{html.escape(" | ".join(r["required_formats"]))}</code>{eula_html}</p><h2>Deliverables ({len(stem_groups)})</h2><table><thead><tr><th>Deliverable</th><th>Formats</th><th>QA Companion (.txt)</th></tr></thead><tbody>{"".join(deliv_rows)}</tbody></table>{route_sql["multi_table_html"]}{priv_extra}'
                     pages.append(self._write_portal_file(s_page, self._render_html_shell(s_page, portal_root, f"{sku_id} - {t_name}", [("Catalog", idx_path), (t_name, t_page), (cat_lbl, c_page), (sku_id, None)], s_body, catalog_version)))
-        return {"portal_root": portal_root, "index_path": idx_path, "css_path": css_path, "pages": pages, "pages_count": len(pages)}
+        return {"portal_root": portal_root, "index_path": idx_path, "css_path": css_path, "js_path": js_path, "pages": pages, "pages_count": len(pages)}

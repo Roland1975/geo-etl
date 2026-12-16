@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
-import h3, pyarrow as pa, pyarrow.parquet as pq, pytest, yaml
+import h3, pyarrow as pa, pyarrow.parquet as pq, pyproj, pytest, yaml
 from shapely.geometry import LineString, Polygon
 
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
@@ -147,12 +147,9 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         assert len(svg_files) == 33 and sum(f.name.startswith("dr_sample_") for f in svg_files) == 24 and sum(f.name.endswith("_alt.svg") for f in svg_files) == 12 and all(f.name.startswith(("dr_sample_", "dr_corridor_public_", "dr_be_public_", "dr_lu_cb_public_")) for f in svg_files)
         banned_legacy = ("SQL Spatial Preview", "Topographic Legend", "Mapped Points:", "Static Option A", "SKU:", "Territory:", "Query ID:", "Datarade |")
         for svg_p in svg_files:
-            s_txt = svg_p.read_text(encoding="utf-8")
-            assert svg_p.stat().st_size < MINIMAP_SVG_MAX_BYTES and 'fill="#F8FAFC"' in s_txt and "paint-order" not in s_txt.lower() and not any(bl in s_txt for bl in banned_legacy)
-            assert '<rect x="16" y="82" width="780" height="462" rx="8"/>' in s_txt and 'x="812" y="82" width="372" height="462"' in s_txt and "Uccle - Ukkel" not in s_txt and "Ixelles - Elsene" not in s_txt
-            root = ET.fromstring(s_txt)
+            s_txt, root = svg_p.read_text(encoding="utf-8"), ET.fromstring(svg_p.read_text(encoding="utf-8"))
             t_nodes = [el for el in root.iter(f"{_SVG_NS}text") if "".join(el.itertext()).strip()]
-            assert root.attrib["viewBox"] == "0 0 1200 560" and len(t_nodes) >= 4 and not any(_RAW_H3_TEXT_RE.search("".join(el.itertext())) for el in t_nodes)
+            assert svg_p.stat().st_size < MINIMAP_SVG_MAX_BYTES and 'fill="#F8FAFC"' in s_txt and "paint-order" not in s_txt.lower() and not any(bl in s_txt for bl in banned_legacy) and '<rect x="16" y="82" width="780" height="462" rx="8"/>' in s_txt and 'x="812" y="82" width="372" height="462"' in s_txt and "Uccle - Ukkel" not in s_txt and "Ixelles - Elsene" not in s_txt and root.attrib["viewBox"] == "0 0 1200 560" and len(t_nodes) >= 4 and not any(_RAW_H3_TEXT_RE.search("".join(el.itertext())) for el in t_nodes)
         m1_svg = (svg_dir / "dr_sample_brussels_free_sample_m1.svg").read_text(encoding="utf-8")
         m1_alt_svg, m6_svg = (svg_dir / "dr_sample_brussels_free_sample_m1_alt.svg").read_text(encoding="utf-8"), (svg_dir / "dr_sample_brussels_free_sample_m6.svg").read_text(encoding="utf-8")
         be_m1_svg = (svg_dir / "dr_be_public_pro_full_m1.svg").read_text(encoding="utf-8")
@@ -198,12 +195,17 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             s_dot_hide, _ = proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [{"rank": 1, "mx": 5000.0, "my": 5000.0, "kind": "direct", "label": "A"}], "spatial_mode": "direct"}, mg_stub, "v1.0")
         assert 'stroke-dasharray="2,2"' in s_dot_hide and 'r="2.2"' not in s_dot_hide
         bm_src = Path("core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_sql_basemap.py").read_text(encoding="utf-8")
-        assert "sx * 0.22" in bm_src and "sy * 0.22" in bm_src
+        tf_m = pyproj.Transformer.from_crs("OGC:CRS84", str(cfg_s30["global.metric_crs"]).strip().strip('"'), always_xy=True)
+        r_pts, _ = proc._extract_preview_spatial_points(["country_iso2", "municipality_name", "street_name", "avg_calm_ratio", "lat", "lon"], [["BE", "Ixelles", "Rue Conseil", 1.0, 50.822, 4.371]], tf_m, metric_col="avg_calm_ratio")
+        i_pts, _ = proc._extract_preview_spatial_points(["country_iso2", "municipality_name", "street_name", "units_sum", "lat", "lon"], [["BE", "Uccle", "Rue Test", 27, 50.815, 4.355]], tf_m, metric_col="units_sum")
+        ov_map = proc.parse_map_view_overrides("dr_t:q_t:4.33,50.80,4.39,50.83", str(cfg_s30["global.metric_crs"]))
+        ov_b = ov_map[("dr_t", "q_t")]
+        assert "sx * 0.22" in bm_src and "sy * 0.22" in bm_src and r_pts[0]["label"].endswith("· 1.00") and i_pts[0]["label"].endswith("· 27") and abs((ov_b[1] - ov_b[0]) / (ov_b[3] - ov_b[2]) - (780.0 / 462.0)) < 1e-4 and proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [], "spatial_mode": "footprint"}, {**mg_stub, "_bbox_overrides": ov_map}, "v1.0")[1] > 0
 
         # 6) Manifest portal_kit_doc indexing (13 MD + 33 SVGs) & negative Fail-Fast guards
         for mf_p, pfx in ((p_dir / "manifests/release_manifest.json", f"docs/{BUSINESS_SQL_DIRNAME}/"), (rel_dir / "manifests/release_manifest.json", f"datarade/docs/{BUSINESS_SQL_DIRNAME}/")):
             mf_roles = {f["path"]: f["artifact_role"] for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"]}
-            assert sum(1 for k in mf_roles if k.startswith(pfx) and k.endswith(".md")) == 13
-            assert sum(1 for k in mf_roles if k.startswith(f"{pfx}{BUSINESS_SQL_ASSETS_SUBDIR}/") and k.endswith(".svg")) == 33
-        with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
-            proc.execute_business_sql_previews(p_dir, [{"route_id": "dr_bad", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle", "multi_table": [{"id": "bad_q", "question": "Bad?", "sql": "SELECT * FROM read_parquet('../outside.parquet') LIMIT 5;"}], "tables": {}}])
+            assert sum(1 for k in mf_roles if k.startswith(pfx) and k.endswith(".md")) == 13 and sum(1 for k in mf_roles if k.startswith(f"{pfx}{BUSINESS_SQL_ASSETS_SUBDIR}/") and k.endswith(".svg")) == 33
+        for bad_ov in ("dr_t:q_t:4.39,50.80,4.33,50.83", "bad_item", f"dr_t:q_t:{_BANNED_CRS_4326}"):
+            with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"): proc.parse_map_view_overrides(bad_ov, str(cfg_s30["global.metric_crs"]))
+        with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"): proc.execute_business_sql_previews(p_dir, [{"route_id": "dr_bad", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle", "multi_table": [{"id": "bad_q", "question": "Bad?", "sql": "SELECT * FROM read_parquet('../outside.parquet') LIMIT 5;"}], "tables": {}}])
