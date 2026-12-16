@@ -13,7 +13,7 @@ specifications:
       arborescence acheteur plate data/{public|private|free_sample}/{territory_slug}/{SKU_ID}/
       {prefix}_{01..06}_{theme}_{res}[_partNN].{ext} via hardlinks zéro-copie (repli EXDEV, 0 ../data/,
       purge release_<ver>/data/ et portails inactifs snowflake/databricks/carto, 0 canonical/, 0
-      rollups/, 0 rollup_res8, 0 sql/, 0 notebooks/, rejeu incrémental make exp-docs [map_view="..."] stages="30-40" + sql_minimap_bbox_overrides) ; docs/ (PUBLISH_PLAYBOOK_DATARADE.md Image #1..#N + 13 sous-titres <= 160 car. + ML & AI Ready,
+      rollups/, 0 rollup_res8, 0 sql/, 0 notebooks/, rejeu incrémental make exp-docs [map_view="..."] stages="30-40" + sql_minimap_bbox_overrides) ; docs/ (PUBLISH_PLAYBOOK_DATARADE.md Image #1..#N + section 1b Private Offer + 5 intros/sous-titres SEO + masquage UNKNOWN/QA_MISSING_ADMIN + liens bundles 7 tables + 13 sous-titres <= 160 car. + ML & AI Ready,
       PORTAL_OFFERS_AND_PRICING_MATRIX.md, BUSINESS_USE_CASES_AND_SQL.md [index + digest 33 blocs vitrines] + 13 fiches docs/business_sql/{route_id}.md via DataradeBusinessSqlMixin + DataradeSqlSvgMapsMixin +
       DataradeSqlBasemapMixin [business_sql_preview_rows=10, 8 SKUs, 15+6 quick_alternative_sql modèles -> 41 SQL ML-ready 7..11 L (2x12 FREE_SAMPLE incl. sample_m4/m5/m6 sample_weight + 3x3 PUBLIC_LISTING + 8x1 PRIVATE_OFFER + renvoi samples) :
       dénorm admin 02..05 + poles 16c, 0 r9_adm/ROW_NUMBER/QUALIFY/COALESCE/::DOUBLE, 0 UNKNOWN, rail NOT NULL, 0 SELECT*(), formatage 2d/5d, metric_col, 0 H3 brut, This demonstrates 0 jargon QA, masquage Cross-Border
@@ -24,7 +24,7 @@ specifications:
       release_manifest.json tagué artifact_role (deliverable/qa_companion_txt/portal_kit_doc) + GeoJSON CRS84.
       3) Portail HTML multi-pages autonome datarade/docs/portal/ (DataradeHtmlPortalMixin + DataradeInteractiveMapMixin : 5 niveaux à fil
       d'Ariane 1-N, 100% liens relatifs, style.css sombre #0B1120/#0F172A + #22D3EE/#F59E0B/#EC4899, 0 zebra,
-      0 violet, .tbl-wrap + @media print sans troncature PDF 9 col., interactive_map.js ES5 0 backtick MapLibre GL JS + repli hors-ligne SVG 1200x560 + export SVG/PNG + commande make exp-docs map_view,
+      0 violet, .tbl-wrap + @media print sans troncature PDF 9 col., interactive_map.js ES5 0 backtick MapLibre GL JS OpenFreeMap Positron + fallback error + repli hors-ligne SVG 1200x560 + export SVG/PNG + commande make exp-docs map_view,
       lien Niv.1 ../BUSINESS_USE_CASES_AND_SQL.md, Schema &amp; Feature Lineage, H3 Res 9/10/11 sur 04_urban_poles_ref,
       tableaux 4/5 col. + .txt, cartes SQL L4 id="sql-{qid}"/.sql-alt en parité 1:1 [6+6 free_sample, 3 public, 1 private, 0 SVG/.imap-shell privé + renvoi samples],
       liens L5 index.html#sql-{qid} & *_04_urban_poles_ref.html -> sample_m6, Copy SQL copy-sql-btn, ul.angle-list 0 backtick brut, a.tbl-link, sql-preview-tbl, figure.sql-map) et executive_demo.ipynb.

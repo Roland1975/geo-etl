@@ -105,7 +105,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         assert all(hx in css_txt for hx in ("#0B1120", "#0F172A", "#22D3EE", "#F59E0B", "#EC4899")) and not any(bad in css_txt.lower() for bad in ("nth-child", "nth-of-type", "even", "odd"))
         assert all(cls in css_txt for cls in (".sql-card", ".sql-alt", "max-width:1200px", "pre.sql-block", ".copy-sql-btn", ".angle-list", ".angle-pill", ".angle-desc", ".rel-sql-list", ".tbl-wrap", ".sql-preview-wrap", ".sql-preview-tbl", ".sql-map", ".tbl-link", ".imap-shell", ".imap-toolbar", ".imap-canvas", ".imap-cmdbar", "@media print"))
         js_txt = (portal_root / INTERACTIVE_MAP_JS_FILENAME).read_text(encoding="utf-8")
-        assert all(tok in js_txt for tok in ("maplibre-gl", "preserveDrawingBuffer", "make exp-docs map_view=")) and "`" not in js_txt and _BANNED_CRS_STR not in js_txt.upper() and not any(hx.upper() in js_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
+        assert all(tok in js_txt for tok in ("maplibre-gl", "https://tiles.openfreemap.org/styles/positron", "Interactive MapLibre (OpenFreeMap / OSM)", "mapObj.on('error'", "preserveDrawingBuffer", "make exp-docs map_view=")) and all(bad not in js_txt for bad in ("cartocdn", "OSM / CARTO", "`")) and _BANNED_CRS_STR not in js_txt.upper() and not any(hx.upper() in js_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
         html_pages: List[Path] = res["html_portal_pages"]
         scope = res["portal_scopes"]["datarade"]
         assert res["html_portal_index"] == portal_root / "index.html" and 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in (portal_root / "index.html").read_text(encoding="utf-8")

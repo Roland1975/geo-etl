@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 import pyarrow as pa
@@ -18,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 PORTAL_PLAYBOOK_FILENAMES: Dict[str, str] = {"snowflake": "PUBLISH_PLAYBOOK_SNOWFLAKE.md", "datarade": "PUBLISH_PLAYBOOK_DATARADE.md", "databricks": "PUBLISH_PLAYBOOK_DATABRICKS.md", "carto": "PUBLISH_PLAYBOOK_CARTO.md"}
 PORTAL_LISTING_FILENAMES: Dict[str, str] = {"snowflake": "LISTING_SNOWFLAKE.md", "datarade": "LISTING_DATARADE.md", "databricks": "README_DATABRICKS.md", "carto": "LISTING_CARTO.md"}
+_QA_MISSING_ADMIN_RE = re.compile(r";\s*[^;]*QA_MISSING_ADMIN[^;]*")
 _DATABRICKS_SKU_PACK_MAP: Dict[str, Tuple[str, ...]] = {
     "B5_GTFS_PEAK_TT": ("pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"),
     "B4_N1_N2_N3": ("pack_poles_hierarchy_res12", "poles_hierarchy_ref"),
@@ -79,7 +81,7 @@ class PortalPlaybooksAndDocsMixin:
         for route in active_routes:
             routes_by_portal[str(route["target_portal"])].append(route)
         common, img_seq = templates["common_blocks"], templates["image_upload_sequence"]
-        by_route_id, by_sku = templates["route_subtitles_by_route_id"], templates["route_subtitles_by_sku"]
+        by_route_id, by_sku, intro_by_route_id = templates["route_subtitles_by_route_id"], templates["route_subtitles_by_sku"], templates["route_intro_descriptions_by_route_id"]
         corr: Mapping[str, Any] = territory_metrics["benelux_fr_de_corridor"] if "benelux_fr_de_corridor" in territory_metrics else {"res12_cells": 0, "res9_cells": 0, "country_counts": {}}
         r12_n, r9_n = int(corr["res12_cells"]), int(corr["res9_cells"])
         r12_s, r9_s = (f"{n / 1e6:.2f}M" if n >= 1_000_000 else (f"{n / 1e3:.1f}K" if n >= 1_000 else str(n)) for n in (r12_n, r9_n))
@@ -103,16 +105,18 @@ class PortalPlaybooksAndDocsMixin:
             cov_lines = ["| Territory | Coverage | H3 Res 12 | H3 Res 9 | H3 Res 8 | H3 Res 6 | ZSTD MB | Countries | Boundary Caveat |", "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- |"]
             for slug in routed_slugs:
                 t_info, m_info = territories[slug], territory_metrics[slug]
-                c_str = ", ".join(f"{k}:{v}" for k, v in sorted(m_info["country_counts"].items())) or "NONE"
-                cov_lines.append(f"| `{slug}` | `{t_info['coverage_completeness']}` | {m_info['res12_cells']:,} | {m_info['res9_cells']:,} | {m_info['res8_cells']:,} | {m_info['res6_tiles']:,} | {m_info['total_zstd_mb']:.2f} | {c_str} | {t_info['bounds_caveat_note']} |")
+                c_str = ", ".join(f"{k}:{v}" for k, v in sorted(m_info["country_counts"].items()) if str(k).upper() != "UNKNOWN") or "NONE"
+                cov_lines.append(f"| `{slug}` | `{t_info['coverage_completeness']}` | {m_info['res12_cells']:,} | {m_info['res9_cells']:,} | {m_info['res8_cells']:,} | {m_info['res6_tiles']:,} | {m_info['total_zstd_mb']:.2f} | {c_str} | {_QA_MISSING_ADMIN_RE.sub('', str(t_info['bounds_caveat_note'])).strip()} |")
             cov_table = "\n".join(cov_lines)
             roi_txt, ml_txt, border_txt, gdpr_txt = str(common["roi_pitch_build_vs_buy"]).format(**p_ctx), str(common["ml_ai_ready_summary"]).format(**p_ctx), str(common["border_honesty_notice"]).format(**p_ctx), str(common["gdpr_summary"]).format(**p_ctx)
+            funnel_txt = str(pb_spec["publication_funnel_strategy"]).format(**p_ctx).strip()
             pb_lines: List[str] = [
                 f"# Operator Publish Playbook — {pb_spec['portal_label']} ({catalog_version})", "",
                 f"- **Target Portal**: `{portal}` | **Active Selective Routes**: `{len(p_routes)}` | **Scoped Territories**: `{portal_terr_cnt}` (non-Cartesian, `commercial_portal_routing_cfg.csv`)" + (" | **HTML Portal**: `docs/portal/index.html` | **Business Use Cases & SQL**: `docs/BUSINESS_USE_CASES_AND_SQL.md`" if portal == "datarade" else ""),
                 f"- **Hosting**: {str(pb_spec['hosting_policy']).format(**p_ctx)}",
                 f"- **Portal Governance**: {str(pb_spec['eu_mcd_rule']).format(**p_ctx)}", "", "## 1. Portal-Wide UI Governance Checklist",
                 *[f"- [ ] {str(item).format(**p_ctx)}" for item in pb_spec["ui_checklist_extra"]],
+                *(["", "## 1b. Publication Funnel & Private Offer Strategy (3 Public + 2 Free Samples vs 8 Private Offers)", funnel_txt] if funnel_txt else []),
                 "", "## 2. Exact UI Facets Checklist & Copy-Paste Blocks Per Active Route",
             ]
             seen_subtitles: Set[str] = set()
@@ -132,12 +136,13 @@ class PortalPlaybooksAndDocsMixin:
                     "", f"### Route {idx}: `{route_id}` (`{r['exposure_mode']}` | `{sku_id}` | `territory={t_slug}`)",
                     f"- [ ] **Title (copy-paste)**: `{r['portal_title_template']}`",
                     f"- [ ] **Short Subtitle (<= 160 chars)**: `{r_sub}`",
+                    *(["- [ ] **Introductory Description (copy-paste)**:", str(intro_by_route_id[route_id]).format(**p_ctx).strip()] if route_id in intro_by_route_id else []),
                     f"- [ ] **Primary Category**: `{r['portal_category']}` | **Subcategories**: `{' | '.join(r['portal_subcategories'])}`",
                     f"- [ ] **Use Cases**: `{' | '.join(r['portal_use_cases'])}` | **Attributes**: `{' | '.join(r['portal_attributes'])}`",
                     f"- [ ] **Cadence**: `Quarterly` | **Required Formats**: `{' | '.join(r['required_formats'])}`",
                     f"- [ ] **Pricing / Subscription**: `{r['portal_pricing_hint']}` | **allow_mcd_eu**: `{str(r['allow_mcd_eu']).lower()}`",
-                    f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`data/free_sample/{s_slug}/FREE_SAMPLE/sample_01_address_grid_res12.parquet`)" if portal == "datarade" else f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`data/canonical/*/territory={s_slug}/`)",
-                    f"- [ ] **EULA Template**: `legal/{r['eula_template']}` | **Boundary Exclusions**: `{territories[t_slug]['bounds_caveat_note']}`",
+                    f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`data/free_sample/{s_slug}/FREE_SAMPLE/` — 7-table bundle: `01..06` + `04_urban_poles_ref`)" if portal == "datarade" else f"- [ ] **Badge / Free Sample Preview**: `Free sample preview` -> `territory={s_slug}` (`data/canonical/*/territory={s_slug}/`)",
+                    f"- [ ] **EULA Template**: `legal/{r['eula_template']}` | **Boundary Exclusions**: `{_QA_MISSING_ADMIN_RE.sub('', str(territories[t_slug]['bounds_caveat_note'])).strip()}`",
                 ])
             routed_non_sample = [s for s in routed_slugs if str(territories[s]["category"]) != "FREE_SAMPLE"]
             upload_entries: List[Tuple[str, str]] = [

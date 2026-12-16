@@ -1,17 +1,10 @@
 # tests/reg/exports/test_REG_EXP_03_portal_kits_playbooks_and_svg.py
 
-import csv
-import errno
-import json
-import os
+import csv, errno, json, os, re, shutil
 from pathlib import Path
-import re
-import shutil
 from typing import Any, Dict, List
 from unittest.mock import patch
-import h3
-import pyarrow.parquet as pq
-import pytest
+import h3, pyarrow.parquet as pq, pytest, yaml
 from shapely.geometry import MultiPolygon, Polygon, shape
 
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
@@ -42,7 +35,9 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         territories = load_commercial_territories_cfg(Path("."))
         rel_dir = self.tmp_path / "release_v1.0"
         canonical_root, rollups_root = rel_dir / "data" / "canonical", rel_dir / "data" / "rollups"
-        slug_subs = {"benelux_fr_de_corridor": synth_rows, "be_national": [r for r in synth_rows if r["country_iso2"] == "'BE'"], "lu_national": [r for r in synth_rows if r["country_iso2"] == "'LU'"], "sample_brussels_uccle": [synth_rows[0]], "lu_crossborder_basin": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")], "sample_arlon_lux_border": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")]}
+        unk_h12 = h3.str_to_int(h3.latlng_to_cell(50.816, 4.356, 12))
+        unk_row = {**synth_rows[0], "h3_res12": unk_h12, "h3_res12_hex": f"'{unk_h12:x}'", "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(unk_h12), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(unk_h12), 8)), "country_iso2": "'UNKNOWN'", "qa_status_code": "'QA_MISSING_ADMIN'"}
+        slug_subs = {"benelux_fr_de_corridor": [*synth_rows, unk_row], "be_national": [r for r in synth_rows if r["country_iso2"] == "'BE'"], "lu_national": [r for r in synth_rows if r["country_iso2"] == "'LU'"], "sample_brussels_uccle": [synth_rows[0]], "lu_crossborder_basin": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")], "sample_arlon_lux_border": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")]}
         for slug in territories:
             sub = slug_subs[slug] if slug in slug_subs else ([synth_rows[3]] if "lille" in slug else ([synth_rows[4], synth_rows[5]] if "euregio" in slug else [synth_rows[0]]))
             s_dir, r9_dir, r8_dir = canonical_root / "pack_spine_res12" / f"territory={slug}", rollups_root / "parquet" / "rollup_res9" / f"territory={slug}", rollups_root / "parquet" / "rollup_res8" / f"territory={slug}"
@@ -107,6 +102,18 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         assert len(subs) == 13 and len(set(subs)) == 13 and all(0 < len(s) <= 160 for s in subs)
         assert pb_txt.count("(`PUBLIC_LISTING`") == 3 and pb_txt.count("(`PRIVATE_OFFER`") == 8 and pb_txt.count("(`FREE_SAMPLE`") == 2 and "Starts at EUR 19500 / yr" in pb_txt
         assert "**Scoped Territories**: `8`" in pb_txt and "**Scoped Territories**: `8`" in ls_txt and "docs/portal/index.html" in pb_txt and "docs/BUSINESS_USE_CASES_AND_SQL.md" in pb_txt and "### ML & AI Ready" in pb_txt and "sample_weight" in pb_txt
+        assert all(bad not in txt for txt in (pb_txt, ls_txt) for bad in ("UNKNOWN", "QA_MISSING_ADMIN"))
+        assert "## 1b. Publication Funnel & Private Offer Strategy (3 Public + 2 Free Samples vs 8 Private Offers)" in pb_txt and pb_txt.count("**Introductory Description (copy-paste)**:") == 5
+        assert "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/" in pb_txt and "data/free_sample/sample_arlon_lux_border/FREE_SAMPLE/" in pb_txt and "sample_01_address_grid_res12.parquet" not in pb_txt
+        pb_tpl = yaml.safe_load(Path("config/templates/exports/playbooks_and_legal_templates.yaml").read_text(encoding="utf-8"))
+        pub5 = ("dr_corridor_public", "dr_be_public", "dr_lu_cb_public", "dr_sample_brussels_free", "dr_sample_arlon_lux_border")
+        assert set(pb_tpl["route_subtitles_by_route_id"]) == set(pub5) and set(pb_tpl["route_intro_descriptions_by_route_id"]) == set(pub5)
+        for rid in pub5:
+            s_t, i_t = str(pb_tpl["route_subtitles_by_route_id"][rid]), str(pb_tpl["route_intro_descriptions_by_route_id"][rid])
+            assert all(b not in s_t.lower() for b in ("corridor", "floor_area_ratio_3d")) and all(b not in i_t.lower() for b in ("corridor", "3d", "floor_area_ratio_3d"))
+            assert all(tok in i_t for tok in ("walk", "bicycle", "transit", "auto", "building density", "Euclidean", "MAIDs", "mobile device IDs", "DPA", "Data Processing Agreement", "Tailored Packs & Custom Areas", "7-table", "04_urban_poles_ref"))
+            assert all(bad not in i_t for bad in ("(`PUBLIC_LISTING`", "(`PRIVATE_OFFER`", "(`FREE_SAMPLE`"))
+        assert all(b not in (pb_tpl["route_subtitles_by_route_id"]["dr_sample_brussels_free"] + pb_tpl["route_intro_descriptions_by_route_id"]["dr_sample_brussels_free"]).lower() for b in ("luxembourg", "cross-border", "sample_arlon_lux_border"))
         cl_low = (p_dir / "docs" / "CHANGELOG.md").read_text(encoding="utf-8").lower()
         assert all(other not in cl_low for other in PORTAL_ORDER if other != portal)
         with (p_dir / "docs" / "DATA_DICTIONARY.csv").open("r", encoding="utf-8", newline="") as fh:
