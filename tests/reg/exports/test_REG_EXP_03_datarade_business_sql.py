@@ -56,6 +56,10 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
         assert fs_layers == {"01_address_grid_res12", "02_buildings_street_res12", "03_commerce_poi_res12", "04_urban_poles_res12", "05_transit_mobility_res12", "06_neighborhood_res9"}
         fs_blob = "\n".join([str(fs["sku_label"]), str(fs["decision_focus"]), *(f"{e['question']}\n{e['business_value']}\n{e['technical_qa_proof']}\n{e['sql']}\n" + "\n".join(e["sector_angles"].values()) for e in fs["multi_table"])])
         assert not _SAMPLE_LEAK_RE.search(fs_blob) and "Cross-Border" not in fs["multi_table"][0]["sector_angles"]
+        by_id = {str(e["id"]): e for sc in tpl["skus"].values() for e in sc["multi_table"]}
+        assert all(by_id[k]["metric_col"] == "max_local_poi_cnt" and "GROUP BY 1, 2, 3" in str(by_id[k]["sql"]) for k in ("pro_full_m2", "sample_m2"))
+        assert by_id["sample_m4"]["metric_col"] == "avg_calm_ratio" and all(t in str(by_id["sample_m4"]["sql"]) for t in ("b.residential_purity_3d >= 0.5", "GROUP BY 1, 2, 3"))
+        assert str(by_id["sample_m6"]["question"]).startswith("Which high-confidence 10-meter street cells")
 
         # 3) Build enriched contractual fixture (residential_purity_3d=0.8, n_buildings>=5, medical<0.35, grocery>=4, poi_sum=12, 16-col poles_ref)
         v3, catalog = ParquetContractValidator(), validate_commercial_exports_catalog(root_dir=Path("."))
@@ -157,6 +161,8 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
                 assert 1 <= len(rows) <= 10 and cols[0] not in ("h3_res12", "h3_res9_hex"), f"Query #{idx} ({rid}) invalid cols={cols} rows={len(rows)}"
                 if "country_iso2" in cols:
                     assert all(r[cols.index("country_iso2")] != "UNKNOWN" for r in rows)
+                if "GROUP BY 1, 2, 3" in q_u and cols[:3] == ["country_iso2", "municipality_name", "street_name"]:
+                    assert len({(r[0], r[1], r[2]) for r in rows}) == len(rows)
                 if "avg_rail_tc_s" in cols:
                     assert all(r[cols.index("avg_rail_tc_s")] is not None and float(r[cols.index("avg_rail_tc_s")]) <= 1800.0 for r in rows)
                 if rid == "dr_be_v1_proptech" and "tt1_rail_station_transit_s" in cols:
@@ -185,7 +191,7 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
             lambda c: c["skus"]["FREE_SAMPLE"]["multi_table"][0]["sector_angles"].__setitem__("Cross-Border", "Border footprint."),
             lambda c: c["skus"]["PRO_FULL"]["multi_table"][1].__setitem__("sql", "SELECT p.country_iso2, p.local_poi_cnt, p.h3_res12 FROM read_parquet('{tbl_03_commerce_poi_res12}') p JOIN read_parquet('{tbl_04_urban_poles_res12}') u USING (h3_res12) WHERE p.country_iso2 != 'UNKNOWN' LIMIT {preview_limit};"),
             lambda c: c["skus"]["PRO_FULL"]["multi_table"][1].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][1]["sql"]).replace("p.municipality_name", "split_part(p.municipality_name, ' - ', 1)")),
-            lambda c: c["skus"]["PRO_FULL"]["multi_table"][1].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][1]["sql"]).replace("p.brand_affluence_score,", "p.brand_affluence_score::DOUBLE,")),
+            lambda c: c["skus"]["PRO_FULL"]["multi_table"][1].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][1]["sql"]).replace("p.brand_affluence_score", "p.brand_affluence_score::DOUBLE")),
             lambda c: c["skus"]["PRO_FULL"]["multi_table"][1].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][1]["sql"]).replace("ORDER BY", "QUALIFY ROW_NUMBER() OVER (ORDER BY p.h3_res12) = 1\nORDER BY")),
             lambda c: c["skus"]["PRO_FULL"]["multi_table"][1].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][1]["sql"]).replace("p.country_iso2 != 'UNKNOWN' AND ", "")),
             lambda c: c["skus"]["PRO_FULL"]["multi_table"][0].__setitem__("sql", str(c["skus"]["PRO_FULL"]["multi_table"][0]["sql"]).replace(" AND t.tt1_rail_station_transit_s IS NOT NULL", "")),
