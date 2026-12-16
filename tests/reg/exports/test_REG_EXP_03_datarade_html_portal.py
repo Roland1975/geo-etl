@@ -62,11 +62,11 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
             pack_rows: Dict[str, List[Dict[str, Any]]] = {
                 "pack_spine_res12": [{"h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i], "lat": pts[i][0], "lon": pts[i][1], **adm(i), "language_zone": "'FR'", "region_scope": f"'{pts[i][3]}'", "region_name": "'Brussels'", "admin_province_name": "'Brussels'", "postcode": "'1180'", "is_xborder_local": True, "is_xborder_rail_hub": False, "data_confidence_score": 0.95, "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": f"'{pts[i][6]}'"} for i in range(len(pts))],
                 "pack_local_res12": [{"h3_res12": h12s[i], **adm(i), "road_class": "'residential'", "n_buildings": 5 + i + u_b(i), "n_addresses": 6 + i, "n_bosa_units": 8 + i + u_b(i), "built_coverage_2d": 0.11, "floor_area_ratio_3d": 1.26, "residential_purity_3d": 0.8, "true_canopy_ratio": 0.11, "calm_street_ratio": 0.8, "dist_park_perim_m": 1 if pts[i][2] == "UNKNOWN" else (200 + i * 10), "local_industrial_cnt": 1 + i + u_b(i)} for i in range(len(pts))],
-                "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": 3 + i + u_b(i), "brand_affluence_score": 0.11, "medical_specialist_ratio": 0.1, "cat_grocery_10m_ped_cnt": 4, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
+                "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": 3 + i + u_b(i), "brand_affluence_score": 0.11, "medical_specialist_ratio": 0.1, "cat_grocery_10m_ped_cnt": 4, "cat_quarter_commercial_10m_bike_cnt": 5, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
                 "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.11 + i + u_b(i), "gravity_n3_urban_core_score": 40.26, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
                 "poles_hierarchy_ref": [{"pole_id": f"'p_{i}'", "country_iso2": f"'{pts[i][2]}'", "municipality_name": f"'{pts[i][4]}'", "pole_stratum_slug": "'N2_COMMERCE'", "pole_level_id": "'LEVEL_2_RES10_RING3'", "pole_elected_h3": h9s[i], "pole_elected_h3_res": 9, "pole_selection_regime": "'URBAN_ABS'", "pole_gravity_loco_score": 45.0 + i, "pole_entity_ring3_cnt": 15 + i, "pole_target_res11": h12s[i], "pole_target_res9": h9s[i], "pole_target_res8": h8s[i], "pole_lat": pts[i][0], "pole_lon": pts[i][1], "is_external_halo_pole": False} for i in range(len(pts))],
-                "pack_gtfs_tt_res12_mob": [{"h3_res12": h12s[i], **adm(i), "cat_public_transit_10m_ped_cnt": 5 + i + u_b(i), "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
-                "pack_gtfs_tt_res12_full": [{"h3_res12": h12s[i], **adm(i), "cat_public_transit_10m_ped_cnt": 5 + i + u_b(i), "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
+                "pack_gtfs_tt_res12_mob": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 5 + i + u_b(i), "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
+                "pack_gtfs_tt_res12_full": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 5 + i + u_b(i), "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
             }
             seen_r9: Dict[int, int] = {}
             for i, h9 in enumerate(h9s):
@@ -108,7 +108,6 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         checked_svgs: Set[Path] = set()
         total_sql_cards, priv_l4_sample_links, l5_rel_pages, poles_ref_pages, p_dir_res = 0, 0, 0, 0, p_dir.resolve()
         bru_depths: Set[int] = set()
-        seen_abbr: Set[str] = set()
         for page in html_pages:
             txt = page_texts[page.resolve()]
             assert "function copySql(" in txt and _BANNED_CRS_STR not in txt.upper() and not any(hx.upper() in txt.upper() for hx in BANNED_VIOLET_HEX_CODES) and not _UNRESOLVED_PH_RE.search(txt) and "`" not in txt
@@ -131,8 +130,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                 pv_tbls = _PV_TBL_RE.findall(txt)
                 assert len(pv_tbls) == n_cards and all(1 <= tb.count("<tr>") <= 10 for _, tb in pv_tbls)
                 for _, tb in pv_tbls:
-                    assert all(bad not in tb for bad in ("Uccle - Ukkel", "Ixelles - Elsene", "<td>UNKNOWN</td>", "Rue UnknownMax", "0.109999", "1.259999"))
-                    seen_abbr.update(m for m in ("Uccle", "Ixelles") if f"<td>{m}</td>" in tb)
+                    assert all(bad not in tb for bad in ("<td>UNKNOWN</td>", "Rue UnknownMax", "0.109999", "1.259999"))
             elif expected_depth == 5:
                 assert n_cards == 0 and "Schema &amp; Feature Lineage" in txt and "Schema & Feature Lineage" not in txt
                 assert "<h2>Related Multi-Table Business SQL (" in txt and '<ul class="rel-sql-list">' in txt
@@ -165,7 +163,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                 assert tgt.is_file() and tgt.is_relative_to(p_dir_res)
                 if frag:
                     assert f'id="{frag}"' in page_texts[tgt], f"Broken fragment #{frag} from {page} -> {tgt}"
-        assert total_sql_cards == 29 and len(checked_svgs) == 21 and priv_l4_sample_links == 8 and l5_rel_pages >= 60 and poles_ref_pages >= 6 and bru_depths == {2, 3, 4, 5} and seen_abbr == {"Uccle", "Ixelles"}
+        assert total_sql_cards == 29 and len(checked_svgs) == 21 and priv_l4_sample_links == 8 and l5_rel_pages >= 60 and poles_ref_pages >= 6 and bru_depths == {2, 3, 4, 5}
 
         # 4) Strict 4-col Res 12 vs 5-col Res 9 schema tables, .txt companions, manifests & playbook link
         be_sku_dir = portal_root / "be_national" / "public" / "PRO_FULL"

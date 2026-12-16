@@ -1,6 +1,6 @@
 # makefiles/04_dag_exports.mk
 
-.PHONY: exports exp-activate sandbox-build sandbox-validate
+.PHONY: exports exp-activate exp-docs sandbox-build sandbox-validate
 
 # Purpose: Run the EXPORTS commercial packaging DAG (main.py --dag exports)
 # Examples:
@@ -26,6 +26,18 @@ exp-activate:
 	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
 	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
 	$(EXEC_SH) "$$CMD"
+
+# Purpose: Rebuild EXPORTS documentation, SQL catalogs, SVG minimaps and HTML portal incrementally (stages 30-40)
+# Examples:
+#   make exp-docs
+#   make exp-docs parent_run=pin:baseline_benelux_fr_de
+exp-docs:
+	@PARENT="$(if $(parent_run),$(parent_run),pin:baseline_benelux_fr_de)"; \
+	CMD="python tools/toggle_aliases.py --dag exports --stages \"30-40\" --parent-run \"$$PARENT\""; \
+	if [ -n "$(toi)" ]; then CMD="$$CMD --toi \"$(toi)\""; fi; \
+	if [ -n "$(dataset)" ]; then CMD="$$CMD --dataset \"$(dataset)\""; fi; \
+	if [ -n "$(release)" ]; then CMD="$$CMD --release \"$(release)\""; fi; \
+	$(EXEC_SH) "$$CMD" && $(EXEC_PY) main.py --dag exports
 
 # Purpose: Build the ephemeral offline geo-sandbox validation image (Dockerfile.sandbox, profile sandbox)
 # Examples:

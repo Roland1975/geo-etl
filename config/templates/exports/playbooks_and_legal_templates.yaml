@@ -72,6 +72,12 @@ common_blocks:
     schedules), and calibrate {res12_cells_short} H3 Res 12 (~10 m street cells) and
     {res9_hexes_short} H3 Res 9 (~175 m blocks). Join on INT64/VARCHAR H3 keys from AWS S3
     ({s3_region}) in 5 minutes of SQL.
+  ml_ai_ready_summary: >-
+    ML & AI Ready: Join all 5 tabular H3 Res 12 (~10 m street cells) layers (`01..05`) 1:1 on
+    `h3_res12` (`INT64`), use `data_confidence_score` directly as `sample_weight`, and filter on
+    `qa_status_code` (`OK`, `ENCLAVE_BARRIER`). Strict Arrow types (`INT32`/`INT64`/`FLOAT`/
+    `BOOLEAN`/`VARCHAR`, 0 WKB on Res 12) load zero-copy into XGBoost, LightGBM, PyTorch,
+    Apache Spark, and DuckDB with 0 PII (no mobile tracking, GDPR-safe).
 
 playbooks:
   snowflake:
@@ -101,6 +107,7 @@ playbooks:
       - "Filter Attributes: lat, lon, country_iso2, street_name."
       - "Dual Format & Flat 01..06 Layout: H3 Res 12 (~10 m street cells) Parquet (`01..05_*.parquet`) + H3 Res 9 (~175 m blocks) GeoParquet/GPKG/CSV (`06_neighborhood_res9.*`) with sibling QA `.txt` companions (excluded from client S3 upload)."
       - "Pricing & Preview: Transparent 'Starts at EUR ... / yr' annual subscription + Free sample preview (`data/free_sample/sample_arlon_lux_border/FREE_SAMPLE/sample_01_address_grid_res12.parquet`)."
+      - "ML & AI Ready: Direct 1:1 join on `h3_res12` (`INT64`) across layers `01..05` using `data_confidence_score` as `sample_weight` and strict Arrow types for XGBoost/LightGBM/PyTorch/Spark/DuckDB (0 PII)."
   databricks:
     portal_label: "Databricks Marketplace"
     filename: "PUBLISH_PLAYBOOK_DATABRICKS.md"

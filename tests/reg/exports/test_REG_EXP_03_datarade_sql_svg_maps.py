@@ -75,11 +75,11 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             pack_rows = {
                 "pack_spine_res12": [{"h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i], "lat": pts[i][0], "lon": pts[i][1], **adm(i), "language_zone": "'FR'", "region_scope": f"'{pts[i][3]}'", "region_name": "'Brussels'", "admin_province_name": "'Brussels'", "postcode": "'1180'", "is_xborder_local": True, "is_xborder_rail_hub": False, "data_confidence_score": 0.95, "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": f"'{pts[i][6]}'"} for i in range(len(pts))],
                 "pack_local_res12": [{"h3_res12": h12s[i], **adm(i), "road_class": "'residential'", "n_buildings": 5 + i, "n_addresses": 6 + i, "n_bosa_units": 8 + i, "built_coverage_2d": 0.11, "floor_area_ratio_3d": 1.26, "residential_purity_3d": 0.8, "true_canopy_ratio": 0.11, "calm_street_ratio": 0.8, "dist_park_perim_m": 200 + i * 10, "local_industrial_cnt": 1 + i} for i in range(len(pts))],
-                "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": (45 if pts[i][4] == "Bruxelles - Brussel" else 0) if mode_k == "be" else (3 + i), "brand_affluence_score": 0.11, "medical_specialist_ratio": 0.1, "cat_grocery_10m_ped_cnt": 4, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
+                "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": (45 if pts[i][4] == "Bruxelles - Brussel" else 0) if mode_k == "be" else (3 + i), "brand_affluence_score": 0.11, "medical_specialist_ratio": 0.1, "cat_grocery_10m_ped_cnt": 4, "cat_quarter_commercial_10m_bike_cnt": 5, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
                 "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.5 + i, "gravity_n3_urban_core_score": 40.0, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
                 "poles_hierarchy_ref": poles_rows,
-                "pack_gtfs_tt_res12_mob": [{"h3_res12": h12s[i], **adm(i), "cat_public_transit_10m_ped_cnt": 5 + i, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
-                "pack_gtfs_tt_res12_full": [{"h3_res12": h12s[i], **adm(i), "cat_public_transit_10m_ped_cnt": 5 + i, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
+                "pack_gtfs_tt_res12_mob": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 5 + i, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
+                "pack_gtfs_tt_res12_full": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 5 + i, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_rail_station_transit_s": 600, "tt1_motorway_onramp_auto_s": 240, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
             }
             seen_r9: Dict[int, int] = {}
             for i, h9 in enumerate(h9s):
@@ -154,8 +154,8 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         m2_svg = (svg_dir / "dr_sample_brussels_free_sample_m2.svg").read_text(encoding="utf-8")
         assert "Representative Centroid (1..10)" in m1_svg and "Direct Ranked Location" not in m1_svg and "· 18<" in m1_svg
         assert "Direct Ranked Location (1..10)" in m2_svg and "Representative Centroid" not in m2_svg
-        assert "· 200 m<" in (svg_dir / "dr_sample_brussels_free_sample_m4.svg").read_text(encoding="utf-8")
-        assert "· 48.25<" in (svg_dir / "dr_sample_brussels_free_sample_m6.svg").read_text(encoding="utf-8")
+        assert "· 0.80<" in (svg_dir / "dr_sample_brussels_free_sample_m4.svg").read_text(encoding="utf-8")
+        assert "· 0.95<" in (svg_dir / "dr_sample_brussels_free_sample_m6.svg").read_text(encoding="utf-8")
         assert "· 14<" in (svg_dir / "dr_be_public_pro_full_m3.svg").read_text(encoding="utf-8")
         be_m2_txt = (svg_dir / "dr_be_public_pro_full_m2.svg").read_text(encoding="utf-8")
         assert '<g class="topo-parks" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.6"><path ' in be_m2_txt and '<g class="topo-communes" fill="none" stroke="#CBD5E1" stroke-width="0.7" stroke-opacity="0.85"><path ' in be_m2_txt and '<g class="topo-roads-' in be_m2_txt

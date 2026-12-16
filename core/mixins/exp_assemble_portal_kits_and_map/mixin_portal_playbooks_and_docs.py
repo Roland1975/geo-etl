@@ -106,7 +106,7 @@ class PortalPlaybooksAndDocsMixin:
                 c_str = ", ".join(f"{k}:{v}" for k, v in sorted(m_info["country_counts"].items())) or "NONE"
                 cov_lines.append(f"| `{slug}` | `{t_info['coverage_completeness']}` | {m_info['res12_cells']:,} | {m_info['res9_cells']:,} | {m_info['res8_cells']:,} | {m_info['res6_tiles']:,} | {m_info['total_zstd_mb']:.2f} | {c_str} | {t_info['bounds_caveat_note']} |")
             cov_table = "\n".join(cov_lines)
-            roi_txt, border_txt, gdpr_txt = str(common["roi_pitch_build_vs_buy"]).format(**p_ctx), str(common["border_honesty_notice"]).format(**p_ctx), str(common["gdpr_summary"]).format(**p_ctx)
+            roi_txt, ml_txt, border_txt, gdpr_txt = str(common["roi_pitch_build_vs_buy"]).format(**p_ctx), str(common["ml_ai_ready_summary"]).format(**p_ctx), str(common["border_honesty_notice"]).format(**p_ctx), str(common["gdpr_summary"]).format(**p_ctx)
             pb_lines: List[str] = [
                 f"# Operator Publish Playbook — {pb_spec['portal_label']} ({catalog_version})", "",
                 f"- **Target Portal**: `{portal}` | **Active Selective Routes**: `{len(p_routes)}` | **Scoped Territories**: `{portal_terr_cnt}` (non-Cartesian, `commercial_portal_routing_cfg.csv`)" + (" | **HTML Portal**: `docs/portal/index.html` | **Business Use Cases & SQL**: `docs/BUSINESS_USE_CASES_AND_SQL.md`" if portal == "datarade" else ""),
@@ -146,7 +146,7 @@ class PortalPlaybooksAndDocsMixin:
             ]
             pb_lines.extend([
                 "", "## 3. Copy-Paste Pitch, Geographic Coverage Breakdown & GDPR Summary",
-                f"### Build vs Buy ROI Pitch\n{roi_txt}", f"### Geographic Coverage Breakdown\n{cov_table}",
+                f"### Build vs Buy ROI Pitch\n{roi_txt}", f"### ML & AI Ready\n{ml_txt}", f"### Geographic Coverage Breakdown\n{cov_table}",
                 f"### Boundary Honesty Notice\n{border_txt}", f"### Privacy & GDPR Summary\n{gdpr_txt}",
                 "", f"## 4. Exact Visual Upload Sequence (`Image #1..#{len(upload_entries)}`)",
                 *[f"- [ ] **{'Image #1 (Hero Cover)' if i == 1 else f'Image #{i}'}**: `{fn}` — {cap}" for i, (fn, cap) in enumerate(upload_entries, start=1)],

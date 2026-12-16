@@ -163,6 +163,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
         for mk_cmd, needle in (
             (["make", "-n", "exports"], "main.py --dag exports"),
             (["make", "-n", "exp-activate", "stages=10-40", "parent_run=ISO_DEMO"], "tools/toggle_aliases.py --dag exports"),
+            (["make", "-n", "exp-docs"], "30-40"),
             (["make", "-n", "sandbox-build"], "--profile sandbox build geo-sandbox"),
             (["make", "-n", "sandbox-validate", "run=EXP_DEMO", "portals=datarade"], "mixin_exp_sandbox_commands.py"),
         ):

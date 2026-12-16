@@ -46,13 +46,15 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         for slug in territories:
             sub = slug_subs[slug] if slug in slug_subs else ([synth_rows[3]] if "lille" in slug else ([synth_rows[4], synth_rows[5]] if "euregio" in slug else [synth_rows[0]]))
             s_dir, r9_dir, r8_dir = canonical_root / "pack_spine_res12" / f"territory={slug}", rollups_root / "parquet" / "rollup_res9" / f"territory={slug}", rollups_root / "parquet" / "rollup_res8" / f"territory={slug}"
-            gpkg_d, csv_d = rollups_root / "gpkg" / f"territory={slug}", rollups_root / "csv_gz" / f"territory={slug}"
-            for d in (s_dir, r9_dir, r8_dir, gpkg_d, csv_d):
+            r9g_d, gpkg_d, csv_d = rollups_root / "geoparquet" / "rollup_geo_res9" / f"territory={slug}", rollups_root / "gpkg" / f"territory={slug}", rollups_root / "csv_gz" / f"territory={slug}"
+            for d in (s_dir, r9_dir, r8_dir, r9g_d, gpkg_d, csv_d):
                 d.mkdir(parents=True, exist_ok=True)
             (s_dir / "part-00000.parquet").write_bytes(self.given_parquet(f"sp_{slug}", spine_c, sub, filename=f"sp_{slug}.parquet").read_bytes())
             r9_rows = [{"h3_res9": r["h3_res9"], "h3_res9_hex": f"'{r['h3_res9']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
             r8_rows = [{"h3_res8": r["h3_res8"], "h3_res8_hex": f"'{r['h3_res8']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
-            (r9_dir / "rollup_res9.parquet").write_bytes(self.given_parquet(f"r9_{slug}", r9_c, r9_rows, filename=f"r9_{slug}.parquet").read_bytes())
+            r9_bytes = self.given_parquet(f"r9_{slug}", r9_c, r9_rows, filename=f"r9_{slug}.parquet").read_bytes()
+            (r9_dir / "rollup_res9.parquet").write_bytes(r9_bytes)
+            (r9g_d / "rollup_geo_res9.geoparquet").write_bytes(r9_bytes)
             (r8_dir / "rollup_res8.parquet").write_bytes(self.given_parquet(f"r8_{slug}", r8_c, r8_rows, filename=f"r8_{slug}.parquet").read_bytes())
             for rk in ("res9", "res8"):
                 (gpkg_d / f"rollup_{rk}.gpkg").write_bytes(b"GPKG")
@@ -104,7 +106,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         subs = re.findall(r"\*\*Short Subtitle \(<= 160 chars\)\*\*: `([^`]+)`", pb_txt)
         assert len(subs) == 13 and len(set(subs)) == 13 and all(0 < len(s) <= 160 for s in subs)
         assert pb_txt.count("(`PUBLIC_LISTING`") == 3 and pb_txt.count("(`PRIVATE_OFFER`") == 8 and pb_txt.count("(`FREE_SAMPLE`") == 2 and "Starts at EUR 19500 / yr" in pb_txt
-        assert "**Scoped Territories**: `8`" in pb_txt and "**Scoped Territories**: `8`" in ls_txt and "docs/portal/index.html" in pb_txt and "docs/BUSINESS_USE_CASES_AND_SQL.md" in pb_txt
+        assert "**Scoped Territories**: `8`" in pb_txt and "**Scoped Territories**: `8`" in ls_txt and "docs/portal/index.html" in pb_txt and "docs/BUSINESS_USE_CASES_AND_SQL.md" in pb_txt and "### ML & AI Ready" in pb_txt and "sample_weight" in pb_txt
         cl_low = (p_dir / "docs" / "CHANGELOG.md").read_text(encoding="utf-8").lower()
         assert all(other not in cl_low for other in PORTAL_ORDER if other != portal)
         with (p_dir / "docs" / "DATA_DICTIONARY.csv").open("r", encoding="utf-8", newline="") as fh:
@@ -190,6 +192,13 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         assert dst_sp.is_file() and not dst_sp.is_symlink() and os.stat(dst_sp).st_ino == os.stat(src_sp).st_ino and dst_sp.with_suffix(".txt").is_file()
         assert not any("rollup_res8" in f["path"] for f in json.loads((exp_run / "release_v1.0/datarade/manifests/release_manifest.json").read_text(encoding="utf-8"))["files"])
         assert (exp_run / "reports/commercial_lots_map.svg").is_file() and (exp_run / "release_v1.0/manifests/release_manifest.json").is_file() and audit_pq.is_file() and pq.read_metadata(audit_pq.as_posix()).num_rows >= 5
+        exp_inc = self.tmp_path / "data" / "runs" / "exports" / "EXP_20261213T160000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.0"
+        (exp_inc / "release_v1.0").mkdir(parents=True, exist_ok=True)
+        (exp_inc / "lineage_manifest.json").write_text(json.dumps(lineage), encoding="utf-8")
+        ExpAssemblePortalKitsAndMapExecutor(cfg_s30, exp_inc, "exp_assemble_portal_kits_and_map", {"exp_build_canonical_packs": exp_run / s10_dir.name, "exp_build_rollups_and_gis": exp_run / s20_dir.name}).execute()
+        dst_inc = exp_inc / "release_v1.0/datarade/data/public/be_national/PRO_FULL/pro_full_01_address_grid_res12.parquet"
+        inc_pb = (exp_inc / "release_v1.0/datarade/docs/PUBLISH_PLAYBOOK_DATARADE.md").read_text(encoding="utf-8")
+        assert not (exp_inc / "release_v1.0/data").exists() and dst_inc.is_file() and os.stat(dst_inc).st_ino == os.stat(src_sp).st_ino and "| `be_national` | `FULL_NATIONAL` | 2 | 2 |" in inc_pb and "### ML & AI Ready" in inc_pb
         with patch("os.link", side_effect=OSError(errno.EXDEV, "xdev")):
             exdev_res = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30).materialize_datarade_flat_catalog(canonical_root, rollups_root, self.tmp_path / "exdev_portal", res["portal_scopes"]["datarade"])
         exdev_p = self.tmp_path / "exdev_portal/data/public/be_national/PRO_FULL/pro_full_01_address_grid_res12.parquet"
