@@ -29,8 +29,8 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         assert len(cls_nodes) == 1 and cls_nodes[0].name == "SandboxBusinessSqlMixin" and not cls_nodes[0].bases
         all_defs = [n for n in ast.walk(mx_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         assert 3 <= len(all_defs) <= 4 and len([n for n in cls_nodes[0].body if isinstance(n, ast.FunctionDef)]) == len(all_defs)
-        assert BUSINESS_SQL_DOC_REL in PORTAL_REQUIRED_KIT_FILES["datarade"] and len(PORTAL_REQUIRED_KIT_FILES["datarade"]) == 15
-        assert "BUSINESS_USE_CASES_AND_SQL.md" in PORTAL_EXCLUSIVE_FILENAMES["datarade"] and len(PORTAL_EXCLUSIVE_FILENAMES["datarade"]) == 5
+        assert BUSINESS_SQL_DOC_REL in PORTAL_REQUIRED_KIT_FILES["datarade"] and "docs/datarade_business_sql_templates.yaml" in PORTAL_REQUIRED_KIT_FILES["datarade"] and len(PORTAL_REQUIRED_KIT_FILES["datarade"]) == 16
+        assert "BUSINESS_USE_CASES_AND_SQL.md" in PORTAL_EXCLUSIVE_FILENAMES["datarade"] and "datarade_business_sql_templates.yaml" in PORTAL_EXCLUSIVE_FILENAMES["datarade"] and len(PORTAL_EXCLUSIVE_FILENAMES["datarade"]) == 6
 
         # 2) core.engine.get_duckdb_connection(..., load_spatial=False) & ConnectionTracker lifecycle
         tracker, ctx_id = ConnectionTracker(), "test_reg_exp_04_no_spatial"

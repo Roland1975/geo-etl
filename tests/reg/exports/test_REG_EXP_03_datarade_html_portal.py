@@ -108,7 +108,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         assert all(tok in js_txt for tok in ("maplibre-gl", "https://tiles.openfreemap.org/styles/positron", "Interactive MapLibre (OpenFreeMap / OSM)", "mapObj.on('error'", "preserveDrawingBuffer", "make exp-docs map_view=", "territory-perimeter", "#93C5FD", "'fill-opacity':0.18", "#2563EB", "'line-width':1.5", "'line-opacity':0.55", "extendGeomBounds", "padding:36", "Top Preview Locations", "drawLivePng")) and all(bad not in js_txt for bad in ("cartocdn", "OSM / CARTO", "`")) and _BANNED_CRS_STR not in js_txt.upper() and not any(hx.upper() in js_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
         html_pages: List[Path] = res["html_portal_pages"]
         scope = res["portal_scopes"]["datarade"]
-        assert res["html_portal_index"] == portal_root / "index.html" and 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in (portal_root / "index.html").read_text(encoding="utf-8") and not (p_dir / "docs/business_sql").exists() and (portal_root / "assets").is_dir() and (portal_root / "routes").is_dir()
+        assert res["html_portal_index"] == portal_root / "index.html" and 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in (portal_root / "index.html").read_text(encoding="utf-8") and 'href="../datarade_business_sql_templates.yaml"' in (portal_root / "index.html").read_text(encoding="utf-8") and not (p_dir / "docs/business_sql").exists() and (portal_root / "assets").is_dir() and (portal_root / "routes").is_dir()
         page_texts: Dict[Path, str] = {p.resolve(): p.read_text(encoding="utf-8") for p in html_pages}
         checked_svgs: Set[Path] = set()
         total_sql_cards, total_sql_alts, total_sql_blocks, priv_l4_sample_links, l5_rel_pages, poles_ref_pages, p_dir_res = 0, 0, 0, 0, 0, 0, p_dir.resolve()
@@ -122,8 +122,8 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
             if rel_parts[0] == "sample_brussels_uccle":
                 bru_depths.add(expected_depth)
                 assert all(bad not in txt.lower() for bad in ("sample_arlon_lux_border", "luxembourg", "cross-border")), f"Brussels isolation leak in {page}"
-            if rel_parts[0] == "be_national" and expected_depth == 4:
-                assert '<span class="angle-pill">Cross-Border</span>' not in txt
+            if expected_depth == 2: assert "QA_MISSING_ADMIN" not in txt
+            if rel_parts[0] == "be_national" and expected_depth == 4: assert '<span class="angle-pill">Cross-Border</span>' not in txt
             card_ids, n_cards, n_alts = _SQL_CARD_ID_RE.findall(txt), txt.count('<div class="sql-card"'), txt.count('<div class="sql-alt">')
             n_blocks, is_priv = n_cards + n_alts, (len(rel_parts) >= 2 and rel_parts[1] == "private")
             if expected_depth == 4:

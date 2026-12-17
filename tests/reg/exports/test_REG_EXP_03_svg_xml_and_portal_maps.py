@@ -137,9 +137,10 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
                 assert f"assets/{mp.name}" in p_mf_paths and "<clipPath" in m_txt and "#1E40AF" in m_txt and "#2563EB" in m_txt and "#005A9C" not in m_txt.upper()
                 assert all(ht in m_txt for ht in halo_toks) and all(o not in m_txt.lower() for o in other_p)
             be_txt = (rel_dir / portal / "assets" / "05_map_be_national.svg").read_text(encoding="utf-8")
-            assert 'id="country-contours"' in be_txt and "Tight Concave Hull" in be_txt and "Exact H3 Union" not in be_txt
+            corr_txt = (rel_dir / portal / "assets" / "05_map_benelux_fr_de_corridor.svg").read_text(encoding="utf-8")
+            assert 'id="country-contours"' in be_txt and "Exact H3 Res 6 Union" in be_txt and "Tight Concave Hull" not in be_txt and "QA_MISSING_ADMIN" not in be_txt and "QA_MISSING_ADMIN" not in corr_txt
             s_txt = (rel_dir / portal / "assets" / "05_map_samples.svg").read_text(encoding="utf-8")
-            assert "clip-sample-0" in s_txt and "Uccle" in s_txt and "Arlon" in s_txt and "Tight Concave Hull Footprint" in s_txt and "Individual H3 Res 6 Tiles" not in s_txt
+            assert "clip-sample-0" in s_txt and "Uccle" in s_txt and "Arlon" in s_txt and "Individual H3 Res 6 Tiles (" in s_txt and "Tight Concave Hull" not in s_txt
 
         # 4) Interactive maps: clip-path, borders AFTER hex-grid, double-text halo, #kpi-cc-1/#kpi-cc-2, CTM, CDATA & 0 initial overlap on 4 portals
         active_fills = set(VIOLET_FREE_PALETTE) | {"url(#overlap-hatch)"}
@@ -170,11 +171,14 @@ class TestRegExp03SvgXmlAndPortalMaps(BaseGeoETLTest):
         assert r"]]\u003e" in esc_res["svg_text"] and "]]>" in json.loads(str(next(el for el in ET.fromstring(esc_res["svg_text"]).iter(f"{_SVG_NS}script") if el.attrib.get("id") == "lots-data").text))["lots"][0]["caveat"]
         pb_tpl = proc._load_yaml_template(Path("config/templates/exports/playbooks_and_legal_templates.yaml"))
         synth_ring = [(3900000.0, 3080000.0), (3940000.0, 3080000.0), (3940000.0, 3110000.0), (3900000.0, 3110000.0), (3900000.0, 3080000.0)]
-        mg_hull = {"raw_hex_xy": {}, "slug_r6": {}, "bounds": map_geom["bounds"], "country_rings_xy": map_geom["country_rings_xy"], "cities": map_geom["cities"], "territory_hull_xy": {s: {"rings": [synth_ring], "bounds": (3900000.0, 3940000.0, 3080000.0, 3110000.0)} for s in ("be_national", "sample_brussels_uccle", "sample_arlon_lux_border")}}
-        be_h_svg, _ = proc._render_single_territory_map_svg("datarade", "Datarade", "be_national", t_metrics["be_national"], mg_hull, pb_tpl, "v1.0", 1_500_000)
-        smp_h_svg, _ = proc._render_samples_map_svg("datarade", "Datarade", t_metrics, mg_hull, pb_tpl, "v1.0", 1_500_000)
-        assert '<path d="M' in be_h_svg.split('class="territory-coverage-fill"', 1)[1].split("</g>", 1)[0] and "Concave Hull" in be_h_svg
-        assert '<path d="M' in smp_h_svg.split('class="sample-hex-tiles"', 1)[1].split("</g>", 1)[0] and "Concave Hull" in smp_h_svg and "Individual H3 Res 6 Tiles" not in smp_h_svg
+        mg_both = {**map_geom, "territory_hull_xy": {s: {"rings": [synth_ring], "bounds": (3900000.0, 3940000.0, 3080000.0, 3110000.0)} for s in ("be_national", "sample_brussels_uccle", "sample_arlon_lux_border")}}
+        be_m_qa = {**t_metrics["be_national"], "bounds_caveat_note": "Full BE; includes 99 QA_MISSING_ADMIN cells"}
+        be_h_svg, _ = proc._render_single_territory_map_svg("datarade", "Datarade", "be_national", be_m_qa, mg_both, pb_tpl, "v1.0", 1_500_000)
+        smp_h_svg, _ = proc._render_samples_map_svg("datarade", "Datarade", t_metrics, mg_both, pb_tpl, "v1.0", 1_500_000)
+        assert '<path d="M' in be_h_svg.split('class="territory-coverage-fill"', 1)[1].split("</g>", 1)[0] and "Exact H3 Res 6 Union" in be_h_svg and "Tight Concave Hull" not in be_h_svg and "QA_MISSING_ADMIN" not in be_h_svg
+        smp_g_blocks = [seg.split("</g>", 1)[0] for seg in smp_h_svg.split('class="sample-hex-tiles"')[1:]]
+        assert len(smp_g_blocks) == 2 and "Individual H3 Res 6 Tiles (" in smp_h_svg and "Tight Concave Hull" not in smp_h_svg
+        assert smp_g_blocks[0].count('<path d="M') == len(map_geom["slug_r6"]["sample_brussels_uccle"]) and smp_g_blocks[1].count('<path d="M') == len(map_geom["slug_r6"]["sample_arlon_lux_border"])
 
         valid_head = '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">'
         four_texts = "".join(f'<text font-family="DejaVu Sans">Line {i}</text>' for i in range(4))

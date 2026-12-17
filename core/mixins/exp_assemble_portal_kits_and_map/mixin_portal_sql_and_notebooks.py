@@ -9,29 +9,23 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 import duckdb
 import h3
+import numpy as np
 import pyarrow.parquet as pq
-from shapely import concave_hull
+import pyproj
+from shapely import concave_hull, transform as shapely_transform
 from shapely.geometry import MultiPoint, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 logger = logging.getLogger(__name__)
 
+CONCAVE_HULL_BUFFER_M: float = 300.0
 ASSET_SVG_FILENAMES: Tuple[str, ...] = (
-    "01_layers_res12.svg",
-    "02_crossborder_5_countries.svg",
-    "03_gtfs_13_operators.svg",
-    "04_scales_10m_175m.svg",
-    "05_map_samples.svg",
-    "06_build_vs_buy.svg",
+    "01_layers_res12.svg", "02_crossborder_5_countries.svg", "03_gtfs_13_operators.svg",
+    "04_scales_10m_175m.svg", "05_map_samples.svg", "06_build_vs_buy.svg",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
-_SNOWFLAKE_ENTERPRISE_DDL_TOKENS: Tuple[str, ...] = (
-    "PACK_MAGNETS_RES12_ENT",
-    "PACK_GTFS_TT_RES12_FULL",
-    "POLES_HIERARCHY_REF",
-    "ENTERPRISE_FULL_SPATIAL_MART",
-)
+_SNOWFLAKE_ENTERPRISE_DDL_TOKENS: Tuple[str, ...] = ("PACK_MAGNETS_RES12_ENT", "PACK_GTFS_TT_RES12_FULL", "POLES_HIERARCHY_REF", "ENTERPRISE_FULL_SPATIAL_MART")
 
 
 class PortalSqlAndNotebooksMixin:
@@ -142,9 +136,12 @@ class PortalSqlAndNotebooksMixin:
     def build_territory_boundaries_geojson(
         self: Any, canonical_root: Path, rollups_root: Path, territories_cfg: Mapping[str, Mapping[str, Any]],
     ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]]]:
-        """3. Computes SSOT 0-hole OGC:CRS84 territory polygon features (CCW via shapely.concave_hull, 5-dec) and per-territory metrics."""
+        """3. Computes SSOT 0-hole OGC:CRS84 territory polygon features (CCW via buffered shapely.concave_hull, 5-dec) and per-territory metrics."""
         features_by_slug: Dict[str, Dict[str, Any]] = {}
         metrics_by_slug: Dict[str, Dict[str, Any]] = {}
+        metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
+        fwd_tf = pyproj.Transformer.from_crs("OGC:CRS84", metric_crs, always_xy=True)
+        inv_tf = pyproj.Transformer.from_crs(metric_crs, "OGC:CRS84", always_xy=True)
 
         for slug, t_info in territories_cfg.items():
             if not bool(t_info["enabled"]):
@@ -182,9 +179,11 @@ class PortalSqlAndNotebooksMixin:
             if len(hull_pts) >= 3:
                 cand = concave_hull(MultiPoint(hull_pts), ratio=(0.08 if len(hull_pts) < 5000 else 0.05), allow_holes=False)
                 if cand is not None and not cand.is_empty and cand.geom_type in ("Polygon", "MultiPolygon"):
-                    merged = cand if cand.is_valid else cand.buffer(0)
-                    minx, miny, maxx, maxy = merged.bounds
-                    merged = merged.simplify(max(0.0002, min(0.004, max(float(maxx) - float(minx), float(maxy) - float(miny)) * 0.0012)), preserve_topology=True)
+                    base_g = cand if cand.is_valid else cand.buffer(0)
+                    merged_m = shapely_transform(base_g, lambda xy: np.column_stack(fwd_tf.transform(xy[:, 0], xy[:, 1]))).buffer(CONCAVE_HULL_BUFFER_M, quad_segs=6)
+                    mx0, my0, mx1, my1 = merged_m.bounds
+                    merged_m = merged_m.simplify(max(20.0, min(400.0, max(float(mx1) - float(mx0), float(my1) - float(my0)) * 0.0012)), preserve_topology=True)
+                    merged = shapely_transform(merged_m, lambda xy: np.column_stack(inv_tf.transform(xy[:, 0], xy[:, 1])))
             if merged is None:
                 fb_cells = sorted({h3.int_to_str(int(v)) for (v,) in self.conn.execute(f"SELECT DISTINCT h3_res9::BIGINT FROM read_parquet('{r9_esc}') WHERE h3_res9 IS NOT NULL").fetchall()}) if r9_esc else []
                 fb_cells = fb_cells or sorted(res6_set)

@@ -5,10 +5,11 @@ from pathlib import Path
 from typing import Any, Dict, List
 from unittest.mock import patch
 import h3, pyarrow.parquet as pq, pytest, yaml
-from shapely.geometry import MultiPolygon, Polygon, shape
+from shapely.geometry import MultiPolygon, Point, Polygon, shape
 
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, PORTAL_LISTING_FILENAMES, PORTAL_ORDER, PORTAL_PLAYBOOK_FILENAMES
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks import CONCAVE_HULL_BUFFER_M
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.exports_catalog_loader import COMMERCIAL_COLUMNS_CSV, FORBIDDEN_INTERNAL_COL_PATTERNS, load_commercial_columns_cfg, load_commercial_territories_cfg
 from core.utils.config.ssot_footprint_preflight import load_ssot_csv_rows
@@ -55,8 +56,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
                 (gpkg_d / f"rollup_{rk}.gpkg").write_bytes(b"GPKG")
                 (csv_d / f"rollup_{rk}.csv.gz").write_bytes(b"CSVGZ")
 
-        ov_div_dir = self.tmp_path / "ov_div"
-        ov_div_dir.mkdir(parents=True, exist_ok=True)
+        ov_div_dir = self.tmp_path / "ov_div"; ov_div_dir.mkdir(parents=True, exist_ok=True)
         (ov_div_dir / "country_envelopes.parquet").write_bytes(self.given_parquet("env_be", v3.get_contract("country_envelopes"), [{"country_iso2": "'BE'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.2 50.7,4.6 50.7,4.6 50.9,4.2 50.9,4.2 50.7)))')"}], filename="country_envelopes.parquet").read_bytes())
         cfg_s30 = dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True})
         stage_out, run_rep_dir = self.tmp_path / "stage30_out", self.tmp_path / "run_reports"
@@ -64,10 +64,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         for stale_p in ("carto", "databricks", "snowflake"):
             (rel_dir / stale_p).mkdir(parents=True, exist_ok=True)
             (rel_dir / stale_p / "stale.txt").write_text("stale", encoding="utf-8")
-        res = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30).process_portal_kits_and_map(
-            canonical_root=canonical_root, rollups_root=rollups_root, release_dir=rel_dir,
-            reports_out_dir=stage_out, run_reports_dir=run_rep_dir, lineage_meta=lineage, overture_divisions_dir=ov_div_dir, root_dir=Path("."),
-        )
+        res = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30).process_portal_kits_and_map(canonical_root=canonical_root, rollups_root=rollups_root, release_dir=rel_dir, reports_out_dir=stage_out, run_reports_dir=run_rep_dir, lineage_meta=lineage, overture_divisions_dir=ov_div_dir, root_dir=Path("."))
 
         # 1) Mono-portal Datarade counts, stale portal purge, 0 root flat folders, hardlinks & master pricing matrix
         sm = res["summary_metrics"]
@@ -86,9 +83,10 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         glosses = ("~10 m", "~175 m", "official transit schedules", "building volume density", "no mobile tracking, GDPR-safe")
         portal = "datarade"
         p_dir = rel_dir / portal
-        assert len([p for p in (p_dir / "docs").iterdir() if p.is_file()]) == 6 and (p_dir / "docs" / "BUSINESS_USE_CASES_AND_SQL.md").is_file() and (p_dir / "docs" / "portal" / "index.html").is_file() and not (p_dir / "sql").exists() and not (p_dir / "notebooks").exists()
+        assert len([p for p in (p_dir / "docs").iterdir() if p.is_file()]) == 7 and (p_dir / "docs" / "BUSINESS_USE_CASES_AND_SQL.md").is_file() and (p_dir / "docs" / "portal" / "index.html").is_file() and not (p_dir / "sql").exists() and not (p_dir / "notebooks").exists()
+        assert (p_dir / "docs" / "datarade_business_sql_templates.yaml").read_bytes() == Path("config/templates/exports/datarade_business_sql_templates.yaml").read_bytes()
         pmx_txt = (p_dir / "docs" / "PORTAL_OFFERS_AND_PRICING_MATRIX.md").read_text(encoding="utf-8")
-        assert not unres_re.search(pmx_txt) and "../data/" not in pmx_txt and "data/canonical/" not in pmx_txt and "/ purchase" not in pmx_txt.lower() and "EUR 19500 / yr" in pmx_txt and "EUR 0 / yr" in pmx_txt and all(other not in pmx_txt.lower() for other in PORTAL_ORDER if other != portal)
+        assert not unres_re.search(pmx_txt) and "../data/" not in pmx_txt and "data/canonical/" not in pmx_txt and "/ purchase" not in pmx_txt.lower() and "QA_MISSING_ADMIN" not in pmx_txt and "EUR 19500 / yr" in pmx_txt and "EUR 0 / yr" in pmx_txt and all(other not in pmx_txt.lower() for other in PORTAL_ORDER if other != portal)
         p_sample = p_dir / "data" / "free_sample" / "sample_arlon_lux_border" / "FREE_SAMPLE" / "sample_01_address_grid_res12.parquet"
         p_be = p_dir / "data" / "public" / "be_national" / "PRO_FULL" / "pro_full_01_address_grid_res12.parquet"
         assert p_sample.is_file() and not p_sample.is_symlink() and os.stat(p_sample).st_ino == os.stat(canonical_root / "pack_spine_res12/territory=sample_arlon_lux_border/part-00000.parquet").st_ino
@@ -157,30 +155,32 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         p_mf = json.loads((p_dir / "manifests" / "release_manifest.json").read_text(encoding="utf-8"))
         dr_ps = [f["path"] for f in p_mf["files"]]
         assert p_mf["portal"] == portal and p_mf["kit_files_count"] >= 17 and p_mf["data_files_count"] >= 5 and p_mf["deliverable_files_count"] > 0 and p_mf["qa_companion_txt_count"] > 0 and "shared_data_files_count" not in p_mf and not any(x.startswith("../data/") for x in dr_ps) and any(f["path"].startswith("data/") and "num_rows" in f for f in p_mf["files"])
-        assert all("artifact_role" in f for f in p_mf["files"]) and "manifests/s3_upload_manifest.json" in dr_ps
+        assert all("artifact_role" in f for f in p_mf["files"]) and "manifests/s3_upload_manifest.json" in dr_ps and any(f["path"] == "docs/datarade_business_sql_templates.yaml" and f["artifact_role"] == "portal_kit_doc" for f in p_mf["files"])
         assert not any("rollup_res8" in x or "data/canonical/" in x or "data/rollups/" in x for x in dr_ps) and sum(x.endswith("_06_neighborhood_res9.gpkg") for x in dr_ps) == 13 and sum(x.endswith("_06_neighborhood_res9.csv.gz") for x in dr_ps) == 13
         qa_nb = json.loads((rel_dir / "reports/qa_notebooks/executive_demo.ipynb").read_text(encoding="utf-8"))
         assert qa_nb["nbformat"] == 4 and "../../datarade/data/free_sample" in "".join(qa_nb["cells"][1]["source"]) and "sample_01_address_grid_res12.parquet" in "".join(qa_nb["cells"][1]["source"]) and "sample_06_neighborhood_res9.geoparquet" in "".join(qa_nb["cells"][1]["source"])
 
         # 3) Root manifest, SSOT concave_hull 0-hole (multi-pt + <3 pts fallback), Interactive SVG map + E2E Executor zero-copy replay
         proc_h = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30)
-        f_ch, _ = proc_h.build_territory_boundaries_geojson(canonical_root, rollups_root, {"benelux_fr_de_corridor": territories["benelux_fr_de_corridor"], "sample_brussels_uccle": territories["sample_brussels_uccle"]})
+        f_ch, m_ch = proc_h.build_territory_boundaries_geojson(canonical_root, rollups_root, territories)
+        corr_g = shape(f_ch["benelux_fr_de_corridor"]["geometry"])
+        assert CONCAVE_HULL_BUFFER_M == 300.0 and all(corr_g.contains(Point(r["lon"], r["lat"])) for r in synth_rows)
         assert all(p.exterior.is_ccw and len(p.interiors) == 0 and all(round(x, 5) == x and round(y, 5) == y for x, y in p.exterior.coords) for s in ("benelux_fr_de_corridor", "sample_brussels_uccle") for g in (shape(f_ch[s]["geometry"]),) for p in ([g] if g.geom_type == "Polygon" else list(g.geoms)))
         h_r, ext1, ext2 = [(4.2, 50.2), (4.4, 50.2), (4.4, 50.4), (4.2, 50.4), (4.2, 50.2)], [(4.0, 50.0), (5.0, 50.0), (5.0, 51.0), (4.0, 51.0), (4.0, 50.0)], [(6.0, 50.0), (6.5, 50.0), (6.5, 50.5), (6.0, 50.5), (6.0, 50.0)]
         for raw_g in (Polygon(ext1, [h_r]), MultiPolygon([Polygon(ext1, [h_r]), Polygon(ext2, [[(6.1, 50.1), (6.2, 50.1), (6.2, 50.2), (6.1, 50.2), (6.1, 50.1)]])])):
             with patch("core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks.unary_union", return_value=raw_g):
                 g_out = shape(proc_h.build_territory_boundaries_geojson(canonical_root, rollups_root, {"be_national": territories["be_national"]})[0]["be_national"]["geometry"])
             assert all(p.exterior.is_ccw and len(p.interiors) == 0 for p in ([g_out] if g_out.geom_type == "Polygon" else list(g_out.geoms)))
+        pb_qa_bad = {**pb_tpl, "pricing_matrices": {**pb_tpl["pricing_matrices"], "portal": {**pb_tpl["pricing_matrices"]["portal"], "footer": "Leak QA_MISSING_ADMIN"}}}
+        with pytest.raises(ValueError, match=r"\[REG-EXP-03\].*QA_MISSING_ADMIN"):
+            proc_h.render_portal_pricing_matrices(self.tmp_path / "qa_fail", res["portal_scopes"], {"territories": territories, "territories_count": len(territories), "routes_count": 13}, m_ch, pb_qa_bad, "v1.0", "COMMERCIAL", "s3://geo-etl-commercial-eu-west-1", "eu-west-1", 13)
         rel_mf = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
-        assert set(rel_mf["portals"].keys()) == {"datarade"} and rel_mf["files_count"] >= 25 and any("num_rows" in f for f in rel_mf["files"]) and not any(f["path"].startswith("data/") for f in rel_mf["files"])
-        svg_path = run_rep_dir / "commercial_lots_map.svg"
-        svg_txt = svg_path.read_text(encoding="utf-8")
+        assert set(rel_mf["portals"].keys()) == {"datarade"} and rel_mf["files_count"] >= 25 and any("num_rows" in f for f in rel_mf["files"]) and not any(f["path"].startswith("data/") for f in rel_mf["files"]) and any(f["path"] == "datarade/docs/datarade_business_sql_templates.yaml" and f["artifact_role"] == "portal_kit_doc" for f in rel_mf["files"])
+        svg_path = run_rep_dir / "commercial_lots_map.svg"; svg_txt = svg_path.read_text(encoding="utf-8")
         assert svg_path.stat().st_size < 1_500_000 and _BANNED_CRS_STR not in svg_txt.upper() and svg_txt.count('class="lot-chk"') == 10 and svg_txt.count('class="portal-btn"') == 1 and "ev.shiftKey" in svg_txt and "#1E40AF" in svg_txt and not unres_re.search(svg_txt.split("<script", 1)[0])
         assert all(c in Path("config/templates/exports/playbooks_and_legal_templates.yaml").read_text(encoding="utf-8") for c in ("Charleroi", "Namur", "Valenciennes", "Charleville-Mezieres"))
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
-            ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(cfg_s30, **{"exp_assemble_portal_kits_and_map.svg_max_bytes": 500})).process_portal_kits_and_map(
-                canonical_root=canonical_root, rollups_root=rollups_root, release_dir=self.tmp_path / "rel_fail", run_reports_dir=self.tmp_path / "rep_fail", root_dir=Path("."),
-            )
+            ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(cfg_s30, **{"exp_assemble_portal_kits_and_map.svg_max_bytes": 500})).process_portal_kits_and_map(canonical_root=canonical_root, rollups_root=rollups_root, release_dir=self.tmp_path / "rel_fail", run_reports_dir=self.tmp_path / "rep_fail", root_dir=Path("."))
         exp_prev = self.tmp_path / "data" / "runs" / "exports" / "EXP_20261213T140000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.0"
         exp_run = self.tmp_path / "data" / "runs" / "exports" / "EXP_20261213T150000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.0"
         s10_dir, s20_dir = exp_prev / get_stage_dir_name(self.config, "exp_build_canonical_packs", dag_name="exports"), exp_prev / get_stage_dir_name(self.config, "exp_build_rollups_and_gis", dag_name="exports")

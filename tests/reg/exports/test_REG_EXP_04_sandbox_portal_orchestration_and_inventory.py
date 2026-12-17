@@ -63,7 +63,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         nb_ok = json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": [{"cell_type": "code", "execution_count": None, "outputs": [], "source": ["x = 1"]}]})
         routed = ["benelux_fr_de_corridor", "be_national", "lu_crossborder_basin", "scheldt_brabant_crossborder", "eurometropole_lille_courtrai_tournai", "hainaut_namur_ardennes_crossborder"]
         samples = ["sample_brussels_uccle", "sample_arlon_lux_border"]
-        assert len(PORTAL_REQUIRED_KIT_FILES["datarade"]) == 15
+        assert len(PORTAL_REQUIRED_KIT_FILES["datarade"]) == 16
         s1_p, s4_p = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet", "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_04_urban_poles_ref.parquet"
         s6_p = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet"
         q_items = tuple((f"m{i}", f"SELECT a.h3_res12, p.pole_id FROM read_parquet('{s1_p}') a CROSS JOIN read_parquet('{s4_p}') p WHERE a.n_buildings >= {i % 3 + 1} LIMIT {i};", f"SELECT a.h3_res12, p.pole_id FROM read_parquet('{s1_p}') a CROSS JOIN read_parquet('{s4_p}') p WHERE a.n_buildings >= {i % 3 + 1} ORDER BY 1 LIMIT {i};") for i in range(1, 6)) + (("m6", f"SELECT g.h3_res9_hex, g.n_buildings_sum FROM read_parquet('{s6_p}') g CROSS JOIN read_parquet('{s1_p}') a LIMIT 2;", f"SELECT g.h3_res9_hex, g.n_buildings_sum FROM read_parquet('{s6_p}') g CROSS JOIN read_parquet('{s1_p}') a ORDER BY 1 LIMIT 2;"),)
@@ -162,8 +162,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 with pytest.raises(RuntimeError, match=rx):
                     tool.execute(release_dir=rel, out_dir=self.tmp_path / f"fail_{leak_p.stem}", portals="datarade", gates="1a")
                 leak_p.unlink()
-                if leak_p.parent.name in ("sql", "notebooks"):
-                    leak_p.parent.rmdir()
+                if leak_p.parent.name in ("sql", "notebooks"): leak_p.parent.rmdir()
             for setup_fn, undo_fn, rx, tag, gates_s in (
                 (lambda: (rel / "snowflake").mkdir(), lambda: (rel / "snowflake").rmdir(), r"inactive_portal_dir:snowflake", "inact_sf", "1a"),
                 (lambda: (pdir / "data/canonical").mkdir(), lambda: (pdir / "data/canonical").rmdir(), r"forbidden_legacy_dir:data/canonical", "leg_can", "1a"),
@@ -189,6 +188,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 (pdir / "docs/portal/index.html", '<!DOCTYPE html><html><body><a href="missing_page.html">Bad</a></body></html>', r"broken_portal_link"),
                 (pdir / "docs/portal/index.html", '<!DOCTYPE html><html><body><a href="https://example.com">Ext</a></body></html>', r"non_relative_portal_link"),
                 (pdir / "docs/CHANGELOG.md", "Overture dataset: uccle_churchill\n", r"uccle_churchill_leak"),
+                (pdir / "docs/datarade_business_sql_templates.yaml", "dataset: uccle_churchill\n", r"uccle_churchill_leak"),
                 (dd_p, dd_orig + "ov_id,B1,01_address_grid_res12,FREE_SAMPLE,V1,VARCHAR,NONE,CDLA_2_0,ok,id,bad\n", r"banned_internal_col"),
                 (dd_p, dd_orig.replace(",unit,description", ""), r"missing_dict_columns"),
                 (dd_p, dd_orig.replace("Desc h3_res12", ""), r"empty_dict_unit_or_desc"),

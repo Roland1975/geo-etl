@@ -1,6 +1,7 @@
 # core/logic_exp_assemble_portal_kits_and_map.py
 
 import logging
+import os
 from pathlib import Path
 import re
 import shutil
@@ -124,7 +125,8 @@ class ExpAssemblePortalKitsAndMapProcessor(
 
         pb_templates = self._load_yaml_template(self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.playbooks_and_legal_templates_yaml"]), base_root))
         sql_templates = self._load_yaml_template(self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.sql_and_notebook_templates_yaml"]), base_root))
-        biz_sql_templates = self._load_yaml_template(self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.datarade_business_sql_templates_yaml"]), base_root))
+        biz_sql_yaml_path = self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.datarade_business_sql_templates_yaml"]), base_root)
+        biz_sql_templates = self._load_yaml_template(biz_sql_yaml_path)
         self.validate_business_sql_templates(biz_sql_templates)
 
         if not Path(canonical_root).is_dir() or not Path(rollups_root).is_dir():
@@ -141,19 +143,14 @@ class ExpAssemblePortalKitsAndMapProcessor(
         gtfs_count = sum(1 for r in gtfs_rows if str(r["enabled"]).strip().lower() == "true")
         lineage = dict(lineage_meta) if lineage_meta is not None else {}
 
-        logger.info(
-            "[REG-EXP-03] Stage 30 start: catalog=%s mode=%s portals=%d routes=%d territories=%d s3=%s (%s)",
-            catalog_version, release_mode, len(portal_scopes), catalog["routes_count"], catalog["territories_count"], s3_bucket_uri, s3_region,
-        )
+        logger.info("[REG-EXP-03] Stage 30 start: catalog=%s mode=%s portals=%d routes=%d territories=%d s3=%s (%s)", catalog_version, release_mode, len(portal_scopes), catalog["routes_count"], catalog["territories_count"], s3_bucket_uri, s3_region)
 
         rel_root = Path(release_dir)
         for inactive_p in PORTAL_ORDER:
             if inactive_p not in portal_scopes:
                 stale_p = rel_root / inactive_p
-                if stale_p.is_symlink():
-                    stale_p.unlink()
-                elif stale_p.is_dir():
-                    shutil.rmtree(stale_p)
+                if stale_p.is_symlink(): stale_p.unlink()
+                elif stale_p.is_dir(): shutil.rmtree(stale_p)
         features_by_slug, territory_metrics = self.build_territory_boundaries_geojson(
             canonical_root=Path(canonical_root), rollups_root=Path(rollups_root), territories_cfg=catalog["territories"],
         )
@@ -247,6 +244,11 @@ class ExpAssemblePortalKitsAndMapProcessor(
         html_portal_res: Dict[str, Any] = {"index_path": None, "pages": [], "pages_count": 0}
         if "datarade" in portal_scopes:
             dr_dir, dr_scope = rel_root / "datarade", portal_scopes["datarade"]
+            yaml_dst = dr_dir / "docs" / "datarade_business_sql_templates.yaml"
+            yaml_dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp_yaml = yaml_dst.with_suffix(f".tmp.{os.getpid()}.yaml")
+            tmp_yaml.write_bytes(biz_sql_yaml_path.read_bytes())
+            os.replace(tmp_yaml, yaml_dst)
             dr_bundles = [self.build_route_business_sql_bundle(r, datarade_deliverables, biz_sql_templates, preview_limit=business_sql_preview_rows) for r in dr_scope["routes"]]
             sql_previews = self.execute_business_sql_previews(dr_dir, dr_bundles)
             sql_maps_res = self.render_datarade_sql_minimap_svgs(dr_dir, dr_bundles, sql_previews, map_geom, catalog_version, overture_divisions_dir=overture_divisions_dir)
