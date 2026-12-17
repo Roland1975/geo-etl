@@ -148,9 +148,9 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         m1_alt_svg, m6_svg = (svg_dir / "dr_sample_brussels_free_sample_m1_alt.svg").read_text(encoding="utf-8"), (svg_dir / "dr_sample_brussels_free_sample_m6.svg").read_text(encoding="utf-8")
         be_m1_svg = (svg_dir / "dr_be_public_pro_full_m1.svg").read_text(encoding="utf-8")
         assert ">dr_sample_brussels_free<" in m1_svg and "| sample_m1" not in m1_svg and 'data-marker-kind="direct"' in m1_svg and "Chaussée de Waterloo Longue — Uccle (BE) · 18<" in m1_svg and "…" not in m1_svg
-        assert ">dr_sample_brussels_free — Quick Alternative<" in m1_alt_svg and "| sample_m1_alt" not in m1_alt_svg and "· 12<" in m1_alt_svg
+        assert ">dr_sample_brussels_free — Quick Alternative<" in m1_alt_svg and "| sample_m1_alt" not in m1_alt_svg and "· 24<" in m1_alt_svg
         assert 'y="48"' in m6_svg and 'y="65"' in m6_svg and "..." not in m6_svg and "· 0.95<" in m6_svg and 'data-marker-kind="centroid"' in be_m1_svg
-        assert "· 0.80<" in (svg_dir / "dr_sample_brussels_free_sample_m4.svg").read_text(encoding="utf-8") and "· 14<" in (svg_dir / "dr_be_public_pro_full_m3.svg").read_text(encoding="utf-8")
+        assert "· 0.80<" in (svg_dir / "dr_sample_brussels_free_sample_m4.svg").read_text(encoding="utf-8") and "· 240<" in (svg_dir / "dr_sample_brussels_free_sample_m5.svg").read_text(encoding="utf-8") and "· 1.45<" in (svg_dir / "dr_sample_brussels_free_sample_m5_alt.svg").read_text(encoding="utf-8") and "· 14<" in (svg_dir / "dr_be_public_pro_full_m3.svg").read_text(encoding="utf-8")
         be_m2_txt = (svg_dir / "dr_be_public_pro_full_m2.svg").read_text(encoding="utf-8")
         assert '<g class="topo-parks" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.6"><path ' in be_m2_txt and '<g class="topo-communes" fill="none" stroke="#CBD5E1" stroke-width="0.7" stroke-opacity="0.85"><path ' in be_m2_txt and '<g class="topo-roads-' in be_m2_txt
         assert "0.109999" not in idx_txt and "1.259999" not in idx_txt and "1.259999" not in (p_dir / "docs/portal/be_national/private/V1_PROPTECH_RESIDENTIAL/index.html").read_text(encoding="utf-8")

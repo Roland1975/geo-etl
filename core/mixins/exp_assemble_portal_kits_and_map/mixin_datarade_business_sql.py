@@ -32,7 +32,7 @@ _MD_BACKTICK_RE, _MD_CODE_REPL = re.compile(r"`([^`]+)`"), r"<code>\1</code>"
 _CANONICAL_SECTOR_SET, _BRUSSELS_FORBIDDEN_RE = frozenset(CANONICAL_SECTOR_ANGLES), re.compile(r"\b(?:luxembourg|cross-border)\b", re.IGNORECASE)
 _MONO_COUNTRY_TERRITORIES: frozenset[str] = frozenset({"be_national", "lu_national", "sample_brussels_uccle"})
 _COORD_COLS: frozenset[str] = frozenset({"lat", "lon", "centroid_lat", "centroid_lon", "pole_lat", "pole_lon"})
-_RAW_TT1_RE = re.compile(r"\btt1_[a-z0-9_]+\b", re.IGNORECASE)
+_RAW_TT1_RE, _FREE_SAMPLE_3D_RE = re.compile(r"\btt1_[a-z0-9_]+\b", re.IGNORECASE), re.compile(r"\b3d\b", re.IGNORECASE)
 
 
 class DataradeBusinessSqlMixin:
@@ -106,6 +106,8 @@ class DataradeBusinessSqlMixin:
                     raise ValueError(f"[REG-EXP-03] Missing 'This demonstrates' prefix or QA jargon in quick_alternative_business_value for SQL '{qid}'.")
                 if sku_id == "FREE_SAMPLE" and _RAW_TT1_RE.search("\n".join([bv_txt, alt_bv, *(str(v) for v in angles.values())])):
                     raise ValueError(f"[REG-EXP-03] Raw tt1_* column identifier forbidden in FREE_SAMPLE prose/sector_angles for SQL '{qid}'.")
+                if sku_id == "FREE_SAMPLE" and _FREE_SAMPLE_3D_RE.search("\n".join([q_txt, bv_txt, alt_q, alt_bv, *(str(v) for v in angles.values())])):
+                    raise ValueError(f"[REG-EXP-03] Forbidden '3D' token in FREE_SAMPLE commercial prose/sector_angles for SQL '{qid}'.")
                 if alt_sql:
                     n_alt_l, alt_tbls = len([ln for ln in alt_sql.splitlines() if ln.strip()]), _TBL_PH_RE.findall(alt_sql)
                     if not (7 <= n_alt_l <= 14) or "r9_adm" in alt_sql.lower() or not _PREVIEW_LIMIT_END_RE.search(alt_sql) or _HARDCODED_LIMIT_RE.search(alt_sql) or not any(tok in alt_sql for tok in SPATIAL_SQL_TOKENS):

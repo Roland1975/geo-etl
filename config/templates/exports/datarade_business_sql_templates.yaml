@@ -102,7 +102,7 @@ skus:
     multi_table:
       - id: "sample_m1"
         question: "Which dense residential streets combine the highest building count, vertical floor-area density and the most public-transit stops within a 10-minute walk?"
-        business_value: "This demonstrates how one H3 join pairs 3D building density with official GTFS transit stops reachable on the real street network, not straight-line circles. Property teams rank dense transit-served streets in seconds without a routing engine."
+        business_value: "This demonstrates how one H3 join pairs building density with official GTFS transit stops reachable on the real street network, not straight-line circles. Property teams rank dense transit-served streets in seconds without a routing engine."
         technical_qa_proof: "Joins 01_address_grid_res12, 02_buildings_street_res12 and 05_transit_mobility_res12 on h3_res12 grouped by (country_iso2, municipality_name, postcode, street_name) with qa_status_code = 'OK', residential_purity_3d >= 0.5, SUM(n_buildings) AS buildings_sum, AVG(floor_area_ratio_3d) >= 0.45 and HAVING COUNT(*) >= 3."
         metric_col: "buildings_sum"
         required_tables: ["01_address_grid_res12", "02_buildings_street_res12", "05_transit_mobility_res12"]
@@ -121,19 +121,19 @@ skus:
           WHERE s.qa_status_code = 'OK' AND s.postcode IS NOT NULL AND s.street_name IS NOT NULL AND b.residential_purity_3d >= 0.5
           GROUP BY 1, 2, 3, 4 HAVING COUNT(*) >= 3 AND AVG(b.floor_area_ratio_3d) >= 0.45 AND AVG(t.cat_public_transit_10m_ped_cnt) >= 12
           ORDER BY buildings_sum DESC, avg_stops_10m_walk DESC LIMIT {preview_limit};
-        quick_alternative_question: "Which low-density residential streets (FAR <= 0.40) have the most single-family houses and peak-transit stops within 30 minutes?"
-        quick_alternative_business_value: "This demonstrates how one H3 join isolates low-density single-family streets and counts official GTFS stops reachable within a 30-minute real-network peak transit trip, not straight-line buffers."
+        quick_alternative_question: "Which low-density single-family streets (FAR <= 0.40) reach the most peak public-transit stops within 30 minutes?"
+        quick_alternative_business_value: "This demonstrates how one H3 join ranks low-density single-family streets by official GTFS stops reachable within a 30-minute real-network peak transit trip, not straight-line buffers."
         quick_alternative_sql: |
           SELECT
             s.country_iso2, s.municipality_name, s.postcode, s.street_name,
-            SUM(b.local_house_cnt) AS houses_sum, AVG(b.floor_area_ratio_3d) AS avg_far_3d,
-            AVG(t.cat_public_transit_30m_tc_cnt) AS avg_stops_30m_transit, MIN(s.h3_res12) AS h3_res12
+            AVG(t.cat_public_transit_30m_tc_cnt) AS avg_stops_30m_transit, SUM(b.local_house_cnt) AS houses_sum,
+            AVG(b.floor_area_ratio_3d) AS avg_far_3d, MIN(s.h3_res12) AS h3_res12
           FROM read_parquet('{tbl_01_address_grid_res12}') s
           JOIN read_parquet('{tbl_02_buildings_street_res12}') b USING (h3_res12)
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
           WHERE s.qa_status_code = 'OK' AND s.postcode IS NOT NULL AND s.street_name IS NOT NULL AND b.residential_purity_3d >= 0.5
-          GROUP BY 1, 2, 3, 4 HAVING COUNT(*) >= 3 AND AVG(b.floor_area_ratio_3d) <= 0.40
-          ORDER BY houses_sum DESC, avg_stops_30m_transit DESC LIMIT {preview_limit};
+          GROUP BY 1, 2, 3, 4 HAVING COUNT(*) >= 3 AND AVG(b.floor_area_ratio_3d) <= 0.40 AND SUM(b.local_house_cnt) >= 10
+          ORDER BY avg_stops_30m_transit DESC, houses_sum DESC LIMIT {preview_limit};
       - id: "sample_m2"
         question: "Which shopping streets combine the highest storefront count, 10-minute walkable groceries and district commercial gravity?"
         business_value: "This demonstrates how precomputed commercial gravity and 10-minute real-network walk times isolate true shopping streets, not straight-line radius guesses. Retail teams rank high-street locations without building a routing engine."
@@ -167,7 +167,7 @@ skus:
           JOIN read_parquet('{tbl_04_urban_poles_res12}') u USING (h3_res12)
           WHERE p.street_name IS NOT NULL AND p.local_poi_cnt > 0
             AND u.gravity_n1_retail_score > 0 AND p.cat_restaurant_10m_bike_cnt >= 10
-          GROUP BY 1, 2, 3 HAVING SUM(p.local_poi_cnt) >= 5
+          GROUP BY 1, 2, 3 HAVING SUM(p.local_poi_cnt) >= 10
           ORDER BY max_n1_gravity DESC, avg_restaurants_10m_bike DESC LIMIT {preview_limit};
       - id: "sample_m3"
         question: "Which ~175 m neighborhoods lead in storefront volume, 10-minute walkable transit stops and multi-operator GTFS coverage?"
@@ -246,12 +246,12 @@ skus:
             AND (t.tt1_metro_stop_walk_s <= 600 OR t.tt1_tram_stop_walk_s <= 600 OR t.tt1_rail_station_walk_s <= 900)
             AND b.dist_park_perim_m <= 400
           GROUP BY 1, 2, 3 HAVING COUNT(*) >= 3
-          ORDER BY avg_canopy DESC, min_rail_tram_walk_s ASC LIMIT {preview_limit};
+          ORDER BY avg_canopy DESC, min_park_straight_m ASC, min_rail_tram_walk_s ASC LIMIT {preview_limit};
       - id: "sample_m5"
         question: "Which industrial and commercial streets combine the fastest real-network car times to motorway ramps and EV chargers?"
         business_value: "This demonstrates how pairing building classes with precomputed car travel times on the real road network—not straight-line distance—ranks depot and fleet sites in seconds."
-        technical_qa_proof: "Joins 02_buildings_street_res12 and 05_transit_mobility_res12 on h3_res12 grouped by (country_iso2, municipality_name, street_name) filtering industrial or low-residential commercial streets with tt1_motorway_onramp_auto_s BETWEEN 1 AND 300."
-        metric_col: "industrial_blds"
+        technical_qa_proof: "Joins 02_buildings_street_res12 and 05_transit_mobility_res12 on h3_res12 grouped by (country_iso2, municipality_name, street_name) filtering industrial or low-residential commercial streets with tt1_motorway_onramp_auto_s BETWEEN 1 AND 300, ranked by min_motorway_drive_s, min_ev_drive_s and total_blds with avg_non_res_share."
+        metric_col: "min_motorway_drive_s"
         required_tables: ["02_buildings_street_res12", "05_transit_mobility_res12"]
         sector_angles:
           "Industry / Logistics": "Ranks industrial and commercial streets by actual car travel time to motorway on-ramps for last-mile delivery and fleet staging."
@@ -260,32 +260,34 @@ skus:
         sql: |
           SELECT
             b.country_iso2, b.municipality_name, b.street_name,
-            SUM(b.local_industrial_cnt) AS industrial_blds, SUM(b.n_buildings) AS total_blds,
             MIN(t.tt1_motorway_onramp_auto_s) AS min_motorway_drive_s,
-            MIN(t.tt1_ev_charging_auto_s) AS min_ev_drive_s, MIN(b.h3_res12) AS h3_res12
+            MIN(t.tt1_ev_charging_auto_s) AS min_ev_drive_s,
+            SUM(b.n_buildings) AS total_blds,
+            AVG(1.0 - b.residential_purity_3d) AS avg_non_res_share, MIN(b.h3_res12) AS h3_res12
           FROM read_parquet('{tbl_02_buildings_street_res12}') b
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
           WHERE b.street_name IS NOT NULL AND t.tt1_motorway_onramp_auto_s BETWEEN 1 AND 300
             AND (b.local_industrial_cnt > 0 OR (b.residential_purity_3d < 0.35 AND b.n_buildings >= 5))
           GROUP BY 1, 2, 3
-          ORDER BY industrial_blds DESC, total_blds DESC, min_motorway_drive_s ASC LIMIT {preview_limit};
+          ORDER BY min_motorway_drive_s ASC, min_ev_drive_s ASC, total_blds DESC LIMIT {preview_limit};
         quick_alternative_question: "Which commercial and industrial streets offer the fastest car access to motorway ramps and primary roads with low local traffic nuisance?"
         quick_alternative_business_value: "This demonstrates how precomputed real-network car travel times to primary roads and motorway ramps—not straight-line distance—combine with low-nuisance access ratios to screen urban logistics sites."
         quick_alternative_sql: |
           SELECT
             b.country_iso2, b.municipality_name, b.street_name,
-            SUM(b.n_buildings) AS total_blds, MIN(t.tt1_primary_road_auto_s) AS min_primary_drive_s,
+            AVG(b.quiet_motorway_access_ratio) AS avg_quiet_motorway_ratio,
             MIN(t.tt1_motorway_onramp_auto_s) AS min_motorway_drive_s,
-            AVG(b.quiet_motorway_access_ratio) AS avg_quiet_motorway_ratio, MIN(b.h3_res12) AS h3_res12
+            MIN(t.tt1_primary_road_auto_s) AS min_primary_drive_s,
+            SUM(b.n_buildings) AS total_blds, MIN(b.h3_res12) AS h3_res12
           FROM read_parquet('{tbl_02_buildings_street_res12}') b
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
           WHERE b.street_name IS NOT NULL AND t.tt1_primary_road_auto_s > 0 AND t.tt1_motorway_onramp_auto_s > 0
             AND (b.local_industrial_cnt > 0 OR (b.residential_purity_3d < 0.35 AND b.n_buildings >= 5))
           GROUP BY 1, 2, 3
-          ORDER BY min_motorway_drive_s ASC, total_blds DESC LIMIT {preview_limit};
+          ORDER BY avg_quiet_motorway_ratio DESC, min_motorway_drive_s ASC LIMIT {preview_limit};
       - id: "sample_m6"
         question: "Which high-confidence ~10 m street cells deliver a 5-table ML feature row with 4-mode rail travel times (walk, bike, GTFS transit, car)?"
-        business_value: "This demonstrates how all five ~10 m tables join 1:1 on h3_res12 to feed ML models with sample weights, 3D density, POIs and precomputed 4-mode real-network travel times—not straight-line estimates."
+        business_value: "This demonstrates how all five ~10 m tables join 1:1 on h3_res12 to feed ML models with sample weights, building density, POIs and precomputed 4-mode real-network travel times—not straight-line estimates."
         technical_qa_proof: "Uses SELECT DISTINCT ON (country_iso2, municipality_name, street_name) joining 01_address_grid_res12 through 05_transit_mobility_res12 1:1 USING (h3_res12) with s.h3_res12 first, data_confidence_score >= 0.70, local_poi_cnt > 0 and all 4 rail travel-time modes (walk, bike, transit, auto)."
         metric_col: "sample_weight"
         required_tables: ["01_address_grid_res12", "02_buildings_street_res12", "03_commerce_poi_res12", "04_urban_poles_res12", "05_transit_mobility_res12"]

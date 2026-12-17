@@ -96,7 +96,7 @@ route_intro_descriptions_by_route_id:
 route_subtitles_by_sku:
   PRO_FULL: "{territory_name} — 5-block H3 Res 12 (~10 m) GTFS & 3D FAR spatial mart."
   ENTERPRISE: "{territory_name} — Enterprise H3 Res 12 (~10 m), {gtfs_count} GTFS & gravity."
-  FREE_SAMPLE: "{territory_name} — Free H3 Res 12 (~10 m) multimodal & 3D FAR preview."
+  FREE_SAMPLE: "{territory_name} — Free H3 Res 12 (~10 m) multimodal & building density preview."
   B4_N1_N2_N3: "{territory_name} — N1-N2-N3 urban gravity poles & 15 km halo (H3 Res 12)."
   B5_GTFS_PEAK_TT: "{territory_name} — {gtfs_count} GTFS (transit schedules) peak travel-time matrix."
   V1_PROPTECH_RESIDENTIAL: "{territory_name} — PropTech AVM access & 3D FAR (building volume density)."
