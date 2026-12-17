@@ -17,7 +17,7 @@
 
 ## Objectif & Invariants
 - **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des plafonds `0 NEAR` (`YAML_SPEC<=38L`, `TOOL<=212L`, `meta_prompt.yaml <= 32 000 B`).
-- **Livrable `AUTO_PLAN_MANIFEST` & checklist anti-pièges** : Persister le diagnostic normatif dans `${STEP_DIR}/final_report.md` (en-tête `<!-- ${STEP_DIR}/final_report.md -->`) avec un bloc `AUTO_PLAN_MANIFEST` conforme à `auto_spawn_read_only_contract` (`meta_prompt.yaml`) : `<= 12` fichiers hors `docs/` par sous-lot `WRITE_COMMIT`, `1` axe technique/lot, `0 OVER`, `0 NEAR`, mention *"édition iso-lignes"* si `NL >= 80% MAXL`, `requires_etl_replay: true` strict (même sur `tools/`/`docs/`), `4` jetons `validation_cmd` (`make iso-activate`, `make etl`, `make capsule-inspect`, `compare=`), `0` directive lecture seule dans le bloc YAML et `0` chevron hors whitelist CLI (utiliser `{stage}`, `{slug}`).
+- **Livrable** : le diagnostic normatif dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 
 ## Pistes d'Exploration
 1. **Angles Morts Scale-Up, Gardes Pré-Vol Multi-DAG & Invariants OPS** :

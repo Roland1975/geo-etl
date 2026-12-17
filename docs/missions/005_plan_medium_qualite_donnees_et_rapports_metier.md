@@ -17,7 +17,7 @@
 
 ## Objectif & Invariants
 - **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des contrats Parquet (`overture_v3`, `infra_v3`, `REG-EXP-01..04`) et des plafonds fractals `0 NEAR`.
-- **Livrable `AUTO_PLAN_MANIFEST` & checklist anti-pièges** : Persister le bilan scientifique chiffré dans `${STEP_DIR}/final_report.md` (en-tête `<!-- ${STEP_DIR}/final_report.md -->`) avec un bloc `AUTO_PLAN_MANIFEST` conforme à `auto_spawn_read_only_contract` (`meta_prompt.yaml`) : `<= 12` fichiers hors `docs/` par sous-lot `WRITE_COMMIT`, `1` axe technique/lot, `0 OVER`, `0 NEAR`, mention *"édition iso-lignes"* si `NL >= 80% MAXL`, `requires_etl_replay: true` strict (même sur `tools/`/`docs/`), `4` jetons `validation_cmd` (`make iso-activate`, `make etl`, `make capsule-inspect`, `compare=`), `0` directive lecture seule dans le bloc YAML et `0` chevron hors whitelist CLI (utiliser `{stage}`, `{slug}`).
+- **Livrable** : le bilan scientifique chiffré dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 - **Règle modèles enfants** : Déclarer `inv_model: "gemini-4-neon-high"` et `run_model: "gemini-4-neon-medium"` si un correctif touche `core/sql/` ou un mixin `core/` à marge `< 10 L`.
 
 ## Pistes d'Exploration

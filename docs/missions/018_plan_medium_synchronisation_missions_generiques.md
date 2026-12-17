@@ -18,7 +18,7 @@
 
 ## Objectif & Invariants
 - **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, maintien `18/18 OK` sur `make om-lint`, respect de `meta_prompt.yaml <= 32 000 B` et synchronisation du compteur dans `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py` et `docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_30.yaml`.
-- **Livrable `AUTO_PLAN_MANIFEST` & checklist anti-pièges** : Persister la matrice de fraîcheur `001`..`018` dans `${STEP_DIR}/final_report.md` (en-tête `<!-- ${STEP_DIR}/final_report.md -->`) avec un bloc `AUTO_PLAN_MANIFEST` conforme à `auto_spawn_read_only_contract` (`meta_prompt.yaml`) : `<= 12` fichiers hors `docs/` par sous-lot `WRITE_COMMIT`, `1` axe technique/lot, `0 OVER`, `0 NEAR`, mention *"édition iso-lignes"* si `NL >= 80% MAXL`, `requires_etl_replay: true` strict (même sur `tools/`/`docs/`), `4` jetons `validation_cmd` (`make iso-activate`, `make etl`, `make capsule-inspect`, `compare=`), `0` chevron hors whitelist CLI (`{stage}`, `{slug}`), et **ne jamais écrire de directive mode lecture seule dans le bloc YAML `AUTO_PLAN_MANIFEST`** (utiliser les termes `om-read` / `om-plan` dans `title`, `context_source` et `objectives`).
+- **Livrable** : la matrice de fraîcheur `001`..`018` dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 
 ## Pistes d'Exploration
 1. **Nommage Structuré Strict, Conformité `make om-lint` & En-têtes L1..L4 (`[TOOL-DEVEX-07]`, `[GLOBAL-ARC-30]`)** :
