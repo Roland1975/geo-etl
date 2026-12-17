@@ -52,7 +52,7 @@ class ExpValidateSandboxAndPublishProcessor(ExpSandboxCommandsMixin, ExpSandboxD
             p_val = Path(validation_out) / portal
             if not p_val.is_dir():
                 continue
-            for sub in ("assets", "reports"):
+            for sub in ("assets", "reports", "docs/portal/assets"):
                 src_sub = p_val / sub
                 if src_sub.is_dir():
                     for png_src in sorted(src_sub.glob("*.png")):

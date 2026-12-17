@@ -76,9 +76,10 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
         def _fake_popen(cmd: List[str], **_kw: Any) -> Any:
             captured_cmds.append(list(cmd))
             if mock_state["popen_rc"] == 0:
-                (val_out / "datarade/assets").mkdir(parents=True, exist_ok=True); (val_out / "datarade/reports").mkdir(parents=True, exist_ok=True)
+                (val_out / "datarade/assets").mkdir(parents=True, exist_ok=True); (val_out / "datarade/reports").mkdir(parents=True, exist_ok=True); (val_out / "datarade/docs/portal/assets").mkdir(parents=True, exist_ok=True)
                 (val_out / "datarade/assets/01_layers_res12.png").write_bytes(b"PNG_ASSET_datarade")
                 (val_out / "datarade/reports/coverage_map_datarade.png").write_bytes(b"PNG_MAP_datarade")
+                (val_out / "datarade/docs/portal/assets/dr_sample_brussels_free_sample_m1.png").write_bytes(b"PNG_MINIMAP_1200x560")
                 (val_out / "_internal_qa/reports").mkdir(parents=True, exist_ok=True)
                 (val_out / "_internal_qa/reports/commercial_lots_map.png").write_bytes(b"PNG_LOTS_ROOT")
                 rep = {"status": mock_state["verdict"], "global_status": mock_state["verdict"], "exit_code": 0 if mock_state["verdict"] == "PASS" else 1, "gates": {"hygiene": {"status": "PASS", "elapsed_s": 0.1}, "flat_portal": {"status": "PASS", "elapsed_s": 0.1}, "1a": {"status": "PASS", "elapsed_s": 0.1}, "5": {"status": "PASS", "elapsed_s": 0.2}}}
@@ -115,24 +116,25 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
             stage40_out = exp_run_dir / "40_exp_validate_sandbox_and_publish"
             p_cfg = {**cfg, "global.output_base_dir": (ws / "data/runs").as_posix(), "global.overture_base_dir": (ws / "data/in/overture").as_posix(), "exp_build_canonical_packs.parent_iso_run": iso_ok.name, "exp_build_canonical_packs.release_mode": "COMMERCIAL"}
             res_ok = ExpValidateSandboxAndPublishProcessor(self.db, p_cfg).process_validate_sandbox_and_publish(exp_run_dir, stage40_out, rel_dir, root_dir=ws)
-            assert res_ok["summary"]["promotion_status"] == "CERTIFIED_COMMERCIAL" and res_ok["summary"]["certified"] is True and res_ok["summary"]["pngs_synced"] == 3 and res_ok["summary"]["manifests_refreshed"] == 2 and res_ok["summary"]["active_portals"] == ["datarade"]
+            assert res_ok["summary"]["promotion_status"] == "CERTIFIED_COMMERCIAL" and res_ok["summary"]["certified"] is True and res_ok["summary"]["pngs_synced"] == 4 and res_ok["summary"]["manifests_refreshed"] == 2 and res_ok["summary"]["active_portals"] == ["datarade"]
             assert res_ok["summary"]["recommended_pin_cmd"] == f"make pin dag=exports alias=commercial_v1_0 target={exp_run_dir.name} force=1"
             p_doc = json.loads(pmf.read_text(encoding="utf-8"))
             p_map = {e["path"]: e for e in p_doc["files"]}
-            assert p_doc["files_count"] == len(p_doc["files"]) == 5 and p_doc["kit_files_count"] == 3 and p_doc["data_files_count"] == 2 and p_doc["deliverable_files_count"] == 1 and p_doc["qa_companion_txt_count"] == 1
+            assert p_doc["files_count"] == len(p_doc["files"]) == 6 and p_doc["kit_files_count"] == 4 and p_doc["data_files_count"] == 2 and p_doc["deliverable_files_count"] == 1 and p_doc["qa_companion_txt_count"] == 1
             assert p_map["data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet"]["artifact_role"] == "deliverable"
             assert p_map["data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.txt"]["artifact_role"] == "qa_companion_txt"
             assert p_map["assets/01_layers_res12.png"]["artifact_role"] == "portal_kit_doc" and p_map["assets/01_layers_res12.png"]["sha256"] == hashlib.sha256(b"PNG_ASSET_datarade").hexdigest()
             assert p_map["reports/coverage_map_datarade.png"]["artifact_role"] == "portal_kit_doc" and p_map["reports/coverage_map_datarade.png"]["sha256"] == hashlib.sha256(b"PNG_MAP_datarade").hexdigest()
+            assert p_map["docs/portal/assets/dr_sample_brussels_free_sample_m1.png"]["artifact_role"] == "portal_kit_doc" and p_map["docs/portal/assets/dr_sample_brussels_free_sample_m1.png"]["sha256"] == hashlib.sha256(b"PNG_MINIMAP_1200x560").hexdigest()
             r_doc = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
             r_map = {e["path"]: e for e in r_doc["files"]}
-            assert r_doc["files_count"] == len(r_doc["files"]) == 4 and r_map["reports/commercial_lots_map.png"]["artifact_role"] == "portal_kit_doc"
+            assert r_doc["files_count"] == len(r_doc["files"]) == 5 and r_map["reports/commercial_lots_map.png"]["artifact_role"] == "portal_kit_doc" and r_map["datarade/docs/portal/assets/dr_sample_brussels_free_sample_m1.png"]["artifact_role"] == "portal_kit_doc"
             assert r_map["datarade/manifests/release_manifest.json"]["artifact_role"] == "portal_kit_doc" and r_map["datarade/manifests/release_manifest.json"]["sha256"] == hashlib.sha256(pmf.read_bytes()).hexdigest()
             ExpSandboxCommandsMixin.refresh_release_manifests_png_entries(rel_dir, [Path(s) for s in res_ok["sync"]["synced_release_pngs"]], portals=["datarade"])
             r_doc2 = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
-            assert r_doc2["files_count"] == 4 and all("artifact_role" in e for e in r_doc2["files"])
+            assert r_doc2["files_count"] == 5 and all("artifact_role" in e for e in r_doc2["files"])
             rep_txt = res_ok["report_txt"].read_text(encoding="ascii")
-            for k in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "14 rasterized PNGs", "05_map_*", "CERTIFIED_COMMERCIAL"):
+            for k in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "47 rasterized PNGs", "05_map_*", "CERTIFIED_COMMERCIAL"):
                 assert k in rep_txt
             assert json.loads((exp_run_dir / "lineage_manifest.json").read_text(encoding="utf-8"))["sandbox_image_digest"] == "sha256:abc123def456"
             assert pq.ParquetFile(res_ok["audit_parquet"]).metadata.row_group(0).column(0).compression == "ZSTD"
@@ -155,7 +157,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
         with patch(f"{mod_p}.ExpSandboxDockerMixin.run_sandbox_docker", return_value={"status": "PASS"}) as m_run, contextlib.redirect_stdout(cli_buf):
             assert ExpSandboxCommandsMixin.run_sandbox_validate_cli(["--release-dir", rel_dir.as_posix(), "--gates", "1a,4,5", "--sample-only", "1"]) == 0
         cli_out = cli_buf.getvalue()
-        for tok in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "14 rasterized PNGs", "05_map_*"):
+        for tok in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "47 rasterized PNGs", "05_map_*"):
             assert tok in cli_out
         assert m_run.call_count == 1 and m_run.call_args.kwargs["portals"] == "datarade" and m_run.call_args.kwargs["gates"] == "1a,4,5"
 

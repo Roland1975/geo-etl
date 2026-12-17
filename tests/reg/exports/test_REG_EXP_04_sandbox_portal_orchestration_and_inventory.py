@@ -125,13 +125,13 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         (rel / "reports/commercial_lots_map.svg").write_text(svg_ok, encoding="utf-8"); (rel / INTERNAL_QA_NOTEBOOK_REL).write_text(nb_ok, encoding="utf-8")
 
         # 3) Stub PIL/cairosvg/nbconvert only; Gates 1a, 4 & flat_portal run 100% natively
-        mk_img: Any = lambda: types.SimpleNamespace(size=(1600, 900), mode="RGBA", convert=lambda _m: types.SimpleNamespace(quantize=lambda colors=256: types.SimpleNamespace(save=lambda p, format="PNG", optimize=True: Path(p).write_bytes(b"P" * 512))))
+        png_sizes: Any = {}
+        mk_img: Any = lambda p: types.SimpleNamespace(size=png_sizes.get(str(p), (1600, 900)), mode="RGBA", convert=lambda _m: types.SimpleNamespace(quantize=lambda colors=256: types.SimpleNamespace(save=lambda q, format="PNG", optimize=True: Path(q).write_bytes(b"P" * 512))))
         fake_pil, fake_img, fake_chops, fake_stat, fake_cairo = types.ModuleType("PIL"), types.ModuleType("PIL.Image"), types.ModuleType("PIL.ImageChops"), types.ModuleType("PIL.ImageStat"), types.ModuleType("cairosvg")
-        setattr(fake_img, "open", lambda _p: contextlib.nullcontext(mk_img()))
-        setattr(fake_chops, "difference", lambda _a, _b: "DIFF")
+        setattr(fake_img, "open", lambda p: contextlib.nullcontext(mk_img(p))); setattr(fake_chops, "difference", lambda _a, _b: "DIFF")
         setattr(fake_stat, "Stat", lambda im: types.SimpleNamespace(stddev=[35.0, 32.0, 29.0], sum=[900.0, 900.0, 900.0] if im == "DIFF" else [1.0, 1.0, 1.0]))
         setattr(fake_pil, "Image", fake_img); setattr(fake_pil, "ImageChops", fake_chops); setattr(fake_pil, "ImageStat", fake_stat)
-        setattr(fake_cairo, "svg2png", lambda url=None, write_to=None, bytestring=None, output_width=1600, output_height=900: (Path(write_to).write_bytes(b"P" * 512) if write_to else b"P" * 512))
+        setattr(fake_cairo, "svg2png", lambda url=None, write_to=None, bytestring=None, output_width=1600, output_height=900: (png_sizes.__setitem__(str(write_to), (output_width, output_height)), Path(write_to).write_bytes(b"P" * 512))[1] if write_to else b"P" * 512)
         fake_sub: Any = lambda cmd, **kw: ((Path(cmd[cmd.index("--output-dir") + 1]) / Path(cmd[-1]).name).write_text(json.dumps({"nbformat": 4, "cells": [{"cell_type": "code", "execution_count": 1, "outputs": []}]}), encoding="utf-8"), types.SimpleNamespace(returncode=0, stderr=""))[1]
         stubs = {"PIL": fake_pil, "PIL.Image": fake_img, "PIL.ImageChops": fake_chops, "PIL.ImageStat": fake_stat, "cairosvg": fake_cairo}
         tool = SandboxValidatorTool(root_dir=Path("."), config=self.config)
@@ -144,7 +144,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             assert dr_g["flat_portal"]["business_sql"]["split_files_count"] == 1 and dr_g["flat_portal"]["business_sql"]["svg_minimaps_validated"] == 12 and dr_g["flat_portal"]["business_sql"]["markdown_queries_count"] == 12
             assert all(dr_g[g]["status"] == "SKIPPED" for g in ("1b", "2", "3"))
             assert dr_g["4"]["status"] == "PASS" and dr_g["4"]["geoparquet"]["geoparquet_files"] == 1 and dr_g["4"]["gpkg_and_csv"]["csv_gz_files"] == 1 and dr_g["4"]["gpkg_and_csv"]["gpkg_files"] == 1
-            assert dr_g["5"]["pngs_validated"] == 13 and rep["internal_qa"]["gates"]["5"]["pngs_validated"] == 1 and (dr_g["5"]["pngs_validated"] + 1) == 14
+            assert dr_g["5"]["pngs_validated"] == 25 and rep["internal_qa"]["gates"]["5"]["pngs_validated"] == 1 and (out_dir / "datarade/docs/portal/assets/dr_sample_brussels_free_m1.png").is_file() and any(a["png"] == "dr_sample_brussels_free_m1.png" and a["size"] == [1200, 560] for a in dr_g["5"]["assets"])
             assert (out_dir / "_internal_qa/reports/commercial_lots_map.png").is_file() and (out_dir / "_internal_qa/executed_notebooks/executive_demo.ipynb").is_file()
 
             # 4) CLI default --portals (datarade) + Fail-Fast unknown portal
@@ -172,7 +172,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 (lambda: (sku_dir / "orphan_extra.txt").write_text("x", encoding="utf-8"), lambda: (sku_dir / "orphan_extra.txt").unlink(), r"orphan_companion_txt", "orph_txt", "1a"),
                 (lambda: (pdir / "assets/05_map_be_national.svg").unlink(), lambda: (pdir / "assets/05_map_be_national.svg").write_text(svg_ok, encoding="utf-8"), r"missing_territory_map", "miss_map", "1a"),
                 (lambda: (rel / "data").mkdir(), lambda: (rel / "data").rmdir(), r"forbidden_shared_data_dir", "shared_d", "1a"),
-                (lambda: (pdir / "docs/business_sql").mkdir(), lambda: (pdir / "docs/business_sql").rmdir(), r"forbidden_legacy_business_sql_dir", "leg_bs", "1a"),
+                (lambda: (pdir / "docs/business_sql").mkdir(), lambda: (pdir / "docs/business_sql").rmdir(), r"gate 'hygiene'.*forbidden_legacy_business_sql_dir", "leg_bs", "1a"),
             ):
                 setup_fn()
                 with pytest.raises(RuntimeError, match=rx):

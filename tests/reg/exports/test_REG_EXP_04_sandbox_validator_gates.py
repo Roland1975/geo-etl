@@ -130,16 +130,14 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
         setattr(fake_sg_errs, "ErrorLevel", types.SimpleNamespace(RAISE="RAISE"))
         setattr(fake_sqlglot, "parse", lambda sql, read=None, error_level=None: (_ for _ in ()).throw(SyntaxError("bad sql")) if "SYNTAX_ERROR" in sql else [s.strip() for s in sql.split(";") if s.strip()])
 
-        pil_state: Dict[str, Any] = {"size": (1600, 900), "mode": "RGBA", "stddev": [42.0, 38.0, 35.0], "diff_sum": [1250.0, 1250.0, 1250.0], "payload": b"P" * 1024}
-        mk_img: Any = lambda: types.SimpleNamespace(size=pil_state["size"], mode=pil_state["mode"], convert=lambda _m: types.SimpleNamespace(quantize=lambda colors=256: types.SimpleNamespace(save=lambda p, format="PNG", optimize=True: Path(p).write_bytes(pil_state["payload"]))))
+        pil_state: Dict[str, Any] = {"size": None, "mode": "RGBA", "stddev": [42.0, 38.0, 35.0], "diff_sum": [1250.0, 1250.0, 1250.0], "payload": b"P" * 1024, "dims": {}}
+        mk_img: Any = lambda p: types.SimpleNamespace(size=pil_state["size"] or pil_state["dims"].get(str(p), (1600, 900)), mode=pil_state["mode"], convert=lambda _m: types.SimpleNamespace(quantize=lambda colors=256: types.SimpleNamespace(save=lambda q, format="PNG", optimize=True: Path(q).write_bytes(pil_state["payload"]))))
         fake_pil, fake_pil_img, fake_pil_chops, fake_pil_stat, fake_cairo = types.ModuleType("PIL"), types.ModuleType("PIL.Image"), types.ModuleType("PIL.ImageChops"), types.ModuleType("PIL.ImageStat"), types.ModuleType("cairosvg")
-        setattr(fake_pil_img, "open", lambda _p: contextlib.nullcontext(mk_img()))
+        setattr(fake_pil_img, "open", lambda p: contextlib.nullcontext(mk_img(p)))
         setattr(fake_pil_chops, "difference", lambda _a, _b: "DIFF")
         setattr(fake_pil_stat, "Stat", lambda im: types.SimpleNamespace(stddev=pil_state["stddev"], sum=pil_state["diff_sum"] if im == "DIFF" else [1.0, 1.0, 1.0]))
-        setattr(fake_pil, "Image", fake_pil_img)
-        setattr(fake_pil, "ImageChops", fake_pil_chops)
-        setattr(fake_pil, "ImageStat", fake_pil_stat)
-        setattr(fake_cairo, "svg2png", lambda url=None, write_to=None, bytestring=None, output_width=1600, output_height=900: (Path(write_to).write_bytes(pil_state["payload"]) if write_to else pil_state["payload"]))
+        setattr(fake_pil, "Image", fake_pil_img); setattr(fake_pil, "ImageChops", fake_pil_chops); setattr(fake_pil, "ImageStat", fake_pil_stat)
+        setattr(fake_cairo, "svg2png", lambda url=None, write_to=None, bytestring=None, output_width=1600, output_height=900: (pil_state["dims"].__setitem__(str(write_to), (output_width, output_height)), Path(write_to).write_bytes(pil_state["payload"]))[1] if write_to else pil_state["payload"])
 
         nb_mode: Dict[str, str] = {"mode": "ok"}
         fake_sub_run: Any = lambda cmd, **kw: ((Path(cmd[cmd.index("--output-dir") + 1]) / Path(cmd[-1]).name).write_text(json.dumps({"nbformat": 4, "cells": [{"cell_type": "code", "execution_count": None if nb_mode["mode"] == "unexec" else 1, "outputs": [{"output_type": "error", "ename": "Boom"}] if nb_mode["mode"] == "err" else []}]}), encoding="utf-8"), types.SimpleNamespace(returncode=0, stderr=""))[1]
@@ -183,20 +181,24 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
                 tool.validate_notebooks_headless(rel, out_dir)
 
             (assets_dir / EXPECTED_ASSET_SVGS[0]).write_text("<svg><text>Lux & Bel</text></svg>", encoding="utf-8")
-            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*XML"):
-                tool.rasterize_and_validate_svg_assets(rel, out_dir)
+            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*XML"): tool.rasterize_and_validate_svg_assets(rel, out_dir)
             (assets_dir / EXPECTED_ASSET_SVGS[0]).write_text('<svg xmlns="http://www.w3.org/2000/svg"><text>One</text><text>Two</text></svg>', encoding="utf-8")
-            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*fewer than 4"):
-                tool.rasterize_and_validate_svg_assets(rel, out_dir)
+            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*fewer than 4"): tool.rasterize_and_validate_svg_assets(rel, out_dir)
             (assets_dir / EXPECTED_ASSET_SVGS[0]).write_text(svg_ok, encoding="utf-8")
             pil_state["diff_sum"] = [0.0, 0.0, 0.0]
-            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*blank-text"):
-                tool.rasterize_and_validate_svg_assets(rel, out_dir)
+            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*blank-text"): tool.rasterize_and_validate_svg_assets(rel, out_dir)
             pil_state["diff_sum"] = [1250.0, 1250.0, 1250.0]
+            mm_svg, mm_png = rel / "docs/portal/assets/sample_m1.svg", out_dir / "docs/portal/assets/sample_m1.png"
+            mm_svg.parent.mkdir(parents=True, exist_ok=True); mm_svg.write_text(svg_ok.replace("1600", "1200").replace("900", "560"), encoding="utf-8")
+            g5_mm = tool.rasterize_and_validate_svg_assets(rel, out_dir, svg_targets=[(mm_svg, mm_png)])
+            assert g5_mm["pngs_validated"] == 1 and g5_mm["assets"][0]["size"] == [1200, 560] and mm_png.is_file()
+            pil_state["diff_sum"] = [0.0, 0.0, 0.0]
+            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*blank-text"): tool.rasterize_and_validate_svg_assets(rel, out_dir, svg_targets=[(mm_svg, mm_png)])
+            pil_state["diff_sum"] = [1250.0, 1250.0, 1250.0]; mm_svg.write_text(svg_ok.replace("1600", "800").replace("900", "400"), encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*invalid viewBox"): tool.rasterize_and_validate_svg_assets(rel, out_dir, svg_targets=[(mm_svg, mm_png)])
             for bad_pil in ({"stddev": [0.0, 0.0, 0.0]}, {"stddev": [20.0, 20.0, 20.0], "size": (800, 600)}, {"stddev": [20.0, 20.0, 20.0], "size": (1600, 900), "payload": b"X" * 600000}):
                 pil_state.update(bad_pil)
-                with pytest.raises(ValueError, match=r"\[REG-EXP-04\]"):
-                    tool.rasterize_and_validate_svg_assets(rel, out_dir)
+                with pytest.raises(ValueError, match=r"\[REG-EXP-04\]"): tool.rasterize_and_validate_svg_assets(rel, out_dir)
 
         # 4) Static verification of Dockerfile.sandbox, requirements-sandbox.txt (100% ==) and docker-compose.yml (profile sandbox)
         df_txt = Path("Dockerfile.sandbox").read_text(encoding="utf-8")

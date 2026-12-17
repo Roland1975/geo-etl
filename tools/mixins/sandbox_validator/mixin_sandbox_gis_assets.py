@@ -17,7 +17,7 @@ _GEOPARQUET_TECH_COLS = frozenset({"geometry", "bbox"})
 
 
 class SandboxGisAssetsMixin:
-    """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-27] Manifest loader, Gate 4 (GeoParquet 1.1 / GPKG / CSV.gz) and Gate 5 (XML + SVG -> PNG 1600x900)."""
+    """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-27] Manifest loader, Gate 4 (GeoParquet 1.1 / GPKG / CSV.gz) and Gate 5 (XML + SVG -> PNG 1600x900 & 1200x560)."""
 
     @classmethod
     def load_release_manifest(cls: Any, release_dir: Path, portal: Optional[str] = None) -> Dict[str, Any]:
@@ -153,50 +153,45 @@ class SandboxGisAssetsMixin:
 
     @classmethod
     def rasterize_and_validate_svg_assets(cls: Any, release_dir: Path, out_dir: Path, max_png_bytes: int = 512000, min_stddev: float = 5.0, portal: Optional[str] = None, svg_targets: Optional[Sequence[Tuple[Path, Path]]] = None, portal_manifest: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-        """Gate 5: Validates XML/text via ET.fromstring(), rasterizes 1600x900 PNGs and enforces stddev > 5.0, text pixel-diff and size < 500 KB."""
-        try:
-            from PIL import Image, ImageChops, ImageStat
-        except ImportError as exc:
-            raise RuntimeError(f"[REG-EXP-04] Missing Pillow dependency for Gate 5: {exc}") from exc
-        try:
-            import cairosvg
-        except ImportError:
-            cairosvg = None
+        """Gate 5: Validates XML/viewBox/text via ET.fromstring(), rasterizes 1600x900 & 1200x560 PNGs and enforces stddev > 5.0, text pixel-diff and < 500 KB."""
+        try: from PIL import Image, ImageChops, ImageStat
+        except ImportError as exc: raise RuntimeError(f"[REG-EXP-04] Missing Pillow dependency for Gate 5: {exc}") from exc
+        try: import cairosvg
+        except ImportError: cairosvg = None
         p_dir = (Path(release_dir) / portal) if portal is not None else Path(release_dir)
         dyn_maps = [f"05_map_{s}.svg" for s in portal_manifest["routed_territories"] if str(s) not in set(portal_manifest.get("sample_territories", ()))] if (portal_manifest is not None and "routed_territories" in portal_manifest) else (sorted(p.name for p in (p_dir / "assets").glob("05_map_*.svg") if p.name not in EXPECTED_ASSET_SVGS) if (p_dir / "assets").is_dir() else [])
-        pairs = [(Path(s), Path(d)) for s, d in svg_targets] if svg_targets is not None else [(p_dir / "assets" / n, Path(out_dir) / "assets" / f"{Path(n).stem}.png") for n in dict.fromkeys((*EXPECTED_ASSET_SVGS, *dyn_maps))] + ([(p_dir / "reports" / f"coverage_map_{portal}.svg", Path(out_dir) / "reports" / f"coverage_map_{portal}.png")] if portal is not None else [])
+        p_assets = p_dir / "docs" / "portal" / "assets"
+        pairs = [(Path(s), Path(d)) for s, d in svg_targets] if svg_targets is not None else [(p_dir / "assets" / n, Path(out_dir) / "assets" / f"{Path(n).stem}.png") for n in dict.fromkeys((*EXPECTED_ASSET_SVGS, *dyn_maps))] + ([(p_dir / "reports" / f"coverage_map_{portal}.svg", Path(out_dir) / "reports" / f"coverage_map_{portal}.png")] if portal is not None else []) + ([(sp, Path(out_dir) / "docs" / "portal" / "assets" / f"{sp.stem}.png") for sp in sorted(p_assets.glob("*.svg"))] if portal == "datarade" and p_assets.is_dir() else [])
         assets_meta: List[Dict[str, Any]] = []
         for svg_p, png_p in pairs:
-            if not svg_p.is_file():
-                raise FileNotFoundError(f"[REG-EXP-04] Gate 5 missing asset SVG: {svg_p.as_posix()}")
+            if not svg_p.is_file(): raise FileNotFoundError(f"[REG-EXP-04] Gate 5 missing asset SVG: {svg_p.as_posix()}")
             svg_txt = svg_p.read_text(encoding="utf-8")
-            try:
-                svg_root = ET.fromstring(svg_txt)
-            except ET.ParseError as exc:
-                raise ValueError(f"[REG-EXP-04] Gate 5 invalid SVG XML in {svg_p.name}: {exc}") from exc
+            try: svg_root = ET.fromstring(svg_txt)
+            except ET.ParseError as exc: raise ValueError(f"[REG-EXP-04] Gate 5 invalid SVG XML in {svg_p.name}: {exc}") from exc
             n_txt = sum(1 for el in svg_root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip())
-            if n_txt < 4:
-                raise ValueError(f"[REG-EXP-04] Gate 5 SVG '{svg_p.name}' has fewer than 4 non-empty <text> elements (got {n_txt}).")
+            if n_txt < 4: raise ValueError(f"[REG-EXP-04] Gate 5 SVG '{svg_p.name}' has fewer than 4 non-empty <text> elements (got {n_txt}).")
+            is_portal_svg = svg_p.parent.name == "assets" and svg_p.parent.parent.name == "portal"
+            w, h = (1200, 560) if is_portal_svg else (1600, 900)
+            vb_parts = [t for t in re.split(r"[\s,]+", str(svg_root.attrib.get("viewBox", "")).strip()) if t]
+            try: vb_dims = (int(round(float(vb_parts[2]))), int(round(float(vb_parts[3])))) if len(vb_parts) == 4 else None
+            except ValueError: vb_dims = None
+            if vb_dims != (w, h): raise ValueError(f"[REG-EXP-04] Gate 5 invalid viewBox in {svg_p.name}: expected {(w, h)}, got {svg_root.attrib.get('viewBox')!r}.")
             png_p.parent.mkdir(parents=True, exist_ok=True)
-            if cairosvg is not None:
-                cairosvg.svg2png(url=svg_p.as_posix(), write_to=png_p.as_posix(), output_width=1600, output_height=900)
+            if cairosvg is not None: cairosvg.svg2png(url=svg_p.as_posix(), write_to=png_p.as_posix(), output_width=w, output_height=h)
             else:
-                proc = subprocess.run(["rsvg-convert", "-w", "1600", "-h", "900", "-o", png_p.as_posix(), svg_p.as_posix()], capture_output=True, text=True, check=False)
-                if proc.returncode != 0:
-                    raise RuntimeError(f"[REG-EXP-04] Gate 5 SVG rasterization failed for {svg_p.name}: {proc.stderr[-300:]}")
+                proc = subprocess.run(["rsvg-convert", "-w", str(w), "-h", str(h), "-o", png_p.as_posix(), svg_p.as_posix()], capture_output=True, text=True, check=False)
+                if proc.returncode != 0: raise RuntimeError(f"[REG-EXP-04] Gate 5 SVG rasterization failed for {svg_p.name}: {proc.stderr[-300:]}")
             with Image.open(png_p) as img:
                 rgb_img = img.convert("RGB")
                 size, mode, max_std = tuple(img.size), str(img.mode), float(max(ImageStat.Stat(rgb_img).stddev))
-                if size != (1600, 900) or mode not in ("RGB", "RGBA", "P") or max_std <= float(min_stddev):
+                if size != (w, h) or mode not in ("RGB", "RGBA", "P") or max_std <= float(min_stddev):
                     raise ValueError(f"[REG-EXP-04] Gate 5 invalid PNG render for {svg_p.name}: size={size}, mode={mode}, stddev={max_std:.3f}")
-                if svg_p.name in _EDITORIAL_TEXT_DIFF_SVGS or svg_p.name.startswith("05_map_"):
+                if is_portal_svg or svg_p.name in _EDITORIAL_TEXT_DIFF_SVGS or svg_p.name.startswith("05_map_"):
                     nt_svg = _TEXT_TAG_RE.sub("", svg_txt).encode("utf-8")
-                    if cairosvg is not None:
-                        nt_bytes: bytes = cairosvg.svg2png(bytestring=nt_svg, output_width=1600, output_height=900)
+                    if cairosvg is not None: nt_bytes: bytes = cairosvg.svg2png(bytestring=nt_svg, output_width=w, output_height=h)
                     else:
-                        proc_nt = subprocess.run(["rsvg-convert", "-w", "1600", "-h", "900"], input=nt_svg, capture_output=True, check=False)
-                        if proc_nt.returncode != 0:
-                            raise RuntimeError(f"[REG-EXP-04] Gate 5 text-stripped SVG rasterization failed for {svg_p.name}: {proc_nt.stderr.decode('utf-8', 'replace')[-300:]}")
+                        proc_nt = subprocess.run(["rsvg-convert", "-w", str(w), "-h", str(h)], input=nt_svg, capture_output=True, check=False)
+                        if proc_nt.returncode != 0: raise RuntimeError(f"[REG-EXP-04] Gate 5 text-stripped SVG rasterization failed for {svg_p.name}: {proc_nt.stderr.decode('utf-8', 'replace')[-300:]}")
                         nt_bytes = proc_nt.stdout
                     with Image.open(io.BytesIO(nt_bytes)) as nt_img:
                         if sum(ImageStat.Stat(ImageChops.difference(rgb_img, nt_img.convert("RGB"))).sum) <= 0.0:
@@ -205,7 +200,6 @@ class SandboxGisAssetsMixin:
                 if byte_sz >= int(max_png_bytes):
                     img.convert("RGBA").quantize(colors=256).save(png_p, format="PNG", optimize=True)
                     byte_sz, quantized = int(png_p.stat().st_size), True
-                if byte_sz >= int(max_png_bytes):
-                    raise ValueError(f"[REG-EXP-04] Gate 5 PNG exceeds {max_png_bytes} bytes after quantization for {svg_p.name}: {byte_sz}")
+                if byte_sz >= int(max_png_bytes): raise ValueError(f"[REG-EXP-04] Gate 5 PNG exceeds {max_png_bytes} bytes after quantization for {svg_p.name}: {byte_sz}")
             assets_meta.append({"png": png_p.name, "size": list(size), "mode": mode, "bytes": byte_sz, "stddev": round(max_std, 2), "quantized": quantized})
         return {"status": "PASS", "pngs_validated": len(assets_meta), "assets": assets_meta}
