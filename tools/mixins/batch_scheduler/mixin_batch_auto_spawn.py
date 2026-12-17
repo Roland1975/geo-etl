@@ -159,7 +159,7 @@ class BatchAutoSpawnMixin:
         parent_report_rel = rep_abs.relative_to(root_abs).as_posix() if rep_abs.is_relative_to(root_abs) else rep_p.as_posix()
         raw_tr = plan.get("target_runs")
         runs_str = ",".join(str(r["run_id"]) for r in raw_tr if isinstance(r, dict) and r.get("run_id")) if isinstance(raw_tr, list) else None
-        inv_model, run_model, prop_effort, prop_to, prop_ito = self.resolve_spawn_parent_settings(plan, manifest)
+        inv_model, run_model, prop_effort, prop_to, prop_ito = self.resolve_spawn_parent_settings(plan, manifest, q_row=q_row)
         if dry_run:
             allocated_ids = self.allocate_next_mission_ids(len(missions))
             m_files = [f"docs/missions/{mid}_{m['slug']}.md" for mid, m in zip(allocated_ids, missions)]

@@ -41,25 +41,36 @@ class BatchSpawnGuardsMixin:
         )
 
     @staticmethod
-    def resolve_spawn_parent_settings(plan: Dict[str, Any], manifest: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], Optional[str], Any, Any]:
-        inv_model = str(manifest.get("inv_model") or plan.get("inv_model") or "").strip() or None
-        run_model = str(manifest.get("run_model") or plan.get("run_model") or "").strip() or None
+    def resolve_spawn_parent_settings(
+        plan: Dict[str, Any], manifest: Dict[str, Any], q_row: Optional[Dict[str, Any]] = None
+    ) -> Tuple[Optional[str], Optional[str], Optional[str], Any, Any]:
+        q_src = q_row if isinstance(q_row, dict) else {}
+        parent_inv = str(q_src.get("inv_model") or plan.get("inv_model") or "").strip()
+        parent_run = str(q_src.get("run_model") or plan.get("run_model") or "").strip()
+        manifest_inv = str(manifest.get("inv_model") or "").strip()
+        manifest_run = str(manifest.get("run_model") or "").strip()
+        for field, parent_val, manifest_val in (("inv_model", parent_inv, manifest_inv), ("run_model", parent_run, manifest_run)):
+            if parent_val and manifest_val and manifest_val != parent_val:
+                print(f"⚠️ [AUTO-SPAWN] Ignoring manifest model override {field}={manifest_val}; inheriting parent {field}={parent_val}")
+        inv_model = parent_inv or manifest_inv or None
+        run_model = parent_run or manifest_run or None
         manifest_eff = str(manifest.get("effort") or "").strip().lower()
+        has_parent_models = bool(parent_inv or parent_run)
         effort: Optional[str] = None
-        if manifest_eff:
-            effort = manifest_eff
-        elif "explicit_effort" in plan:
+        if "explicit_effort" in plan:
             raw_exp = str(plan.get("explicit_effort") or "").strip().lower()
-            effort = raw_exp or None
+            effort = raw_exp or (None if has_parent_models else (manifest_eff or None))
         else:
             m_eff = _LAUNCH_EFFORT_RE.search(str(plan.get("launch_command") or ""))
             if m_eff is not None:
                 effort = m_eff.group(1).strip().lower() or None
-            else:
+            elif has_parent_models:
                 inv_suf = inv_model.rsplit("-", 1)[-1].lower() if (inv_model and "-" in inv_model) else ""
                 run_suf = run_model.rsplit("-", 1)[-1].lower() if (run_model and "-" in run_model) else ""
                 if inv_suf not in VALID_EFFORT_LEVELS or run_suf not in VALID_EFFORT_LEVELS:
-                    effort = str(plan.get("effort") or "").strip().lower() or None
+                    effort = str(plan.get("effort") or manifest_eff or "").strip().lower() or None
+            else:
+                effort = str(plan.get("effort") or manifest_eff or "").strip().lower() or None
         timeout = manifest.get("timeout") if manifest.get("timeout") is not None else plan.get("timeout")
         idle_timeout = manifest.get("idle_timeout") if manifest.get("idle_timeout") is not None else plan.get("idle_timeout")
         return inv_model, run_model, effort, timeout, idle_timeout
