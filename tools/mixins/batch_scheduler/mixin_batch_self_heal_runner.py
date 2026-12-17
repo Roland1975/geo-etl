@@ -73,12 +73,12 @@ class BatchSelfHealRunnerMixin:
                 if isinstance((parsed := json.loads(raw_ln)), dict): events.append(parsed)
             except json.JSONDecodeError: continue
         if not events: return None
-        t1_evs, t2_evs = [e for e in events if int(e.get("tier") or 0) == 1], [e for e in events if int(e.get("tier") or 0) == 2]
-        t1_ok, t2_ok = sum(1 for e in t1_evs if str(e.get("verdict") or "").upper() == "RECOVERED"), sum(1 for e in t2_evs if str(e.get("verdict") or "").upper() == "RECOVERED")
-        verdict = str(events[-1].get("verdict") or "UNKNOWN").upper()
+        t1_evs, t2_evs, t3_evs = [e for e in events if int(e.get("tier") or 0) == 1], [e for e in events if int(e.get("tier") or 0) == 2], [e for e in events if int(e.get("tier") or 0) == 3]
+        t1_ok, t2_ok, t3_ok = [sum(1 for e in evs if str(e.get("verdict") or "").upper() == "RECOVERED") for evs in (t1_evs, t2_evs, t3_evs)]
+        verdict, ar_seg = str(events[-1].get("verdict") or "UNKNOWN").upper(), (f" AR={t3_ok}/{len(t3_evs)}" if t3_evs else "")
         m = _LOT_SUFFIX_RE.search(batch_dir.name)
         lot_lbl = f"lot{int(m.group(1))}.{int(m.group(2)) if m.group(2) is not None else 0}" if m is not None else batch_dir.name
-        return f"🔧 [SELF-HEAL] {lot_lbl}: T1={t1_ok}/{len(t1_evs)} T2={t2_ok}/{len(t2_evs)} ({verdict})"
+        return f"🔧 [SELF-HEAL] {lot_lbl}: T1={t1_ok}/{len(t1_evs)} T2={t2_ok}/{len(t2_evs)}{ar_seg} ({verdict})"
 
     def run_self_heal_recovery(self: Any, batch_dir: Path, seq: str, slug: str, phase: str, mode: str, exit_code: int, stderr_text: str = "", error_report_text: str = "", target_path: Optional[Path] = None, max_attempts: Optional[int] = None, heal_timeout: Optional[float] = None, run_model: Optional[str] = None, effort: Optional[str] = None, tier2_runner: Optional[Callable[..., int]] = None) -> int:
         start_wall, phase_norm, mode_norm = time.monotonic(), (phase or "").strip().lower(), (mode or "").strip().upper()

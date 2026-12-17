@@ -54,6 +54,12 @@ from tools.mixins.batch_scheduler.mixin_batch_queue import (
     BatchQueueMixin,
 )
 from tools.mixins.batch_scheduler.mixin_batch_reports import BatchReportsMixin
+from tools.mixins.batch_scheduler.mixin_batch_resume_recovery import (
+    AUTO_RESUME_ACTIVE_ENV,
+    MAX_AUTO_RESUME_ENV,
+    RESUME_CONTEXT_FILENAME,
+    BatchResumeRecoveryMixin,
+)
 from tools.mixins.batch_scheduler.mixin_batch_runs import (
     TARGET_RUNS_END_MARKER,
     TARGET_RUNS_START_MARKER,
@@ -77,6 +83,9 @@ __all__ = [
     "FATAL_SIGNAL_EXIT_CODES",
     "SELF_HEAL_ACTIVE_ENV",
     "SELF_HEAL_EVENTS_FILENAME",
+    "AUTO_RESUME_ACTIVE_ENV",
+    "MAX_AUTO_RESUME_ENV",
+    "RESUME_CONTEXT_FILENAME",
     "KV_TELEMETRY_FILENAME",
     "DEFAULT_UNSTALL_SCHEDULE",
     "DEFAULT_STARTUP_STALL_TIMEOUT",
@@ -109,6 +118,7 @@ __all__ = [
     "BatchPtyHealingMixin",
     "BatchQueueMixin",
     "BatchReportsMixin",
+    "BatchResumeRecoveryMixin",
     "BatchRunsMixin",
     "BatchSelfHealRunnerMixin",
     "BatchTelemetryMixin",

@@ -1,12 +1,13 @@
 # tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py
 
 from pathlib import Path
-import re
+import os, re
 from typing import Any, Dict, Optional
 import yaml
 
 from core.utils.utils_logging_cli import resolve_current_build_id
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CLOSURE_FRAG_RE
+from tools.mixins.batch_scheduler.mixin_batch_resume_recovery import RESUME_CONTEXT_FILENAME
 
 DEFAULT_AGY_INV_MODEL = "gemini-4-neon-high"
 DEFAULT_AGY_RUN_MODEL = "gemini-4-neon-medium"
@@ -136,9 +137,13 @@ class AgyPromptContractMixin:
             rendered = raw_tpl + (f"\n{auto_plan_block}" if auto_plan_block else "")
         b_cand = p_cand.parent.parent if (p_cand.parent.parent / "batch_plan.yaml").is_file() else (p_cand.parent if (p_cand.parent / "batch_plan.yaml").is_file() else None)
         eff_build_id = (build_id or "").strip() or resolve_current_build_id(base_root, batch_dir=b_cand)
-        return (rendered.replace("{VERSION}", version).replace("{BUILD_ID}", eff_build_id).replace("{OM_SLUG}", om_slug)
+        prompt_out = (rendered.replace("{VERSION}", version).replace("{BUILD_ID}", eff_build_id).replace("{OM_SLUG}", om_slug)
             .replace("{LOG_FILE}", log_rel_path).replace("{DRAFT_CONTENT}", draft_content)
             .replace("{PROMPT_FILE}", eff_prompt_rel).replace("{REPORT_FILE}", eff_report_rel))
+        if os.environ.get("BATCH_RESUME", "").strip() == "1" and (rc_p := p_cand.parent / RESUME_CONTEXT_FILENAME).is_file():
+            if (rc_txt := rc_p.read_text(encoding="utf-8", errors="replace").strip()):
+                prompt_out = f"{prompt_out}\n\n{rc_txt}\n"
+        return prompt_out
 
     @staticmethod
     def _is_mission_deliverable_ready(

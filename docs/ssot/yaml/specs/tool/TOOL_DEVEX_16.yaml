@@ -4,32 +4,32 @@ specifications:
     perimeters:
       - "DEVEX"
       - "GLOBAL"
-    title: "Harnais Batch Self-Healing 2 Niveaux — Config INI [batch], Tier-1 Déterministe, Tier-2 LLM Borné & Observabilité"
+    title: "Harnais Batch Self-Healing 2 Niveaux & Auto-Resume Worker 1x — Config INI [batch], Tier-1/Tier-2, Couche 3 KV-Safe & Observabilité"
     description: >-
-      Établit la boucle complète de récupération bornée à deux niveaux sur exit prématuré du harnais batch AGY :
+      Établit la récupération bornée multi-niveaux sur exit prématuré du harnais batch AGY :
       1) Config INI Fail-Fast (config/ini/global_dags.ini [batch] + pre_flight.yaml) : max_self_heal_attempts = 2
-      (0 désactive Tier-2) et self_heal_timeout_sec = 900.0 résolus via AgySettingsMixin.resolve_batch_timeout("self_heal")
-      (CLI > AGY_SELF_HEAL_TIMEOUT > INI, DEFAULT_SELF_HEAL_TIMEOUT) et resolve_self_heal_max_attempts().
+      (0 désactive Tier-2), self_heal_timeout_sec = 900.0 (CLI > AGY_SELF_HEAL_TIMEOUT > INI, DEFAULT_SELF_HEAL_TIMEOUT)
+      et max_auto_resume = 1 (0 désactive Couche 3 ; override > AGY_MAX_AUTO_RESUME > INI via resolve_auto_resume_max_attempts()).
       2) Tier-1 Déterministe (BatchExitClassifierMixin, 4/4 defs, 0 LLM) : taxonomie fermée EXIT_CATEGORIES
       (fatal, recoverable_deterministic, recoverable_llm), anti-récursion BATCH_SELF_HEAL_ACTIVE=1, Fail-Fast absolu
-      sur READ_ONLY git dirty, signaux (-15, 130, 137, 143), timeouts harnais (_TIMEOUT_TOKENS réels hors timeout/inactivity
-      génériques et hors phase=qa), max_spawn_depth et quota épuisé ; sanitize_manifest_or_om_text() ({var}/${VAR}, sections
-      OM_CANONICAL_SECTIONS, borné à AUTO_PLAN_MANIFEST_START..END préservant prose/HTML/SVG externes) ; apply_tier1_deterministic_heal()
-      atomique + câblage Tier-1 dans tools/batch_spawn_plan.py (hors dry_run) sans altérer le Fail-Fast BatchAutoSpawnMixin.
+      sur READ_ONLY git dirty, signaux (-15, 130, 137, 143), timeouts harnais (_TIMEOUT_TOKENS hors phase=qa),
+      max_spawn_depth et quota épuisé ; sanitize_manifest_or_om_text() ({var}/${VAR}, OM_CANONICAL_SECTIONS, borné à
+      AUTO_PLAN_MANIFEST_START..END) ; apply_tier1_deterministic_heal() atomique + câblage tools/batch_spawn_plan.py.
       3) Tier-2 LLM Borné & Confinement (BatchSelfHealRunnerMixin, 4/4 defs) : build_self_heal_prompt() (stderr <= 2000c,
-      tmp/last_error_report.txt <= 4000c, confinement strict READ_ONLY[_PLAN] sur final_report.md seul & Single-Writer), _append_self_heal_event()
-      JSONL atomique sous flock (self_heal_events.jsonl, schémas Parquet 29c/13c intacts), summarize_batch_self_heal()
-      affiché par BatchControlMixin.render_batch_status() (🔧 [SELF-HEAL] lotN.M: T1=ok/tot T2=ok/tot (verdict)), et
-      run_self_heal_recovery() (Tier-1 -> boucle Tier-2 headless agy --print bornée par max_attempts & timeout, logs dédiés
-      heal_attempt<k>.log sans jamais écrire dans run_thinking.log, contrôle pré/post-passe git status en READ_ONLY_PLAN,
-      lecture de la queue <= 2000c du journal actif/repli batch_master.log hors préambule prompt en phase=run pour activer
-      phase_timeout -> fatal et alimenter le prompt Tier-2, propagation spawn_depth/batch_master.log en phase=spawn
-      (max_spawn_depth -> fatal, 0 LLM), déduplication Tier-1 sur phase=spawn via self_heal_events.jsonl, parité closure_py en
-      phase=run [strip préambule =================================, USAGE FIN et TÉLÉMÉTRIE FIN END= par fichier + rep_txt.strip() non vide]
-      et validation stricte extract_auto_plan_manifest() en clôture Tier-2 om-plan).
-      4) Câblage CLI & SSOT : sous-commande tools/batch_scheduler.py heal, hooks run_batch.sh (mixin_batch_runs.py) sur
-      run/qa/spawn (0 heal sur READ_ONLY git dirty ; propagation BATCH_INV_MODEL/INV_EFFORT_ARGS en branche monophase
-      IS_READ_ONLY=1 sur run et spawn), doc makefiles/05_batch.mk (10 .PHONY anglais), AGENTS.md,
-      docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md et meta_prompt.yaml.
-    implementation: "config/ini/global_dags.ini, tools/mixins/batch_scheduler/mixin_agy_settings.py, tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py, tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py, tools/mixins/batch_scheduler/__init__.py, tools/batch_scheduler.py, tools/batch_spawn_plan.py, tools/mixins/batch_scheduler/mixin_batch_runs.py & tools/mixins/batch_scheduler/mixin_batch_control.py"
-    test_binding: "test_TOOL_DEVEX_16_exit_classifier_and_tier1_heal.py, test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py"
+      tmp/last_error_report.txt <= 4000c, confinement READ_ONLY[_PLAN] sur final_report.md seul & Single-Writer),
+      _append_self_heal_event() JSONL atomique sous flock (self_heal_events.jsonl, schémas 29c/13c intacts),
+      summarize_batch_self_heal() affiché par render_batch_status() (T1/T2 + segment conditionnel AR=ok/tot si tier==3),
+      et run_self_heal_recovery() (Tier-1 -> boucle Tier-2 headless agy --print, logs heal_attempt<k>.log, contrôle git
+      pré/post READ_ONLY_PLAN, queue log hors préambule phase=run, dédup T1 phase=spawn, parité closure_py & manifest).
+      4) Couche 3 Auto-Resume Worker 1x & Contexte KV-Safe (BatchResumeRecoveryMixin, 4/4 defs) :
+      evaluate_auto_resume_eligibility() (anti-récursion BATCH_AUTO_RESUME_ACTIVE=1, exclusions fatales signaux/git_dirty/
+      read_only_git_dirty/phase_timeout/max_spawn_depth/quota épuisé, empreinte SHA-256 duplicate_failure_signature
+      SAME_ERROR_STOP), prepare_resume_context() atomique (resume_context.md <= 2500c avant troncature logs : métadonnées,
+      5 derniers events, git status/diff <= 20L, extrait erreur <= 1500c, directives direct-fix / head=1 / after=) et
+      clear_resume_contexts() ; injection KV-safe en suffixe terminal dans AgyPromptContractMixin.build_consolidated_prompt()
+      uniquement si BATCH_RESUME=1 (0 B en nominal, pfx_hash invariant) ; boucle auto-resume 1x dans BatchWorkerMixin
+      strictement avant les lots QUEUED suivants (tier=3 phase=auto_resume, build_id figé, log_mode='a').
+      5) Câblage CLI & SSOT : tools/batch_scheduler.py heal, hooks run_batch.sh (mixin_batch_runs.py), makefiles/05_batch.mk,
+      AGENTS.md, docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md et meta_prompt.yaml.
+    implementation: "config/ini/global_dags.ini, tools/mixins/batch_scheduler/mixin_agy_settings.py, tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py, tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py, tools/mixins/batch_scheduler/mixin_batch_resume_recovery.py, tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py, tools/mixins/batch_scheduler/mixin_batch_worker.py, tools/mixins/batch_scheduler/__init__.py, tools/batch_scheduler.py, tools/batch_spawn_plan.py, tools/mixins/batch_scheduler/mixin_batch_runs.py & tools/mixins/batch_scheduler/mixin_batch_control.py"
+    test_binding: "test_TOOL_DEVEX_16_exit_classifier_and_tier1_heal.py, test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py, test_TOOL_DEVEX_16_batch_resume_and_auto_recovery.py"
