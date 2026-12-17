@@ -184,7 +184,7 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         batch_mk_txt = batch_mk.read_text(encoding="utf-8")
         batch_phony = [t for ln in batch_mk_txt.splitlines() if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
         assert batch_phony == [
-            "batch-plan", "batch-cancel", "batch-stop", "batch-update", "batch-delete",
+            "batch-plan", "batch-resume", "batch-cancel", "batch-stop", "batch-update", "batch-delete",
             "batch-archive", "batch-status", "batch-export-reports", "batch-tail", "batch-agy-clean",
         ]
         for scan_root in (repo_root / "tools", repo_root / "makefiles"):

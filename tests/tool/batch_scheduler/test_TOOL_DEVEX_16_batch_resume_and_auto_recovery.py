@@ -8,12 +8,11 @@ import pytest, yaml
 
 from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
+from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool
-from tools.mixins.batch_scheduler import (
-    AUTO_RESUME_ACTIVE_ENV, MAX_AUTO_RESUME_ENV, RESUME_CONTEXT_FILENAME, SELF_HEAL_EVENTS_FILENAME,
-    AgyPromptContractMixin, BatchKvTelemetryMixin, BatchResumeRecoveryMixin,
-)
+from tools.make_help import MakeHelpTool
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
+from tools.mixins.batch_scheduler import AUTO_RESUME_ACTIVE_ENV, MAX_AUTO_RESUME_ENV, RESUME_CONTEXT_FILENAME, SELF_HEAL_EVENTS_FILENAME, AgyPromptContractMixin, BatchKvTelemetryMixin, BatchResumeRecoveryMixin
 
 
 class TestToolDevex16BatchResumeAndAutoRecovery(BaseGeoETLTest):
@@ -57,10 +56,8 @@ class TestToolDevex16BatchResumeAndAutoRecovery(BaseGeoETLTest):
         sim_root = self.tmp_path / "sim_resume_repo"
         for sub in ("docs/missions", "docs/prompts", "docs/ssot", "tmp"): (sim_root / sub).mkdir(parents=True, exist_ok=True)
         for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]): subprocess.run(gcmd, cwd=str(sim_root), check=True)
-        (sim_root / "docs/missions/021_write_a.md").write_text(render_canonical_om("docs/missions/021_write_a.md", "021", mode="WRITE_COMMIT", title="Write A"), encoding="utf-8")
-        (sim_root / "docs/missions/022_write_b.md").write_text(render_canonical_om("docs/missions/022_write_b.md", "022", mode="WRITE_COMMIT", title="Write B"), encoding="utf-8")
-        (sim_root / "docs/missions/023_fix_c.md").write_text(render_canonical_om("docs/missions/023_fix_c.md", "023", mode="WRITE_COMMIT", title="Fix C"), encoding="utf-8")
-        (sim_root / "docs/missions/024_plan_ro.md").write_text(render_canonical_om("docs/missions/024_plan_ro.md", "024", mode="READ_ONLY_PLAN", title="Plan RO"), encoding="utf-8")
+        for mid, slug, mode, title in (("021", "write_a", "WRITE_COMMIT", "Write A"), ("022", "write_b", "WRITE_COMMIT", "Write B"), ("023", "fix_c", "WRITE_COMMIT", "Fix C"), ("024", "plan_ro", "READ_ONLY_PLAN", "Plan RO")):
+            (sim_root / f"docs/missions/{mid}_{slug}.md").write_text(render_canonical_om(f"docs/missions/{mid}_{slug}.md", mid, mode=mode, title=title), encoding="utf-8")
         real_run_write = Path("docs/prompts/run_write.txt").read_text(encoding="utf-8")
         for fn in ("inv.txt", "run.txt", "inv_plan.txt", "run_plan.txt", "inv_write.txt"): (sim_root / "docs/prompts" / fn).write_text("STATIC_PREFIX\n- BUILD={BUILD_ID} | OM={OM_SLUG}\n", encoding="utf-8")
         (sim_root / "docs/prompts/run_write.txt").write_text(real_run_write, encoding="utf-8")
@@ -169,8 +166,7 @@ class TestToolDevex16BatchResumeAndAutoRecovery(BaseGeoETLTest):
         q_map2 = {r["lot"]: r for r in tool.read_queue_rows()}
         assert q_map2[82]["status"] == "FAILED" and q_map2[83]["status"] == "QUEUED"
         assert "AR=0/1" in (tool.summarize_batch_self_heal(b3) or "")
-        b_fix = tool.plan_batch("023", lot_override=84, head=True, auto_start=False, materialize=True)
-        b_after = tool.plan_batch("023", lot_override=85, after="84.0", auto_start=False, materialize=True)
+        b_fix, b_after = tool.plan_batch("023", lot_override=84, head=True, auto_start=False, materialize=True), tool.plan_batch("023", lot_override=85, after="84.0", auto_start=False, materialize=True)
         drain_log = sim_root / "tmp/drain_order.txt"
         for bd, tag in ((b_fix, "FIX84"), (b_after, "AFTER85"), (b4, "LOT83")):
             (bd / "run_batch.sh").write_text(f"#!/usr/bin/env bash\necho {tag} >> '{drain_log.as_posix()}'\n", encoding="utf-8"); os.chmod(bd / "run_batch.sh", 0o755)
@@ -185,12 +181,8 @@ class TestToolDevex16BatchResumeAndAutoRecovery(BaseGeoETLTest):
         def _mat_with_script(q_r: Dict[str, Any], **kw: Any) -> Any:
             res = orig_mat(q_r, **kw)
             sj = b_jit / "01__021_write_a"
-            (b_jit / "run_batch.sh").write_text(
-                f"#!/usr/bin/env bash\nset -e\nM='{b_jit.as_posix()}/.jit1'\n"
-                f"if [ ! -f \"$M\" ]; then\n  [ ! -f '{(sj / RESUME_CONTEXT_FILENAME).as_posix()}' ]\n  touch \"$M\"\n  echo JIT_FAIL_ONCE\n  exit 1\nfi\n"
-                f"[ -f '{(sj / RESUME_CONTEXT_FILENAME).as_posix()}' ]\necho JIT_RECOVERED\nexit 0\n",
-                encoding="utf-8",
-            ); os.chmod(b_jit / "run_batch.sh", 0o755)
+            (b_jit / "run_batch.sh").write_text(f"#!/usr/bin/env bash\nset -e\nM='{b_jit.as_posix()}/.jit1'\nif [ ! -f \"$M\" ]; then\n  [ ! -f '{(sj / RESUME_CONTEXT_FILENAME).as_posix()}' ]; touch \"$M\"; echo JIT_FAIL_ONCE; exit 1\nfi\n[ -f '{(sj / RESUME_CONTEXT_FILENAME).as_posix()}' ]; echo JIT_RECOVERED; exit 0\n", encoding="utf-8")
+            os.chmod(b_jit / "run_batch.sh", 0o755)
             return res
         with patch.object(tool, "materialize_batch", side_effect=_mat_with_script), patch.dict(os.environ, {}, clear=False):
             os.environ.pop(AUTO_RESUME_ACTIVE_ENV, None); os.environ.pop(MAX_AUTO_RESUME_ENV, None)
@@ -202,3 +194,19 @@ class TestToolDevex16BatchResumeAndAutoRecovery(BaseGeoETLTest):
         assert tool.summarize_batch_self_heal(b2) == "🔧 [SELF-HEAL] lot81.0: T1=1/1 T2=0/0 (RECOVERED)" and "AR=" not in (tool.summarize_batch_self_heal(b2) or "")
         st_out = tool.render_batch_status()
         assert len(st_out.encode("utf-8")) <= 4096 and "AR=1/1 (RECOVERED)" in st_out
+
+        # 8. CLI make -n batch-resume (isolated env, args, alias id=, non-leak), MakeHelpTool & SSOT doc coherence
+        repo_root = Path(__file__).resolve().parents[3]; iso_env = _isolated_batch_env(sim_root); iso_polluted = _isolated_batch_env(sim_root)
+        iso_polluted.update({"lot": "99.9", "id": "88.8", "reinv": "1", "bg": "0", "timeout": "123", "idle_timeout": "45", "model": "bad"})
+        out_def = subprocess.run(["make", "-n", "batch-resume"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+        assert "tools/batch_scheduler.py resume" in out_def and "--bg" in out_def and all(f not in out_def for f in ("--id", "--reinv", "--fg", "--timeout", "--idle-timeout"))
+        out_arg = subprocess.run(["make", "-n", "batch-resume", "lot=94.1", "reinv=1", "bg=0", "timeout=3600", "idle_timeout=600"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+        assert all(tok in out_arg for tok in ("tools/batch_scheduler.py resume", '--id "94.1"', "--reinv", "--fg", '--timeout "3600"', '--idle-timeout "600"'))
+        assert '--id "94.2"' in subprocess.run(["make", "-n", "batch-resume", "id=94.2"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+        out_pol = subprocess.run(["make", "-n", "batch-resume"], cwd=str(repo_root), env=iso_polluted, capture_output=True, text=True, check=True).stdout
+        assert "--bg" in out_pol and all(f not in out_pol for f in ("--id", "--reinv", "--fg", "--timeout", "--idle-timeout", "--model", "99.9", "88.8"))
+        mh = MakeHelpTool(root_dir=repo_root)
+        assert mh.validate_makefile_docs() == [] and "make batch-resume" in mh.render_help(show_examples=True) and DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
+        for rel_p, max_l, max_b in (("docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml", 45, 0), ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml", 35, 0), ("docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md", 400, 0), ("AGENTS.md", 60, 0), ("meta_prompt.yaml", 199, 28500)):
+            fp_d = repo_root / rel_p; txt_d = fp_d.read_text(encoding="utf-8")
+            assert len(txt_d.splitlines()) <= max_l and (not max_b or fp_d.stat().st_size <= max_b) and all(k in txt_d for k in ("make batch-resume", "resume_context.md", "max_auto_resume"))

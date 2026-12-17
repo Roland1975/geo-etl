@@ -78,7 +78,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             "makefiles/02_dag_infra.mk": 18,
             "makefiles/03_dag_iso.mk": 6,
             "makefiles/04_dag_exports.mk": 5,
-            "makefiles/05_batch.mk": 10,
+            "makefiles/05_batch.mk": 11,
         }
         accent_re = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")
         typo_re = re.compile(r"Usage\s+:|\b(?:Filtrage|mot-clé)\b")
@@ -112,7 +112,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
                 ex_lines = [b[1:].strip() for b in block[ex_idx + 1:] if b.startswith("#")]
                 valid_ex = [ex for ex in ex_lines if ex == f"make {t}" or ex.startswith(f"make {t} ")]
                 assert len(valid_ex) >= 2, f"{rel_path}:{t} needs >=2 'make {t}' examples, got {valid_ex}"
-        assert total_phony == 87
+        assert total_phony == 88
 
         for scan_rel in ("Makefile", *expected_counts.keys()):
             for lineno, ln in enumerate((repo_root / scan_rel).read_text(encoding="utf-8").splitlines(), start=1):

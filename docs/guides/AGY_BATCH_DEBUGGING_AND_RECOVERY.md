@@ -66,8 +66,8 @@ Avant toute intervention, classifier systématiquement la situation dans l'un de
 | :--- | :--- | :--- | :--- | :--- |
 | **1. I/O lent mais sain** | `geo-etl` CPU `0–5 %`, `run_thinking.log` silencieux pendant plusieurs minutes | `/proc/<PID>/io` (`rchar`/`wchar`/`write_bytes`) incrémente entre `t` et `t+15s` ; `.tmp.<PID>`, `data/temp_spill/` ou `valhalla_tiles` grossit ; socket `ESTABLISHED` actif ; ou conteneur DooD actif dans `docker stats` | **SAIN — NE PAS TUER** | Laisser terminer. Vérifier la progression périodiquement via `stat` / `docker stats`. |
 | **2. Enfant bloqué (socket muet / deadlock / DooD figé)** | CPU `~0 %`, `run_thinking.log` figé, aucune nouvelle ligne sur `> 60 s` | `/proc/<PID>/io` strictement identique sur `30–60 s` ; `.tmp.<PID>` figé à l'octet près ; `/proc/<PID>/wchan` bloqué sur `tcp_recvmsg`, `futex`, `flock_lock_inode_wait` ou `pipe_read` ; `ss -tpn` figé ; ou conteneur DooD bloqué | **ENFANT BLOQUÉ** | **Protocole chirurgical (§5)** : `kill -9 <PID_ENFANT>` (ou `docker rm -f <dood_id>`) + purge de `.<cible>.tmp.<PID>`. Ne pas tuer `agy`. |
-| **3. Limite harness / stall PTY / blocage `agy` ou `agy_run.py`** | Tâche de fond coupée après `~30 min`, ou TUI bloqué sur slash-menu/modal, ou `agy` sans sous-processus actif ni sortie PTY | Aucun enfant workload actif dans `ps -ef --forest` ; `*_raw.log` montre un prompt/modal figé ou un timeout `idle_timeout_sec` (`1800s`) / `max_timeout_sec` (`43200s`) dépassé | **SESSION AGY FIGÉE** | Vérifier d'abord le **Self-Healing PTY** (§3.1). Si persistant : **Escalade propre (§6)** (`make batch-stop` -> `make batch-plan resume=1`). |
-| **4. Lot déjà terminé ou arrêté** | Aucun worker actif, logs terminés par `[TÉLÉMÉTRIE FIN]` ou code retour non nul | `make batch-status` affiche `DONE`, `FAILED`, `ABORTED` ou `CANCELLED` ; `batch_state.parquet` et `final_report.md` reflètent l'issue | **TERMINÉ / EN ATTENTE** | Consulter `final_report.md`, `batch_master.log`, `git status -sb`. Relancer via `make batch-plan resume=1` si `FAILED`/`ABORTED`. |
+| **3. Limite harness / stall PTY / blocage `agy` ou `agy_run.py`** | Tâche de fond coupée après `~30 min`, ou TUI bloqué sur slash-menu/modal, ou `agy` sans sous-processus actif ni sortie PTY | Aucun enfant workload actif dans `ps -ef --forest` ; `*_raw.log` montre un prompt/modal figé ou un timeout `idle_timeout_sec` (`1800s`) / `max_timeout_sec` (`43200s`) dépassé | **SESSION AGY FIGÉE** | Vérifier d'abord le **Self-Healing PTY** (§3.1). Si persistant : **Escalade propre (§6)** (`make batch-stop` -> `make batch-resume` / `make batch-plan resume=1`). |
+| **4. Lot déjà terminé ou arrêté** | Aucun worker actif, logs terminés par `[TÉLÉMÉTRIE FIN]` ou code retour non nul | `make batch-status` affiche `DONE`, `FAILED`, `ABORTED` ou `CANCELLED` ; `batch_state.parquet` et `final_report.md` reflètent l'issue | **TERMINÉ / EN ATTENTE** | Consulter `final_report.md`, `batch_master.log`, `git status -sb`. Relancer via `make batch-resume` (ou `make batch-plan resume=1`) si `FAILED`/`ABORTED`. |
 
 ### 3.1 Garde-fous internes automatiques de `tools/agy_run.py`
 Avant d'intervenir sur un **État 3**, vérifier que les garde-fous intégrés ne sont pas déjà en train de récupérer la session :
@@ -79,15 +79,19 @@ Avant d'intervenir sur un **État 3**, vérifier que les garde-fous intégrés n
 - **Auto-continuations (`MAX_AUTO_CONTINUATIONS = 3`) & protection anti-wipe** : si `agy` rend la main avant d'avoir produit `final_report.md` (avec `AUTO_PLAN_MANIFEST_START..END` en `READ_ONLY_PLAN`) et `=== RAPPORT DE CLÔTURE ===`, `tools/agy_run.py` réinjecte automatiquement jusqu'à `3` invites de clôture (résolution prioritaire de `--draft-file` devant `draft.md` local pour le routage du mode). Un stall startup (`[PTY_STARTUP_STALL]`) durant une `AUTO-CONTINUATION` est intercepté de manière non destructive (`[BATCH SELF-HEALING]` + `break`) afin de préserver les journaux et le workspace sans relancer la phase ni effacer `run_thinking.log` (un timeout non-startup est propagé tel quel avec tag `[TOOL-DEVEX-07]`).
 - **Filtrage chrome TUI `agy 1.5.30`** : `AgyPtyFilterMixin._CHROME_RE` (`(?:Press\s+)?esc to interrupt`) et `BatchPtyHealingMixin._STARTUP_CHROME_RE` (`(?:Press\s+)?esc to interrupt|Model Selection`) neutralisent les fragments de tips/modales `agy 1.5.30` pour éviter toute pollution de `*_thinking.log` et tout désarmement prématuré du watchdog startup.
 
-### 3.2 Self-Healing à Deux Niveaux sur Exit Prématuré (`[TOOL-DEVEX-16]`)
-Lorsque `run_batch.sh` détecte un exit prématuré sur `phase=run`, `phase=qa` (`WRITE_COMMIT`) ou `phase=spawn` (`READ_ONLY_PLAN`/`READ_ONLY`), il délègue automatiquement à `python3 tools/batch_scheduler.py heal` (`BatchExitClassifierMixin` + `BatchSelfHealRunnerMixin`) :
+### 3.2 Self-Healing Multi-Niveaux & Couche 3 Auto-Resume Worker `1×` (`[TOOL-DEVEX-16]`)
+Lorsque `run_batch.sh` détecte un exit prématuré sur `phase=run`, `phase=qa` (`WRITE_COMMIT`) ou `phase=spawn` (`READ_ONLY_PLAN`/`READ_ONLY`), il délègue automatiquement à `python3 tools/batch_scheduler.py heal` (`BatchExitClassifierMixin` + `BatchSelfHealRunnerMixin`), puis le superviseur `BatchWorkerMixin` applique la Couche 3 Auto-Resume (`BatchResumeRecoveryMixin`) :
 - **Taxonomie fermée `EXIT_CATEGORIES`** :
   - `fatal` (`tier=0`, `0` retry) : garde anti-récursion `BATCH_SELF_HEAL_ACTIVE=1`, `git status --porcelain` non vide en `READ_ONLY`/`READ_ONLY_PLAN` (Fail-Fast absolu sans auto-heal), signaux d'arrêt (`-15`, `130`, `137`, `143`), dépassement `max_timeout_sec`/`idle_timeout_sec` hors startup, `max_spawn_depth` dépassé ou quota épuisé.
   - `recoverable_deterministic` (`[AUTO-HEAL TIER-1]`, `0` appel LLM) : assainissement atomique des placeholders chevrons (`{var}` / `${VAR}`) et sections canoniques OM manquantes/vides (`tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py`, câblé aussi dans `tools/batch_spawn_plan.py`), ou resynchronisation `sync_all_headers` + `sync_repo_tree` en dérive QA mécanique.
   - `recoverable_llm` (`[AUTO-HEAL TIER-2]`, boucle LLM headless bornée) : invocation non-interactive `agy --print --disable-slash-commands` recevant le diagnostic tronqué (`stderr`, `tmp/last_error_report.txt` en `qa`, erreur `extract_auto_plan_manifest` / `om-lint` en `spawn`/`om_lint`), avec `BATCH_SELF_HEAL_ACTIVE=1` dans l'environnement enfant et journal isolé `<STEP_DIR>/heal_attempt<k>.log` (jamais d'écriture dans `run_thinking.log` ni `inv_thinking.log`).
+- **Couche 3 Auto-Resume Worker `1×` (`BatchResumeRecoveryMixin`, `tools/mixins/batch_scheduler/mixin_batch_resume_recovery.py`)** :
+  - Déclenchée dans `BatchWorkerMixin.run_worker_loop()` uniquement après échec non nul de `run_batch.sh`, **strictement avant** de dépiler le lot `QUEUED` suivant (`lotN.2`, `lot(N+1).0`).
+  - **Contexte diagnostique KV-safe (`<STEP_DIR>/resume_context.md`, `<= 2 500` car.)** : écrit atomiquement avant la troncature des logs par `run_batch.sh` (métadonnées d'échec, `5` derniers événements `self_heal_events.jsonl`, `git status --short`/`git diff --stat` `<= 20` L, extrait d'erreur `<= 1 500` car., directives direct-fix ou `head=1`/`after=`). Injecté en **suffixe terminal** par `AgyPromptContractMixin.build_consolidated_prompt()` uniquement quand `BATCH_RESUME=1` (`0 B` ajouté en run nominal, préfixe KV-cache `> 85 %` invariant), puis purgé automatiquement à `rc == 0`.
+  - **Garde-fous anti-boucle & zéro contournement tollgate** : anti-récursion `BATCH_AUTO_RESUME_ACTIVE=1`, exclusions fatales (`-15`/`130`/`137`/`143`, `git_dirty`/`read_only_git_dirty`, `phase_timeout`, `max_spawn_depth_exceeded`, quota épuisé), empreinte SHA-256 `duplicate_failure_signature` (`SAME_ERROR_STOP`), conservation du `build_id` figé et `log_mode="a"` sur `batch_master.log`.
 - **Confinement strict `READ_ONLY` / `READ_ONLY_PLAN`** : `run_self_heal_recovery()` vérifie `git status --porcelain` **avant** et **après** chaque passe Tier-2 ; toute mutation d'un fichier suivi Git bascule immédiatement en `FATAL` (`reason=read_only_plan_confinement_breach`, code retour `1`).
-- **Observabilité JSONL & `make batch-status`** : chaque passe ajoute une ligne atomique (`fcntl.flock` + `fsync`) dans `<BATCH_DIR>/self_heal_events.jsonl` (`ts_brussels`, `seq`, `phase`, `mode`, `tier`, `category`, `reason`, `action`, `attempt`, `max_attempts`, `duration_s`, `verdict`, `changes`). `make batch-status` (`tools/mixins/batch_scheduler/mixin_batch_control.py`) affiche alors sous `[BATCH DETAIL]` la ligne synthétique `🔧 [SELF-HEAL] lot<major>.<minor>: T1=<ok>/<tot> T2=<ok>/<tot> (<verdict>)` sans modifier `BATCH_QUEUE_SCHEMA` (`29` col.) ni `BATCH_STATE_SCHEMA` (`13` col.).
-- **Tuning INI Fail-Fast (`config/ini/global_dags.ini` `[batch]`)** : `max_self_heal_attempts = 2` (`0` désactive proprement la boucle Tier-2 tout en conservant Tier-1) et `self_heal_timeout_sec = 900.0` (surchargeable via `AGY_SELF_HEAL_TIMEOUT` ou `--timeout`).
+- **Observabilité JSONL & `make batch-status`** : chaque passe ajoute une ligne atomique (`fcntl.flock` + `fsync`) dans `<BATCH_DIR>/self_heal_events.jsonl` (`ts_brussels`, `seq`, `phase`, `mode`, `tier` `1`/`2`/`3`, `category`, `reason`, `action`, `attempt`, `max_attempts`, `duration_s`, `verdict`, `changes`). `make batch-status` (`tools/mixins/batch_scheduler/mixin_batch_control.py`) affiche alors sous `[BATCH DETAIL]` la ligne synthétique `🔧 [SELF-HEAL] lot<major>.<minor>: T1=<ok>/<tot> T2=<ok>/<tot>[ AR=<ok>/<tot>] (<verdict>)` (segment `AR=` conditionnel si `tier == 3`) sans modifier `BATCH_QUEUE_SCHEMA` (`29` col.) ni `BATCH_STATE_SCHEMA` (`13` col.).
+- **Tuning INI Fail-Fast (`config/ini/global_dags.ini` `[batch]`)** : `max_self_heal_attempts = 2` (`0` désactive Tier-2), `self_heal_timeout_sec = 900.0` (surcharge `AGY_SELF_HEAL_TIMEOUT` ou `--timeout`) et `max_auto_resume = 1` (`0` désactive Couche 3 ; surcharge `AGY_MAX_AUTO_RESUME`).
 
 ---
 
@@ -217,7 +221,7 @@ make batch-stop lot=161.1
 # 1. Vérifier l'état de la file et du lot arrêté
 make batch-status
 
-# 2. Vérifier l'arbre Git (DOIT être propre avant tout nouveau lot ; en mode resume=1, inspecter les edits partiels)
+# 2. Vérifier l'arbre Git (DOIT être propre avant tout nouveau lot ; en mode batch-resume / resume=1, inspecter les edits partiels et resume_context.md)
 git status -sb
 git diff --stat
 
@@ -230,26 +234,35 @@ make clean
 ```
 > **Note** : si `batch_active.pid` contient un PID mort (crash brutal hors `make batch-stop`), un simple `make batch-stop` le réconcilie automatiquement (`error_reason = stale_pid_reconciled`) sans tuer de processus tiers.
 
-### 6.3 Reprise (`resume=1`) & administration de la file
+### 6.3 Reprise (`make batch-resume` / `resume=1`), Contexte Diagnostique & Administration de la File
 ```bash
-# Reprendre le premier lot non-terminal (ABORTED/FAILED) : saute les étapes DONE ([SKIP DONE])
-# et réutilise prompt_initio.txt si le brief custom est présent ([REUSE BRIEF]) pour ne relancer que RUN
-make batch-plan resume=1
-make batch-plan resume=1 lot=161.0
+# Commande canonique ergonomique (unifiée avec make batch-plan resume=1) :
+# reprend le dernier lot FAILED/ABORTED (ou ciblé), saute DONE ([SKIP DONE]),
+# réutilise prompt_initio.txt ([REUSE BRIEF]) et injecte <STEP_DIR>/resume_context.md (KV-safe)
+make batch-resume
+make batch-resume lot=161.0
 
-# Forcer une ré-investigation complète (phase INV + phase RUN)
-make batch-plan resume=1 lot=161.0 reinv=1
+# Forcer une ré-investigation complète (phase INV + phase RUN) ou exécution avant-plan
+make batch-resume lot=161.0 reinv=1 bg=0
 
 # Surcharger les timeouts ou modèles pour le lot repris (scopé strictement au 1er tour use_ov)
-make batch-plan resume=1 lot=161.0 timeout=43200 idle_timeout=3600 run_model=gemini-4-neon-medium
+make batch-resume lot=161.0 timeout=43200 idle_timeout=3600 run_model=gemini-4-neon-medium
+
+# Alias rétro-compatible strictement équivalent :
+make batch-plan resume=1 lot=161.0
+
+# Workflow lot correctif sans casser l'ordre QUEUED :
+# - Pendant qu'un lot N.1 tourne (RUNNING) : insérer avant N.2 via head=1 ou after=N.1
+make batch-plan ids="296" head=1             # Insertion prioritaire en tête de file QUEUED
+make batch-plan ids="296" after=161.1        # Insertion immédiatement après le lot 161.1
+# - Si le lot N.1 est FAILED et le worker IDLE : replacer N.1 en QUEUED puis insérer le correctif en tête
+make batch-update lot=161.1 status=QUEUED && make batch-plan ids="296" head=1
 
 # Administration de file (sélecteur unifié 1-à-N : N, N.M, A-B, N,)
 make batch-cancel lot=162.1                  # Annule un lot QUEUED (+ descendants) et affiche REPLAY COMMAND
 make batch-update lot=161.0 status=FAILED    # Corrige un statut (supporte ARCHIVED avec déplacement physique)
 make batch-delete lot=162.1                  # Supprime un lot non actif après affichage REPLAY COMMAND
 make batch-archive lot=155-160 dry_run=1     # Prévisualise l'archivage vers data/batches/_archive/ (+ gzip *_raw.log)
-make batch-plan ids="296" head=1             # Insertion prioritaire en tête de file QUEUED
-make batch-plan ids="296" after=161.0        # Insertion immédiatement après le lot 161.0
 ```
 
 ---

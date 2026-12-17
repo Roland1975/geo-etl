@@ -1,20 +1,21 @@
 # makefiles/05_batch.mk
 
-.PHONY: batch-plan batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail batch-agy-clean
+.PHONY: batch-plan batch-resume batch-cancel batch-stop batch-update batch-delete batch-archive batch-status batch-export-reports batch-tail batch-agy-clean
 
 # ==============================================================================
 # UNIFIED BATCH SCHEDULER & ANTIGRAVITY CLI (AGY) WORKFLOW ([TOOL-DEVEX-04/07/16])
 # ==============================================================================
-# `make batch-plan` is the sole canonical entrypoint (including single-mission
-# runs such as `make batch-plan ids="95"`). `tools/agy_run.py` is an internal
-# PTY runner invoked exclusively by `run_batch.sh`; all session artifacts
-# (isolated `prompt_initio.txt`, logs, `final_report.md`) reside in the batch
-# capsule `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/` (only `tmp/repo_tree.txt`
-# via `make tree` is produced under `tmp/` during autonomous execution).
-# Bounded two-tier self-healing ([TOOL-DEVEX-16]) runs Tier-1 deterministic
-# fixes then bounded headless Tier-2 LLM retries via `tools/batch_scheduler.py heal`
-# (configured by `batch.max_self_heal_attempts` and `batch.self_heal_timeout_sec`
-# in `config/ini/global_dags.ini`), logging JSONL events to `self_heal_events.jsonl`.
+# `make batch-plan` is the canonical planning entrypoint (including single-mission
+# runs such as `make batch-plan ids="95"`), while `make batch-resume` provides a
+# direct ergonomic entrypoint unified with `make batch-plan resume=1`. `tools/agy_run.py`
+# is an internal PTY runner invoked exclusively by `run_batch.sh`; all session artifacts
+# (isolated `prompt_initio.txt`, logs, `final_report.md`, `resume_context.md`) reside in
+# `data/batches/<BATCH_ID>/<seq>__<id>_<slug>/` (only `tmp/repo_tree.txt` via `make tree`
+# is produced under `tmp/` during autonomous execution). Bounded self-healing
+# ([TOOL-DEVEX-16]) runs Tier-1 deterministic fixes, Tier-2 headless LLM retries via
+# `tools/batch_scheduler.py heal` (`batch.max_self_heal_attempts`, `batch.self_heal_timeout_sec`),
+# and Layer-3 worker auto-resume (`batch.max_auto_resume`, `resume_context.md`), logging
+# JSONL events to `self_heal_events.jsonl`.
 # ==============================================================================
 
 # Purpose: Plan, queue, start, or resume an autonomous mission batch via tools/batch_scheduler.py
@@ -54,6 +55,24 @@ batch-plan:
 			$(if $(filter command line,$(origin timeout)),--timeout "$(timeout)",) \
 			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
 	fi
+
+# Purpose: Resume the latest FAILED/ABORTED (or targeted) batch lot via tools/batch_scheduler.py resume (unified with make batch-plan resume=1)
+# Examples:
+#   make batch-resume
+#   make batch-resume lot=94.1
+#   make batch-resume lot=94.1 reinv=1 bg=0
+#   make batch-resume lot=94.1 timeout=43200 idle_timeout=1800
+batch-resume:
+	@python3 tools/batch_scheduler.py resume \
+		$(if $(filter command line,$(origin lot)),--id "$(lot)",$(if $(filter command line,$(origin id)),--id "$(id)",)) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin reinv)),$(reinv),)),--reinv,) \
+		$(if $(filter 0,$(if $(filter command line,$(origin bg)),$(bg),)),--fg,--bg) \
+		$(if $(filter command line,$(origin inv_model)),--inv-model "$(inv_model)",) \
+		$(if $(filter command line,$(origin run_model)),--run-model "$(run_model)",) \
+		$(if $(filter command line,$(origin model)),--model "$(model)",) \
+		$(if $(filter command line,$(origin effort)),--effort "$(effort)",) \
+		$(if $(filter command line,$(origin timeout)),--timeout "$(timeout)",) \
+		$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",)
 
 # Purpose: Cancel one or more QUEUED batch lots, remove their directories, and print their replay commands
 # Examples:
@@ -112,7 +131,7 @@ batch-archive:
 	fi; \
 	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
 
-# Purpose: Display recent batch lots or filtered multi-lot status/details ordered by execution RANK including DURATION_M, PASSES, EST_TOK, KV% and SELF-HEAL T1/T2 summary
+# Purpose: Display recent batch lots or filtered multi-lot status/details ordered by execution RANK including DURATION_M, PASSES, EST_TOK, KV% and SELF-HEAL T1/T2/AR summary
 # Examples:
 #   make batch-status
 #   make batch-status lot=94.1
