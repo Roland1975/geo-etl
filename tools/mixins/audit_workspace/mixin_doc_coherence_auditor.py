@@ -45,6 +45,7 @@ _LEGACY_INI_RE = re.compile(
 _PURGED_MISSION_REFS = (
     "tools/build_datalake.py", "make datalake-build", "make datalake-status",
     "data/datalake/", "datalake_v1", "datalake_base_dir",
+    "data/exports/active", "docs/business_sql/", "docs/portal/routes/",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG:(?:3812|4326)\b", re.IGNORECASE)
 _META_PROMPT_MAX_BYTES = 42000

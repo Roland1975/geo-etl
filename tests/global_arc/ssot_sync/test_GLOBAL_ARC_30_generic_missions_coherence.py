@@ -109,7 +109,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- <<< [TARGET_RUNS_END] -->\n"
             "Paths: docs/v1.62/yaml/ and v1.61.\n"
             "Legacy INIs: 00_global.ini, 01_global_routing_cube.ini.\n"
-            "Purged refs: tools/build_datalake.py, `make datalake-status`, data/datalake/, datalake_v1, `make update-paths`.\n"
+            "Purged refs: tools/build_datalake.py, `make datalake-status`, data/datalake/, datalake_v1, `make update-paths`, data/exports/active, docs/business_sql/, docs/portal/routes/.\n"
             f"Banned CRS: {banned_crs_be} and {banned_crs_wgs}.\n"
             "Ghost target: `make ghost-target`.\n"
             "Legacy CLI: `make activate aliases=0-100`.\n"
@@ -166,11 +166,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "004_bad_content.md: hardcoded version 'v1.61'",
             "004_bad_content.md: legacy INI filename '00_global.ini'",
             "004_bad_content.md: legacy INI filename '01_global_routing_cube.ini'",
-            "004_bad_content.md: purged tool/reference 'tools/build_datalake.py'",
-            "004_bad_content.md: purged tool/reference 'make datalake-status'",
-            "004_bad_content.md: purged tool/reference 'data/datalake/'",
-            "004_bad_content.md: purged tool/reference 'datalake_v1'",
-            "004_bad_content.md: purged tool/reference 'make update-paths'",
+            *(f"004_bad_content.md: purged tool/reference '{r}'" for r in ("tools/build_datalake.py", "make datalake-status", "data/datalake/", "datalake_v1", "make update-paths", "data/exports/active", "docs/business_sql/", "docs/portal/routes/")),
             f"004_bad_content.md: banned CRS '{banned_crs_be}'",
             f"004_bad_content.md: banned CRS '{banned_crs_wgs}'",
             "004_bad_content.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
@@ -201,7 +197,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         (sim_exempt / "Makefile").write_text("check-q:\n\techo ok\n", encoding="utf-8")
         dirty_payload = (
             "# invalid header\n"
-            f"v1.62 00_global.ini tools/build_datalake.py {banned_crs_be} `make datalake-status`\n"
+            f"v1.62 00_global.ini tools/build_datalake.py {banned_crs_be} `make datalake-status` data/exports/active docs/business_sql/ docs/portal/routes/\n"
         )
         (sim_exempt / "docs/missions/050_oneshot_exempt.md").write_text(dirty_payload, encoding="utf-8")
         (sim_exempt / "docs/missions/237_oneshot_exempt.md").write_text(dirty_payload, encoding="utf-8")
