@@ -106,23 +106,15 @@ class DataradeSqlBasemapMixin:
         fallback_bounds: Tuple[float, float, float, float],
         viewport: Tuple[float, float, float, float] = MINIMAP_VIEWPORT,
     ) -> Tuple[float, float, float, float]:
-        """2. Computes tight viewport bounds around returned SQL points (+20% margin, >=1500m half-span, bounded to territory) matching viewport ratio."""
+        """2. Computes full centered viewport bounds covering union(terr_bounds, points) (+12% margin each side, >=1500m half-span, 0 clipping)."""
         ar = float(viewport[2]) / max(1.0, float(viewport[3]))
-        if points:
-            pxs, pys = [float(p["mx"]) for p in points], [float(p["my"]) for p in points]
-            x0, x1, y0, y1 = min(pxs), max(pxs), min(pys), max(pys)
-            cx, cy, hx, hy = (x0 + x1) * 0.5, (y0 + y1) * 0.5, max((x1 - x0) * 0.70, MINIMAP_MIN_HALF_SPAN_M), max((y1 - y0) * 0.70, MINIMAP_MIN_HALF_SPAN_M)
+        xs_u: List[float] = [float(p["mx"]) for p in points] + ([float(terr_bounds[0]), float(terr_bounds[1])] if terr_bounds is not None else [])
+        ys_u: List[float] = [float(p["my"]) for p in points] + ([float(terr_bounds[2]), float(terr_bounds[3])] if terr_bounds is not None else [])
+        if xs_u and ys_u:
+            ux0, ux1, uy0, uy1 = min(xs_u), max(xs_u), min(ys_u), max(ys_u)
+            cx, cy = (ux0 + ux1) * 0.5, (uy0 + uy1) * 0.5
+            hx, hy = max((ux1 - ux0) * 0.62, MINIMAP_MIN_HALF_SPAN_M), max((uy1 - uy0) * 0.62, MINIMAP_MIN_HALF_SPAN_M)
             min_x, max_x, min_y, max_y = cx - hx, cx + hx, cy - hy, cy + hy
-            if terr_bounds is not None:
-                tx0, tx1, ty0, ty1 = (float(v) for v in terr_bounds[:4])
-                tpx, tpy = max((tx1 - tx0) * 0.10, MINIMAP_MIN_HALF_SPAN_M), max((ty1 - ty0) * 0.10, MINIMAP_MIN_HALF_SPAN_M)
-                hpx, hpy = max((x1 - x0) * 0.12, MINIMAP_MIN_HALF_SPAN_M), max((y1 - y0) * 0.12, MINIMAP_MIN_HALF_SPAN_M)
-                min_x, max_x = max(min_x, min(tx0 - tpx, x0 - hpx)), min(max_x, max(tx1 + tpx, x1 + hpx))
-                min_y, max_y = max(min_y, min(ty0 - tpy, y0 - hpy)), min(max_y, max(ty1 + tpy, y1 + hpy))
-        elif terr_bounds is not None:
-            tx0, tx1, ty0, ty1 = (float(v) for v in terr_bounds[:4])
-            px_p, py_p = max((tx1 - tx0) * 0.12, 2000.0), max((ty1 - ty0) * 0.12, 2000.0)
-            min_x, max_x, min_y, max_y = tx0 - px_p, tx1 + px_p, ty0 - py_p, ty1 + py_p
         else:
             min_x, max_x, min_y, max_y = (float(v) for v in fallback_bounds[:4])
         sx, sy = max(1.0, max_x - min_x), max(1.0, max_y - min_y)

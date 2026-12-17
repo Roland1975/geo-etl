@@ -146,9 +146,10 @@ class DataradeSqlSvgMapsMixin:
         qid, q_txt = str(query_item["id"]), str(query_item["question"]).strip()
         points, vp = (list(preview["points"]) if "points" in preview else []), MINIMAP_VIEWPORT
 
-        cache = map_geom["_terr_union_cache"] if "_terr_union_cache" in map_geom else {}
-        if t_slug in cache:
-            terr_rings, terr_bounds = cache[t_slug]["rings"], cache[t_slug]["bounds"]
+        hull_xy = map_geom["territory_hull_xy"] if "territory_hull_xy" in map_geom else {}
+        src_ent = map_geom["_terr_union_cache"][t_slug] if ("_terr_union_cache" in map_geom and t_slug in map_geom["_terr_union_cache"]) else (hull_xy[t_slug] if (t_slug in hull_xy and hull_xy[t_slug]["rings"]) else None)
+        if src_ent is not None:
+            terr_rings, terr_bounds = src_ent["rings"], src_ent["bounds"]
         else:
             raw_hex, slug_r6 = map_geom["raw_hex_xy"], map_geom["slug_r6"]
             t_h6 = [h for h in (slug_r6[t_slug] if t_slug in slug_r6 else []) if h in raw_hex]
@@ -244,15 +245,18 @@ class DataradeSqlSvgMapsMixin:
                 svg_q_specs.append((bdl, dict(q)))
                 if "quick_alternative_sql" in q and str(q["quick_alternative_sql"]).strip():
                     svg_q_specs.append((bdl, {"id": f"{q['id']}_alt", "question": str(q["quick_alternative_question"]).strip()}))
-        raw_hex, slug_r6 = map_geom["raw_hex_xy"], map_geom["slug_r6"]
+        raw_hex, slug_r6, hull_xy = map_geom["raw_hex_xy"], map_geom["slug_r6"], (map_geom["territory_hull_xy"] if "territory_hull_xy" in map_geom else {})
         terr_union_cache: Dict[str, Dict[str, Any]] = {}
         for t_slug in dict.fromkeys(str(b["territory_slug"]) for b in svg_bundles):
-            t_h6 = [h for h in (slug_r6[t_slug] if t_slug in slug_r6 else []) if h in raw_hex]
-            merged = unary_union([Polygon(raw_hex[h]) for h in t_h6]) if t_h6 else None
-            m_geoms = list(merged.geoms) if (merged is not None and hasattr(merged, "geoms")) else ([merged] if merged is not None else [])
-            rings = [[(float(x), float(y)) for x, y in g.exterior.coords] for g in m_geoms if hasattr(g, "exterior") and len(g.exterior.coords) >= 3]
-            rxs, rys = [pt[0] for rg in rings for pt in rg], [pt[1] for rg in rings for pt in rg]
-            t_b = (min(rxs), max(rxs), min(rys), max(rys)) if (rxs and rys) else None
+            if t_slug in hull_xy and hull_xy[t_slug]["rings"]:
+                rings, t_b = hull_xy[t_slug]["rings"], hull_xy[t_slug]["bounds"]
+            else:
+                t_h6 = [h for h in (slug_r6[t_slug] if t_slug in slug_r6 else []) if h in raw_hex]
+                merged = unary_union([Polygon(raw_hex[h]) for h in t_h6]) if t_h6 else None
+                m_geoms = list(merged.geoms) if (merged is not None and hasattr(merged, "geoms")) else ([merged] if merged is not None else [])
+                rings = [[(float(x), float(y)) for x, y in g.exterior.coords] for g in m_geoms if hasattr(g, "exterior") and len(g.exterior.coords) >= 3]
+                rxs, rys = [pt[0] for rg in rings for pt in rg], [pt[1] for rg in rings for pt in rg]
+                t_b = (min(rxs), max(rxs), min(rys), max(rys)) if (rxs and rys) else None
             pxs = [float(p["mx"]) for b, q in svg_q_specs if str(b["territory_slug"]) == t_slug for p in (previews[(str(b["route_id"]), str(q["id"]))]["points"] if (str(b["route_id"]), str(q["id"])) in previews else ())]
             pys = [float(p["my"]) for b, q in svg_q_specs if str(b["territory_slug"]) == t_slug for p in (previews[(str(b["route_id"]), str(q["id"]))]["points"] if (str(b["route_id"]), str(q["id"])) in previews else ())]
             all_x, all_y = ([t_b[0], t_b[1]] if t_b else []) + pxs, ([t_b[2], t_b[3]] if t_b else []) + pys
@@ -276,12 +280,9 @@ class DataradeSqlSvgMapsMixin:
         metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
         terr_basemap_cache = self.extract_territory_sql_basemaps(overture_divisions_dir, {**terr_union_cache, **local_bm_reqs}, metric_crs)
         enriched_geom = {**map_geom, "_terr_union_cache": terr_union_cache, "_terr_basemap_cache": terr_basemap_cache}
-        assets_dir = Path(portal_dir) / "docs" / BUSINESS_SQL_DIRNAME / BUSINESS_SQL_ASSETS_SUBDIR
-        assets_dir.mkdir(parents=True, exist_ok=True)
+        assets_dir = Path(portal_dir) / "docs" / BUSINESS_SQL_DIRNAME / BUSINESS_SQL_ASSETS_SUBDIR; assets_dir.mkdir(parents=True, exist_ok=True)
         for stale_svg in assets_dir.glob("*.svg"): stale_svg.unlink()
-
-        svg_paths: Dict[Tuple[str, str], Path] = {}
-        total_bytes = 0
+        svg_paths: Dict[Tuple[str, str], Path] = {}; total_bytes = 0
         for bdl, q_item in svg_q_specs:
             r_id, qid = str(bdl["route_id"]), str(q_item["id"])
             prev = previews[(r_id, qid)] if (r_id, qid) in previews else {"columns": [], "rows": [], "points": [], "spatial_mode": "footprint", "skipped_missing_files": True}

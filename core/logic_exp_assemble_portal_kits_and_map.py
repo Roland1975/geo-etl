@@ -4,8 +4,9 @@ import logging
 from pathlib import Path
 import re
 import shutil
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 import duckdb
+import pyproj
 import yaml
 
 from core.base_processor import BaseProcessor
@@ -211,6 +212,20 @@ class ExpAssemblePortalKitsAndMapProcessor(
             overture_divisions_dir=overture_divisions_dir, simplify_tol_m=simplify_tol_m,
             reference_cities=pb_templates["map_reference_cities"],
         )
+        hull_xy: Dict[str, Dict[str, Any]] = {}
+        if features_by_slug:
+            hull_tf = pyproj.Transformer.from_crs("OGC:CRS84", metric_crs, always_xy=True)
+            for h_slug, h_feat in features_by_slug.items():
+                h_geom = h_feat["geometry"] if (isinstance(h_feat, Mapping) and "geometry" in h_feat) else None
+                if not isinstance(h_geom, Mapping) or "type" not in h_geom or "coordinates" not in h_geom:
+                    continue
+                g_t, g_c = str(h_geom["type"]), h_geom["coordinates"]
+                raw_rgs = [g_c[0]] if (g_t == "Polygon" and g_c) else ([pl[0] for pl in g_c if pl] if g_t == "MultiPolygon" else [])
+                p_rgs: List[List[Tuple[float, float]]] = [pr for rr in raw_rgs for pr in ([(float(px), float(py)) for c in rr if len(c) >= 2 for px, py in (hull_tf.transform(float(c[0]), float(c[1])),)],) if len(pr) >= 3]
+                if p_rgs:
+                    hxs, hys = [pt[0] for rg in p_rgs for pt in rg], [pt[1] for rg in p_rgs for pt in rg]
+                    hull_xy[str(h_slug)] = {"rings": p_rgs, "bounds": (min(hxs), max(hxs), min(hys), max(hys))}
+        map_geom["territory_hull_xy"] = hull_xy
         map_geom["_bbox_overrides"] = bbox_overrides
         svg_dir = Path(run_reports_dir) if run_reports_dir is not None else (rel_root.parent / "reports")
         maps_res = self.render_portal_and_root_coverage_maps(

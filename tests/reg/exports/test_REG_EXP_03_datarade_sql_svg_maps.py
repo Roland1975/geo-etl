@@ -161,9 +161,10 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         assert '<g class="topo-parks" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.6"><path ' in be_m2_txt and '<g class="topo-communes" fill="none" stroke="#CBD5E1" stroke-width="0.7" stroke-opacity="0.85"><path ' in be_m2_txt and '<g class="topo-roads-' in be_m2_txt
         assert "0.109999" not in (p_dir / "docs" / BUSINESS_SQL_DIRNAME / "dr_be_public.md").read_text(encoding="utf-8") and "1.259999" not in (p_dir / "docs" / BUSINESS_SQL_DIRNAME / "dr_be_v1_proptech.md").read_text(encoding="utf-8")
 
-        # 5) Direct viewport floor, >=20% basemap padding, marker-radius city repulsion (px, py, r) & float32 cleanup tests
-        vp_b = proc.compute_sql_minimap_viewport_bounds([{"mx": 3923600.0, "my": 3097200.0}, {"mx": 3923720.0, "my": 3097340.0}], (3780000.0, 4060000.0, 2980000.0, 3200000.0), (3780000.0, 4060000.0, 2980000.0, 3200000.0), MINIMAP_VIEWPORT)
-        assert (vp_b[1] - vp_b[0]) >= 3000.0 and (vp_b[3] - vp_b[2]) >= 3000.0
+        # 5) Direct union viewport (0 clipping, symmetric center, >=3000m floor), territory_hull_xy consumption, marker repulsion & float32 cleanup
+        vp_b = proc.compute_sql_minimap_viewport_bounds([{"mx": 3923600.0, "my": 3097200.0}, {"mx": 4100000.0, "my": 3097340.0}], (3780000.0, 4060000.0, 2980000.0, 3200000.0), (0.0, 1.0, 0.0, 1.0), MINIMAP_VIEWPORT)
+        vp_fl = proc.compute_sql_minimap_viewport_bounds([{"mx": 5000.0, "my": 5000.0}], (4900.0, 5100.0, 4900.0, 5100.0), (0.0, 1.0, 0.0, 1.0), MINIMAP_VIEWPORT)
+        assert vp_b[0] <= 3780000.0 and vp_b[1] >= 4100000.0 and vp_b[2] <= 2980000.0 and vp_b[3] >= 3200000.0 and abs((vp_b[0] + vp_b[1]) * 0.5 - 3940000.0) < 1e-6 and abs((vp_b[2] + vp_b[3]) * 0.5 - 3090000.0) < 1e-6 and (vp_fl[1] - vp_fl[0]) >= 3000.0 and (vp_fl[3] - vp_fl[2]) >= 3000.0
         pv_f32 = proc.execute_business_sql_previews(p_dir, [{"route_id": "dr_f32", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle", "multi_table": [], "tables": {"02_buildings_street_res12": [{"id": "q_f32", "question": "Float32?", "sql": "SELECT ROUND(true_canopy_ratio::DOUBLE, 2) AS c, ROUND(floor_area_ratio_3d::DOUBLE, 2) AS f, h3_res12 FROM read_parquet('data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_02_buildings_street_res12.parquet') LIMIT 1;"}]}}])
         assert pv_f32[("dr_f32", "q_f32")]["rows"][0][:2] == (0.11, 1.26)
         stacked = [{"rank": r, "px": 406.0, "py": 313.0, "kind": "direct", "label": f"Loc {r}"} for r in range(1, 11)]
@@ -184,10 +185,10 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         assert wbx1 < 393.0 or wbx0 > 419.0 or wly < 300.0 or (wly - 12.0) > 316.0
         _, ov_blocked = proc.render_clipped_topographic_basemap({}, {}, [{"name": "Uccle", "tier": "sample", "mx": 5000.0, "my": 5000.0}], MINIMAP_VIEWPORT, (0.0, 10000.0, 0.0, 10000.0), [(406.0 + dx, 313.0 + dy, 13.0) for dx in (-22.0, 0.0, 22.0) for dy in (-22.0, 0.0, 22.0)], "sample_brussels_uccle")
         assert "Uccle" not in ov_blocked
-        mg_stub = {"raw_hex_xy": {}, "slug_r6": {}, "bounds": (0.0, 10000.0, 0.0, 10000.0), "country_rings_xy": {}, "cities": []}
+        mg_stub = {"raw_hex_xy": {}, "slug_r6": {}, "bounds": (0.0, 10000.0, 0.0, 10000.0), "country_rings_xy": {}, "cities": [], "territory_hull_xy": {"sample_brussels_uccle": {"rings": [[(1000.0, 1000.0), (9000.0, 1000.0), (9000.0, 9000.0), (1000.0, 9000.0), (1000.0, 1000.0)]], "bounds": (1000.0, 9000.0, 1000.0, 9000.0)}}}
         bdl_stub, q_stub = {"route_id": "dr_t", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle"}, {"id": "q_t", "question": "Leader check?"}
         s_zero, _ = proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [], "spatial_mode": "footprint"}, mg_stub, "v1.0")
-        assert "Footprint-only preview (0 pts)" in s_zero and len([el for el in ET.fromstring(s_zero).iter(f"{_SVG_NS}text") if "".join(el.itertext()).strip()]) >= 4
+        assert "Footprint-only preview (0 pts)" in s_zero and '<path d="M' in s_zero.split('class="territory-footprint"', 1)[1].split("</g>", 1)[0] and len([el for el in ET.fromstring(s_zero).iter(f"{_SVG_NS}text") if "".join(el.itertext()).strip()]) >= 4
         with patch.object(proc, "repel_sql_minimap_markers", return_value=[{"rank": 1, "px": 200.0, "py": 200.0, "orig_px": 215.0, "orig_py": 200.0, "r": 13.0, "kind": "direct"}]):
             s_near, _ = proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [{"rank": 1, "mx": 5000.0, "my": 5000.0, "kind": "direct", "label": "A"}], "spatial_mode": "direct"}, mg_stub, "v1.0")
         assert 'stroke-dasharray="2,2"' not in s_near and 'r="2.2"' not in s_near

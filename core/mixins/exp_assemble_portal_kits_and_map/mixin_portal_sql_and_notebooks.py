@@ -10,7 +10,8 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 import duckdb
 import h3
 import pyarrow.parquet as pq
-from shapely.geometry import MultiPolygon, Polygon, mapping
+from shapely import concave_hull
+from shapely.geometry import MultiPoint, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
@@ -31,7 +32,6 @@ _SNOWFLAKE_ENTERPRISE_DDL_TOKENS: Tuple[str, ...] = (
     "POLES_HIERARCHY_REF",
     "ENTERPRISE_FULL_SPATIAL_MART",
 )
-_MIN_INTERIOR_HOLE_AREA_DEG2: float = 1e-4
 
 
 class PortalSqlAndNotebooksMixin:
@@ -142,7 +142,7 @@ class PortalSqlAndNotebooksMixin:
     def build_territory_boundaries_geojson(
         self: Any, canonical_root: Path, rollups_root: Path, territories_cfg: Mapping[str, Mapping[str, Any]],
     ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]]]:
-        """3. Computes exact OGC:CRS84 territory polygon features (CCW via shapely.unary_union) and per-territory metrics (no root flat GeoJSON)."""
+        """3. Computes SSOT 0-hole OGC:CRS84 territory polygon features (CCW via shapely.concave_hull, 5-dec) and per-territory metrics."""
         features_by_slug: Dict[str, Dict[str, Any]] = {}
         metrics_by_slug: Dict[str, Dict[str, Any]] = {}
 
@@ -173,26 +173,30 @@ class PortalSqlAndNotebooksMixin:
             canon_mb, rollup_mb = round(canon_bytes / 1048576.0, 4), round(rollup_bytes / 1048576.0, 4)
             total_mb = round(canon_mb + rollup_mb, 4)
 
+            r9_esc = r9_pq.as_posix().replace("'", "''") if r9_pq.is_file() else ""
+            hull_pts: List[Tuple[float, float]] = [(float(lo), float(la)) for lo, la in self.conn.execute(f"SELECT DISTINCT lon::DOUBLE, lat::DOUBLE FROM read_parquet('{r9_esc}') WHERE lon IS NOT NULL AND lat IS NOT NULL").fetchall()] if r9_esc else []
+            if len(hull_pts) < 3 and spine_parts:
+                glob_esc = (spine_dir / "part-*.parquet").as_posix().replace("'", "''")
+                hull_pts = [(float(lo), float(la)) for lo, la in self.conn.execute(f"SELECT DISTINCT lon::DOUBLE, lat::DOUBLE FROM read_parquet('{glob_esc}') WHERE lon IS NOT NULL AND lat IS NOT NULL").fetchall()]
+            merged: Any = None
+            if len(hull_pts) >= 3:
+                cand = concave_hull(MultiPoint(hull_pts), ratio=(0.08 if len(hull_pts) < 5000 else 0.05), allow_holes=False)
+                if cand is not None and not cand.is_empty and cand.geom_type in ("Polygon", "MultiPolygon"):
+                    merged = cand if cand.is_valid else cand.buffer(0)
+                    minx, miny, maxx, maxy = merged.bounds
+                    merged = merged.simplify(max(0.0002, min(0.004, max(float(maxx) - float(minx), float(maxy) - float(miny)) * 0.0012)), preserve_topology=True)
+            if merged is None:
+                fb_cells = sorted({h3.int_to_str(int(v)) for (v,) in self.conn.execute(f"SELECT DISTINCT h3_res9::BIGINT FROM read_parquet('{r9_esc}') WHERE h3_res9 IS NOT NULL").fetchall()}) if r9_esc else []
+                fb_cells = fb_cells or sorted(res6_set)
+                if fb_cells:
+                    merged = unary_union([orient(Polygon(rg + [rg[0]]), sign=1.0) for hc in fb_cells for rg in ([(float(lon), float(lat)) for lat, lon in h3.cell_to_boundary(hc)],)])
             geom_obj: Any = None
-            if res6_set:
-                polys: List[Polygon] = []
-                for h6 in sorted(res6_set):
-                    ring = [(float(lon), float(lat)) for lat, lon in h3.cell_to_boundary(h6)]
-                    ring.append(ring[0])
-                    polys.append(orient(Polygon(ring), sign=1.0))
-                merged = unary_union(polys)
-                if not merged.is_valid:
-                    merged = merged.buffer(0)
-                if merged.geom_type == "Polygon":
-                    kept_holes = [ring for ring in merged.interiors if Polygon(ring).area >= _MIN_INTERIOR_HOLE_AREA_DEG2]
-                    merged = orient(Polygon(merged.exterior, kept_holes), sign=1.0)
-                elif merged.geom_type == "MultiPolygon":
-                    cleaned_parts = [
-                        orient(Polygon(part.exterior, [ring for ring in part.interiors if Polygon(ring).area >= _MIN_INTERIOR_HOLE_AREA_DEG2]), sign=1.0)
-                        for part in merged.geoms
-                    ]
-                    merged = MultiPolygon(cleaned_parts)
-                geom_obj = mapping(merged)
+            if merged is not None and not merged.is_empty:
+                merged = merged if merged.is_valid else merged.buffer(0)
+                parts = [merged] if merged.geom_type == "Polygon" else ([g for g in merged.geoms if g.geom_type == "Polygon"] if hasattr(merged, "geoms") else [])
+                rings_5d = [rc + ([rc[0]] if rc[0] != rc[-1] else []) for part in parts if not part.is_empty for rc in ([[round(float(x), 5), round(float(y), 5)] for x, y in orient(Polygon(part.exterior), sign=1.0).exterior.coords],) if rc]
+                rings_5d = [r for r in rings_5d if len(r) >= 4]
+                geom_obj = {"type": "Polygon", "coordinates": [rings_5d[0]]} if len(rings_5d) == 1 else ({"type": "MultiPolygon", "coordinates": [[r] for r in rings_5d]} if len(rings_5d) > 1 else None)
 
             metrics_by_slug[slug] = {
                 "territory_slug": slug, "display_name": str(t_info["display_name"]), "category": str(t_info["category"]),

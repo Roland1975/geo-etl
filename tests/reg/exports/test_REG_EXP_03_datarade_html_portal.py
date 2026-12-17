@@ -103,9 +103,9 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         p_dir, portal_root = rel_dir / "datarade", rel_dir / "datarade" / "docs" / "portal"
         css_txt = (portal_root / "style.css").read_text(encoding="utf-8")
         assert all(hx in css_txt for hx in ("#0B1120", "#0F172A", "#22D3EE", "#F59E0B", "#EC4899")) and not any(bad in css_txt.lower() for bad in ("nth-child", "nth-of-type", "even", "odd"))
-        assert all(cls in css_txt for cls in (".sql-card", ".sql-alt", "max-width:1200px", "pre.sql-block", ".copy-sql-btn", ".angle-list", ".angle-pill", ".angle-desc", ".rel-sql-list", ".tbl-wrap", ".sql-preview-wrap", ".sql-preview-tbl", ".sql-map", ".tbl-link", ".imap-shell", ".imap-toolbar", ".imap-canvas", ".imap-cmdbar", "@media print"))
+        assert all(cls in css_txt for cls in (".sql-card", ".sql-alt", "max-width:1200px", "pre.sql-block", ".copy-sql-btn", ".angle-list", ".angle-pill", ".angle-desc", ".rel-sql-list", ".tbl-wrap", ".sql-preview-wrap", ".sql-preview-tbl", ".sql-map", ".tbl-link", ".imap-shell", ".imap-toolbar", ".imap-stage", ".imap-canvas", ".imap-side", ".imap-side-item", ".imap-cmdbar", "@media print"))
         js_txt = (portal_root / INTERACTIVE_MAP_JS_FILENAME).read_text(encoding="utf-8")
-        assert all(tok in js_txt for tok in ("maplibre-gl", "https://tiles.openfreemap.org/styles/positron", "Interactive MapLibre (OpenFreeMap / OSM)", "mapObj.on('error'", "preserveDrawingBuffer", "make exp-docs map_view=", "territory-perimeter", "#93C5FD", "'fill-opacity':0.18", "#2563EB", "'line-width':1.5", "'line-opacity':0.55")) and all(bad not in js_txt for bad in ("cartocdn", "OSM / CARTO", "`")) and _BANNED_CRS_STR not in js_txt.upper() and not any(hx.upper() in js_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
+        assert all(tok in js_txt for tok in ("maplibre-gl", "https://tiles.openfreemap.org/styles/positron", "Interactive MapLibre (OpenFreeMap / OSM)", "mapObj.on('error'", "preserveDrawingBuffer", "make exp-docs map_view=", "territory-perimeter", "#93C5FD", "'fill-opacity':0.18", "#2563EB", "'line-width':1.5", "'line-opacity':0.55", "extendGeomBounds", "padding:36", "Top Preview Locations", "drawLivePng")) and all(bad not in js_txt for bad in ("cartocdn", "OSM / CARTO", "`")) and _BANNED_CRS_STR not in js_txt.upper() and not any(hx.upper() in js_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
         html_pages: List[Path] = res["html_portal_pages"]
         scope = res["portal_scopes"]["datarade"]
         assert res["html_portal_index"] == portal_root / "index.html" and 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in (portal_root / "index.html").read_text(encoding="utf-8")
@@ -146,17 +146,18 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                     poles_ref_pages += 1
             map_srcs = _MAP_IMG_RE.findall(txt)
             if is_priv:
-                assert len(map_srcs) == 0 and '<div class="imap-shell"' not in txt, f"Unexpected SVG/imap on private page {page}"
+                assert len(map_srcs) == 0 and '<div class="imap-shell"' not in txt and '<div class="imap-stage">' not in txt, f"Unexpected SVG/imap on private page {page}"
                 if expected_depth == 4:
                     assert "sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html" in txt and "sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html" in txt and "12 SVGs" in txt and "Explore 24 Spatial Preview SVG Minimaps" in txt
                     priv_l4_sample_links += 1
             else:
                 imap_raws = _IMAP_DATA_RE.findall(txt)
-                assert len(map_srcs) == n_blocks and txt.count('<div class="imap-shell"') == n_blocks and len(imap_raws) == n_blocks
+                assert len(map_srcs) == n_blocks and txt.count('<div class="imap-shell"') == n_blocks and txt.count('<div class="imap-stage">') == n_blocks and txt.count('<aside class="imap-side"') == n_blocks and len(imap_raws) == n_blocks
                 for jo in (json.loads(html.unescape(jp)) for jp in imap_raws):
                     pm = jo["perimeter"]
+                    zero_hole = (pm["type"] == "Polygon" and len(pm["coordinates"]) == 1) or (pm["type"] == "MultiPolygon" and bool(pm["coordinates"]) and all(len(pl) == 1 for pl in pm["coordinates"]))
                     rings = pm["coordinates"] if pm["type"] == "Polygon" else [rg for pl in pm["coordinates"] for rg in pl]
-                    assert {"route_id", "query_key", "points", "perimeter"}.issubset(jo) and pm["type"] in ("Polygon", "MultiPolygon") and rings and all(len(rg) >= 4 and all(-180.0 <= c[0] <= 180.0 and -90.0 <= c[1] <= 90.0 and round(c[0], 5) == c[0] and round(c[1], 5) == c[1] for c in rg) for rg in rings)
+                    assert {"route_id", "query_key", "header", "points", "perimeter"}.issubset(jo) and zero_hole and rings and all(len(rg) >= 4 and all(-180.0 <= c[0] <= 180.0 and -90.0 <= c[1] <= 90.0 and round(c[0], 5) == c[0] and round(c[1], 5) == c[1] for c in rg) for rg in rings)
                 for ms in map_srcs:
                     svg_p = (page.parent / ms).resolve()
                     assert svg_p.is_file() and svg_p.is_relative_to(p_dir_res)

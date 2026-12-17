@@ -162,15 +162,15 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         qa_nb = json.loads((rel_dir / "reports/qa_notebooks/executive_demo.ipynb").read_text(encoding="utf-8"))
         assert qa_nb["nbformat"] == 4 and "../../datarade/data/free_sample" in "".join(qa_nb["cells"][1]["source"]) and "sample_01_address_grid_res12.parquet" in "".join(qa_nb["cells"][1]["source"]) and "sample_06_neighborhood_res9.geoparquet" in "".join(qa_nb["cells"][1]["source"])
 
-        # 3) Root manifest, GeoJSON sliver cleanup, Interactive SVG map + E2E Executor zero-copy replay (hardlink + EXDEV fallback)
-        real_h, sliver_h = [(4.2, 50.2), (4.22, 50.2), (4.22, 50.22), (4.2, 50.22), (4.2, 50.2)], [(4.5, 50.5), (4.501, 50.5), (4.501, 50.501), (4.5, 50.501), (4.5, 50.5)]
-        ext1, ext2 = [(4.0, 50.0), (5.0, 50.0), (5.0, 51.0), (4.0, 51.0), (4.0, 50.0)], [(6.0, 50.0), (6.5, 50.0), (6.5, 50.5), (6.0, 50.5), (6.0, 50.0)]
-        for raw_g in (Polygon(ext1, [real_h, sliver_h]), MultiPolygon([Polygon(ext1, [real_h, sliver_h]), Polygon(ext2, [[(6.1, 50.1), (6.101, 50.1), (6.101, 50.101), (6.1, 50.101), (6.1, 50.1)]])])):
+        # 3) Root manifest, SSOT concave_hull 0-hole (multi-pt + <3 pts fallback), Interactive SVG map + E2E Executor zero-copy replay
+        proc_h = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30)
+        f_ch, _ = proc_h.build_territory_boundaries_geojson(canonical_root, rollups_root, {"benelux_fr_de_corridor": territories["benelux_fr_de_corridor"], "sample_brussels_uccle": territories["sample_brussels_uccle"]})
+        assert all(p.exterior.is_ccw and len(p.interiors) == 0 and all(round(x, 5) == x and round(y, 5) == y for x, y in p.exterior.coords) for s in ("benelux_fr_de_corridor", "sample_brussels_uccle") for g in (shape(f_ch[s]["geometry"]),) for p in ([g] if g.geom_type == "Polygon" else list(g.geoms)))
+        h_r, ext1, ext2 = [(4.2, 50.2), (4.4, 50.2), (4.4, 50.4), (4.2, 50.4), (4.2, 50.2)], [(4.0, 50.0), (5.0, 50.0), (5.0, 51.0), (4.0, 51.0), (4.0, 50.0)], [(6.0, 50.0), (6.5, 50.0), (6.5, 50.5), (6.0, 50.5), (6.0, 50.0)]
+        for raw_g in (Polygon(ext1, [h_r]), MultiPolygon([Polygon(ext1, [h_r]), Polygon(ext2, [[(6.1, 50.1), (6.2, 50.1), (6.2, 50.2), (6.1, 50.2), (6.1, 50.1)]])])):
             with patch("core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks.unary_union", return_value=raw_g):
-                f_sl, _ = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30).build_territory_boundaries_geojson(canonical_root, rollups_root, {"be_national": territories["be_national"]})
-            g_out = shape(f_sl["be_national"]["geometry"])
-            parts = [g_out] if g_out.geom_type == "Polygon" else list(g_out.geoms)
-            assert all(p.exterior.is_ccw and all(Polygon(r).area >= 1e-4 for r in p.interiors) for p in parts) and len(parts[0].interiors) == 1
+                g_out = shape(proc_h.build_territory_boundaries_geojson(canonical_root, rollups_root, {"be_national": territories["be_national"]})[0]["be_national"]["geometry"])
+            assert all(p.exterior.is_ccw and len(p.interiors) == 0 for p in ([g_out] if g_out.geom_type == "Polygon" else list(g_out.geoms)))
         rel_mf = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
         assert set(rel_mf["portals"].keys()) == {"datarade"} and rel_mf["files_count"] >= 25 and any("num_rows" in f for f in rel_mf["files"]) and not any(f["path"].startswith("data/") for f in rel_mf["files"])
         svg_path = run_rep_dir / "commercial_lots_map.svg"

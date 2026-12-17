@@ -235,14 +235,11 @@ class DataradeHtmlPortalMixin:
                     sku_id, s_page = str(r["sku_id"]), portal_root / t_slug / cat / str(r["sku_id"]) / "index.html"
                     stem_groups = delivs_by_tcs[(t_slug, cat, sku_id)] if (t_slug, cat, sku_id) in delivs_by_tcs else {}
                     theme_hrefs: Dict[str, str] = {}
-                    r9_pq_p: Optional[Path] = None
                     for st_k, st_grp in sorted(stem_groups.items()):
                         pq_it = next((x for x in st_grp if str(x["ext"]) in (".parquet", ".geoparquet")), st_grp[0])
                         theme_hrefs.setdefault(str(pq_it["theme_slug"]), f"{st_k}.html")
-                        if str(pq_it["theme_slug"]) == "06_neighborhood_res9" and str(pq_it["ext"]) in (".parquet", ".geoparquet"):
-                            r9_pq_p = Path(str(pq_it["path"]))
                     tf_geom = territory_features[t_slug]["geometry"] if (territory_features is not None and t_slug in territory_features and "geometry" in territory_features[t_slug]) else None
-                    terr_perim = (r9_pq_p if (r9_pq_p is not None and r9_pq_p.is_file()) else tf_geom) if cat == "free_sample" else (tf_geom if cat == "public" else None)
+                    terr_perim = tf_geom if cat in ("free_sample", "public") else None
                     route_sql = self.build_route_business_sql_bundle(r, deliverables, business_sql_templates, preview_limit=lim_int, theme_hrefs=theme_hrefs, sql_previews=sql_previews, sql_svg_paths=sql_svg_paths, html_page_dir=s_page.parent, territory_country_iso2=str(t_info["country_iso2"]), territory_perimeter=terr_perim)
                     eula_p = p_dir / "legal" / str(r["eula_template"])
                     eula_html = f' | EULA: <a href="{html.escape(Path(os.path.relpath(eula_p, s_page.parent)).as_posix(), quote=True)}">{html.escape(eula_p.name)}</a>' if eula_p.is_file() else ""
