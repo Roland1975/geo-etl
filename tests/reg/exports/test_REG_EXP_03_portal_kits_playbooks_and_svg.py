@@ -108,10 +108,10 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         assert set(pb_tpl["route_subtitles_by_route_id"]) == set(pub3 + smp2) == set(pb_tpl["route_intro_descriptions_by_route_id"]) and "Unlike straight-line Euclidean distances" not in pb_txt
         for rid in pub3 + smp2:
             s_t, i_t = str(pb_tpl["route_subtitles_by_route_id"][rid]), str(pb_tpl["route_intro_descriptions_by_route_id"][rid])
-            assert all(b not in s_t.lower() for b in ("corridor", "floor_area_ratio_3d")) and all(b not in i_t.lower() for b in ("corridor", "3d", "floor_area_ratio_3d")) and "Unlike straight-line Euclidean distances" not in i_t and all(bad not in i_t for bad in ("(`PUBLIC_LISTING`", "(`PRIVATE_OFFER`", "(`FREE_SAMPLE`"))
-            exp_t = ("Straight-line (`Euclidean`) distances to key infrastructure are also included alongside routed durations", "4 modes", "walk", "bicycle", "transit", "auto", "building density", "MAIDs", "mobile device IDs", "Data Processing Agreement", "DPA", "Tailored Packs & Custom Areas", "7-table") if rid in pub3 else ("Complete 7-Table Bundle", "04_urban_poles_ref", "12 Ready-to-Run SQL Demos & Preview Maps", "0 PII & Zero-Rewrite Scale-Up", "walk", "bicycle", "transit", "auto", "building density", "MAIDs", "mobile device IDs", "DPA")
-            assert all(tok in i_t for tok in exp_t) and i_t.strip() in pb_txt
-        assert all(b not in (pb_tpl["route_subtitles_by_route_id"]["dr_sample_brussels_free"] + pb_tpl["route_intro_descriptions_by_route_id"]["dr_sample_brussels_free"]).lower() for b in ("luxembourg", "cross-border", "sample_arlon_lux_border"))
+            assert all(b not in s_t.lower() for b in (("corridor", "floor_area_ratio_3d") if rid in pub3 else ("corridor", "enclave_barrier", "anti-leakage", "without modification", "3d", "floor_area_ratio_3d"))) and all(b not in i_t.lower() for b in (("corridor", "3d", "floor_area_ratio_3d") if rid in pub3 else ("corridor", "enclave_barrier", "anti-leakage", "without modification", "3d", "floor_area_ratio_3d"))) and "Unlike straight-line Euclidean distances" not in i_t and all(bad not in i_t for bad in ("(`PUBLIC_LISTING`", "(`PRIVATE_OFFER`", "(`FREE_SAMPLE`"))
+            exp_t = ("Straight-line (`Euclidean`) distances to key infrastructure are also included alongside routed durations", "4 modes", "walk", "bicycle", "transit", "auto", "building density", "MAIDs", "mobile device IDs", "Data Processing Agreement", "DPA", "Tailored Packs & Custom Areas", "7-table") if rid in pub3 else ("Real-network travel times, not straight-line distance", "4 modes", "walk", "bike", "GTFS", "car", "Zero routing engine", "only the file path changes when you scale up", "building density", "12 ready-to-run SQL queries", "0 PII", "GDPR DPA")
+            assert all(tok in i_t for tok in exp_t) and i_t.strip() in pb_txt and (rid in pub3 or "precomputed 4-mode real-network travel times (walk, bike, GTFS, car)" in s_t)
+        assert all(b not in (pb_tpl["route_subtitles_by_route_id"]["dr_sample_brussels_free"] + pb_tpl["route_intro_descriptions_by_route_id"]["dr_sample_brussels_free"]).lower() for b in ("luxembourg", "cross-border", "sample_arlon_lux_border", "industrial access")) and "anti-leakage" not in str(territories["sample_brussels_uccle"]["bounds_caveat_note"]).lower()
         cl_low = (p_dir / "docs" / "CHANGELOG.md").read_text(encoding="utf-8").lower()
         assert all(other not in cl_low for other in PORTAL_ORDER if other != portal)
         with (p_dir / "docs" / "DATA_DICTIONARY.csv").open("r", encoding="utf-8", newline="") as fh:
@@ -126,8 +126,8 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         assert not any(dr["tier_min"] == "ENTERPRISE" for dr in d_rows) and "h3_res8_hex" not in d_cols and "has_cat_education_10m_ped" not in d_cols
         assert "01_address_grid_res12" in d_packs and "04_urban_poles_ref" in d_packs and "06_neighborhood_res9" in d_packs and not any(pk.startswith("pack_") for pk in d_packs)
         assert any(dr["col_name"] == "is_external_halo_pole" and dr["pack_sku"] == "04_urban_poles_ref" for dr in d_rows)
-        by_col_r12 = {dr["col_name"]: dr["description"] for dr in d_rows if dr["pack_sku"] == "01_address_grid_res12"}
-        assert all("02..05" in by_col_r12[c] for c in ("country_iso2", "municipality_name", "street_name")) and all("04_urban_poles_ref" in by_col_r12[c] for c in ("country_iso2", "municipality_name"))
+        by_col_r12, by_col_all = {dr["col_name"]: dr["description"] for dr in d_rows if dr["pack_sku"] == "01_address_grid_res12"}, {dr["col_name"]: dr["description"] for dr in d_rows}
+        assert all("02..05" in by_col_r12[c] for c in ("country_iso2", "municipality_name", "street_name")) and all("04_urban_poles_ref" in by_col_r12[c] for c in ("country_iso2", "municipality_name")) and all(k in by_col_all["medical_specialist_ratio"] for k in ("nearby healthcare POIs", "~300 m", "medical specialists")) and all(k in by_col_all["n_bosa_units"] for k in ("Belgian BOSA registry", "0 outside BE", "n_buildings"))
         for bad_f in ("unit", "description"):
             sim_c = self.tmp_path / f"sim_empty_{bad_f}"
             (sim_c / "config/csv").mkdir(parents=True, exist_ok=True)
@@ -147,7 +147,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         assert all(op in (p_dir / "legal" / "ATTRIBUTION_AND_LICENSES.txt").read_text(encoding="utf-8") for op in gtfs_ops) and "0 PII" in (p_dir / "legal" / "PRIVACY_GDPR_STATEMENT.md").read_text(encoding="utf-8")
         p_svgs = sorted((p_dir / "assets").glob("*.svg"))
         assert len(ASSET_SVG_FILENAMES) == 6 and len(p_svgs) == 12 and all((p_dir / "assets" / s).is_file() for s in ASSET_SVG_FILENAMES) and not any(p.name.startswith(("05a_", "05b_", "05c_")) for p in p_svgs)
-        assert all(not unres_re.search(t) and "#005A9C" not in t.upper() and "paint-order" not in t.lower() and "<script" not in t for t in (p.read_text(encoding="utf-8") for p in p_svgs)) and "#1E40AF" in (p_dir / "assets" / "01_layers_res12.svg").read_text(encoding="utf-8")
+        assert all(not unres_re.search(t) and "#005A9C" not in t.upper() and "paint-order" not in t.lower() and "<script" not in t for t in (p.read_text(encoding="utf-8") for p in p_svgs)) and "#1E40AF" in (p_dir / "assets" / "01_layers_res12.svg").read_text(encoding="utf-8") and "anti-leakage" not in (p_dir / "assets" / "05_map_samples.svg").read_text(encoding="utf-8").lower()
         cov_xml = (p_dir / "reports" / "coverage_map_datarade.svg").read_text(encoding="utf-8").split("<script", 1)[0]
         assert not unres_re.search(cov_xml) and "#1E40AF" in cov_xml and "#005A9C" not in cov_xml.upper() and ",event)" in cov_xml
         gj_raw = (p_dir / "manifests" / "territory_boundaries.geojson").read_text(encoding="utf-8")

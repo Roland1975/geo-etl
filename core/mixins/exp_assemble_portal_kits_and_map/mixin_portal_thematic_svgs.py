@@ -175,7 +175,7 @@ class PortalThematicSvgMapsMixin:
         raw_hex, slug_r6, cities, b_raw = map_geom["raw_hex_xy"], map_geom["slug_r6"], map_geom["cities"], map_geom["bounds"]
         def_bounds: Tuple[float, float, float, float] = (float(b_raw[0]), float(b_raw[1]), float(b_raw[2]), float(b_raw[3]))
         sample_specs = (
-            ("sample_brussels_uccle", "Brussels Uccle & Ixelles (Urban Sample)", _SAPPHIRE_DARK, _SAPPHIRE_MID, 40, ("Brussels", "Uccle"), "Anti-leakage preview capped at 25,000 cells (~10 m)"),
+            ("sample_brussels_uccle", "Brussels Uccle & Ixelles (Urban Sample)", _SAPPHIRE_DARK, _SAPPHIRE_MID, 40, ("Brussels", "Uccle"), "Urban evaluation preview capped at 25,000 cells (~10 m)"),
             ("sample_arlon_lux_border", "Arlon & Luxembourg Cross-Border Sample", _EMERALD, _SAPPHIRE_MID, 820, ("Arlon", "Luxembourg"), "Cross-border BE/LU preview capped at 48,000 cells (~10 m)"),
         )
         ar = 704.0 / 560.0

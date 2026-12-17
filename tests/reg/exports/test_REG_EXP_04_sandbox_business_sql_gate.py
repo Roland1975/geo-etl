@@ -159,8 +159,9 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
         svg_0.write_text(_SVG_MM_OK, encoding="utf-8")
 
-        for bad_q, rx in ((["SELECT * FROM read_parquet('../esc.parquet');"], r"Unconfined read_parquet path"), ([], r"Cannot execute empty"), ([f"SELECT bad_col FROM read_parquet('{s_pq}');"], r"DuckDB execution failed"), ([f"SELECT h3_res12 FROM read_parquet('{s_pq}') WHERE 1 = 0;"], r"returned 0 rows"), (["SELECT 'UNKNOWN' AS country_iso2;"], r"unknown_country_iso2"), (["SELECT 'UNKNOWN' AS country_iso2_dominant;"], r"unknown_country_iso2"), (["SELECT 'BE' AS country_iso2, CAST(NULL AS DOUBLE) AS avg_rail_tc_s;"], r"null_rail_tc_s")):
+        for bad_q, rx in ((["SELECT * FROM read_parquet('../esc.parquet');"], r"Unconfined read_parquet path"), ([], r"Cannot execute empty"), ([f"SELECT bad_col FROM read_parquet('{s_pq}');"], r"DuckDB execution failed"), ([f"SELECT h3_res12 FROM read_parquet('{s_pq}') WHERE 1 = 0;"], r"returned 0 rows"), (["SELECT 'UNKNOWN' AS country_iso2;"], r"unknown_country_iso2"), (["SELECT 'UNKNOWN' AS country_iso2_dominant;"], r"unknown_country_iso2"), (["SELECT 'BE' AS country_iso2, CAST(NULL AS DOUBLE) AS avg_rail_tc_s;"], r"null_rail_tc_s"), ([f"SELECT h3_res12, CAST(NULL AS INTEGER) AS v FROM read_parquet('{s_pq}') LIMIT 1;"], r"null_free_sample_cell")):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.execute_duckdb_business_sql_queries(pdir, bad_q)
+        assert tool.execute_duckdb_business_sql_queries(pdir, [f"SELECT h3_res12, CAST(NULL AS INTEGER) AS v FROM read_parquet('{p_pq}') LIMIT 1;"])["status"] == "PASS"
         with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*All quick_alternative_sql queries returned 0 rows globally"):
             tool.execute_duckdb_business_sql_queries(pdir, ["SELECT 1 AS x WHERE 1 = 0;"], allow_zero_row_queries=["SELECT 1 AS x WHERE 1 = 0;"])
 
@@ -170,6 +171,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             (l3_sample, l3_s_ok, l3_s_ok + "<p>Luxembourg</p>", r"brussels_lux_leak"),
             (l4_sample, l4_s_ok, l4_s_ok + "<p>sample_arlon_lux_border</p>", r"brussels_lux_leak"),
             (l4_sample, l4_s_ok, l4_s_ok.replace('<div class="sql-alt">', '<div class="x">', 1), r"missing_html_sql_alt"),
+            (l4_sample, l4_s_ok, l4_s_ok.replace("Sector insight", "Walk tt1_rail_station_walk_s", 1), r"free_sample_raw_tt1_angle"),
             (l4_pub, l4_p_ok, l4_p_ok.replace("PropTech", "Cross-Border", 1), r"mono_country_xborder_leak"),
             (l4_pub, l4_p_ok, mk_cards([(qs_p[0][0], qs_p[0][1], "dr_be_public_pm1.svg")], ("be_02_part01.html", "p_2.html")), r"invalid_level4_sql_block_count"),
             (l4_pub, l4_p_ok, mk_cards([(qid, q, f"dr_be_public_{qid}.svg") for qid, q in qs_p], ("be_02_part01.html", "p_2.html"), "", True, False), r"missing_level4_sql_card_id"),
@@ -192,6 +194,9 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             target_hp.write_text(bad_txt, encoding="utf-8")
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
             target_hp.write_text(orig_txt, encoding="utf-8")
+        l4_pub.write_text(l4_p_ok.replace("Sector insight", "Walk tt1_rail_station_walk_s", 1), encoding="utf-8")
+        assert tool.validate_datarade_business_sql_duckdb(pdir)["status"] == "PASS"
+        l4_pub.write_text(l4_p_ok, encoding="utf-8")
         arlon_stub = portal_root / "sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html"
         arlon_stub.parent.mkdir(parents=True, exist_ok=True); arlon_stub.write_text("<!DOCTYPE html><html><body>Arlon</body></html>\n", encoding="utf-8")
         assert tool.validate_html_portal_links(pdir)["status"] == "PASS"

@@ -23,6 +23,7 @@ _MD_BV_LINE_RE, _BRUSSELS_FORBIDDEN_RE = re.compile(r"(?m)^-\s+\*\*Business and 
 _HTML_ANGLE_LIST_RE, _HTML_CARD_ID_RE = re.compile(r'<ul\s+class="angle-list">(.*?)</ul>', re.DOTALL | re.IGNORECASE), re.compile(r'<div\s+class="sql-card"\s+id="(sql-[^"]+)"', re.IGNORECASE)
 _MONO_TERRS, _XBORDER_PILL_RE = frozenset({"be_national", "lu_national", "sample_brussels_uccle"}), re.compile(r'<span\s+class="angle-pill">\s*Cross-Border\s*</span>', re.IGNORECASE)
 _PRIV_SAMPLE_HTML_REFS: Tuple[str, str] = ("sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html", "sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html")
+_HTML_ANGLE_DESC_RE, _RAW_TT1_RE = re.compile(r'<span\s+class="angle-desc">(.*?)</span>', re.DOTALL | re.IGNORECASE), re.compile(r"\btt1_[a-z0-9_]+\b", re.IGNORECASE)
 
 
 class SandboxBusinessSqlMixin:
@@ -112,6 +113,7 @@ class SandboxBusinessSqlMixin:
             exp_cards = (6 if cat == "free_sample" else (3 if cat == "public" else 1)) if depth == 4 else 0
             if raw.count('class="copy-sql-btn"') != n_blocks: errs.append(f"missing_copy_sql_btn:{rel_html}")
             if len(ang_lists := _HTML_ANGLE_LIST_RE.findall(raw)) != exp_cards or any('class="angle-pill"' not in al or 'class="angle-desc"' not in al for al in ang_lists): errs.append(f"missing_html_angle_list:{rel_html}:{len(ang_lists)}")
+            if cat == "free_sample" and any(_RAW_TT1_RE.search(ad) for al in ang_lists for ad in _HTML_ANGLE_DESC_RE.findall(al)): errs.append(f"free_sample_raw_tt1_angle:{rel_html}")
             if "`" in raw: errs.append(f"raw_backtick_in_html_card:{rel_html}")
             if depth == 4:
                 if not ((n_alts == 6) if cat == "free_sample" else ((0 <= n_alts <= 3) if cat == "public" else (n_alts == 0))): errs.append(f"missing_html_sql_alt:{rel_html}:{n_alts}")
@@ -186,10 +188,12 @@ class SandboxBusinessSqlMixin:
                 except Exception as exc: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-27] DuckDB execution failed on query #{q_idx} ({' '.join(sql_q.split())[:140]}): {exc}") from exc
                 if sql_q in allow_z: alt_seen += 1; alt_rows += len(rows)
                 elif len(rows) < 1: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} returned 0 rows ({' '.join(sql_q.split())[:140]}).")
+                q_paths = _READ_PARQUET_PATH_RE.findall(sql_q); is_fs_q = bool(q_paths) and all(rp.startswith("data/free_sample/") for rp in q_paths)
                 ctry_idxs, rail_idx = [i for i, c in enumerate(cols) if c in ("country_iso2", "country_iso2_dominant")], (cols.index("avg_rail_tc_s") if "avg_rail_tc_s" in cols else -1)
                 for row in rows:
                     if any(row[i] is not None and str(row[i]).strip().upper() == "UNKNOWN" for i in ctry_idxs): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} unknown_country_iso2 ({' '.join(sql_q.split())[:140]}).")
                     if rail_idx >= 0 and row[rail_idx] is None: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} null_rail_tc_s ({' '.join(sql_q.split())[:140]}).")
+                    if is_fs_q and any(v is None for v in row): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} null_free_sample_cell ({' '.join(sql_q.split())[:140]}).")
                 total_rows += len(rows)
         if alt_seen > 0 and alt_rows < 1: raise ValueError("[REG-EXP-04] All quick_alternative_sql queries returned 0 rows globally.")
         return {"status": "PASS", "queries_executed": len(queries), "total_rows_returned": total_rows}
