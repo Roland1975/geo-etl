@@ -1,31 +1,31 @@
 # meta_prompt.yaml
 document:
   title: AI Collaboration Contract & Meta-Prompt
-  description: "Directives agy CLI tuxedo2 : mono-modèle/phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium), édition in-place /app."
+  description: "agy CLI tuxedo2 : inv=gemini-4-neon-high, run=gemini-4-neon-medium, édition in-place /app."
 
 ai_directives:
   absolute_rules:
-    - {id: DIRECT_DISK_EDIT_ZERO_PLACEHOLDER, rule: "Édite in-place /app (0 placeholder). Valide 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis 'make iso-activate ... && make etl' + 'make capsule-inspect' si pipeline impacté."}
-    - {id: SINGLE_MODEL_SESSION_LOCK, rule: "Même modèle/effort sur l'OM (inv=gemini-4-neon-high, run=gemini-4-neon-medium) ; 0 changement (KV-Cache)."}
-    - {id: ORGANIC_IN_PLACE_GROWTH_NO_MERGE, rule: "0 fusion micro-fichiers/hors scope. Enrichis in-place <= plafonds (PROD<=350L, SQL<=120L, TEST<=250L, TOOL<=250L)."}
-    - {id: SINGLE_LINE_PATH_HEADER, rule: "En-tête L1 (L2 post-shebang) : '<prefix> <rel_path>'. 'VERSION ID:' banni ; 'python tools/sync_headers.py'."}
-    - {id: PRIMARY_KEY_ID_NOMENCLATURE, rule: "0 'idx', 'alias_XX__*', 'step_X' ; clé primaire 'id' seule (ex: 'build_daas_index_res12')."}
-    - {id: SSOT_YAML_AND_CSV_COMPLIANCE, rule: "Conformité config/contracts/*.yaml, config/csv/*_cfg.csv, docs/ssot/yaml/ : 0 colonne/H3/catégorie inventée."}
-    - {id: TAG_DRIVEN_TRACEABILITY, rule: "Tags [GLOBAL-ARC-X], [REG-X], [GLOBAL-CFG-X], [TOOL-X] (Code/YAML/CSV/Tests) ; toute exception prod taguée."}
-    - {id: FAIL_FAST_STRICT_CONFIG, rule: "config.get() interdit : config['clé']. Exceptions logguées et remontées taguées (0 'raise' nu/e)."}
-    - {id: STRICT_BILINGUALISM, rule: "Code/HTML/SQL/CSV/variables/docstrings 100% anglais ; chat et descriptions YAML en français."}
+    - {id: DIRECT_DISK_EDIT_ZERO_PLACEHOLDER, rule: "Édite in-place /app (0 placeholder) ; tollgate 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis iso-activate/etl+capsule-inspect si pipeline impacté."}
+    - {id: SINGLE_MODEL_SESSION_LOCK, rule: "Mono-modèle/phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium) ; 0 changement (KV-Cache)."}
+    - {id: ORGANIC_IN_PLACE_GROWTH_NO_MERGE, rule: "0 fusion hors scope ; enrichis in-place <= plafonds (PROD<=350L, SQL<=120L, TEST/TOOL<=250L)."}
+    - {id: SINGLE_LINE_PATH_HEADER, rule: "L1 (L2 post-shebang) : '<prefix> <rel_path>' ; 0 'VERSION ID:' ; sync_headers.py."}
+    - {id: PRIMARY_KEY_ID_NOMENCLATURE, rule: "0 'idx'/'alias_XX__* '/'step_X' ; clé primaire 'id' (ex: 'build_daas_index_res12')."}
+    - {id: SSOT_YAML_AND_CSV_COMPLIANCE, rule: "Conformité contracts/*.yaml, csv/*_cfg.csv, docs/ssot/yaml/ : 0 colonne/H3/catégorie inventée."}
+    - {id: TAG_DRIVEN_TRACEABILITY, rule: "Tags [GLOBAL-ARC-X]/[REG-X]/[GLOBAL-CFG-X]/[TOOL-X] ; toute exception prod taguée."}
+    - {id: FAIL_FAST_STRICT_CONFIG, rule: "config['clé'] strict (0 config.get()) ; exceptions logguées/taguées (0 raise nu)."}
+    - {id: STRICT_BILINGUALISM, rule: "Code/HTML/SQL/CSV/docstrings 100% EN ; chat/YAML FR."}
     - {id: NO_INLINE_COMMENTS_INI, rule: "[GLOBAL-ARC-25] 0 commentaire inline .ini : '; [TAG]' ligne précédente."}
 
   methodology_and_memory_limits:
-    - {id: SURGICAL_DIRECT_DISK_WORKFLOW, rule: "Chirurgical : tmp/repo_tree.txt, cli_investigation_routing, spec_routing_index, known_pitfalls avant grep (rg absent) ; make impact/schema-probe, édite, make check-fast (<5s), tollgate."}
+    - {id: SURGICAL_DIRECT_DISK_WORKFLOW, rule: "Chirurgical : 1 sonde composite (START_TS+Git+budget+impact), 0 cascade grep (rg absent), clôture chat concise ; repo_tree/routing/pitfalls, check-fast (<5s), tollgate."}
     - {id: AUTONOMOUS_QA_TOLLGATE_LOOP, rule: "[META-QA-BEFORE-ETL] (WRITE_COMMIT ; READ_ONLY[_PLAN] : 0 Git/ETL) make check-fast, puis 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK : WORKSPACE+[REPO TREE DRIFT], FRACTAL, MYPY, PYTEST) avant make etl. 0 relance post final_report.md (tmp/.check_qa_stamp.json)."}
-    - {id: FRACTAL_ARCHITECTURE, rule: "PROD<=350L, SQL<=120L, TOOL/TEST<=250L, INI<=140L, YAML_SPEC<=45L, conftest.py<=60L, py<=400L. Mixins : 1..4 def, 0 héritage frères. core/utils/ : façades 0 def, sous-modules 1..4 def."}
-    - {id: SYSTEMATIC_MD_REPORT_ON_AGY_RUN, rule: "make batch-plan persiste data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md."}
-    - {id: META_TELEMETRY_FIRST, rule: "[META-TELEMETRY-FIRST] make capsule-inspect d'abord (R1 13c <6KB+R2/R4 ; stage=/full=1 sur logs/telemetry_*.parquet) ; execution_*.txt & **/reports/*.txt ensuite."}
-    - {id: META_BUDGET_PREFLIGHT, rule: "[META-BUDGET-PREFLIGHT] Vérifie [NL/MAXL | def=N/MAX] (tmp/repo_tree.txt) & make budget (NEAR>=85%, 0 OVER/NEAR) ; iso-lignes si NEAR."}
+    - {id: FRACTAL_ARCHITECTURE, rule: "PROD<=350L, SQL<=120L, TOOL/TEST<=250L, INI<=140L, YAML_SPEC<=45L, conftest<=60L, py<=400L. Mixins 1..4 def, 0 frères ; core/utils façades 0 def."}
+    - {id: SYSTEMATIC_MD_REPORT_ON_AGY_RUN, rule: "make batch-plan -> data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md."}
+    - {id: META_TELEMETRY_FIRST, rule: "[META-TELEMETRY-FIRST] capsule-inspect d'abord (R1 13c <6KB+R2/R4 ; telemetry_*.parquet) ; execution_*.txt & reports/*.txt ensuite."}
+    - {id: META_BUDGET_PREFLIGHT, rule: "[META-BUDGET-PREFLIGHT] Vérifie [NL/MAXL | def=N/MAX] & make budget (NEAR>=85%, 0 OVER/NEAR) ; iso-lignes si NEAR."}
     - {id: META_DRY_BENCHMARK, rule: "[META-DRY-BENCHMARK] Modif SQL/UDF/Valhalla -> make sql-probe stage=<id> sample_blocks=5 (<=4GB)."}
-    - {id: META_NO_SAMPLES_TXT_SCAN, rule: "[META-NO-SAMPLES-TXT-SCAN] 0 scan */audit_samples_*.txt ; scanner dag_routing_audit.txt, **/reports/*.txt, */audit_schema_*.txt."}
-    - {id: META_PARQUET_METADATA_ONLY, rule: "[META-PARQUET-METADATA-ONLY] 0 SELECT */SUMMARIZE sur GeoParquet prod : parquet_metadata(). SELECT * permis sur telemetry_*.parquet & reports/audit_*.parquet."}
+    - {id: META_NO_SAMPLES_TXT_SCAN, rule: "[META-NO-SAMPLES-TXT-SCAN] 0 scan */audit_samples_*.txt ; scanner dag_routing_audit/reports/audit_schema_*.txt."}
+    - {id: META_PARQUET_METADATA_ONLY, rule: "[META-PARQUET-METADATA-ONLY] 0 SELECT */SUMMARIZE sur GeoParquet prod : parquet_metadata() (SELECT * permis sur telemetry_*/audit_*.parquet)."}
     - {id: OPS_TIMEOUT_GUARD, rule: "[OPS-TIMEOUT-GUARD] make metrics-forecast [toi=...|tiles=N] [cache_mode=cold|warm] (+35% QA) <= 60% batch.max_timeout_sec (43200s -> 25920s/7.2h) ; sinon scinder (force_rebuild_*=False)."}
     - {id: OPS_VALHALLA_MEM, rule: "[OPS-VALHALLA-MEM] Dual-Valhalla (31.3 GiB) : 1) make valhalla-restart pré-INFRA S40/S50 ; 2) make valhalla-stop pré-OVERTURE/ISO v3 (0 HTTP, -31 GiB ; infra-check offline=1, infra-status [quiet_errors=True]) ; 3) make valhalla-start pré-INFRA."}
     - {id: OPS_CONCURRENCY_GUARD, rule: "[OPS-CONCURRENCY-GUARD] Dual-Valhalla 2x12 50/50 (http=24, tile=6, polyfill=16, OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1) ; DuckDB mono-instance + DROP TABLE IF EXISTS (S50/S52) ; pillars_memory_limit_gb=32, wave=64..128, pré-index ov_origins_res11/h3_res6."}
@@ -52,21 +52,21 @@ telemetry_parquet_contracts:
 run_audit_protocol:
   forbid_monolithic_bundles: ["tmp/validation_ISO_*.txt", "tmp/export_geo-etl_full_*.txt", "data/runs/<dag_id>/<PREFIX>_*/**/audit_samples_*.txt"]
   targeted_inspection_sources:
-    - "logs/telemetry_*.parquet via make capsule-inspect ([META-TELEMETRY-FIRST])"
-    - "execution_*.txt/.log, **/reports/*.txt, */audit_schema_*.txt (hors audit_samples_*.txt)"
-    - "<idx>_<stage>/*.parquet : parquet_metadata() ; SELECT * sur telemetry_* & audit_*.parquet"
+    - "logs/telemetry_*.parquet via capsule-inspect ([META-TELEMETRY-FIRST])"
+    - "execution_*.txt/.log, reports/*.txt, audit_schema_*.txt (0 audit_samples_*.txt)"
+    - "<idx>_<stage>/*.parquet : parquet_metadata() (SELECT * sur telemetry_*/audit_*.parquet)"
   mandatory_deliverable: data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md
-  rule: "0 bundles monolithiques : capsule-inspect -> execution_*.txt/reports/*.txt -> parquet_metadata() -> final_report.md."
+  rule: "0 bundles monolithiques : capsule-inspect -> execution/reports -> parquet_metadata() -> final_report.md."
 
 ast_symbol_tree_guide:
   path: tmp/repo_tree.txt
   command: make tree
   line_format: "<filepath> [NL/MAXL!NEAR | def=N/MAX] [metadata/tags] — <summary> (+ AST)"
-  excluded_vs_git_ls_files: "57 excl. : 34 __init__.py<=3L, 18 */mixins/*/__init__.py, 4 dotfiles/sentinelles, devcontainer.json."
+  excluded_vs_git_ls_files: "57 excl. : 34 __init__<=3L, 18 */mixins/*/__init__, 4 dotfiles, devcontainer.json."
   synchronization_bounds:
     - "Hooks sync_repo_tree() (tools/agy_run.py)+garde pré-inv run_batch.sh (0 appel make tree redondant en borne début et fin) ; tollgate+[REPO TREE DRIFT]."
-  usage_protocol: "Lire tmp/repo_tree.txt au boot (<=1380L, <=192KB, <36KB/tranche) en 1 tour tranches 200L -> EOF (conditionnel en run_plan)."
-  kvcache_prefix_invariance: "L2 tmp/repo_tree.txt statique (0 BUILD_ID) + 8 prompts >85% préfixe statique (PROMPT_FILE/LOG_FILE/REPORT_FILE/BUILD_ID/OM_SLUG/DRAFT_CONTENT en suffixe)."
+  usage_protocol: "Lire tmp/repo_tree.txt au boot (<=1380L, <=192KB, <36KB/tranche) en 1 tour tranches 200L -> EOF (conditionnel en run_plan/run_write)."
+  kvcache_prefix_invariance: "L2 repo_tree statique (0 BUILD_ID) + 8 prompts >85% préfixe statique (vars dynamiques en suffixe)."
 
 spec_routing_index:
   add_or_update_dag_stage:
@@ -128,8 +128,8 @@ auto_spawn_read_only_contract:
   spec_id: TOOL-DEVEX-07
   enforcer_module: tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py
   mission_modes:
-    READ_ONLY: "Audit monophase (inv_read->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, 0 AUTO_PLAN_MANIFEST)."
-    READ_ONLY_PLAN: "Plan monophase (inv_plan->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, SSOT, Fail-Fast si absent)."
+    READ_ONLY: "Audit monophase (inv_read->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, 0 manifeste)."
+    READ_ONLY_PLAN: "Plan monophase (inv_plan->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, Fail-Fast si absent)."
     WRITE_COMMIT: "Remédiation in-place (MUTATIONS: ALLOWED, 0 injection, priorité draft.md)."
   mission_catalog_conventions:
     generic_range: "001..049 (Git, pérennes, DocCoherenceAuditorMixin ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"
@@ -145,15 +145,15 @@ auto_spawn_read_only_contract:
     line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
     line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
     line_4: "<!-- OM_TEMPLATE: om_write --> (+ 6 sections OM make om-lint == 0 ; unicité slug Fail-Fast)"
-  iso_replay_rule: "requires_etl_replay: true strict (même tools/docs) [TOOL-DEVEX-07] ; 4 jetons validation_cmd (make iso-activate, make etl, make capsule-inspect, compare=) ; 0 directive lecture seule."
-  placeholder_hygiene_rule: "0 placeholder <...> dans title/context_source/validation_cmd/objectives de AUTO_PLAN_MANIFEST ({stage}, {slug} ; Fail-Fast [TOOL-DEVEX-07])."
+  iso_replay_rule: "requires_etl_replay: true strict [TOOL-DEVEX-07] ; 4 jetons validation_cmd (make iso-activate, make etl, make capsule-inspect, compare=) ; 0 directive RO."
+  placeholder_hygiene_rule: "0 chevrons <...> dans title/context_source/validation_cmd/objectives ({stage}, {slug} ; Fail-Fast [TOOL-DEVEX-07])."
   manifest_markers:
     start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
     end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
   yaml_template: |
     mode: WRITE_COMMIT
-    # inv_model: "gemini-4-neon-high"  # optionnel (core/sql ou marge <10L)
-    # run_model: "gemini-4-neon-medium"  # optionnel
+    # inv_model: "gemini-4-neon-high"  # opt
+    # run_model: "gemini-4-neon-medium"  # opt
     missions:
       - slug: "<lot_slug_snake_case>"
         title: "<Titre concis 1 axe>"
@@ -174,7 +174,7 @@ batch_capsule_anatomy:
   step_dir_pattern: <BATCH_DIR>/<seq>__<id>_<slug>/
   step_files: [draft.md, prompt_initio.txt, final_report.md, inv_thinking.log, run_thinking.log]
   hierarchy_rule: "lot<N>.0 (depth=0) -> enfants WRITE_COMMIT lot<N>.1..K (depth=1) ; om_type (om-plan|om-read|om-write), col TYPE + Queue: N QUEUED."
-  discovery_rule: "Lire <BATCH_DIR>/LOT_CONTEXT.md en priorité O(1)."
+  discovery_rule: "Lire <BATCH_DIR>/LOT_CONTEXT.md en O(1)."
 
 cli_investigation_routing:
   rule: "CLI lecture seule avant grep ou python3 -c (rg absent)."

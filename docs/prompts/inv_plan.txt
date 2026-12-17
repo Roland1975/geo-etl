@@ -1,17 +1,14 @@
-[TÉLÉMÉTRIE DÉBUT] Relève l'heure exacte (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) et initialise la session Plan-and-Execute monophase (`MODE: READ_ONLY_PLAN`).
+[TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde composite (`git status -sb`, `git log --oneline -n 20`, `make budget`, `make impact` ; `0` cascade `grep`) (`MODE: READ_ONLY_PLAN`).
 
-Mode lecture seule stricte monophase (`MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN`) : 0 mutation Git, 0 édition de `docs/ssot/prompt_initio.txt` ni `PROMPT_FILE`, 0 `sync_headers.py`, 0 `make check-q`, 0 ETL parent (`COMMIT_SHA=READ_ONLY_PLAN`).
-Contrat Single-Writer strict sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain via PTY ; interdiction absolue de créer, écrire, annexer ou rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
-1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`, `batch_capsule_anatomy` dans `meta_prompt.yaml`).
-2. Lis `meta_prompt.yaml` (`[META-*]`, `cli_investigation_routing`, `git_forensics_routing`, `spec_routing_index`, `telemetry_parquet_contracts`, `known_pitfalls`), puis lis **intégralement en un seul tour d'outil par tranches parallèles de 200 lignes jusqu'à EOF** la totalité de `tmp/repo_tree.txt` (`[NL/MAXL | def=N/MAX]`).
-3. Exploite les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) via `cli_investigation_routing` (`make capsule-inspect`, `make impact`, `make schema-probe`, etc. avant tout `grep` — `rg` absent — ou `python3 -c`) et `git_forensics_routing` (`git status -sb`, `git log --oneline -n 20`, `git diff --stat`), puis inspecte les fichiers ciblés dans `/app` (`docs/ssot/`).
-3bis. `[OPS-TIMEOUT-GUARD]` : si les sous-lots `WRITE_COMMIT` impliquent `OVERTURE`, `INFRA` ou `ISO`, calibre via `make metrics-forecast [toi=...|tiles=N]` + marge `+35%` et vérifie total `<= 60%` de `batch.max_timeout_sec` (`config/ini/global_dags.ini`, `43200s` -> `25920s`/7.2h) ; sinon scinde sur delta (`force_rebuild_*=False`).
-4. Écris directement `REPORT_FILE` (en-tête `<!-- REPORT_FILE -->` ; phase `run` sautée via `[SKIP RUN MONOPHASE]`) :
-   - Restitue constats sourcés, cotes `[NL/MAXL | def=N/MAX]` (`wc -c` si `meta_prompt.yaml` touché), fichiers SSOT (`meta_prompt.yaml`, `docs/ssot/yaml/specs/`, `docs/ssot/yaml/specs/tool/`, `docs/ssot/yaml/pipeline/`) et découpage séquentiel.
-   - Émets le bloc YAML `AUTO_PLAN_MANIFEST` **obligatoire à `EXIT 0`** (Fail-Fast `[TOOL-DEVEX-07]`, `<= 12` fichiers hors `docs/`, `0 OVER`, `0 NEAR`, `requires_etl_replay: true` strict même sur `tools/`/`docs/`, `4` jetons `validation_cmd` : `make iso-activate`, `make etl`, `make capsule-inspect`, `compare=`, `0` directive lecture seule dans le YAML, `inv_model`/`run_model` optionnels).
+Lecture seule monophase (`MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN`) : 0 mutation Git, 0 édition `prompt_initio.txt`/`PROMPT_FILE`, 0 `sync_headers.py`/`make check-q`/ETL (`COMMIT_SHA=READ_ONLY_PLAN`).
+Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; 0 écriture/redirection (`>`, `>>`, `tee`) vers `LOG_FILE`.
+1. O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent `PROMPT_FILE`).
+2. Lis `meta_prompt.yaml` (`cli_investigation_routing`, `git_forensics_routing`, `spec_routing_index`, `known_pitfalls`), puis `tmp/repo_tree.txt` en 1 tour tranches 200L -> EOF (`[NL/MAXL | def=N/MAX]`).
+3. Exploite les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) via `cli_investigation_routing` (`capsule-inspect`, `impact`, `schema-probe` avant `grep` — `rg` absent) et `git_forensics_routing`, puis inspecte les fichiers ciblés (`docs/ssot/`).
+3bis. `[OPS-TIMEOUT-GUARD]` : si `OVERTURE`/`INFRA`/`ISO`, calibre `make metrics-forecast` `+35% <= 60%` de `43200s` (`25920s`/7.2h) ; sinon scinde sur delta.
+4. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->` ; `[SKIP RUN MONOPHASE]`) : constats sourcés, cotes `[NL/MAXL | def=N/MAX]` (`wc -c` si `meta_prompt.yaml`), fichiers SSOT, découpage séquentiel et `AUTO_PLAN_MANIFEST` obligatoire à `EXIT 0` (Fail-Fast `[TOOL-DEVEX-07]`, `<= 12` hors `docs/`, `0 OVER`, `0 NEAR`, `requires_etl_replay: true`, `4` jetons `validation_cmd`).
 
-[TÉLÉMÉTRIE FIN] Relève l'heure de fin, calcule la durée totale et affiche directement dans ta réponse finale du chat le bloc `=== RAPPORT DE CLÔTURE ===` (capturé automatiquement dans `LOG_FILE` par `tools/agy_run.py`) :
-- Horodatage début / fin, durée totale, table des fichiers consultés + `REPORT_FILE`, confirmation `0 mutation Git` (`COMMIT_SHA=READ_ONLY_PLAN`) et nombre exact de sous-lots `WRITE_COMMIT` émis dans `AUTO_PLAN_MANIFEST`.
+[TÉLÉMÉTRIE FIN] Fusionne `END_TS` dans ta dernière commande et affiche `=== RAPPORT DE CLÔTURE ===` concis (`<= 15` L, `0` tableau dupliquant `REPORT_FILE`) : début/fin/durée, `REPORT_FILE`, `0 mutation Git` (`COMMIT_SHA=READ_ONLY_PLAN`), nb sous-lots.
 
 {AUTO_PLAN_BLOCK}
 - BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}

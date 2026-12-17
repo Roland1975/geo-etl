@@ -59,10 +59,10 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         assert all(tok in spec_texts["inv_plan"] for tok in ("MODE: READ_ONLY_PLAN", "[OPS-TIMEOUT-GUARD]", "43200", "25920", "{REPORT_FILE}", "Single-Writer", "=== RAPPORT DE CLÔTURE ===", "COMMIT_SHA=READ_ONLY_PLAN", "[SKIP RUN MONOPHASE]", "requires_etl_replay: true", "[TOOL-DEVEX-07]"))
         assert all(tok in spec_texts["run_plan"] for tok in ("Repli mince rétro-compatible", "COMMIT_SHA=READ_ONLY_PLAN", "requires_etl_replay: true", "[TOOL-DEVEX-07]", "uniquement si", "EOF")) and "intégralement en un seul tour" not in spec_texts["run_plan"]
         assert all(tok in spec_texts["inv_write"] for tok in ("[OPS-TIMEOUT-GUARD]", "make metrics-forecast", "43200", "25920", "+35%", "60%"))
-        assert all(
-            tok in spec_texts["run_write"]
-            for tok in ("[META-QA-BEFORE-ETL]", "[OPS-VALHALLA-MEM]", "[OPS-CONCURRENCY-GUARD]", "[SKIP QA STAMP]", 'git commit -m "{BUILD_ID}: {OM_SLUG}"')
-        )
+        assert all(tok in spec_texts["run_write"] for tok in ("[META-QA-BEFORE-ETL]", "[OPS-VALHALLA-MEM]", "[OPS-CONCURRENCY-GUARD]", "[SKIP QA STAMP]", "uniquement si", "tmp/repo_tree.txt", "EOF", 'git commit -m "{BUILD_ID}: {OM_SLUG}"')) and "intégralement en un seul tour" not in spec_texts["run_write"]
+        for fn_cap, lim_cap in (("inv_plan.txt", 2600), ("inv_write.txt", 2200), ("run_write.txt", 3000), ("inv_read.txt", 2200), ("run_read.txt", 1850), ("run_plan.txt", 2200), ("inv.txt", 2700), ("run.txt", 3500)):
+            assert len((prompts_root / fn_cap).read_bytes()) <= lim_cap, f"{fn_cap} exceeds FinOps cap {lim_cap} B"
+        assert "uniquement si" in (prompts_root / "run.txt").read_text(encoding="utf-8") and "intégralement en un seul tour" not in (prompts_root / "run.txt").read_text(encoding="utf-8")
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
 
         # 1b. Anti-redundancy guardrail & KV-cache prefix invariance (>85%) on all 8 inv/run prompts while preserving WRITE_COMMIT tollgate
@@ -173,11 +173,11 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
 
         # 5. SSOT capitalization & fractal ceilings
         mp_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
-        assert len(mp_txt.splitlines()) <= 199 and len(mp_txt.encode("utf-8")) <= 32000
+        assert len(mp_txt.splitlines()) <= 199 and len(mp_txt.encode("utf-8")) <= 28500
         mp_doc = yaml.safe_load(mp_txt)
         sync_bounds = " ".join(mp_doc["ast_symbol_tree_guide"]["synchronization_bounds"])
         u_proto = mp_doc["ast_symbol_tree_guide"]["usage_protocol"]
-        assert "sync_repo_tree()" in sync_bounds and "0 appel make tree redondant en borne début et fin" in sync_bounds and "kvcache_prefix_invariance" in mp_doc["ast_symbol_tree_guide"] and "<=1380L" in u_proto and "<=192KB" in u_proto
+        assert "sync_repo_tree()" in sync_bounds and "0 appel make tree redondant en borne début et fin" in sync_bounds and "kvcache_prefix_invariance" in mp_doc["ast_symbol_tree_guide"] and "<=1380L" in u_proto and "<=192KB" in u_proto and "conditionnel en run_plan/run_write" in u_proto
         cli_rt = " ".join(str(v) for v in mp_doc["cli_investigation_routing"].values())
         assert all(tok in cli_rt for tok in ("om-read", "om-plan", "om-write", "om-lint"))
         tf_set = set(mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["transverse_files"])

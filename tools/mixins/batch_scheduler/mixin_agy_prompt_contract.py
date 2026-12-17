@@ -122,14 +122,12 @@ class AgyPromptContractMixin:
                         break
             if auto_cfg is None:
                 raise ValueError("[TOOL-DEVEX-07] Missing auto_spawn_read_only_contract in meta_prompt.yaml.")
-            hdr_3, markers, tpl_yaml = auto_cfg["fractal_header_3_lines"], auto_cfg["manifest_markers"], str(auto_cfg["yaml_template"]).strip()
+            markers, tpl_yaml = auto_cfg["manifest_markers"], str(auto_cfg["yaml_template"]).strip()
             auto_plan_block = (
-                f"Contrat `AUTO_PLAN_MANIFEST` (SSOT `meta_prompt.yaml` — `MODE: READ_ONLY_PLAN` -> sous-lots `WRITE_COMMIT`, `max_spawn_depth = {auto_cfg['max_spawn_depth']}`, Fail-Fast `[TOOL-DEVEX-07]` à `EXIT 0` si absent) :\n"
-                f"- Règle 1-à-N lots (`<= {auto_cfg['max_non_doc_files_normative']}` fichiers code/config hors `docs/`, `0 OVER`, `0 NEAR`, Fail-Fast `> {auto_cfg['max_non_doc_files_fail_fast']}`) : {auto_cfg['split_1_to_n_rule']}\n"
-                f"- En-tête fractal strict 3 lignes : L1 `{hdr_3['line_1']}`, L2 `{hdr_3['line_2']}`, L3 `{hdr_3['line_3']}`.\n"
-                f"- Rejeu ISO : {auto_cfg['iso_replay_rule']}\n"
-                f"- Gabarit YAML obligatoire entre `{markers['start']}` et `{markers['end']}` :\n"
-                f"```yaml\n{tpl_yaml}\n```\n"
+                f"Contrat `AUTO_PLAN_MANIFEST` (`READ_ONLY_PLAN`->`WRITE_COMMIT`, depth={auto_cfg['max_spawn_depth']}, Fail-Fast `[TOOL-DEVEX-07]`):\n"
+                f"- `<= {auto_cfg['max_non_doc_files_normative']}` hors `docs/`, `0 OVER`, `0 NEAR`, Fail-Fast `>{auto_cfg['max_non_doc_files_fail_fast']}` ; 0 chevrons (`{{stage}}`, `{{slug}}`).\n"
+                f"- `requires_etl_replay: true`, 4 jetons `validation_cmd` (`make iso-activate`, `make etl`, `make capsule-inspect`, `compare=`), 0 RO.\n"
+                f"- YAML entre `{markers['start']}` et `{markers['end']}` :\n```yaml\n{tpl_yaml}\n```\n"
             )
         raw_tpl = tpl_path.read_text(encoding="utf-8")
         if "{AUTO_PLAN_BLOCK}" in raw_tpl:
