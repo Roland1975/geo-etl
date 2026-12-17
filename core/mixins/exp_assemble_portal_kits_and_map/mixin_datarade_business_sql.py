@@ -32,6 +32,7 @@ _MD_BACKTICK_RE, _MD_CODE_REPL = re.compile(r"`([^`]+)`"), r"<code>\1</code>"
 _CANONICAL_SECTOR_SET, _BRUSSELS_FORBIDDEN_RE = frozenset(CANONICAL_SECTOR_ANGLES), re.compile(r"\b(?:luxembourg|cross-border)\b", re.IGNORECASE)
 _MONO_COUNTRY_TERRITORIES: frozenset[str] = frozenset({"be_national", "lu_national", "sample_brussels_uccle"})
 _COORD_COLS: frozenset[str] = frozenset({"lat", "lon", "centroid_lat", "centroid_lon", "pole_lat", "pole_lon"})
+_RAW_TT1_RE = re.compile(r"\btt1_[a-z0-9_]+\b", re.IGNORECASE)
 
 
 class DataradeBusinessSqlMixin:
@@ -95,9 +96,16 @@ class DataradeBusinessSqlMixin:
                 if (qid in ("pro_full_m1", "v1_hero") and not _RAIL_NOT_NULL_RE.search(sql_txt)) or _OUTER_SELECT_WRAP_RE.search(sql_txt):
                     raise ValueError(f"[REG-EXP-03] SQL '{qid}' missing rail IS NOT NULL filter or uses forbidden outer SELECT * FROM (...).")
                 alt_q = str(entry["quick_alternative_question"]).strip() if ("quick_alternative_question" in entry and entry["quick_alternative_question"] is not None) else ""
+                alt_bv = str(entry["quick_alternative_business_value"]).strip() if ("quick_alternative_business_value" in entry and entry["quick_alternative_business_value"] is not None) else ""
                 alt_sql = str(entry["quick_alternative_sql"]).strip() if ("quick_alternative_sql" in entry and entry["quick_alternative_sql"] is not None) else ""
                 if (sku_id == "FREE_SAMPLE" and (not alt_q or not alt_sql)) or (bool(alt_q) != bool(alt_sql)):
                     raise ValueError(f"[REG-EXP-03] Missing or unpaired quick_alternative_question/quick_alternative_sql in SQL '{qid}'.")
+                if alt_bv and not alt_sql:
+                    raise ValueError(f"[REG-EXP-03] quick_alternative_business_value without quick_alternative_sql in SQL '{qid}'.")
+                if alt_bv and (not alt_bv.startswith("This demonstrates") or _BV_QA_JARGON_RE.search(alt_bv)):
+                    raise ValueError(f"[REG-EXP-03] Missing 'This demonstrates' prefix or QA jargon in quick_alternative_business_value for SQL '{qid}'.")
+                if sku_id == "FREE_SAMPLE" and _RAW_TT1_RE.search("\n".join([bv_txt, alt_bv, *(str(v) for v in angles.values())])):
+                    raise ValueError(f"[REG-EXP-03] Raw tt1_* column identifier forbidden in FREE_SAMPLE prose/sector_angles for SQL '{qid}'.")
                 if alt_sql:
                     n_alt_l, alt_tbls = len([ln for ln in alt_sql.splitlines() if ln.strip()]), _TBL_PH_RE.findall(alt_sql)
                     if not (7 <= n_alt_l <= 14) or "r9_adm" in alt_sql.lower() or not _PREVIEW_LIMIT_END_RE.search(alt_sql) or _HARDCODED_LIMIT_RE.search(alt_sql) or not any(tok in alt_sql for tok in SPATIAL_SQL_TOKENS):
@@ -107,7 +115,7 @@ class DataradeBusinessSqlMixin:
                     if (qid != "sample_m6" and _RAW_H3_FIRST_COL_RE.search(alt_sql)) or _FORBIDDEN_SQL_SYNTAX_RE.search(alt_sql) or _OUTER_SELECT_WRAP_RE.search(alt_sql) or (sku_id != "FREE_SAMPLE" and "country_iso2" in alt_sql and not _UNKNOWN_EXCL_RE.search(alt_sql)) or any(pat.search(tok) for tok in _SQL_IDENT_RE.findall(alt_sql) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS):
                         raise ValueError(f"[REG-EXP-03] Quick alternative SQL '{qid}' violates syntax, UNKNOWN exclusion or internal-column guard.")
                     alt_q_cnt += 1
-                blob = "\n".join([q_txt, bv_txt, qa_txt, sql_txt, alt_q, alt_sql, *(str(v) for v in angles.values())])
+                blob = "\n".join([q_txt, bv_txt, qa_txt, sql_txt, alt_q, alt_bv, alt_sql, *(str(v) for v in angles.values())])
                 if (sku_id == "FREE_SAMPLE" and _SAMPLE_TERR_LEAK_RE.search(blob)) or _BANNED_CRS_RE.search(blob) or any(hx.upper() in blob.upper() for hx in BANNED_VIOLET_HEX_CODES):
                     raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Sample leak, banned CRS or violet hex in SQL '{qid}'.")
                 if any(pat.search(tok) for tok in _SQL_IDENT_RE.findall(sql_txt) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS):
@@ -152,6 +160,7 @@ class DataradeBusinessSqlMixin:
                 raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Unresolved placeholder or banned CRS in SQL '{entry['id']}'.")
             qid, q_txt, bv_txt, qa_txt = (str(entry[k]).strip() for k in ("id", "question", "business_value", "technical_qa_proof"))
             alt_q = str(entry["quick_alternative_question"]).strip() if ("quick_alternative_question" in entry and entry["quick_alternative_question"] is not None) else ""
+            alt_bv = str(entry["quick_alternative_business_value"]).strip() if ("quick_alternative_business_value" in entry and entry["quick_alternative_business_value"] is not None) else ""
             alt_sql_raw = str(entry["quick_alternative_sql"]).strip() if ("quick_alternative_sql" in entry and entry["quick_alternative_sql"] is not None) else ""
             alt_sql_out = ""
             if alt_sql_raw:
@@ -164,11 +173,11 @@ class DataradeBusinessSqlMixin:
             is_mono = (str(territory_country_iso2).strip() != "*") if territory_country_iso2 is not None else (t_slug in _MONO_COUNTRY_TERRITORIES)
             angles = {str(k): str(v).strip() for k, v in entry["sector_angles"].items() if not (is_mono and str(k) == "Cross-Border")}
             if not angles: raise ValueError(f"[REG-EXP-03] Filtering sector_angles left 0 angles for route '{r_id}', SQL '{qid}'.")
-            if t_slug == "sample_brussels_uccle" and _BRUSSELS_FORBIDDEN_RE.search("\n".join([q_txt, bv_txt, qa_txt, alt_q, alt_sql_out, *angles.keys(), *angles.values()])):
+            if t_slug == "sample_brussels_uccle" and _BRUSSELS_FORBIDDEN_RE.search("\n".join([q_txt, bv_txt, qa_txt, alt_q, alt_bv, alt_sql_out, *angles.keys(), *angles.values()])):
                 raise ValueError(f"[REG-EXP-03] Forbidden Luxembourg/Cross-Border mention in Brussels sample SQL '{qid}'.")
             if is_m:
                 req_tbls = [str(t) for t in entry["required_tables"]]
-                rendered_multi.append({"id": qid, "question": q_txt, "business_value": bv_txt, "technical_qa_proof": qa_txt, "sector_angles": angles, "metric_col": m_col, "metric_unit": m_unit, "required_tables": req_tbls, "table_paths": {t: table_paths[t] for t in req_tbls}, "sql": sql_out, "quick_alternative_question": alt_q, "quick_alternative_sql": alt_sql_out})
+                rendered_multi.append({"id": qid, "question": q_txt, "business_value": bv_txt, "technical_qa_proof": qa_txt, "sector_angles": angles, "metric_col": m_col, "metric_unit": m_unit, "required_tables": req_tbls, "table_paths": {t: table_paths[t] for t in req_tbls}, "sql": sql_out, "quick_alternative_question": alt_q, "quick_alternative_business_value": alt_bv, "quick_alternative_sql": alt_sql_out})
                 joined_html = ", ".join(f'<a class="tbl-link" href="{html.escape(str(theme_hrefs[t]), quote=True)}"><code>{html.escape(t)}</code></a>' if (theme_hrefs is not None and t in theme_hrefs) else f"<code>{html.escape(t)}</code>" for t in req_tbls)
                 num_lbl, meta_html = f"M{idx_n}", f"Query ID: <code>{html.escape(qid)}</code> | Joined Tables: {joined_html}"
             else:
@@ -176,7 +185,7 @@ class DataradeBusinessSqlMixin:
                 rendered_tables[grp_k].append({"id": qid, "question": q_txt, "business_value": bv_txt, "technical_qa_proof": qa_txt, "sector_angles": angles, "metric_col": m_col, "metric_unit": m_unit, "theme_slug": grp_k, "contract_id": THEME_TO_CONTRACT_ID[grp_k], "table_path": t_path, "sql": sql_out})
                 num_lbl, meta_html = f"Q{idx_n}", f"Query ID: <code>{html.escape(qid)}</code> | Target: <code>{html.escape(t_path)}</code>"
             angle_items = "".join(f'<li><span class="angle-pill">{html.escape(ak)}</span><span class="angle-desc">{_MD_BACKTICK_RE.sub(_MD_CODE_REPL, html.escape(av)).replace("`", "")}</span></li>' for ak, av in angles.items())
-            q_html, bv_html, qa_html, alt_q_html = (_MD_BACKTICK_RE.sub(_MD_CODE_REPL, html.escape(s)).replace("`", "") for s in (q_txt, bv_txt, qa_txt, alt_q))
+            q_html, bv_html, qa_html, alt_q_html, alt_bv_html = (_MD_BACKTICK_RE.sub(_MD_CODE_REPL, html.escape(s)).replace("`", "") for s in (q_txt, bv_txt, qa_txt, alt_q, alt_bv))
             pm_html: Dict[str, Tuple[str, str]] = {}
             for qk in [qid, *([f"{qid}_alt"] if alt_sql_out else [])]:
                 pv_h, mp_h = "", ""
@@ -195,7 +204,8 @@ class DataradeBusinessSqlMixin:
                     mp_h = self.render_interactive_map_widget(r_id, qk, (alt_q if qk.endswith("_alt") else q_txt), pts_w, rel_svg, territory_slug=t_slug, perimeter_geom=territory_perimeter)
                 pm_html[qk] = (pv_h, mp_h)
             pv_html, map_html = pm_html[qid]
-            alt_box = (f'<div class="sql-alt"><div class="sql-card-hdr"><h4>Quick Alternative: {alt_q_html}</h4><button type="button" class="copy-sql-btn" onclick="copySql(this)">Copy SQL</button></div><pre class="sql-block"><code>{html.escape(alt_sql_out)}</code></pre>{pm_html[f"{qid}_alt"][0]}{pm_html[f"{qid}_alt"][1]}</div>' if alt_sql_out else "")
+            alt_bv_p = f'<p class="sql-dv"><strong>Business &amp; Commercial Value:</strong> {alt_bv_html}</p>' if alt_bv else ""
+            alt_box = (f'<div class="sql-alt"><div class="sql-card-hdr"><h4>Quick Alternative: {alt_q_html}</h4><button type="button" class="copy-sql-btn" onclick="copySql(this)">Copy SQL</button></div>{alt_bv_p}<pre class="sql-block"><code>{html.escape(alt_sql_out)}</code></pre>{pm_html[f"{qid}_alt"][0]}{pm_html[f"{qid}_alt"][1]}</div>' if alt_sql_out else "")
             card_id = f' id="sql-{html.escape(qid, quote=True)}"' if is_m else ""
             cards_by_grp[grp_k].append(f'<div class="sql-card"{card_id}><div class="sql-card-hdr"><h3>{num_lbl}. {q_html}</h3><button type="button" class="copy-sql-btn" onclick="copySql(this)">Copy SQL</button></div><p class="sql-meta">{meta_html}</p><p class="sql-dv"><strong>Business &amp; Commercial Value:</strong> {bv_html}</p><p class="sql-qa"><strong>Technical &amp; QA Proof:</strong> {qa_html}</p><ul class="angle-list">{angle_items}</ul><pre class="sql-block"><code>{html.escape(sql_out)}</code></pre>{pv_html}{map_html}{alt_box}</div>')
         tables_html: Dict[str, str] = {}
@@ -239,6 +249,7 @@ class DataradeBusinessSqlMixin:
             if exp_mode not in ("PUBLIC_LISTING", "FREE_SAMPLE"): continue
             for q_obj in all_qs:
                 qid, alt_q = str(q_obj["id"]), (str(q_obj["quick_alternative_question"]).strip() if ("quick_alternative_question" in q_obj and q_obj["quick_alternative_question"]) else "")
+                alt_bv = str(q_obj["quick_alternative_business_value"]).strip() if ("quick_alternative_business_value" in q_obj and q_obj["quick_alternative_business_value"]) else ""
                 alt_sql = str(q_obj["quick_alternative_sql"]).strip() if ("quick_alternative_sql" in q_obj and q_obj["quick_alternative_sql"]) else ""
                 pv_md_map: Dict[str, List[str]] = {}
                 for qk in [qid, *([f"{qid}_alt"] if alt_sql else [])]:
@@ -252,8 +263,8 @@ class DataradeBusinessSqlMixin:
                             pm.extend(["| " + " | ".join(cols_p) + " |", "| " + " | ".join("---" for _ in cols_p) + " |", *("| " + " | ".join(("NULL" if v is None else (f"{v:.5f}" if (c in _COORD_COLS or c.endswith(("_lat", "_lon"))) else f"{v:.2f}") if isinstance(v, float) else str(v).replace("|", "\\|").replace("\n", " ").replace("\r", " ")) for c, v in zip(cols_p, rw)) + " |" for rw in list(pv["rows"])[:lim_int])])
                     pv_md_map[qk] = pm
                 showcase_matrix.append(f"| `{r_id}` | `{qid}` | {next(iter(q_obj['sector_angles'].keys()))} | {str(q_obj['question']).replace('|', chr(92) + '|')} | {str(q_obj['business_value']).replace('|', chr(92) + '|')} |")
-                for qk, hdr_q, sq_body in [(qid, str(q_obj["question"]), str(q_obj["sql"])), *([(f"{qid}_alt", f"Quick Alternative: {alt_q}", alt_sql)] if alt_sql else [])]:
-                    blk_l: List[str] = [f"### [{r_id}] {qk} — {hdr_q}", f"- **Business and Commercial Value**: {q_obj['business_value']}", "```sql", sq_body, "```", *pv_md_map[qk]]
+                for qk, hdr_q, sq_body, blk_bv in [(qid, str(q_obj["question"]), str(q_obj["sql"]), str(q_obj["business_value"])), *([(f"{qid}_alt", f"Quick Alternative: {alt_q}", alt_sql, alt_bv or str(q_obj["business_value"]))] if alt_sql else [])]:
+                    blk_l: List[str] = [f"### [{r_id}] {qk} — {hdr_q}", f"- **Business and Commercial Value**: {blk_bv}", "```sql", sq_body, "```", *pv_md_map[qk]]
                     if sql_svg_paths is not None and (r_id, qk) in sql_svg_paths: blk_l.append(f"![Visual Preview — {qk}]({PORTAL_ASSETS_SUBDIR}/{r_id}_{qk}.svg)")
                     if t_slug == "sample_brussels_uccle" and _BRUSSELS_FORBIDDEN_RE.search("\n".join(blk_l)): raise ValueError(f"[REG-EXP-03] Forbidden Luxembourg/Cross-Border mention in Brussels sample block [{r_id}] {qk}.")
                     showcase_blocks.extend([*blk_l, ""]); showcase_sql_cnt += 1
