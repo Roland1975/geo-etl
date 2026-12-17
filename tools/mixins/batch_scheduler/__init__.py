@@ -59,6 +59,7 @@ from tools.mixins.batch_scheduler.mixin_batch_runs import (
     BatchRunsMixin,
 )
 from tools.mixins.batch_scheduler.mixin_batch_self_heal_runner import BatchSelfHealRunnerMixin
+from tools.mixins.batch_scheduler.mixin_batch_telemetry import BatchTelemetryMixin
 from tools.mixins.batch_scheduler.mixin_batch_worker import BatchWorkerMixin
 
 __all__ = [
@@ -107,6 +108,7 @@ __all__ = [
     "BatchReportsMixin",
     "BatchRunsMixin",
     "BatchSelfHealRunnerMixin",
+    "BatchTelemetryMixin",
     "BatchWorkerMixin",
     "AgyPromptContractMixin",
     "AgyPtyFilterMixin",

@@ -112,7 +112,7 @@ batch-archive:
 	fi; \
 	python3 tools/batch_scheduler.py archive --lot "$$TARGET" $(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
 
-# Purpose: Display recent batch lots or filtered multi-lot status/details ordered by execution RANK including DURATION_M and SELF-HEAL T1/T2 summary
+# Purpose: Display recent batch lots or filtered multi-lot status/details ordered by execution RANK including DURATION_M, PASSES, EST_TOK and SELF-HEAL T1/T2 summary
 # Examples:
 #   make batch-status
 #   make batch-status lot=94.1
@@ -125,7 +125,7 @@ batch-status:
 		python3 tools/batch_scheduler.py status; \
 	fi
 
-# Purpose: Export batch status, step details, and final reports including DURATION_M
+# Purpose: Export batch status, step details, and final reports including DURATION_M, PASSES and EST_TOK
 # Examples:
 #   make batch-export-reports
 #   make batch-export-reports lot=94.1-94.3
