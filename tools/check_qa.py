@@ -166,15 +166,14 @@ class CheckQaTool(BaseCLITool):
                 return 1
         return 0
 
-    def execute(self, report_path: Optional[Path] = None, fast: bool = False, files: Optional[str] = None, k_expr: Optional[str] = None, check_stamp: bool = False) -> int:
-        """Run 4/4 QA Tollgate (or --check-stamp / --fast loop) and maintain atomic tmp/.check_qa_stamp.json."""
+    def execute(self, report_path: Optional[Path] = None, fast: bool = False, files: Optional[str] = None, k_expr: Optional[str] = None, check_stamp: bool = False, use_stamp: bool = False) -> int:
+        """Run 4/4 QA Tollgate (or --check-stamp / --use-stamp / --fast loop) and maintain atomic tmp/.check_qa_stamp.json."""
         if check_stamp: return 0 if self.check_stamp() else 1
         if fast: return self._run_fast_loop(report_path=report_path, files=files, k_expr=k_expr)
+        if use_stamp and self.check_stamp(): return 0
         cmds = (
-            ("1. WORKSPACE", [sys.executable, "tools/audit_workspace.py"]),
-            ("2. FRACTAL  ", [sys.executable, "tools/audit_fractal.py", "--dirty"]),
-            ("3. MYPY     ", [sys.executable, "-m", "mypy", "config", "core", "executors", "tests", "tools", "main.py"]),
-            ("4. PYTEST   ", [sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header", "tests/"]),
+            ("1. WORKSPACE", [sys.executable, "tools/audit_workspace.py"]), ("2. FRACTAL  ", [sys.executable, "tools/audit_fractal.py", "--dirty"]),
+            ("3. MYPY     ", [sys.executable, "-m", "mypy", "config", "core", "executors", "tests", "tools", "main.py"]), ("4. PYTEST   ", [sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header", "tests/"]),
         )
         failed_blocks: List[Tuple[str, str]] = []
         for label, cmd in cmds:
@@ -202,8 +201,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--files", type=str, default=None, help="Comma/space-separated relative paths for --fast mode.")
     p.add_argument("--k", type=str, default=None, help="Pytest -k filter expression for --fast mode.")
     p.add_argument("--check-stamp", action="store_true", help="Verify tmp/.check_qa_stamp.json against current Git tree fingerprint.")
+    p.add_argument("--use-stamp", action="store_true", help="Short-circuit 4/4 tollgate via tmp/.check_qa_stamp.json when Git tree matches.")
     a = p.parse_args(argv)
-    return CheckQaTool().execute(report_path=Path(a.report_path) if a.report_path else None, fast=bool(a.fast), files=a.files, k_expr=a.k, check_stamp=bool(a.check_stamp))
+    return CheckQaTool().execute(report_path=Path(a.report_path) if a.report_path else None, fast=bool(a.fast), files=a.files, k_expr=a.k, check_stamp=bool(a.check_stamp), use_stamp=bool(a.use_stamp))
 
 
 __all__ = ["QA_STAMP_REL_PATH", "CheckQaTool", "main"]

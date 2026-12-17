@@ -9,12 +9,12 @@
 help:
 	@python3 tools/make_help.py $(if $(filter 1 true TRUE yes,$(examples)),--examples,)
 
-# Purpose: Run full 4/4 QA Tollgate (1. WORKSPACE, 2. FRACTAL, 3. MYPY, 4. PYTEST)
+# Purpose: Run full 4/4 QA Tollgate with automatic Git-tree stamp cache (force=1 bypasses stamp)
 # Examples:
 #   make check-q
-#   make check-q && make budget
+#   make check-q force=1
 check-q:
-	@$(EXEC_PY) tools/check_qa.py
+	@$(EXEC_PY) tools/check_qa.py $(if $(filter 1 true TRUE yes,$(force)),,--use-stamp)
 
 # Purpose: Run fast Fail-Fast QA loop on dirty or targeted files (< 4.5 s)
 # Examples:

@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
-from core.engine import get_duckdb_connection
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
@@ -37,7 +36,8 @@ class InfraLifecycleMixin:
             hc = cls.check_valhalla_multimodal_health(config, check_http=True, quiet_errors=True)
             health_status = "OK (" + ", ".join(f"{u}: {v['multimodal_time_s']:.0f}s" for u, v in sorted(hc["endpoints"].items())) + ")"
         except (RuntimeError, OSError, ValueError, KeyError) as exc:
-            health_status = f"UNHEALTHY ({exc})"
+            err_msg = " ".join(str(exc).split())
+            health_status = f"UNHEALTHY ({err_msg[:105]}...)" if len(err_msg) > 108 else f"UNHEALTHY ({err_msg})"
         summary_rows: List[Tuple[str, ...]] = [
             ("live_tiles_hash", lh), ("live_osm_graph_hash", osm_h), ("live_gtfs_bundle_hash", bh), ("active_gtfs_profile", pid), ("cache_layout", str(mdoc.get("cache_layout", "monolithic"))),
             ("v3_tables_complete", v3_tables_str), ("manifest_path", f"{manifest_p.as_posix()} [{manifest_status}]"), ("manifest_revision_id", rev_id),
@@ -45,19 +45,14 @@ class InfraLifecycleMixin:
             ("isochrones_tois", ", ".join(mdoc.get("isochrones_coverage_tois", [])) or "NONE"),
             ("active_symlink", f"{active_link.as_posix()} -> {active_target}"), ("valhalla_http_health", health_status),
         ]
-        pq_rows: List[Tuple[str, ...]] = []
         pq_files = [pf for d in (tb_dir, ci["cache_dir"], ci["profile_cache_dir"]) if isinstance(d, Path) and d.is_dir() for pf in sorted(d.glob("*.parquet"))]
-        if pq_files:
-            conn = get_duckdb_connection(config, context_id="infra_status_meta")
-            try:
-                for pf in pq_files:
-                    row = conn.execute(f"SELECT num_rows FROM parquet_file_metadata('{pf.as_posix().replace(chr(39), chr(39) * 2)}')").fetchone()
-                    pq_rows.append((pf.as_posix(), f"{int(row[0]) if row and row[0] is not None else 0:,}", f"{pf.stat().st_size / (1024.0 * 1024.0):.3f}"))
-            finally:
-                conn.close()
+        pq_rows: List[Tuple[str, ...]] = [
+            (pf.as_posix(), f"{int(pq.read_metadata(pf.as_posix()).num_rows):,}", f"{pf.stat().st_size / (1024.0 * 1024.0):.3f}")
+            for pf in pq_files
+        ]
         print("=== 🏗️ GEO-ETL INFRA STATUS (infra_v3) ===\n" + format_ascii_table(("Component", "State"), summary_rows))
         if pq_rows:
-            print("\n--- Compiled Infra Parquets (parquet_file_metadata) ---\n" + format_ascii_table(("Parquet Path", "Rows", "Size_MB"), pq_rows))
+            print("\n--- Compiled Infra Parquets (pyarrow.parquet.read_metadata) ---\n" + format_ascii_table(("Parquet Path", "Rows", "Size_MB"), pq_rows))
         return {"live_tiles_hash": lh, "live_graph_hash": lh, "live_osm_graph_hash": osm_h, "live_gtfs_bundle_hash": bh, "active_gtfs_profile": pid, "v3_tables_complete": v3_tables_str, "manifest_status": manifest_status, "revision_id": rev_id, "previous_revision_id": prev_rev_id, "active_target": active_target, "health_status": health_status, "parquets": len(pq_rows)}
 
     @classmethod

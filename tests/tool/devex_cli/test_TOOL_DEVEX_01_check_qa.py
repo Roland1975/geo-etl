@@ -9,6 +9,7 @@ from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.base_tool import BaseCLITool
+from tools.build_transit_baseline import TransitBaselineTool
 from tools.check_qa import QA_STAMP_REL_PATH, CheckQaTool, main as check_qa_main
 from tools.make_help import MakeHelpTool
 from tools.mixins.export_validate.mixin_run_resolver import ValidationRunResolverMixin
@@ -88,62 +89,66 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         with patch("tools.check_qa.subprocess.run", side_effect=[mk(0, "OK\n"), mk(0, "Total OVER: 0\n"), mk(1, "[UNUSED IMPORT] core/sample_mod.py:1: unused import 'os'\n")]) as m_wsf: assert tool.execute(fast=True, files="core/sample_mod.py", k_expr="sample_mod") == 1
         assert m_wsf.call_count == 3 and rep.is_file() and "--- FAILED CHECK: 3. WORKSPACE ---" in rep.read_text(encoding="utf-8")
 
-        # 3. Full tmp/.check_qa_stamp.json lifecycle on a real git init repository
-        s_repo = self.tmp_path / "stamp_repo"; s_repo.mkdir()
-        real_run = subprocess.run
-        for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]):
-            real_run(gcmd, cwd=str(s_repo), check=True)
-        (s_repo / ".gitignore").write_text("tmp/\n", encoding="utf-8")
-        (s_repo / "app.py").write_text("# app.py\nx = 1\n", encoding="utf-8")
-        real_run(["git", "add", "."], cwd=str(s_repo), check=True)
-        real_run(["git", "commit", "-q", "-m", "init"], cwd=str(s_repo), check=True)
-        s_tool = CheckQaTool(root_dir=s_repo)
-        stamp_p = s_repo / QA_STAMP_REL_PATH
+        # 3. Full tmp/.check_qa_stamp.json & --use-stamp lifecycle on a real git init repository
+        s_repo = self.tmp_path / "stamp_repo"; s_repo.mkdir(); real_run = subprocess.run
+        for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]): real_run(gcmd, cwd=str(s_repo), check=True)
+        (s_repo / ".gitignore").write_text("tmp/\n", encoding="utf-8"); (s_repo / "app.py").write_text("# app.py\nx = 1\n", encoding="utf-8")
+        real_run(["git", "add", "."], cwd=str(s_repo), check=True); real_run(["git", "commit", "-q", "-m", "init"], cwd=str(s_repo), check=True)
+        s_tool, stamp_p = CheckQaTool(root_dir=s_repo), s_repo / QA_STAMP_REL_PATH
         assert s_tool.check_stamp() is False
         it_ok = iter(ok_res)
-        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_ok)):
-            assert s_tool.execute() == 0
+        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_ok)): assert s_tool.execute() == 0
         assert stamp_p.is_file() and json.loads(stamp_p.read_text(encoding="utf-8"))["status"] == "4/4 OK"
-        buf_st = io.StringIO()
-        t0 = time.perf_counter()
-        with patch("tools.check_qa.CheckQaTool", return_value=s_tool), contextlib.redirect_stdout(buf_st):
-            rc_st = check_qa_main(["--check-stamp"])
+        buf_st, t0 = io.StringIO(), time.perf_counter()
+        with patch("tools.check_qa.CheckQaTool", return_value=s_tool), contextlib.redirect_stdout(buf_st): rc_st = check_qa_main(["--check-stamp"])
         assert rc_st == 0 and (time.perf_counter() - t0) < 0.2 and "[SKIP QA STAMP]" in buf_st.getvalue()
+        buf_us, t1 = io.StringIO(), time.perf_counter()
+        with patch("tools.check_qa.CheckQaTool", return_value=s_tool), patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else (_ for _ in ()).throw(AssertionError(f"QA ran on stamp hit: {cmd}"))), contextlib.redirect_stdout(buf_us): rc_us = check_qa_main(["--use-stamp"])
+        assert rc_us == 0 and (time.perf_counter() - t1) < 0.2 and "[SKIP QA STAMP]" in buf_us.getvalue()
         (s_repo / "app.py").write_text("# app.py\nx = 2\n", encoding="utf-8")
-        with patch("tools.check_qa.CheckQaTool", return_value=s_tool):
-            assert check_qa_main(["--check-stamp"]) == 1
-        real_run(["git", "checkout", "--", "app.py"], cwd=str(s_repo), check=True)
+        with patch("tools.check_qa.CheckQaTool", return_value=s_tool): assert check_qa_main(["--check-stamp"]) == 1
+        it_us_miss = iter(ok_res)
+        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_us_miss)) as m_us: assert s_tool.execute(use_stamp=True) == 0
+        assert sum(1 for c in m_us.call_args_list if c.args[0] and c.args[0][0] != "git") == 4 and s_tool.check_stamp() is True
+        real_run(["git", "checkout", "--", "app.py"], cwd=str(s_repo), check=True); assert s_tool.check_stamp() is False
+        it_ok_rst = iter(ok_res)
+        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_ok_rst)): assert s_tool.execute() == 0
         assert s_tool.check_stamp() is True
-        (s_repo / "new_untracked.py").write_text("# new_untracked.py\n", encoding="utf-8")
-        assert s_tool.check_stamp() is False
-        (s_repo / "new_untracked.py").unlink()
-        stamp_p.unlink()
+        (s_repo / "new_untracked.py").write_text("# new_untracked.py\n", encoding="utf-8"); assert s_tool.check_stamp() is False
+        (s_repo / "new_untracked.py").unlink(); stamp_p.unlink()
         it_fok = iter(fast_ok)
-        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_fok)):
-            assert s_tool.execute(fast=True, files="app.py", k_expr="app") == 0
+        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_fok)): assert s_tool.execute(fast=True, files="app.py", k_expr="app") == 0
         assert not stamp_p.exists()
         it_ok2 = iter(ok_res)
-        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_ok2)):
-            assert s_tool.execute() == 0
+        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_ok2)): assert s_tool.execute() == 0
         assert stamp_p.is_file()
         it_fail = iter(fail_res)
-        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_fail)):
-            assert s_tool.execute() == 1
+        with patch("tools.check_qa.subprocess.run", side_effect=lambda cmd, *a, **kw: real_run(cmd, *a, **kw) if cmd and cmd[0] == "git" else next(it_fail)): assert s_tool.execute() == 1
         assert not stamp_p.exists()
 
-        # 4. Makefile surface: check-q, check-fast, clean stamp purge & update-paths / v1.62 purge
+        # 4. Makefile surface: check-q (--use-stamp / force=1), check-fast, clean stamp purge & render_infra_status Stop-Loss
         repo_root = Path(__file__).resolve().parents[3]
         mk0_txt = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8")
         mk_all = "\n" + "\n".join(p.read_text(encoding="utf-8") for p in sorted((repo_root / "makefiles").glob("*.mk")))
-        for obsolete in ("\nsession:", "\npatch:", "\nrollback:", "export-delta", "export_delta", "run_patches.py", "update-paths", "update_paths", "v1.62"):
-            assert obsolete not in mk0_txt and obsolete not in mk_all
-        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "iso-activate", "iso", "runs-migrate", "export-validate", "infra-cache-purge", "make batch-tail"):
-            assert doc_target in mk_all
-        assert "tools/check_qa.py" in real_run(["make", "-n", "check-q"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        for obsolete in ("\nsession:", "\npatch:", "\nrollback:", "export-delta", "export_delta", "run_patches.py", "update-paths", "update_paths", "v1.62"): assert obsolete not in mk0_txt and obsolete not in mk_all
+        for doc_target in ("check-fast", "audit-workspace", "audit-fractal", "iso-activate", "iso", "runs-migrate", "export-validate", "infra-cache-purge", "make batch-tail"): assert doc_target in mk_all
+        dry_cq = real_run(["make", "-n", "check-q"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        dry_cq0 = real_run(["make", "-n", "check-q", "force=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        dry_cq1 = real_run(["make", "-n", "check-q", "force=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "tools/check_qa.py" in dry_cq and "--use-stamp" in dry_cq and "--use-stamp" in dry_cq0 and "tools/check_qa.py" in dry_cq1 and "--use-stamp" not in dry_cq1
         dry_fast = real_run(["make", "-n", "check-fast", "files=tools/check_qa.py", "k=check_qa"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "--fast" in dry_fast and "--files" in dry_fast and "--k" in dry_fast
         assert "tmp/.check_qa_stamp.json" in real_run(["make", "-n", "clean"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert real_run(["make", "-n", "update-paths"], cwd=str(repo_root), capture_output=True, text=True).returncode != 0
+        self.given_parquet("tb_st", {"id": "VARCHAR"}, [{"id": "'s1'"}], filename="tb_root/bhash16/transit_stop_baseline.parquet")
+        st_cfg = {"global.infra_manifest_path": (self.tmp_path / "m.json").as_posix(), "global.valhalla_tiles_base_dir": (self.tmp_path / "tiles").as_posix(), "global.transit_baseline_dir": (self.tmp_path / "tb_root").as_posix()}
+        st_ci = {"tiles_hash": "th16", "gtfs_bundle_hash": "bhash16", "profile_id": "be_v3", "cache_dir": self.tmp_path / "c1", "profile_cache_dir": self.tmp_path / "c2"}
+        buf_inf = io.StringIO()
+        with patch("tools.mixins.build_transit_baseline.mixin_infra_lifecycle.resolve_valhalla_cache_paths", return_value=st_ci), patch("tools.mixins.build_transit_baseline.mixin_infra_lifecycle.resolve_valhalla_v3_cache_paths", return_value={"osm_graph_hash": "osm16"}), patch.object(TransitBaselineTool, "check_valhalla_multimodal_health", side_effect=RuntimeError("ERR\n" + "X" * 500)), contextlib.redirect_stdout(buf_inf):
+            inf_res = TransitBaselineTool.render_infra_status(st_cfg)
+        inf_out = buf_inf.getvalue()
+        assert inf_res["health_status"].startswith("UNHEALTHY (") and len(inf_res["health_status"]) <= 120 and inf_res["health_status"].endswith("...)") and "\n" not in inf_res["health_status"]
+        assert len(inf_out.encode("utf-8")) <= 4096 and inf_res["parquets"] == 1 and "1" in inf_out and "get_duckdb_connection" not in (repo_root / "tools/mixins/build_transit_baseline/mixin_infra_lifecycle.py").read_text(encoding="utf-8")
 
         # 5. 100% .PHONY <-> make help parity, deprecated/underscore exclusion & canonical dry-runs
         help_txt = real_run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
@@ -151,10 +156,8 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         assert sorted(t for t in phony_targets if t not in help_txt) == []
         deprecated_7 = ("fetch-overture", "prep-transit", "check-valhalla", "build-valhalla", "start-valhalla", "build-valhalla-isochrones", "prune-valhalla-cache")
         underscore_3 = ("audit_fractal", "export_validate", "export_validation")
-        for t_excl in (*deprecated_7, *underscore_3, "update-paths", "update_paths", "activate", "etl-activate"):
-            assert t_excl not in phony_targets
-        for t_help_excl in (*deprecated_7, *underscore_3, "update-paths", "update_paths", "etl-activate"):
-            assert t_help_excl not in help_txt
+        for t_excl in (*deprecated_7, *underscore_3, "update-paths", "update_paths", "activate", "etl-activate"): assert t_excl not in phony_targets
+        for t_help_excl in (*deprecated_7, *underscore_3, "update-paths", "update_paths", "etl-activate"): assert t_help_excl not in help_txt
         self.assert_makefiles_english_doc_contract(repo_root)
 
         iso_env = _isolated_batch_env(self.tmp_path / "batch_iso")
@@ -166,14 +169,11 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
             (["doc", "run=data/runs/ISO_DEMO"], ("tools/generate_docs.py", 'RUN_DIR="data/runs/ISO_DEMO"')),
             (["doc", "r=data/runs/ISO_DEMO"], ("tools/generate_docs.py", 'RUN_DIR="data/runs/ISO_DEMO"')),
             (["export-validate"], ("tools/export_validate.py",)), (["batch-tail", "lot=76"], ('batch_scheduler.py resolve-log --id "76"',)),
-            (["batch-plan", "resume=1", "lot=76"], ("batch_scheduler.py resume", '--id "76"')),
-            (["infra-activate", "stages=0-40", "drop=2026-11-26"], ("tools/toggle_aliases.py", "--drop", "2026-11-26")),
-            (["infra-sources-status"], ("tools/prepare_infra_sources.py --status",)),
-            (["runs-migrate", "dry_run=1", "clean_strays=1"], ("tools/migrate_runs_layout.py", "--dry-run", "--clean-strays")),
+            (["batch-plan", "resume=1", "lot=76"], ("batch_scheduler.py resume", '--id "76"')), (["infra-activate", "stages=0-40", "drop=2026-11-26"], ("tools/toggle_aliases.py", "--drop", "2026-11-26")),
+            (["infra-sources-status"], ("tools/prepare_infra_sources.py --status",)), (["runs-migrate", "dry_run=1", "clean_strays=1"], ("tools/migrate_runs_layout.py", "--dry-run", "--clean-strays")),
         ):
             dry_cmd = real_run(["make", "-n", *make_args], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
-            for tok in expected_tokens:
-                assert tok in dry_cmd, f"Missing '{tok}' in make -n {make_args}: {dry_cmd}"
+            for tok in expected_tokens: assert tok in dry_cmd, f"Missing '{tok}' in make -n {make_args}: {dry_cmd}"
 
         for make_args, forbidden_flags in (
             (["infra-migrate", "to_v3=0", "rollback=0", "dry_run=0"], ("--to-v3", "--rollback", "--dry-run")),
@@ -182,8 +182,7 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
             (["runs-migrate", "dry_run=0", "clean_strays=0"], ("--dry-run", "--clean-strays")),
         ):
             dry_out = real_run(["make", "-n", *make_args], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-            for flag in forbidden_flags:
-                assert flag not in dry_out, f"Flag {flag} unexpectedly enabled for {make_args}: {dry_out}"
+            for flag in forbidden_flags: assert flag not in dry_out, f"Flag {flag} unexpectedly enabled for {make_args}: {dry_out}"
 
         # 6. Host/container portability without PYTHONPATH, export boolean eval & audit_fractal space-split --files
         no_pypath_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}

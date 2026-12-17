@@ -179,7 +179,7 @@ batch_capsule_anatomy:
 cli_investigation_routing:
   rule: "CLI lecture seule avant grep ou python3 -c (rg absent)."
   ast_and_impact: "make tree -> tmp/repo_tree.txt ; make impact target=<path|basename|symbol|CONST|key|TAG|mk_target>[,...] (makefiles/*.mk, <=4096 B)"
-  quality_and_budgets: "make budget (--dirty) ; make check-fast [files=...] [k=...] (<5s) ; make check-q (4/4 OK)"
+  quality_and_budgets: "make budget (--dirty) ; make check-fast [files=...] [k=...] (<5s) ; make check-q [force=1] (4/4 OK, --use-stamp)"
   capsule_forensics: "make capsule-inspect [run=...] [dag=...] [compare=...] ([META-TELEMETRY-FIRST]) ; make capsule-audit [run=...] (S52)"
   schema_and_sql: "make schema-probe [run=...] [dag=...] stage=<id> (O(1)) ; make sql-probe stage=<id> [sample_blocks=5] (<=4GB)"
   metrics_and_scaling: "make metrics-summary [backfill=1] [dag=...] ; make metrics-forecast [toi=...] [tiles=N] [cache_mode=cold|warm] ; make metrics-matrix"
