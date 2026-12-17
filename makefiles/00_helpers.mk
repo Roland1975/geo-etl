@@ -448,10 +448,12 @@ om-lint:
 #   make pin dag=iso alias=prod_v1 target=ISO_20261212T125842_2026-11-18.0_benelux_border_corridor_benelux_fr_de
 #   make pin dag=overture alias=rel_nov target=active force=1
 pin:
-	@if [ -z "$(dag)" ] || [ -z "$(alias)" ] || [ -z "$(target)" ]; then echo "Usage: make pin dag=<overture|infra|iso|exports> alias=<name> target=<id_or_path> [force=1] [data_dir=...] [json=1]"; exit 1; fi
+	@if [ -z "$(dag)" ] || [ -z "$(alias)" ] || [ -z "$(target)" ]; then echo "Usage: make pin dag=<overture|infra|iso|exports> alias=<name> target=<id_or_path> [force=1] [build_id=...] [git_commit=...] [data_dir=...] [json=1]"; exit 1; fi
 	@$(EXEC_PY) tools/manage_pins.py pin \
 		--dag "$(dag)" --alias "$(alias)" --target "$(target)" \
 		$(if $(filter 1 true TRUE yes,$(force)),--force,) \
+		$(if $(build_id),--build-id "$(build_id)",) \
+		$(if $(git_commit),--git-commit "$(git_commit)",) \
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 

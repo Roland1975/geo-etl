@@ -13,11 +13,12 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.dag.pin_resolver import VALID_PIN_DAGS, list_all_pins, validate_pin_alias
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
+from tools.mixins.manage_pins import PinOriginIndexMixin
 
 logger = logging.getLogger(__name__)
 
 
-class ManagePinsTool(BaseCLITool):
+class ManagePinsTool(PinOriginIndexMixin, BaseCLITool):
     """[TOOL-DEVEX-14] [GLOBAL-ARC-27] CLI manager for relative symlink pins under data/pins/{overture,infra,iso,exports}."""
 
     def _resolve_data_dir(self, data_dir: Optional[Union[str, Path]] = None) -> Path:
@@ -71,7 +72,9 @@ class ManagePinsTool(BaseCLITool):
         return resolved
 
     def pin(
-        self, dag: str, alias: str, target: str, force: bool = False, data_dir: Optional[Union[str, Path]] = None,
+        self, dag: str, alias: str, target: str, force: bool = False,
+        data_dir: Optional[Union[str, Path]] = None,
+        build_id: Optional[str] = None, git_commit: Optional[str] = None,
     ) -> Dict[str, Any]:
         clean_dag = str(dag).strip().lower()
         clean_alias = validate_pin_alias(alias, dag_name=clean_dag)
@@ -86,6 +89,11 @@ class ManagePinsTool(BaseCLITool):
         if pin_path.exists() and not pin_path.is_symlink():
             logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Non-symlink path at '%s'.", pin_path.as_posix())
             raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to overwrite non-symlink path '{pin_path.as_posix()}'.")
+        had_existing = pin_path.is_symlink()
+        prev_target = "-"
+        if had_existing:
+            prev_raw, prev_res = os.readlink(pin_path), pin_path.resolve()
+            prev_target = prev_res.relative_to(eff_data.resolve()).as_posix() if prev_res.is_relative_to(eff_data.resolve()) else prev_raw
         rel_target = Path(os.path.relpath(resolved_target, pin_dir.resolve())).as_posix()
         tmp_link = pin_dir / f".{clean_alias}.tmp.{os.getpid()}"
         try:
@@ -96,43 +104,55 @@ class ManagePinsTool(BaseCLITool):
             tmp_link.unlink(missing_ok=True)
             logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic pin failed '%s': %s", pin_path.as_posix(), exc)
             raise RuntimeError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic pin creation failed '{pin_path.as_posix()}': {exc}") from exc
+        origin = self.resolve_pin_origin_context(clean_dag, clean_alias, resolved_target, eff_data, build_id=build_id, git_commit=git_commit)
+        origin_path, index_path = self.sync_pin_origin_and_index(
+            eff_data, "re-pin" if had_existing else "pin", clean_dag, clean_alias, origin=origin, prev_target=prev_target,
+        )
         return {
             "action": "pin", "dag": clean_dag, "alias": clean_alias, "pin_path": pin_path.as_posix(),
             "raw_target": rel_target, "resolved_path": resolved_target.as_posix(),
             "target_rel": resolved_target.relative_to(eff_data.resolve()).as_posix(),
+            "origin_path": origin_path.as_posix() if origin_path is not None else None,
+            "index_path": index_path.as_posix(), "origin": origin,
         }
 
     def unpin(self, dag: str, alias: str, data_dir: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
         clean_dag = str(dag).strip().lower()
         clean_alias = validate_pin_alias(alias, dag_name=clean_dag)
-        pin_path = self._resolve_data_dir(data_dir) / "pins" / clean_dag / clean_alias
+        eff_data = self._resolve_data_dir(data_dir)
+        pin_path = eff_data / "pins" / clean_dag / clean_alias
         if not pin_path.is_symlink():
             if pin_path.exists():
                 logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to unpin non-symlink '%s'.", pin_path.as_posix())
                 raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to unpin non-symlink path '{pin_path.as_posix()}'.")
             logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin not found '%s/%s'.", clean_dag, clean_alias)
             raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin not found: '{clean_dag}/{clean_alias}'.")
-        removed_target = os.readlink(pin_path)
+        prev_origin = self.read_pin_origin_metadata(eff_data, clean_dag, clean_alias)
+        removed_target, prev_res = os.readlink(pin_path), pin_path.resolve()
+        prev_target = prev_res.relative_to(eff_data.resolve()).as_posix() if prev_res.is_relative_to(eff_data.resolve()) else removed_target
         pin_path.unlink()
-        return {"action": "unpin", "dag": clean_dag, "alias": clean_alias, "pin_path": pin_path.as_posix(), "removed_target": removed_target}
+        _, index_path = self.sync_pin_origin_and_index(eff_data, "unpin", clean_dag, clean_alias, origin=prev_origin, prev_target=prev_target)
+        return {"action": "unpin", "dag": clean_dag, "alias": clean_alias, "pin_path": pin_path.as_posix(), "removed_target": removed_target, "index_path": index_path.as_posix()}
 
     def execute(
         self, action: str = "list", dag: Optional[str] = None, alias: Optional[str] = None,
         target: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None,
+        build_id: Optional[str] = None, git_commit: Optional[str] = None,
     ) -> Any:
         act = str(action).strip().lower()
         if act == "pin":
             if not dag or not alias or not target:
                 logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Action 'pin' requires dag, alias, and target.")
                 raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Action 'pin' requires dag, alias, and target.")
-            return self.pin(dag=dag, alias=alias, target=target, force=force, data_dir=data_dir)
+            return self.pin(dag=dag, alias=alias, target=target, force=force, data_dir=data_dir, build_id=build_id, git_commit=git_commit)
         if act == "unpin":
             if not dag or not alias:
                 logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Action 'unpin' requires dag and alias.")
                 raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Action 'unpin' requires dag and alias.")
             return self.unpin(dag=dag, alias=alias, data_dir=data_dir)
         if act == "list":
-            return list_all_pins(self._resolve_data_dir(data_dir), dag_name=dag)
+            eff_data = self._resolve_data_dir(data_dir)
+            return self.enrich_pin_rows_with_origin(eff_data, list_all_pins(eff_data, dag_name=dag))
         logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unknown manage_pins action %r.", action)
         raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unknown manage_pins action {action!r}.")
 
@@ -145,6 +165,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_pin.add_argument("--alias", required=True)
     p_pin.add_argument("--target", required=True)
     p_pin.add_argument("--force", action="store_true")
+    p_pin.add_argument("--build-id", default=None)
+    p_pin.add_argument("--git-commit", default=None)
     p_unpin = sub.add_parser("unpin", help="Remove an existing pin symlink.")
     p_unpin.add_argument("--dag", required=True, choices=list(VALID_PIN_DAGS))
     p_unpin.add_argument("--alias", required=True)
@@ -157,13 +179,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     res = ManagePinsTool().execute(
         action=args.action, dag=getattr(args, "dag", None), alias=getattr(args, "alias", None),
         target=getattr(args, "target", None), force=bool(getattr(args, "force", False)),
-        data_dir=getattr(args, "data_dir", None),
+        data_dir=getattr(args, "data_dir", None), build_id=getattr(args, "build_id", None),
+        git_commit=getattr(args, "git_commit", None),
     )
     if args.as_json:
         print(json.dumps(res, indent=2, sort_keys=True))
     elif args.action == "list":
-        rows: List[Tuple[str, ...]] = [(str(r["dag"]), str(r["alias"]), str(r["target_rel"]), str(r["status"]), str(r["lineage_chain"]), f"{float(r['size_gib']):.4f}") for r in res]
-        print(format_ascii_table(("DAG", "Alias", "Target", "Status", "Lineage Chain", "Size GiB"), rows) if rows else "=== [TOOL-DEVEX-14] PINS ===\n(no pins registered)")
+        rows: List[Tuple[str, ...]] = [
+            (
+                str(r["dag"]), str(r["alias"]), str(r["target_rel"]), str(r["status"]),
+                str(r["source_run_id"] or "-"), str(r["build_id"] or "-"), str(r["git_commit"] or "-"),
+                str(r["pinned_at"] or "-"), str(r["lineage_chain"]), f"{float(r['size_gib']):.4f}",
+            )
+            for r in res
+        ]
+        headers = ("DAG", "Alias", "Target", "Status", "Source Run", "Build ID", "Git Commit", "Pinned At", "Lineage Chain", "Size GiB")
+        print(format_ascii_table(headers, rows) if rows else "=== [TOOL-DEVEX-14] PINS ===\n(no pins registered)")
     else:
         print(f"[TOOL-DEVEX-14] {res['action'].upper()} {res['dag']}/{res['alias']} -> {res.get('target_rel') or res.get('removed_target')}")
     return 0

@@ -140,6 +140,7 @@ TOOL_MIXIN_SUBDIRS: Tuple[str, ...] = (
     "tools/mixins/generate_docs",
     "tools/mixins/impact_graph",
     "tools/mixins/inspect_capsule",
+    "tools/mixins/manage_pins",
     "tools/mixins/metrics_forecast",
     "tools/mixins/migrate_infra_layout",
     "tools/mixins/om_manager",
