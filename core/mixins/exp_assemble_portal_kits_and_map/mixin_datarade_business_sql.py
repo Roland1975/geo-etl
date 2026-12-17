@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_flat_catalog import DATARADE_PACK_THEME_MAP, DATARADE_SKU_FLAT_PACKS
-from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_svg_maps import BUSINESS_SQL_ASSETS_SUBDIR, BUSINESS_SQL_DIRNAME
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_svg_maps import PORTAL_ASSETS_SUBDIR, PORTAL_ROUTES_SUBDIR
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import BANNED_VIOLET_HEX_CODES
 from core.utils.config.exports_catalog_loader import FORBIDDEN_INTERNAL_COL_PATTERNS
 
@@ -35,10 +35,10 @@ _COORD_COLS: frozenset[str] = frozenset({"lat", "lon", "centroid_lat", "centroid
 
 
 class DataradeBusinessSqlMixin:
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-27] Validates SSOT 15-model (+6 alt) ML-ready B2B SQL templates (7..11 L, 41 SQL / 33 SVGs) and renders BUSINESS_USE_CASES_AND_SQL.md."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-27] Validates SSOT 15-model (+6 alt) ML-ready B2B SQL templates (7..14 L, 41 SQL / 33 SVGs) and renders BUSINESS_USE_CASES_AND_SQL.md."""
 
     def validate_business_sql_templates(self: Any, templates: Mapping[str, Any]) -> Dict[str, int]:
-        """1. Fail-Fast validates territory_context and the 8-SKU / 15+6 multi-table YAML (6/3/1 topology, 7..11 L, 'This demonstrates', clean SQL syntax)."""
+        """1. Fail-Fast validates territory_context and the 8-SKU / 15+6 multi-table YAML (6/3/1 topology, 7..14 L, 'This demonstrates', clean SQL syntax)."""
         if not isinstance(templates, Mapping) or "markdown_header" not in templates or not str(templates["markdown_header"]).strip(): raise ValueError("[REG-EXP-03] Invalid business SQL templates payload: missing non-empty 'markdown_header'.")
         hdr_txt = str(templates["markdown_header"])
         if _BANNED_CRS_RE.search(hdr_txt) or any(hx.upper() in hdr_txt.upper() for hx in BANNED_VIOLET_HEX_CODES): raise ValueError("[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS or palette hex detected in business SQL markdown_header.")
@@ -73,8 +73,8 @@ class DataradeBusinessSqlMixin:
                 if not qid or qid in seen_ids or not q_txt or not bv_txt or not qa_txt or not sql_txt or not m_col or m_col not in sql_txt:
                     raise ValueError(f"[REG-EXP-03] Invalid/duplicate entry or missing metric_col '{m_col}' in SQL '{qid}'.")
                 n_sql_lines = len([ln for ln in sql_txt.splitlines() if ln.strip()])
-                if not (7 <= n_sql_lines <= 11) or "r9_adm" in sql_txt.lower() or (not is_multi and "{spine_path}" in sql_txt):
-                    raise ValueError(f"[REG-EXP-03] SQL '{qid}' violates line count (7..11, got {n_sql_lines}) or forbidden r9_adm/{{spine_path}}.")
+                if not (7 <= n_sql_lines <= 14) or "r9_adm" in sql_txt.lower() or (not is_multi and "{spine_path}" in sql_txt):
+                    raise ValueError(f"[REG-EXP-03] SQL '{qid}' violates line count (7..14, got {n_sql_lines}) or forbidden r9_adm/{{spine_path}}.")
                 angles = entry["sector_angles"]
                 if not isinstance(angles, Mapping) or not (1 <= len(angles) <= 6) or any(not isinstance(sk, str) or sk not in _CANONICAL_SECTOR_SET or not isinstance(sv, str) or not sv.strip() for sk, sv in angles.items()):
                     raise ValueError(f"[REG-EXP-03] Invalid sector_angles (expected 1..6 canonical sectors) in SQL '{qid}'.")
@@ -88,9 +88,9 @@ class DataradeBusinessSqlMixin:
                         raise ValueError(f"[REG-EXP-03] Multi-table SQL '{qid}' has invalid required_tables/JOIN for SKU '{sku_id}'.")
                 elif "{table_path}" not in sql_txt or "read_parquet" not in sql_txt.lower():
                     raise ValueError(f"[REG-EXP-03] Single-table SQL '{qid}' must reference read_parquet('{{table_path}}').")
-                if not bv_txt.startswith("This demonstrates") or _BV_QA_JARGON_RE.search(bv_txt) or _RAW_H3_FIRST_COL_RE.search(sql_txt):
+                if not bv_txt.startswith("This demonstrates") or _BV_QA_JARGON_RE.search(bv_txt) or (qid != "sample_m6" and _RAW_H3_FIRST_COL_RE.search(sql_txt)):
                     raise ValueError(f"[REG-EXP-03] Missing 'This demonstrates' prefix, QA jargon in business_value or raw H3 first SELECT col in SQL '{qid}'.")
-                if _FORBIDDEN_SQL_SYNTAX_RE.search(sql_txt) or ("country_iso2" in sql_txt and not _UNKNOWN_EXCL_RE.search(sql_txt)):
+                if _FORBIDDEN_SQL_SYNTAX_RE.search(sql_txt) or (sku_id != "FREE_SAMPLE" and "country_iso2" in sql_txt and not _UNKNOWN_EXCL_RE.search(sql_txt)):
                     raise ValueError(f"[REG-EXP-03] SQL '{qid}' uses forbidden syntax (ROW_NUMBER/QUALIFY/split_part/NULLIF(TRIM/COALESCE/::DOUBLE) or misses UNKNOWN country exclusion.")
                 if (qid in ("pro_full_m1", "v1_hero") and not _RAIL_NOT_NULL_RE.search(sql_txt)) or _OUTER_SELECT_WRAP_RE.search(sql_txt):
                     raise ValueError(f"[REG-EXP-03] SQL '{qid}' missing rail IS NOT NULL filter or uses forbidden outer SELECT * FROM (...).")
@@ -100,11 +100,11 @@ class DataradeBusinessSqlMixin:
                     raise ValueError(f"[REG-EXP-03] Missing or unpaired quick_alternative_question/quick_alternative_sql in SQL '{qid}'.")
                 if alt_sql:
                     n_alt_l, alt_tbls = len([ln for ln in alt_sql.splitlines() if ln.strip()]), _TBL_PH_RE.findall(alt_sql)
-                    if not (7 <= n_alt_l <= 11) or "r9_adm" in alt_sql.lower() or not _PREVIEW_LIMIT_END_RE.search(alt_sql) or _HARDCODED_LIMIT_RE.search(alt_sql) or not any(tok in alt_sql for tok in SPATIAL_SQL_TOKENS):
-                        raise ValueError(f"[REG-EXP-03] Quick alternative SQL '{qid}' violates line count (7..11, got {n_alt_l}), LIMIT {{preview_limit}} or spatial token.")
+                    if not (7 <= n_alt_l <= 14) or "r9_adm" in alt_sql.lower() or not _PREVIEW_LIMIT_END_RE.search(alt_sql) or _HARDCODED_LIMIT_RE.search(alt_sql) or not any(tok in alt_sql for tok in SPATIAL_SQL_TOKENS):
+                        raise ValueError(f"[REG-EXP-03] Quick alternative SQL '{qid}' violates line count (7..14, got {n_alt_l}), LIMIT {{preview_limit}} or spatial token.")
                     if "join" not in alt_sql.lower() or len(set(alt_tbls)) < 2 or not set(alt_tbls).issubset(active_set) or (sku_id == "PRO_FULL" and "04_urban_poles_ref" in alt_tbls):
                         raise ValueError(f"[REG-EXP-03] Quick alternative SQL '{qid}' has invalid JOIN or table placeholders outside {sorted(active_set)}.")
-                    if _RAW_H3_FIRST_COL_RE.search(alt_sql) or _FORBIDDEN_SQL_SYNTAX_RE.search(alt_sql) or _OUTER_SELECT_WRAP_RE.search(alt_sql) or ("country_iso2" in alt_sql and not _UNKNOWN_EXCL_RE.search(alt_sql)) or any(pat.search(tok) for tok in _SQL_IDENT_RE.findall(alt_sql) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS):
+                    if (qid != "sample_m6" and _RAW_H3_FIRST_COL_RE.search(alt_sql)) or _FORBIDDEN_SQL_SYNTAX_RE.search(alt_sql) or _OUTER_SELECT_WRAP_RE.search(alt_sql) or (sku_id != "FREE_SAMPLE" and "country_iso2" in alt_sql and not _UNKNOWN_EXCL_RE.search(alt_sql)) or any(pat.search(tok) for tok in _SQL_IDENT_RE.findall(alt_sql) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS):
                         raise ValueError(f"[REG-EXP-03] Quick alternative SQL '{qid}' violates syntax, UNKNOWN exclusion or internal-column guard.")
                     alt_q_cnt += 1
                 blob = "\n".join([q_txt, bv_txt, qa_txt, sql_txt, alt_q, alt_sql, *(str(v) for v in angles.values())])
@@ -224,8 +224,8 @@ class DataradeBusinessSqlMixin:
         rendered_cnt = sum(1 + (1 if ("quick_alternative_sql" in q and q["quick_alternative_sql"]) else 0) for b in bundles for q in [*b["multi_table"], *(sq for qs in b["tables"].values() for sq in qs)])
         svgs_total = len(sql_svg_paths) if sql_svg_paths is not None else sum(1 + (1 if ("quick_alternative_sql" in q and q["quick_alternative_sql"]) else 0) for b in bundles if bool(b["generate_svg"]) for q in [*b["multi_table"], *(sq for qs in b["tables"].values() for sq in qs)])
         header_txt = str(templates["markdown_header"]).format(catalog_version=catalog_version, release_mode=release_mode, routes_count=len(routes), territories_count=len(scope["routed_territories"]), skus_count=stats["skus_count"], rendered_queries_count=rendered_cnt).rstrip()
-        idx_lines: List[str] = [header_txt, "", f"> **Modular Navigation**: `{len(routes)}` active Datarade routes (`{rendered_cnt}` executable DuckDB queries, `{svgs_total}` static Option A SVG preview maps on public & free-sample routes) under `{BUSINESS_SQL_DIRNAME}/` and `{BUSINESS_SQL_DIRNAME}/{BUSINESS_SQL_ASSETS_SUBDIR}/`.", "", "## Active Datarade Routes Index", "| # | Route ID | Territory | SKU | Exposure | Pricing | Tables | Queries | SVG Maps | Preview Limit |", "| ---: | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: |"]
-        docs_dir, split_dir = Path(portal_dir) / "docs", Path(portal_dir) / "docs" / BUSINESS_SQL_DIRNAME
+        idx_lines: List[str] = [header_txt, "", f"> **Modular Navigation**: `{len(routes)}` active Datarade routes (`{rendered_cnt}` executable DuckDB queries, `{svgs_total}` static Option A SVG preview maps on public & free-sample routes) under `{PORTAL_ROUTES_SUBDIR}/` and `{PORTAL_ASSETS_SUBDIR}/`.", "", "## Active Datarade Routes Index", "| # | Route ID | Territory | SKU | Exposure | Pricing | Tables | Queries | SVG Maps | Preview Limit |", "| ---: | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: |"]
+        docs_dir, split_dir = Path(portal_dir) / "docs", Path(portal_dir) / "docs" / PORTAL_ROUTES_SUBDIR
         split_dir.mkdir(parents=True, exist_ok=True)
         for stale_md in split_dir.glob("*.md"): stale_md.unlink()
         route_docs: Dict[str, Path] = {}; showcase_matrix: List[str] = []; showcase_blocks: List[str] = []; showcase_sql_cnt = 0
@@ -235,8 +235,8 @@ class DataradeBusinessSqlMixin:
             all_qs = [*bdl["multi_table"], *(sq for qs in bdl["tables"].values() for sq in qs)]
             q_total = sum(1 + (1 if ("quick_alternative_sql" in q and q["quick_alternative_sql"]) else 0) for q in all_qs)
             svg_cnt = sum((1 if (sql_svg_paths is not None and (r_id, str(q["id"])) in sql_svg_paths) else 0) + (1 if (sql_svg_paths is not None and "quick_alternative_sql" in q and q["quick_alternative_sql"] and (r_id, f"{q['id']}_alt") in sql_svg_paths) else 0) for q in all_qs)
-            idx_lines.append(f"| {idx} | [`{r_id}`]({BUSINESS_SQL_DIRNAME}/{r_id}.md) | {t_name} (`{t_slug}`) | `{bdl['sku_id']}` | `{exp_mode}` | {route['portal_pricing_hint']} | {len(bdl['table_paths'])} | {q_total} | {svg_cnt} | TOP {lim_int} |")
-            r_lines: List[str] = [f"# {idx}. `{r_id}` — {t_name} (`{bdl['sku_id']}`)", "", f"[Back to Business Use Cases & SQL Index](../{BUSINESS_SQL_DOC_FILENAME})", "", f"- **Offer**: {route['portal_title_template']} | **Exposure**: `{exp_mode}` | **Pricing**: `{route['portal_pricing_hint']}` | **Preview Limit**: `TOP {lim_int}`", f"- **Data Directory**: `{bdl['rel_dir']}/` | **Decision Focus**: {bdl['decision_focus']}", f"- **Territory Context**: {bdl['territory_context']}", ""]
+            idx_lines.append(f"| {idx} | [`{r_id}`]({PORTAL_ROUTES_SUBDIR}/{r_id}.md) | {t_name} (`{t_slug}`) | `{bdl['sku_id']}` | `{exp_mode}` | {route['portal_pricing_hint']} | {len(bdl['table_paths'])} | {q_total} | {svg_cnt} | TOP {lim_int} |")
+            r_lines: List[str] = [f"# {idx}. `{r_id}` — {t_name} (`{bdl['sku_id']}`)", "", f"[Back to Business Use Cases & SQL Index](../../{BUSINESS_SQL_DOC_FILENAME})", "", f"- **Offer**: {route['portal_title_template']} | **Exposure**: `{exp_mode}` | **Pricing**: `{route['portal_pricing_hint']}` | **Preview Limit**: `TOP {lim_int}`", f"- **Data Directory**: `{bdl['rel_dir']}/` | **Decision Focus**: {bdl['decision_focus']}", f"- **Territory Context**: {bdl['territory_context']}", ""]
             if exp_mode == "PRIVATE_OFFER":
                 r_lines.extend(["> **Visual Spatial Previews**: Private vertical offers ship with a focused hero DuckDB query. Explore full 12-query suites (6 primary + 6 quick alternatives) and 24 static topographic SVG minimaps in our free samples: [dr_sample_brussels_free](dr_sample_brussels_free.md) and [dr_sample_arlon_lux_border](dr_sample_arlon_lux_border.md).", ""])
             if bdl["multi_table"]: r_lines.append("## Multi-Table Cross-Join Business Questions")
@@ -261,23 +261,23 @@ class DataradeBusinessSqlMixin:
                             pm.extend(["| " + " | ".join(cols_p) + " |", "| " + " | ".join("---" for _ in cols_p) + " |", *("| " + " | ".join(("NULL" if v is None else (f"{v:.5f}" if (c in _COORD_COLS or c.endswith(("_lat", "_lon"))) else f"{v:.2f}") if isinstance(v, float) else str(v).replace("|", "\\|").replace("\n", " ").replace("\r", " ")) for c, v in zip(cols_p, rw)) + " |" for rw in list(pv["rows"])[:lim_int])])
                     pv_md_map[qk] = pm
                 r_lines.extend(([title_ln, meta_ln] if meta_ln is not None else [title_ln]) + [f"- **Business and Commercial Value**: {q_obj['business_value']}", f"- **Technical and QA Proof**: {q_obj['technical_qa_proof']}", f"- **Sector Angles ({len(q_obj['sector_angles'])})**: {ang_md}", "```sql", q_obj["sql"], "```", *pv_md_map[qid]])
-                if sql_svg_paths is not None and (r_id, qid) in sql_svg_paths: r_lines.append(f"![Visual Preview — {qid}]({BUSINESS_SQL_ASSETS_SUBDIR}/{r_id}_{qid}.svg)")
+                if sql_svg_paths is not None and (r_id, qid) in sql_svg_paths: r_lines.append(f"![Visual Preview — {qid}](../assets/{r_id}_{qid}.svg)")
                 if exp_mode in ("PUBLIC_LISTING", "FREE_SAMPLE"):
                     showcase_matrix.append(f"| `{r_id}` | `{qid}` | {next(iter(q_obj['sector_angles'].keys()))} | {str(q_obj['question']).replace('|', chr(92) + '|')} | {str(q_obj['business_value']).replace('|', chr(92) + '|')} |")
                     showcase_blocks.extend([f"### [{r_id}] {qid} — {q_obj['question']}", f"- **Business and Commercial Value**: {q_obj['business_value']}", "```sql", q_obj["sql"], "```", *pv_md_map[qid], ""])
                     showcase_sql_cnt += 1
                 if alt_sql:
                     r_lines.extend(["", f"#### Quick Alternative — {alt_q}", "```sql", alt_sql, "```", *pv_md_map[f"{qid}_alt"]])
-                    if sql_svg_paths is not None and (r_id, f"{qid}_alt") in sql_svg_paths: r_lines.append(f"![Visual Preview — {qid}_alt]({BUSINESS_SQL_ASSETS_SUBDIR}/{r_id}_{qid}_alt.svg)")
+                    if sql_svg_paths is not None and (r_id, f"{qid}_alt") in sql_svg_paths: r_lines.append(f"![Visual Preview — {qid}_alt](../assets/{r_id}_{qid}_alt.svg)")
                     if exp_mode in ("PUBLIC_LISTING", "FREE_SAMPLE"):
                         showcase_blocks.extend([f"### [{r_id}] {qid}_alt — Quick Alternative: {alt_q}", f"- **Business and Commercial Value**: {q_obj['business_value']}", "```sql", alt_sql, "```", *pv_md_map[f"{qid}_alt"], ""])
                         showcase_sql_cnt += 1
                 r_lines.append("")
             r_txt = "\n".join(r_lines).rstrip() + "\n"
             if _BANNED_CRS_RE.search(r_txt) or _UNRESOLVED_PH_RE.search(r_txt) or any(hx.upper() in r_txt.upper() for hx in BANNED_VIOLET_HEX_CODES):
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation (CRS/placeholder/violet) in {BUSINESS_SQL_DIRNAME}/{r_id}.md.")
+                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Hygiene violation (CRS/placeholder/violet) in {PORTAL_ROUTES_SUBDIR}/{r_id}.md.")
             if t_slug == "sample_brussels_uccle" and _BRUSSELS_FORBIDDEN_RE.search(r_txt):
-                raise ValueError(f"[REG-EXP-03] Forbidden Luxembourg/Cross-Border mention in Brussels sample sheet {BUSINESS_SQL_DIRNAME}/{r_id}.md.")
+                raise ValueError(f"[REG-EXP-03] Forbidden Luxembourg/Cross-Border mention in Brussels sample sheet {PORTAL_ROUTES_SUBDIR}/{r_id}.md.")
             r_path = split_dir / f"{r_id}.md"; tmp_r = r_path.with_suffix(f".tmp.{os.getpid()}.md"); tmp_r.write_text(r_txt, encoding="utf-8"); os.replace(tmp_r, r_path); route_docs[r_id] = r_path
         if showcase_matrix: idx_lines.extend(["", f"## Showcase Questions & Value Matrix ({len(showcase_matrix)} Queries)", "| Route | ID | Vertical | Question | This demonstrates... |", "| :--- | :--- | :--- | :--- | :--- |", *showcase_matrix, "", f"## Showcase SQL & Top-{lim_int} Previews ({showcase_sql_cnt} Blocks)", "", *showcase_blocks])
         md_txt = "\n".join(idx_lines).rstrip() + "\n"

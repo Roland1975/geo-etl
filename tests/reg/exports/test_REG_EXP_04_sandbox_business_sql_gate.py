@@ -40,8 +40,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
 
         # 3) Build Datarade fixture covering FREE_SAMPLE (6/6), PUBLIC_LISTING (3/3), PRIVATE_OFFER (1/0) — 100% multi-table L4 + L5 anchors
         pdir = self.tmp_path / "release_v1.0/datarade"
-        d_sample, d_pub = pdir / "data/free_sample/sample_brussels_uccle/FREE_SAMPLE", pdir / "data/public/be_national/PRO_FULL"
-        d_sample.mkdir(parents=True, exist_ok=True); d_pub.mkdir(parents=True, exist_ok=True)
+        d_sample, d_pub = pdir / "data/free_sample/sample_brussels_uccle/FREE_SAMPLE", pdir / "data/public/be_national/PRO_FULL"; d_sample.mkdir(parents=True, exist_ok=True); d_pub.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.table({"h3_res12": pa.array([101, 102, 103], type=pa.int64()), "n_buildings": pa.array([2, 5, 8], type=pa.int32()), "qa_status_code": pa.array(["OK", "OK", "ENCLAVE_BARRIER"], type=pa.string())}), (d_sample / "sample_01_address_grid_res12.parquet").as_posix())
         pq.write_table(pa.table({"h3_res12": pa.array([101, 102], type=pa.int64()), "local_poi_cnt": pa.array([3, 7], type=pa.int32())}), (d_pub / "be_02_buildings_street_res12_part01.parquet").as_posix())
         pq.write_table(pa.table({"h3_res12": pa.array([103, 104], type=pa.int64()), "local_poi_cnt": pa.array([9, 1], type=pa.int32())}), (d_pub / "be_02_buildings_street_res12_part02.parquet").as_posix())
@@ -64,12 +63,12 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         q_no_join = f"SELECT h3_res12, local_poi_cnt FROM read_parquet('{p_pq}') LIMIT 2;"
 
         # Split Markdown sheets + 15 SVG minimaps (12 FREE_SAMPLE incl. 6 Quick Alternative + 3 PUBLIC_LISTING + 0 PRIVATE_OFFER)
-        md_p, split_dir = pdir / BUSINESS_SQL_DOC_REL, pdir / "docs/business_sql"
-        assets_dir = split_dir / "assets"; assets_dir.mkdir(parents=True, exist_ok=True)
+        md_p, split_dir, assets_dir = pdir / BUSINESS_SQL_DOC_REL, pdir / "docs/portal/routes", pdir / "docs/portal/assets"
+        split_dir.mkdir(parents=True, exist_ok=True); assets_dir.mkdir(parents=True, exist_ok=True)
         mk_sheet: Any = lambda rid, exp, pairs, svg=True, alts=(): "\n\n".join([
             f"# {rid}\n- **Offer**: {rid} | **Exposure**: `{exp}`",
             *([_PRIV_MD_LINKS] if exp == "PRIVATE_OFFER" else []),
-            *(f"- **Business and Commercial Value**: This demonstrates value {qid}\n- **Technical and QA Proof**: proof {qid}\n- **Sector Angles (1)**: **PropTech**: insight\n```sql\n{sql_s}\n```\n| col |\n| --- |\n| 1 |" + (f"\n![Visual Preview — {qid}](assets/{rid}_{qid}.svg)" if svg else "") + (f"\n\n#### Quick Alternative — alt {alts[i][0]}\n```sql\n{alts[i][1]}\n```\n" + ("_0 rows returned for current dataset slice._" if alts[i][0] == "m6_alt" else "| col |\n| --- |\n| 1 |") + f"\n![Visual Preview — {alts[i][0]}](assets/{rid}_{alts[i][0]}.svg)" if i < len(alts) else "") for i, (qid, sql_s) in enumerate(pairs)),
+            *(f"- **Business and Commercial Value**: This demonstrates value {qid}\n- **Technical and QA Proof**: proof {qid}\n- **Sector Angles (1)**: **PropTech**: insight\n```sql\n{sql_s}\n```\n| col |\n| --- |\n| 1 |" + (f"\n![Visual Preview — {qid}](../assets/{rid}_{qid}.svg)" if svg else "") + (f"\n\n#### Quick Alternative — alt {alts[i][0]}\n```sql\n{alts[i][1]}\n```\n" + ("_0 rows returned for current dataset slice._" if alts[i][0] == "m6_alt" else "| col |\n| --- |\n| 1 |") + f"\n![Visual Preview — {alts[i][0]}](../assets/{rid}_{alts[i][0]}.svg)" if i < len(alts) else "") for i, (qid, sql_s) in enumerate(pairs)),
         ]) + "\n"
         for rid, pairs in (("dr_sample_brussels_free", [*qs_s, *qs_s_alt]), ("dr_be_public", qs_p)):
             for qid, _ in pairs: (assets_dir / f"{rid}_{qid}.svg").write_text(_SVG_MM_OK, encoding="utf-8")
@@ -77,7 +76,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         s1_ok, s2_ok = mk_sheet("dr_sample_brussels_free", "FREE_SAMPLE", qs_s, True, qs_s_alt), mk_sheet("dr_be_public", "PUBLIC_LISTING", qs_p, True)
         s3_ok = mk_sheet("dr_be_v1_proptech", "PRIVATE_OFFER", [("v1", q_v1)], False)
         for sp, txt in ((s1_p, s1_ok), (s2_p, s2_ok), (s3_p, s3_ok)): sp.write_text(txt, encoding="utf-8")
-        md_ok = "# Datarade Business SQL\n" + "\n".join(f"- [{r}](business_sql/{r}.md)" for r in ("dr_sample_brussels_free", "dr_be_public", "dr_be_v1_proptech")) + "\n\n## Showcase SQL & Top-10 Previews (15 Blocks)\n" + "\n".join(f"```sql\n{sq}\n```" for _, sq in [*qs_s, *qs_s_alt, *qs_p]) + "\n"
+        md_ok = "# Datarade Business SQL\n" + "\n".join(f"- [{r}](portal/routes/{r}.md)" for r in ("dr_sample_brussels_free", "dr_be_public", "dr_be_v1_proptech")) + "\n\n## Showcase SQL & Top-10 Previews (15 Blocks)\n" + "\n".join(f"```sql\n{sq}\n```" for _, sq in [*qs_s, *qs_s_alt, *qs_p]) + "\n"
         md_p.write_text(md_ok, encoding="utf-8")
 
         # Enriched HTML portal Level 1 / 4 / 5 pages across all 3 exposure modes (6/3/1 L4 cards + 6 .sql-alt + L5 anchor links)
@@ -93,8 +92,8 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
                 + "".join(f'<a class="tbl-link" href="{th}"><code>t</code></a>' for th in tbl_hrefs)
                 + '<ul class="angle-list"><li><span class="angle-pill">PropTech</span><span class="angle-desc">Sector insight</span></li></ul>'
                 + f'<pre class="sql-block"><code>{html.escape(q)}</code></pre><table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>'
-                + (f'<figure class="sql-map"><img src="../../../../business_sql/assets/{svg_n}" alt="m"><div class="imap-shell" data-imap="{{}}"></div></figure>' if with_map and svg_n else "")
-                + (f'<div class="sql-alt"><button type="button" class="copy-sql-btn">Copy SQL</button><pre class="sql-block"><code>{html.escape(alts[i][1])}</code></pre>' + ('<p class="sql-meta">DuckDB Preview (TOP 10): 0 rows returned.</p>' if alts[i][0] == "m6_alt" else '<table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>') + f'<figure class="sql-map"><img src="../../../../business_sql/assets/dr_sample_brussels_free_{alts[i][0]}.svg" alt="a"><div class="imap-shell" data-imap="{{}}"></div></figure></div>' if i < len(alts) else "") + "</div>"
+                + (f'<figure class="sql-map"><img src="../../../assets/{svg_n}" alt="m"><div class="imap-shell" data-imap="{{}}"></div></figure>' if with_map and svg_n else "")
+                + (f'<div class="sql-alt"><button type="button" class="copy-sql-btn">Copy SQL</button><pre class="sql-block"><code>{html.escape(alts[i][1])}</code></pre>' + ('<p class="sql-meta">DuckDB Preview (TOP 10): 0 rows returned.</p>' if alts[i][0] == "m6_alt" else '<table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>') + f'<figure class="sql-map"><img src="../../../assets/dr_sample_brussels_free_{alts[i][0]}.svg" alt="a"><div class="imap-shell" data-imap="{{}}"></div></figure></div>' if i < len(alts) else "") + "</div>"
                 for i, (qid, q, svg_n) in enumerate(items)
             ) + extra + "</body></html>\n"
         )
@@ -127,12 +126,14 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         # 5) Fail-Fast negative guards: index, split sheets, 6/3/1 counts, mono-country xborder, SVG, DuckDB & HTML L4/L5 anchors
         md_p.unlink()
         with pytest.raises(FileNotFoundError, match=r"\[REG-EXP-04\]"): tool.validate_datarade_business_sql_duckdb(pdir)
-        for bad_idx, rx in (("# No links\n", r"missing_split_route_links"), ("# Idx\n- [g](business_sql/ghost.md)\n", r"missing_split_sheet"), (md_ok.rsplit("```sql", 1)[0], r"invalid_showcase_digest_blocks")):
+        for bad_idx, rx in (("# No links\n", r"missing_split_route_links"), ("# Idx\n- [g](portal/routes/ghost.md)\n", r"missing_split_sheet"), (md_ok.rsplit("```sql", 1)[0], r"invalid_showcase_digest_blocks")):
             md_p.write_text(bad_idx, encoding="utf-8")
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
         md_p.write_text(md_ok, encoding="utf-8")
-
-        s_one: Any = lambda q, exp="FREE_SAMPLE", dv=True, tbl=True, svg="assets/dr_sample_brussels_free_m1.svg", bv="v": (
+        (pdir / "docs/business_sql").mkdir(parents=True, exist_ok=True)
+        with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*forbidden_legacy_business_sql_dir"): tool.validate_datarade_business_sql_duckdb(pdir)
+        (pdir / "docs/business_sql").rmdir()
+        s_one: Any = lambda q, exp="FREE_SAMPLE", dv=True, tbl=True, svg="../assets/dr_sample_brussels_free_m1.svg", bv="v": (
             (f"- **Offer**: x | **Exposure**: `{exp}`\n" if exp else "") + (_PRIV_MD_LINKS + "\n" if exp == "PRIVATE_OFFER" else "")
             + (f"- **Business and Commercial Value**: {bv}\n- **Technical and QA Proof**: p\n" if dv else "")
             + f"```sql\n{q}\n```\n" + ("| c |\n| --- |\n| 1 |\n" if tbl else "") + (f"![m]({svg})\n" if svg else "")
@@ -143,17 +144,17 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             (s1_p, s1_ok, "# No SQL\n", r"no_sql_blocks"),
             (s1_p, s1_ok, s_one(qs_s[0][1], exp=""), r"missing_exposure_mode"),
             (s1_p, s1_ok, s_one(qs_s[0][1], exp="FREE_SAMPLE"), r"invalid_public_sql_count"),
-            (s2_p, s2_ok, s_one(qs_p[0][1], exp="PUBLIC_LISTING", svg="assets/dr_be_public_pm1.svg"), r"invalid_public_sql_count"),
-            (s1_p, s1_ok, s1_ok.replace("![Visual Preview — m6](assets/dr_sample_brussels_free_m6.svg)", ""), r"missing_md_svg_ref"),
+            (s2_p, s2_ok, s_one(qs_p[0][1], exp="PUBLIC_LISTING", svg="../assets/dr_be_public_pm1.svg"), r"invalid_public_sql_count"),
+            (s1_p, s1_ok, s1_ok.replace("![Visual Preview — m6](../assets/dr_sample_brussels_free_m6.svg)", ""), r"missing_md_svg_ref"),
             (s1_p, s1_ok, s1_ok + "\nLuxembourg cross-border note\n", r"brussels_lux_leak"),
             (s1_p, s1_ok, s1_ok + "\nSee sample_arlon_lux_border\n", r"brussels_lux_leak"),
             (s2_p, s2_ok, s2_ok + "\n- **Sector Angles (1)**: **Cross-Border**: leaked\n", r"mono_country_xborder_leak"),
             (s1_p, s1_ok, s1_ok.replace("This demonstrates value m1", "This demonstrates schema QA audit"), r"bv_qa_jargon_leak"),
             (s1_p, s1_ok, s_one(qs_s[0][1], dv=False), r"missing_double_value"),
             (s1_p, s1_ok, s_one(qs_s[0][1], tbl=False), r"missing_md_preview_table"),
-            (s1_p, s1_ok, s1_ok.replace("assets/dr_sample_brussels_free_m1.svg", "assets/ghost.svg"), r"missing_sql_minimap_svg"),
+            (s1_p, s1_ok, s1_ok.replace("../assets/dr_sample_brussels_free_m1.svg", "../assets/ghost.svg"), r"missing_sql_minimap_svg"),
             (s3_p, s3_ok, s3_ok + f"\n- **Business and Commercial Value**: v2\n- **Technical and QA Proof**: p2\n```sql\n{q_v1}\n```\n| c |\n| --- |\n| 1 |\n", r"invalid_private_sql_count"),
-            (s3_p, s3_ok, s3_ok + "\n![m](assets/dr_sample_brussels_free_m1.svg)\n", r"unexpected_private_svg_ref"),
+            (s3_p, s3_ok, s3_ok + "\n![m](../assets/dr_sample_brussels_free_m1.svg)\n", r"unexpected_private_svg_ref"),
             (s3_p, s3_ok, s3_ok.replace(_PRIV_MD_LINKS, ""), r"missing_private_sample_link"),
             (s3_p, s3_ok, s_one("SELECT * FROM read_parquet('../outside.parquet');", exp="PRIVATE_OFFER", svg=""), r"unconfined_read_parquet_path"),
             (s3_p, s3_ok, s_one(f"SELECT bad_col FROM read_parquet('{s_pq}');", exp="PRIVATE_OFFER", svg=""), r"DuckDB execution failed"),

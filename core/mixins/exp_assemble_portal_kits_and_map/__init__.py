@@ -24,9 +24,9 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_basemap imp
     DataradeSqlBasemapMixin,
 )
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_svg_maps import (
-    BUSINESS_SQL_ASSETS_SUBDIR,
-    BUSINESS_SQL_DIRNAME,
     MINIMAP_SVG_MAX_BYTES,
+    PORTAL_ASSETS_SUBDIR,
+    PORTAL_ROUTES_SUBDIR,
     DataradeSqlSvgMapsMixin,
 )
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import (
@@ -61,8 +61,6 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_thematic_svgs imp
 __all__ = [
     "ASSET_SVG_FILENAMES",
     "BANNED_VIOLET_HEX_CODES",
-    "BUSINESS_SQL_ASSETS_SUBDIR",
-    "BUSINESS_SQL_DIRNAME",
     "BUSINESS_SQL_DOC_FILENAME",
     "DATARADE_EXPOSURE_CATEGORY_MAP",
     "DATARADE_PACK_THEME_MAP",
@@ -74,10 +72,12 @@ __all__ = [
     "MINIMAP_MIN_REPULSION_PX",
     "MINIMAP_SVG_MAX_BYTES",
     "MINIMAP_VIEWPORT",
+    "PORTAL_ASSETS_SUBDIR",
     "PORTAL_LISTING_FILENAMES",
     "PORTAL_NOTEBOOK_KEYS",
     "PORTAL_ORDER",
     "PORTAL_PLAYBOOK_FILENAMES",
+    "PORTAL_ROUTES_SUBDIR",
     "PORTAL_SQL_FILES",
     "ROLLUP_RES9_AGG_SPEC",
     "ROLLUP_RES9_THEME_SLUG",

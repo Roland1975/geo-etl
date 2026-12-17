@@ -183,9 +183,14 @@ class DataradeHtmlPortalMixin:
             raise ValueError("[REG-EXP-03] Cannot render Datarade HTML portal with empty deliverables list.")
         if business_sql_templates is None:
             raise ValueError("[REG-EXP-03] Missing business_sql_templates for Datarade HTML portal rendering.")
-        p_dir, portal_root = Path(portal_dir), Path(portal_dir) / "docs" / "portal"
+        p_dir, portal_root, legacy_bs = Path(portal_dir), Path(portal_dir) / "docs" / "portal", Path(portal_dir) / "docs" / "business_sql"
+        if legacy_bs.is_symlink() or legacy_bs.is_file(): legacy_bs.unlink()
+        elif legacy_bs.is_dir(): shutil.rmtree(legacy_bs)
         if portal_root.exists():
-            shutil.rmtree(portal_root)
+            for ent in list(portal_root.iterdir()):
+                if ent.name in ("assets", "routes"): continue
+                if ent.is_dir() and not ent.is_symlink(): shutil.rmtree(ent)
+                else: ent.unlink()
         css_path = self._write_portal_file(portal_root / "style.css", _PORTAL_DARK_CSS + self.build_interactive_map_css())
         js_path = self._write_portal_file(portal_root / INTERACTIVE_MAP_JS_FILENAME, self.build_interactive_map_js())
         territories, columns_cfg = catalog["territories"], catalog["columns"]

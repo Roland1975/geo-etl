@@ -1,7 +1,7 @@
 # config/templates/exports/datarade_business_sql_templates.yaml
 document:
   title: "Datarade B2B Business Questions & Executable DuckDB SQL Catalog"
-  description: "SSOT English B2B decision-oriented catalog covering all 8 Datarade SKUs with 15 concise ML-ready multi-table SQL templates (7-11 lines; FREE_SAMPLE: 6 vertical M1..M6 incl. livability M4 and 5-table ML matrix M6 + 6 FREE_SAMPLE quick_alternative_sql -> 41 rendered DuckDB queries, 33 showcase digest blocks and 33 Option A SVG minimaps across 13 active Datarade routes) [REG-EXP-03] [GLOBAL-ARC-10]."
+  description: "SSOT English B2B decision-oriented catalog covering all 8 Datarade SKUs with 15 concise ML-ready multi-table SQL templates (7-14 lines; FREE_SAMPLE: 6 vertical M1..M6 incl. livability M4 and 5-table ML matrix M6 + 6 FREE_SAMPLE quick_alternative_sql -> 41 rendered DuckDB queries, 33 showcase digest blocks and 33 Option A SVG minimaps across 13 active Datarade routes) [REG-EXP-03] [GLOBAL-ARC-10]."
   version: "4.0.0"
 
 markdown_header: |
@@ -9,7 +9,7 @@ markdown_header: |
 
   - **Release Mode**: `{release_mode}` | **Active Datarade Routes**: `{routes_count}` | **Scoped Territories**: `{territories_count}` | **Packaged SKUs**: `{skus_count}` | **Rendered DuckDB Queries**: `{rendered_queries_count}`
   - **Execution Directory**: Run every query below from `release_{catalog_version}/datarade/` using DuckDB (`duckdb` CLI or Python `duckdb.connect()`). All file paths are relative to the standalone `datarade/` buyer kit (`data/public/...`, `data/private/...`, `data/free_sample/...`).
-  - **ML-Ready Multi-Table SQL & GeoParquet 1.1**: All `{rendered_queries_count}` queries are concise 7-11 line analytical joins across Res 12 and Res 9 layers (`01..06`) on `h3_res12` or `h3_res9` (`33` static Option A topographic SVG minimaps and full showcase SQL + Top-10 previews below for public and free-sample routes). Large sharded tables use the DuckDB wildcard glob `_part*.parquet`, and Res 9 `.geoparquet` files are queried directly on their 30 scalar KPI columns without `LOAD spatial`.
+  - **ML-Ready Multi-Table SQL & GeoParquet 1.1**: All `{rendered_queries_count}` queries are concise 7-14 line analytical joins across Res 12 and Res 9 layers (`01..06`) on `h3_res12` or `h3_res9` (`33` static Option A topographic SVG minimaps and full showcase SQL + Top-10 previews below for public and free-sample routes). Large sharded tables use the DuckDB wildcard glob `_part*.parquet`, and Res 9 `.geoparquet` files are queried directly on their 30 scalar KPI columns without `LOAD spatial`.
   - **Governance**: Strict `OGC:CRS84`, `INT32`/`INT64` Arrow types, `0` PII (GDPR-safe), `0` internal lineage columns.
 
 territory_context:
@@ -150,7 +150,7 @@ skus:
             AVG(p.cat_grocery_10m_ped_cnt) AS avg_grocery_10m_walk, MAX(u.gravity_n2_commercial_score) AS max_n2_gravity, MIN(p.h3_res12) AS h3_res12
           FROM read_parquet('{tbl_03_commerce_poi_res12}') p
           JOIN read_parquet('{tbl_04_urban_poles_res12}') u USING (h3_res12)
-          WHERE p.country_iso2 != 'UNKNOWN' AND p.street_name IS NOT NULL AND p.local_poi_cnt > 0 AND p.medical_specialist_ratio < 0.35 AND p.cat_grocery_10m_ped_cnt >= 4
+          WHERE p.street_name IS NOT NULL AND p.local_poi_cnt > 0 AND p.medical_specialist_ratio < 0.35 AND p.cat_grocery_10m_ped_cnt >= 4
           GROUP BY 1, 2, 3
           ORDER BY max_pois DESC, avg_affluence DESC LIMIT {preview_limit};
         quick_alternative_question: "Which value-positioned retail streets (lowest brand affluence) lead in 10-minute bicycle restaurant supply and N1 daily retail gravity?"
@@ -161,7 +161,7 @@ skus:
             MAX(u.gravity_n1_retail_score) AS max_n1_gravity, MIN(p.h3_res12) AS h3_res12
           FROM read_parquet('{tbl_03_commerce_poi_res12}') p
           JOIN read_parquet('{tbl_04_urban_poles_res12}') u USING (h3_res12)
-          WHERE p.country_iso2 != 'UNKNOWN' AND p.street_name IS NOT NULL AND p.local_poi_cnt > 0 AND p.medical_specialist_ratio < 0.35 AND p.cat_restaurant_10m_bike_cnt >= 10
+          WHERE p.street_name IS NOT NULL AND p.local_poi_cnt > 0 AND p.medical_specialist_ratio < 0.35 AND p.cat_restaurant_10m_bike_cnt >= 10
           GROUP BY 1, 2, 3
           ORDER BY avg_affluence ASC, avg_restaurants_10m_bike DESC LIMIT {preview_limit};
       - id: "sample_m3"
@@ -182,7 +182,7 @@ skus:
           FROM read_parquet('{tbl_06_neighborhood_res9}') g
           JOIN read_parquet('{tbl_01_address_grid_res12}') s USING (h3_res9)
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
-          WHERE g.country_iso2_dominant != 'UNKNOWN' AND g.local_poi_cnt_sum >= 10 AND s.qa_status_code = 'OK'
+          WHERE g.local_poi_cnt_sum >= 10 AND s.qa_status_code = 'OK'
           GROUP BY 1, 3, 4, 7
           ORDER BY g.local_poi_cnt_sum DESC, avg_stops_10m_walk DESC LIMIT {preview_limit};
         quick_alternative_question: "Which H3 Resolution 9 neighborhoods combine the largest housing-unit stock with high green canopy and fast peak transit to a railway station?"
@@ -193,7 +193,7 @@ skus:
             g.tt1_rail_station_transit_s_med AS med_rail_transit_s, g.h3_res9_hex
           FROM read_parquet('{tbl_06_neighborhood_res9}') g
           JOIN read_parquet('{tbl_01_address_grid_res12}') s USING (h3_res9)
-          WHERE g.country_iso2_dominant != 'UNKNOWN' AND g.n_bosa_units_sum >= 200 AND g.true_canopy_ratio_avg >= 0.15 AND s.qa_status_code = 'OK'
+          WHERE g.n_bosa_units_sum >= 50 AND g.true_canopy_ratio_avg >= 0.15 AND s.qa_status_code = 'OK'
           GROUP BY 1, 3, 4, 5, 6
           ORDER BY g.n_bosa_units_sum DESC, avg_canopy DESC LIMIT {preview_limit};
       - id: "sample_m4"
@@ -214,21 +214,26 @@ skus:
           FROM read_parquet('{tbl_02_buildings_street_res12}') b
           JOIN read_parquet('{tbl_03_commerce_poi_res12}') p USING (h3_res12)
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
-          WHERE b.country_iso2 != 'UNKNOWN' AND b.street_name IS NOT NULL AND b.n_buildings >= 5 AND b.residential_purity_3d >= 0.5 AND b.calm_street_ratio >= 0.7
-            AND NOT (t.has_local_bus_route OR t.has_local_tram_route) AND (t.tt1_tram_stop_walk_s <= 300 OR t.tt1_bus_stop_walk_s <= 300)
+          WHERE b.street_name IS NOT NULL
+            AND b.n_buildings >= 5 AND b.residential_purity_3d >= 0.5 AND b.calm_street_ratio >= 0.7
+            AND NOT (t.has_local_bus_route OR t.has_local_tram_route)
+            AND (t.tt1_tram_stop_walk_s <= 300 OR t.tt1_bus_stop_walk_s <= 300)
             AND p.cat_grocery_10m_ped_cnt >= 1 AND t.tt1_motorway_onramp_auto_s <= 900
           GROUP BY 1, 2, 3 ORDER BY avg_calm_ratio DESC, avg_grocery_10m_walk DESC LIMIT {preview_limit};
-        quick_alternative_question: "Which quiet residential streets have no passing bus or tram line, a metro or tram stop within 10 minutes on foot, and a walkable park?"
+        quick_alternative_question: "Which quiet residential streets have no passing bus or tram line, a metro, tram or rail station within walking distance, and a walkable park?"
         quick_alternative_sql: |
           SELECT
             b.country_iso2, b.municipality_name, b.street_name, AVG(b.calm_street_ratio) AS avg_calm_ratio,
             MIN(t.tt1_metro_stop_walk_s) AS min_metro_walk_s, MIN(t.tt1_tram_stop_walk_s) AS min_tram_walk_s,
-            AVG(p.cat_park_10m_ped_cnt) AS avg_parks_10m_walk, MIN(b.h3_res12) AS h3_res12
+            MIN(t.tt1_rail_station_walk_s) AS min_rail_walk_s, AVG(p.cat_park_10m_ped_cnt) AS avg_parks_10m_walk, MIN(b.h3_res12) AS h3_res12
           FROM read_parquet('{tbl_02_buildings_street_res12}') b
           JOIN read_parquet('{tbl_03_commerce_poi_res12}') p USING (h3_res12)
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
-          WHERE b.country_iso2 != 'UNKNOWN' AND b.street_name IS NOT NULL AND b.n_buildings >= 5 AND b.residential_purity_3d >= 0.5 AND b.calm_street_ratio >= 0.7
-            AND NOT (t.has_local_bus_route OR t.has_local_tram_route) AND (t.tt1_metro_stop_walk_s <= 600 OR t.tt1_tram_stop_walk_s <= 600) AND p.cat_park_10m_ped_cnt >= 1
+          WHERE b.street_name IS NOT NULL
+            AND b.n_buildings >= 5 AND b.residential_purity_3d >= 0.5 AND b.calm_street_ratio >= 0.7
+            AND NOT (t.has_local_bus_route OR t.has_local_tram_route)
+            AND (t.tt1_metro_stop_walk_s <= 600 OR t.tt1_tram_stop_walk_s <= 600 OR t.tt1_rail_station_walk_s <= 900)
+            AND p.cat_park_10m_ped_cnt >= 1
           GROUP BY 1, 2, 3 ORDER BY avg_calm_ratio DESC, avg_parks_10m_walk DESC LIMIT {preview_limit};
       - id: "sample_m5"
         question: "Which streets combine active industrial buildings with the fastest motorway on-ramp and EV charging drive times?"
@@ -247,7 +252,7 @@ skus:
             MIN(t.tt1_motorway_onramp_auto_s) AS min_motorway_drive_s, MIN(t.tt1_ev_charging_auto_s) AS min_ev_drive_s, MIN(b.h3_res12) AS h3_res12
           FROM read_parquet('{tbl_02_buildings_street_res12}') b
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
-          WHERE b.country_iso2 != 'UNKNOWN' AND b.street_name IS NOT NULL AND b.local_industrial_cnt > 0 AND t.tt1_motorway_onramp_auto_s IS NOT NULL
+          WHERE b.street_name IS NOT NULL AND b.local_industrial_cnt > 0 AND t.tt1_motorway_onramp_auto_s IS NOT NULL
           GROUP BY 1, 2, 3
           ORDER BY industrial_blds DESC, min_motorway_drive_s ASC LIMIT {preview_limit};
         quick_alternative_question: "Which industrial streets combine active industrial buildings with the fastest primary-road drive time and 10-minute highway access nodes?"
@@ -259,7 +264,7 @@ skus:
           FROM read_parquet('{tbl_02_buildings_street_res12}') b
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
           JOIN read_parquet('{tbl_03_commerce_poi_res12}') p USING (h3_res12)
-          WHERE b.country_iso2 != 'UNKNOWN' AND b.street_name IS NOT NULL AND b.local_industrial_cnt > 0 AND t.tt1_primary_road_auto_s IS NOT NULL
+          WHERE b.street_name IS NOT NULL AND b.local_industrial_cnt > 0 AND t.tt1_primary_road_auto_s IS NOT NULL
           GROUP BY 1, 2, 3
           ORDER BY industrial_blds DESC, min_primary_drive_s ASC LIMIT {preview_limit};
       - id: "sample_m6"
@@ -275,28 +280,28 @@ skus:
           "Cross-Border": "Unifies five-table ML feature extraction seamlessly across adjacent national markets on a single INT64 H3 key."
         sql: |
           SELECT
-            s.country_iso2, s.municipality_name, s.street_name,
+            s.h3_res12, s.country_iso2, s.municipality_name, s.street_name,
             s.data_confidence_score AS sample_weight, b.floor_area_ratio_3d, p.local_poi_cnt,
-            u.gravity_n3_urban_core_score, t.tt1_rail_station_transit_s, s.h3_res12
+            u.gravity_n3_urban_core_score, t.tt1_rail_station_transit_s
           FROM read_parquet('{tbl_01_address_grid_res12}') s
           JOIN read_parquet('{tbl_02_buildings_street_res12}') b USING (h3_res12)
           JOIN read_parquet('{tbl_03_commerce_poi_res12}') p USING (h3_res12)
           JOIN read_parquet('{tbl_04_urban_poles_res12}') u USING (h3_res12)
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
-          WHERE s.qa_status_code = 'OK' AND s.street_name IS NOT NULL AND b.n_buildings > 0
+          WHERE s.qa_status_code = 'OK' AND b.n_buildings > 0
           ORDER BY sample_weight DESC, b.floor_area_ratio_3d DESC LIMIT {preview_limit};
         quick_alternative_question: "Which high-confidence 10-meter street cells provide a 5-table ML matrix combining green canopy, independent merchant share, N2 gravity and car time to rail?"
         quick_alternative_sql: |
           SELECT
-            s.country_iso2, s.municipality_name, s.street_name,
+            s.h3_res12, s.country_iso2, s.municipality_name, s.street_name,
             s.data_confidence_score AS sample_weight, b.true_canopy_ratio, p.independent_poi_ratio,
-            u.gravity_n2_commercial_score, t.tt1_rail_station_auto_s, s.h3_res12
+            u.gravity_n2_commercial_score, t.tt1_rail_station_auto_s
           FROM read_parquet('{tbl_01_address_grid_res12}') s
           JOIN read_parquet('{tbl_02_buildings_street_res12}') b USING (h3_res12)
           JOIN read_parquet('{tbl_03_commerce_poi_res12}') p USING (h3_res12)
           JOIN read_parquet('{tbl_04_urban_poles_res12}') u USING (h3_res12)
           JOIN read_parquet('{tbl_05_transit_mobility_res12}') t USING (h3_res12)
-          WHERE s.qa_status_code = 'OK' AND s.street_name IS NOT NULL AND b.n_buildings > 0
+          WHERE s.qa_status_code = 'OK' AND b.n_buildings > 0
           ORDER BY sample_weight DESC, b.true_canopy_ratio DESC LIMIT {preview_limit};
     tables: {}
 

@@ -10,8 +10,8 @@ from core.engine import get_duckdb_connection
 BUSINESS_SQL_DOC_REL: str = "docs/BUSINESS_USE_CASES_AND_SQL.md"
 _BANNED_CRS_RE, _UNRESOLVED_PH_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE), re.compile(r"\{[A-Za-z0-9_]+\}")
 _BANNED_VIOLET_HEX, _SVG_FORBIDDEN_LBLS = ("#CC79A7", "#332288", "#882255"), ("SQL Spatial Preview", "Topographic Legend", "Mapped Points:", "Static Option A")
-_SQL_FENCE_RE, _MD_SPLIT_LINK_RE = re.compile(r"(####\s+Quick Alternative[^\n]*\n)?```sql\s*\n(.*?)\n```", re.DOTALL), re.compile(r"\]\((business_sql/[^)\s]+\.md)\)")
-_MD_TABLE_SEP_RE, _MD_SVG_IMG_RE = re.compile(r"(?m)^\| --- \|.*\n\| .+ \|"), re.compile(r"!\[[^\]]*\]\((assets/[^)\s]+\.svg)\)")
+_SQL_FENCE_RE, _MD_SPLIT_LINK_RE = re.compile(r"(####\s+Quick Alternative[^\n]*\n)?```sql\s*\n(.*?)\n```", re.DOTALL), re.compile(r"\]\((portal/routes/[^)\s]+\.md)\)")
+_MD_TABLE_SEP_RE, _MD_SVG_IMG_RE = re.compile(r"(?m)^\| --- \|.*\n\| .+ \|"), re.compile(r"!\[[^\]]*\]\((\.\./assets/[^)\s]+\.svg)\)")
 _HTML_SQL_BLOCK_RE, _HTML_TBL_LINK_RE = re.compile(r'<pre\s+class="sql-block">\s*<code>(.*?)</code>\s*</pre>', re.DOTALL | re.IGNORECASE), re.compile(r'<a\s+class="tbl-link"\s+href="([^"]+)"', re.IGNORECASE)
 _HTML_PV_TBL_RE, _HTML_MAP_IMG_RE = re.compile(r'<table\s+class="sql-preview-tbl">.*?<tbody>(.*?)</tbody>\s*</table>', re.DOTALL | re.IGNORECASE), re.compile(r'<figure\s+class="sql-map">\s*<img\s+src="([^"]+)"', re.DOTALL | re.IGNORECASE)
 _READ_PARQUET_PATH_RE, _L1_BUSINESS_SQL_HREF_RE = re.compile(r"read_parquet\s*\(\s*'([^']+)'\s*\)", re.IGNORECASE), re.compile(r"""href\s*=\s*["']\.\./BUSINESS_USE_CASES_AND_SQL\.md["']""", re.IGNORECASE)
@@ -29,16 +29,16 @@ class SandboxBusinessSqlMixin:
 
     @classmethod
     def extract_business_sql_from_markdown(cls: Any, portal_dir: Path) -> Dict[str, Any]:
-        """Validates docs/BUSINESS_USE_CASES_AND_SQL.md index, split docs/business_sql/*.md sheets, Top-N tables & 1200x560 SVG minimaps."""
+        """Validates docs/BUSINESS_USE_CASES_AND_SQL.md index, split docs/portal/routes/*.md sheets, Top-N tables & 1200x560 SVG minimaps."""
         p_dir = Path(portal_dir).resolve(); doc_path = p_dir / BUSINESS_SQL_DOC_REL
         if not doc_path.is_file(): raise FileNotFoundError(f"[REG-EXP-04] Missing Datarade business SQL document: {doc_path.as_posix()}")
-        raw, errs = doc_path.read_text(encoding="utf-8"), []
+        raw, errs = doc_path.read_text(encoding="utf-8"), (["forbidden_legacy_business_sql_dir:docs/business_sql"] if ((p_dir / "docs" / "business_sql").exists() or (p_dir / "docs" / "business_sql").is_symlink()) else [])
         if not raw.strip(): errs.append("empty_business_sql_markdown")
         if _BANNED_CRS_RE.search(raw) or _UNRESOLVED_PH_RE.search(raw) or any(hx in raw.upper() for hx in _BANNED_VIOLET_HEX):
             errs.append(f"{'banned_crs' if _BANNED_CRS_RE.search(raw) else ('unresolved_placeholder' if _UNRESOLVED_PH_RE.search(raw) else 'banned_violet_hex')}:{BUSINESS_SQL_DOC_REL}")
         split_links = list(dict.fromkeys(_MD_SPLIT_LINK_RE.findall(raw)))
         if not split_links: errs.append(f"missing_split_route_links:{BUSINESS_SQL_DOC_REL}")
-        split_root = (p_dir / "docs" / "business_sql").resolve()
+        split_root, assets_root = (p_dir / "docs" / "portal" / "routes").resolve(), (p_dir / "docs" / "portal" / "assets").resolve()
         queries: List[str] = []; primary_queries: List[str] = []; alt_queries: List[str] = []; checked_svgs: Set[Path] = set()
         for rel_md in split_links:
             r_path = (doc_path.parent / rel_md).resolve()
@@ -74,7 +74,7 @@ class SandboxBusinessSqlMixin:
                 queries.append(sql_txt); (alt_queries if is_alt else primary_queries).append(sql_txt)
             for rel_svg in svg_refs:
                 svg_p = (r_path.parent / rel_svg).resolve()
-                if not svg_p.is_relative_to(p_dir) or not svg_p.is_file(): errs.append(f"missing_sql_minimap_svg:{rel_svg}"); continue
+                if not svg_p.is_relative_to(assets_root) or not svg_p.is_file(): errs.append(f"missing_sql_minimap_svg:{rel_svg}"); continue
                 if svg_p in checked_svgs: continue
                 checked_svgs.add(svg_p); s_txt = svg_p.read_text(encoding="utf-8")
                 if _BANNED_CRS_RE.search(s_txt): errs.append(f"banned_crs_svg:{rel_svg}")
@@ -147,7 +147,7 @@ class SandboxBusinessSqlMixin:
             if (is_priv or depth == 5) and 'class="imap-shell"' in raw: errs.append(f"unexpected_private_imap_shell:{rel_html}")
             for ms in map_srcs:
                 mp = (html_p.parent / ms.split("#", 1)[0].split("?", 1)[0]).resolve()
-                if not mp.is_relative_to(p_dir) or not mp.is_file() or mp.suffix.lower() != ".svg": errs.append(f"broken_sql_map_img:{rel_html}:{ms}")
+                if not mp.is_relative_to((portal_root / "assets").resolve()) or not mp.is_file() or mp.suffix.lower() != ".svg": errs.append(f"broken_sql_map_img:{rel_html}:{ms}")
             html_sql_maps_checked += len(map_srcs)
             for b_idx, raw_blk in enumerate(blocks, start=1):
                 sql_txt = html.unescape(raw_blk).strip(); html_sql_blocks_checked += 1

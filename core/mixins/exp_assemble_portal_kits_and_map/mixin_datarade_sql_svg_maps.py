@@ -14,8 +14,8 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg imp
 
 logger = logging.getLogger(__name__)
 
-BUSINESS_SQL_DIRNAME: str = "business_sql"
-BUSINESS_SQL_ASSETS_SUBDIR: str = "assets"
+PORTAL_ROUTES_SUBDIR: str = "portal/routes"
+PORTAL_ASSETS_SUBDIR: str = "portal/assets"
 MINIMAP_SVG_MAX_BYTES: int = 150_000
 
 _FF: str = "DejaVu Sans, Arial, sans-serif"
@@ -280,7 +280,7 @@ class DataradeSqlSvgMapsMixin:
         metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
         terr_basemap_cache = self.extract_territory_sql_basemaps(overture_divisions_dir, {**terr_union_cache, **local_bm_reqs}, metric_crs)
         enriched_geom = {**map_geom, "_terr_union_cache": terr_union_cache, "_terr_basemap_cache": terr_basemap_cache}
-        assets_dir = Path(portal_dir) / "docs" / BUSINESS_SQL_DIRNAME / BUSINESS_SQL_ASSETS_SUBDIR; assets_dir.mkdir(parents=True, exist_ok=True)
+        assets_dir = Path(portal_dir) / "docs" / PORTAL_ASSETS_SUBDIR; assets_dir.mkdir(parents=True, exist_ok=True)
         for stale_svg in assets_dir.glob("*.svg"): stale_svg.unlink()
         svg_paths: Dict[Tuple[str, str], Path] = {}; total_bytes = 0
         for bdl, q_item in svg_q_specs:

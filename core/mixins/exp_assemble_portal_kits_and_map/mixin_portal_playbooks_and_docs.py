@@ -162,7 +162,7 @@ class PortalPlaybooksAndDocsMixin:
             os.replace(tmp_pb, pb_path)
             ls_lines = [
                 f"# {pb_spec['portal_label']} Listing Overview — {catalog_version}", "", f"> {subtitle}", "",
-                f"- **Scoped Territories**: `{portal_terr_cnt}` | **Active Selective Routes**: `{len(p_routes)}`", "",
+                f"- **Scoped Territories**: `{portal_terr_cnt}` | **Active Selective Routes**: `{len(p_routes)}`" + (" | **HTML Portal**: [docs/portal/index.html](portal/index.html) | **Business Use Cases & SQL**: [docs/BUSINESS_USE_CASES_AND_SQL.md](BUSINESS_USE_CASES_AND_SQL.md)" if portal == "datarade" else ""), "",
                 roi_txt, "", "## Routed Commercial Offers",
                 "| Route ID | Territory | SKU | Exposure | Title | Formats | Pricing | EULA |", "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
                 *[f"| `{r['route_id']}` | `{r['territory_slug']}` | `{r['sku_id']}` | `{r['exposure_mode']}` | {r['portal_title_template']} | `{'|'.join(r['required_formats'])}` | {r['portal_pricing_hint']} | `{r['eula_template']}` |" for r in p_routes],
