@@ -29,8 +29,11 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
             impact.execute(target="   ")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
             impact.execute(target="tools/check_qa.py", max_bytes=128)
-        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\]"):
-            impact.execute(target="tools/nonexistent_probe_xyz.py")
+        for miss_p in ("tools/nonexistent_probe_xyz.py", "nonexistent_short_xyz.py", "./nonexistent_root_xyz.py"):
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\]"):
+                impact.execute(target=miss_p)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\].*Ambiguous.*__init__\.py.*,"):
+            impact.execute(target="__init__.py")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
             impact.execute(target="NonExistentSymbolXYZ999")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
@@ -53,7 +56,7 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert "makefiles/00_helpers.mk" in res_file["sql_config"]["makefiles"]
         assert res_file["tests"][0] == "tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py" and "TOOL_DEVEX_01_check_qa" in res_file["check_fast_cmd"]
         assert "GLOBAL_ARC_27" not in res_file["check_fast_cmd"] or res_file["check_fast_cmd"].index("TOOL_DEVEX_01_check_qa") < res_file["check_fast_cmd"].index("GLOBAL_ARC_27")
-        assert res_file["def_linenos"]["tools/check_qa.py"]["CheckQaTool"] >= 1 and "defs: CheckQaTool:" in res_file["report"]
+        assert res_file["def_linenos"]["tools/check_qa.py"]["CheckQaTool"] >= 1 and res_file["def_linenos"]["tools/check_qa.py"]["QA_STAMP_REL_PATH"] >= 1 and "defs: CheckQaTool:" in res_file["report"]
 
         with contextlib.redirect_stdout(io.StringIO()):
             res_sym = impact.execute(target="InspectCapsuleTool")
@@ -111,6 +114,21 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert "tools/impact_graph.py" in res_mk["python"]["callers"] and "tools/make_help.py" in res_mk["python"]["callers"] and "Makefile" in res_mk["sql_config"]["makefiles"]
         assert res_mkt["target"]["kind"] == "makefile_target" and res_mkt["bytes"] <= 4096 and "def: audit-dead-refs -> makefiles/00_helpers.mk:" in res_mkt["report"]
         assert "tools/audit_dead_refs.py" in res_mkt["python"]["callers"] and any("TOOL_DEVEX_11.yaml" in s for s in res_mkt["ssot"]["specs"]) and "Makefile" in res_mkt["sql_config"]["makefiles"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_c, res_y = impact.execute(target="BUSINESS_SQL_DOC_FILENAME"), impact.execute(target="REG_EXP_03.yaml")
+            res_bm, res_bmk = impact.execute(target="mixin_datarade_business_sql.py"), impact.execute(target="00_helpers.mk")
+        bsql_p = "core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_business_sql.py"
+        assert res_c["target"]["kind"] == "symbol" and bsql_p in res_c["target"]["files"] and res_c["def_linenos"][bsql_p]["BUSINESS_SQL_DOC_FILENAME"] >= 1 and f"def: BUSINESS_SQL_DOC_FILENAME -> {bsql_p}:" in res_c["report"] and res_c["python"]["importers"] and res_c["python"]["callers"] and res_c["bytes"] <= 4096
+        assert res_y["target"]["kind"] == "path" and res_y["target"]["canonical"] == "docs/ssot/yaml/specs/reg/REG_EXP_03.yaml" and any("test_REG_EXP_03_datarade_business_sql.py" in t for t in res_y["tests"]) and res_y["bytes"] <= 4096
+        assert res_bm["target"]["kind"] == "path" and res_bm["target"]["canonical"] == bsql_p and {"DataradeBusinessSqlMixin", "BUSINESS_SQL_DOC_FILENAME"} <= set(res_bm["def_linenos"][bsql_p]) and res_bmk["target"]["canonical"] == "makefiles/00_helpers.mk" and "impact" in res_bmk["def_linenos"]["makefiles/00_helpers.mk"]
+        c_root = self.tmp_path / "const_repo"
+        (c_root / "tools").mkdir(parents=True, exist_ok=True); (c_root / "docs/ssot/yaml/specs").mkdir(parents=True, exist_ok=True)
+        (c_root / "tools/mod.py").write_text("ALPHA_CONST, BETA_CONST = 1, 2\nGAMMA_CONST: int = 3\n", encoding="utf-8")
+        (c_root / "tools/use_attr.py").write_text("from tools import mod\nX = mod.ALPHA_CONST\ndef f():\n    GAMMA_CONST = 9\n", encoding="utf-8")
+        (c_root / "tools/use_name.py").write_text("from tools.mod import GAMMA_CONST\nY = GAMMA_CONST\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            ra, rg = (c_imp := ImpactGraphTool(root_dir=c_root)).execute(target="ALPHA_CONST"), c_imp.execute(target="GAMMA_CONST")
+        assert ra["def_linenos"]["tools/mod.py"]["ALPHA_CONST"] == 1 and ra["python"]["callers"] == ["tools/use_attr.py"] and rg["def_linenos"]["tools/mod.py"]["GAMMA_CONST"] == 2 and rg["python"]["callers"] == ["tools/use_name.py"]
 
         runs_root = self.tmp_path / "runs"
         iso_run = runs_root / "ISO_20261123T120000_2026-10-21.0_uccle_churchill_uccle_churchill"

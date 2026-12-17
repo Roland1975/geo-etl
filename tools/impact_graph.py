@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.base_tool import BaseCLITool
 from tools.mixins.impact_graph import PythonAstImpactMixin, SsotImpactResolverMixin
-from tools.mixins.impact_graph.mixin_python_ast_impact import _TAG_RE
+from tools.mixins.impact_graph.mixin_python_ast_impact import _TAG_RE, _UPPER_CONST_RE
 
 _GENERIC_INI_KEYS = {"enabled", "executor", "depends_on", "prefix", "mode", "export_ascii_reports", "persistent_fallback_dir", "order_key", "registry", "default_dag"}
 _MK_TARGET_RE = re.compile(r"^([a-zA-Z0-9_-]+)\s*:(?!=)")
@@ -68,9 +68,11 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
             except SyntaxError:
                 continue
             defs = sorted(((n.lineno, n.name) for n in ast.walk(tree) if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and (kind != "symbol" or n.name == canonical)), key=lambda item: item[0])
-            if defs:
+            c_nodes: List[ast.expr] = [e for s in tree.body if isinstance(s, ast.Assign) for t in s.targets for e in (t.elts if isinstance(t, (ast.Tuple, ast.List)) else [t])] + [s.target for s in tree.body if isinstance(s, ast.AnnAssign)]
+            consts = sorted(((n.lineno, n.id) for n in c_nodes if isinstance(n, ast.Name) and _UPPER_CONST_RE.match(n.id) and (kind != "symbol" or n.id == canonical)), key=lambda item: item[0])
+            if defs or consts:
                 sym_map: Dict[str, int] = {}
-                for lno, name in defs:
+                for lno, name in defs + consts:
                     sym_map.setdefault(name, lno)
                 out[str(rel)] = sym_map
         return out
@@ -158,7 +160,7 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
 
     def execute(self, target: str, max_bytes: int = 4096, refresh_index: bool = False) -> Dict[str, Any]:
         if not target or not target.strip():
-            raise ValueError("[TOOL-DEVEX-08] [GLOBAL-ARC-27] Target argument must be a non-empty file path, symbol, INI section.key, Makefile target, or tag.")
+            raise ValueError("[TOOL-DEVEX-08] [GLOBAL-ARC-27] Target argument must be a non-empty file path/basename, symbol/constant, INI section.key, Makefile target, or tag.")
         if max_bytes < 256:
             raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
         raw_targets = list(dict.fromkeys(tok.strip() for tok in target.split(",") if tok.strip()))
@@ -198,7 +200,7 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
 
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Static AST + SSOT impact graph probe (<= 4096 B).")
-    parser.add_argument("--target", type=str, required=True, help="Relative file path, Python symbol, INI section.key, Makefile target, [TAG], or comma-separated list.")
+    parser.add_argument("--target", type=str, required=True, help="Relative file path or unique basename, Python symbol/constant, INI section.key, Makefile target, [TAG], or comma-separated list.")
     parser.add_argument("--max-bytes", type=int, default=4096, help="Maximum UTF-8 output bytes (default: 4096).")
     args = parser.parse_args(argv)
     ImpactGraphTool().execute(target=args.target, max_bytes=args.max_bytes)

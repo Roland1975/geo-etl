@@ -1,12 +1,15 @@
 # tools/mixins/impact_graph/mixin_python_ast_impact.py
 
 import ast
+import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Set
 
 _TAG_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]")
 _BARE_TAG_RE = re.compile(r"^\[?((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]?$")
+_UPPER_CONST_RE = re.compile(r"^_?[A-Z][A-Z0-9_]+$")
+_BASENAME_SKIP_DIRS = frozenset({".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".venv", "venv", "data", "tmp", "override", "logs", "qgis_profile", "_archive", "node_modules"})
 _PY_SCAN_ROOTS = ("main.py", "config", "core", "executors", "tools", "tests")
 _KNOWN_EXTS = (".py", ".sql", ".yaml", ".ini", ".csv", ".mk")
 _GENERIC_CALLS = {"__init__", "execute", "main", "run", "get", "items", "keys", "values"}
@@ -29,7 +32,16 @@ class PythonAstImpactMixin:
             classes: Dict[str, List[str]] = {}
             defs: Set[str] = set()
             calls: Set[str] = set()
-            for node in ast.walk(ast.parse(src, filename=rel)):
+            tree = ast.parse(src, filename=rel)
+            for stmt in tree.body:
+                if isinstance(stmt, ast.Assign):
+                    for tgt in stmt.targets:
+                        for nm in (tgt.elts if isinstance(tgt, (ast.Tuple, ast.List)) else (tgt,)):
+                            if isinstance(nm, ast.Name) and _UPPER_CONST_RE.match(nm.id):
+                                defs.add(nm.id)
+                elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and _UPPER_CONST_RE.match(stmt.target.id):
+                    defs.add(stmt.target.id)
+            for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     imports.update(a.name for a in node.names)
                 elif isinstance(node, ast.ImportFrom) and node.module:
@@ -42,6 +54,10 @@ class PythonAstImpactMixin:
                     defs.add(node.name)
                 elif isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Attribute)):
                     calls.add(node.func.id if isinstance(node.func, ast.Name) else node.func.attr)
+                elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and _UPPER_CONST_RE.match(node.id):
+                    calls.add(node.id)
+                elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load) and _UPPER_CONST_RE.match(node.attr):
+                    calls.add(node.attr)
             index[rel] = {"module": mod, "imports": imports, "classes": classes, "defs": defs, "calls": calls, "tags": set(_TAG_RE.findall(src))}
         return index
 
@@ -65,7 +81,21 @@ class PythonAstImpactMixin:
         cand = root_dir / norm
         if cand.is_file() or norm.endswith(_KNOWN_EXTS):
             if not cand.is_file():
-                raise FileNotFoundError(f"[TOOL-DEVEX-08] Target path not found: '{raw_target}'.")
+                if "/" not in cleaned:
+                    matches: List[str] = []
+                    for cur_root, dirnames, filenames in os.walk(root_dir):
+                        dirnames[:] = sorted(d for d in dirnames if d not in _BASENAME_SKIP_DIRS and not d.startswith("."))
+                        if norm in filenames:
+                            matches.append((Path(cur_root) / norm).relative_to(root_dir).as_posix())
+                    if len(matches) == 1:
+                        norm, cand = matches[0], root_dir / matches[0]
+                    elif len(matches) > 1:
+                        preview = ", ".join(matches[:8]) + (f", ... (+{len(matches) - 8} more)" if len(matches) > 8 else "")
+                        raise ValueError(f"[TOOL-DEVEX-08] Ambiguous target basename '{raw_target}' matches {len(matches)} files: {preview}.")
+                    else:
+                        raise FileNotFoundError(f"[TOOL-DEVEX-08] Target path not found: '{raw_target}'.")
+                else:
+                    raise FileNotFoundError(f"[TOOL-DEVEX-08] Target path not found: '{raw_target}'.")
             info = ast_index.get(norm)
             syms = sorted(info["defs"]) if info else []
             tags = sorted(info["tags"]) if info else sorted(set(_TAG_RE.findall(cand.read_text(encoding="utf-8", errors="replace"))))

@@ -220,12 +220,15 @@ sql-probe:
 # Purpose: Trace static AST, Makefile, SQL, Config, SSOT, and Test impact for one or more comma-separated targets
 # Examples:
 #   make impact target=tools/check_qa.py
+#   make impact target=REG_EXP_03.yaml
+#   make impact target=mixin_datarade_business_sql.py
+#   make impact target=BUSINESS_SQL_DOC_FILENAME
 #   make impact target=ImpactGraphTool,AuditDeadRefsTool
 #   make impact target=makefiles/00_helpers.mk
 #   make impact target=audit-dead-refs
 #   make impact target=TOOL-DEVEX-01 max_bytes=4096
 impact:
-	@if [ -z "$(target)" ]; then echo "❌ Usage: make impact target=<path|symbol|section.key|mk_target|TAG>[,...] [max_bytes=4096]"; exit 1; fi
+	@if [ -z "$(target)" ]; then echo "❌ Usage: make impact target=<path|basename|symbol|CONSTANT|section.key|mk_target|TAG>[,...] [max_bytes=4096]"; exit 1; fi
 	@$(EXEC_PY) tools/impact_graph.py --target "$(target)" $(if $(max_bytes),--max-bytes "$(max_bytes)",)
 
 # Purpose: Probe O(1) Parquet metadata/schema, audit Parquets, and report alerts for a stage
