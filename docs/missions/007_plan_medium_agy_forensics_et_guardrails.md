@@ -10,7 +10,7 @@
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make batch-status && make budget && make om-lint` (+ lecture ciblée des `15` derniers lots de `data/batches/batch_queue.parquet`, des `self_heal_events.jsonl` récents et de `tmp/last_error_report.txt`).
 - **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L` ; vigilance particulière sur `tools/agy_run.py`, `tools/batch_scheduler.py`, `tools/om_manager.py` et `tools/check_qa.py`.
-- **Critère d'arrêt fermé & report des cotes** : Borner les lectures de code à la liste fermée des `11` modules cibles ci-dessous (et aux traces d'incidents effectifs) ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
+- **Critère d'arrêt fermé & report des cotes** : Borner les lectures de code à la liste fermée des `15` modules cibles ci-dessous (et aux traces d'incidents effectifs) ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
