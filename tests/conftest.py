@@ -1,6 +1,6 @@
 # tests/conftest.py
 
-import copy, os, tempfile
+import atexit, copy, os, shutil, tempfile
 from pathlib import Path
 from typing import Any, Dict, Generator, Optional
 import duckdb, pytest
@@ -34,6 +34,8 @@ def get_mock_config(override_dir: Optional[Path] = None) -> Dict[str, Any]:
     if override_dir is not None or _CACHED_TEST_CONFIG is None:
         target_dir = override_dir or (Path(tempfile.gettempdir()) / f"geo_etl_test_override_{os.getpid()}")
         override_file = build_test_override_ini(target_dir / "test_override.ini")
+        if override_dir is None:
+            atexit.register(shutil.rmtree, target_dir, True)
         prod_cfg, merged_cfg = load_config(ini_dir_name="ini", apply_override=False), load_config(ini_dir_name="ini", override_dir_name=target_dir.as_posix(), apply_override=True)
         if not _DELTA_PRINTED or override_dir is not None:
             print("\n" + format_test_override_delta(prod_cfg, merged_cfg, override_file))

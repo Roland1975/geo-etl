@@ -35,7 +35,9 @@ TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
         "active_toi": "test_toi",
         "toi_test_toi": [4.34, 50.80, 4.37, 50.82],
         "overture_source_dataset": "overture",
-        "transit_baseline_dir": "data/baselines/transit",
+        "transit_baseline_dir": f"{_TEST_TMP_ROOT}/transit_baseline",
+        "metrics_dir": f"{_TEST_TMP_ROOT}/metrics",
+        "infra_maps_dir": f"{_TEST_TMP_ROOT}/infra_maps",
         "valhalla_cache_dir": f"{_TEST_TMP_ROOT}/valhalla_cache",
     },
     "infra_build_routing_pillars": {

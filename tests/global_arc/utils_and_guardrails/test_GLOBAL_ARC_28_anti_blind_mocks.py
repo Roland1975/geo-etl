@@ -2,12 +2,15 @@
 
 import logging
 import re
+import tempfile
 from pathlib import Path
 import pytest
 
+from config.settings import load_config
 from core import telemetry_docker
 from core.utils.logging import parquet_telemetry_sink as sink
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
+from tests.mock_config import TEST_CONFIG_OVERRIDES
 
 
 class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
@@ -43,9 +46,29 @@ class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
         assert forbidden_patterns[0].search("CREATE OR REPLACE TEMP TABLE foo AS SELECT 1")
         assert forbidden_patterns[1].search("COPY (\n  SELECT 1\n) TO 'x.parquet'")
         assert forbidden_patterns[2].search("CREATE OR REPLACE TEMP VIEW bar AS SELECT 1")
-        assert Path(self.config["engine.temp_dir"]).is_relative_to(self.tmp_path)
-        assert Path(self.config["global.output_base_dir"]).is_relative_to(self.tmp_path)
-        assert Path(self.config["global.valhalla_cache_dir"]).is_relative_to(self.tmp_path)
+        isolated_keys = (
+            "engine.temp_dir",
+            "global.output_base_dir",
+            "global.valhalla_cache_dir",
+            "global.transit_baseline_dir",
+            "global.metrics_dir",
+            "global.infra_maps_dir",
+        )
+        for key in isolated_keys:
+            assert Path(self.config[key]).is_relative_to(self.tmp_path), f"[GLOBAL-ARC-28] {key} not isolated in tmp_path"
+
+        tmp_root = Path(tempfile.gettempdir())
+        for sec, kv in TEST_CONFIG_OVERRIDES.items():
+            for k, v in kv.items():
+                if isinstance(v, str):
+                    assert not v.startswith("data/"), f"[GLOBAL-ARC-28] TEST_CONFIG_OVERRIDES[{sec}.{k}] leaks into data/: {v}"
+        for key in isolated_keys:
+            sec, k = key.split(".", 1)
+            assert Path(TEST_CONFIG_OVERRIDES[sec][k]).is_relative_to(tmp_root), f"[GLOBAL-ARC-28] {key} override must point under tempdir"
+        prod_cfg = load_config(ini_dir_name="ini", apply_override=False)
+        assert prod_cfg["global.transit_baseline_dir"] == "data/infra/transit_baseline"
+        assert prod_cfg["global.metrics_dir"] == "data/metrics"
+        assert prod_cfg["global.infra_maps_dir"] == "data/infra/maps"
 
         # Hermetic teardown regression check: reset_telemetry_singletons purges FileHandler/ParquetRunEventHandler & singletons without removing third-party handlers
         root_logger = logging.getLogger()

@@ -187,9 +187,9 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
                 assert tool.run_worker_loop() == 0
                 assert all(k not in m_pop.call_args.kwargs["env"] for k in ("lot", "ids", "MAKEOVERRIDES", "MAKELEVEL"))
 
-        # 7. AST guardrail across tests/tool/batch_scheduler/ + negative unit test
-        assert collect_unisolated_batch_make_calls(sorted((repo_root / "tests/tool/batch_scheduler").glob("test_*.py"))) == []
+        # 7. AST guardrail across tests/**/test_*.py (batch-* & om-*) + negative unit test
+        assert collect_unisolated_batch_make_calls(sorted((repo_root / "tests").rglob("test_*.py"))) == []
         bad_f, ok_f = self.tmp_path / "bad_make.py", self.tmp_path / "ok_make.py"
-        bad_f.write_text('import os, subprocess\nsubprocess.run(["make", "-n", "batch-status"], check=True)\nsubprocess.run(["make", "-n", "batch-update", "id=lot41"], env=os.environ.copy())\n', encoding="utf-8")
-        ok_f.write_text('import subprocess\nfrom pathlib import Path\nfrom tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env\nsubprocess.run(["make", "-n", "batch-status"], env=_isolated_batch_env(Path(".")), check=True)\n', encoding="utf-8")
-        assert len(collect_unisolated_batch_make_calls([bad_f])) == 2 and collect_unisolated_batch_make_calls([ok_f]) == []
+        bad_f.write_text('import os, subprocess\nsubprocess.run(["make", "-n", "batch-status"], check=True)\nsubprocess.run(["make", "-n", "batch-update", "id=lot41"], env=os.environ.copy())\nsubprocess.run(["make", "-n", "om-lint", "id=348"], check=True)\n', encoding="utf-8")
+        ok_f.write_text('import subprocess\nfrom pathlib import Path\nfrom tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env\nsubprocess.run(["make", "-n", "batch-status"], env=_isolated_batch_env(Path(".")), check=True)\nsubprocess.run(["make", "-n", "om-lint", "id=348"], env=_isolated_batch_env(Path(".")), check=True)\n', encoding="utf-8")
+        assert len(collect_unisolated_batch_make_calls([bad_f])) == 3 and collect_unisolated_batch_make_calls([ok_f]) == []

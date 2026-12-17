@@ -56,6 +56,9 @@ class BaseGeoETLTest(GeoETLAssertionsMixin):
         self.config["engine.temp_dir"] = (tmp_path / "temp_spill").as_posix()
         self.config["global.output_base_dir"] = (tmp_path / "runs").as_posix()
         self.config["global.valhalla_cache_dir"] = (tmp_path / "valhalla_cache").as_posix()
+        self.config["global.transit_baseline_dir"] = (tmp_path / "transit_baseline").as_posix()
+        self.config["global.metrics_dir"] = (tmp_path / "metrics").as_posix()
+        self.config["global.infra_maps_dir"] = (tmp_path / "infra_maps").as_posix()
         yield
         if self._db is not None:
             self._db.close()

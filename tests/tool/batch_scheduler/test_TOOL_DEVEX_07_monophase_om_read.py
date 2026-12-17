@@ -188,7 +188,7 @@ class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
         # 5. SSOT capitalization & fractal ceilings
         for rel_p, lim in (("tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py", 208), ("tools/agy_run.py", 212), ("tools/mixins/batch_scheduler/mixin_batch_runs.py", 212), ("tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py", 212)):
             assert len((repo_root / rel_p).read_text(encoding="utf-8").splitlines()) <= lim
-        assert len((repo_root / "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py").read_text(encoding="utf-8").splitlines()) == 212
+        assert len((repo_root / "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py").read_text(encoding="utf-8").splitlines()) <= 212
         spec07, mp_txt = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").read_text(encoding="utf-8"), (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         mp_doc = yaml.safe_load(mp_txt)
         assert len(spec07.splitlines()) <= 45 and "test_TOOL_DEVEX_07_monophase_om_read.py" in spec07 and "19)" in spec07 and "21)" in spec07

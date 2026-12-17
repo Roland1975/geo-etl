@@ -28,7 +28,7 @@ def _isolated_batch_env(sim_root: Path, ignore_live_worker: bool = True, base_en
 
 
 def collect_unisolated_batch_make_calls(test_files: Iterable[Path]) -> List[str]:
-    """[TOOL-DEVEX-07] AST guard ensuring every subprocess.run(['make', ..., 'batch-*']) uses _isolated_batch_env."""
+    """[TOOL-DEVEX-07] AST guard ensuring every subprocess.run(['make', ..., 'batch-*'|'om-*']) uses _isolated_batch_env."""
     violations: List[str] = []
     for fpath in test_files:
         tree = ast.parse(fpath.read_text(encoding="utf-8"), filename=str(fpath))
@@ -63,7 +63,7 @@ def collect_unisolated_batch_make_calls(test_files: Iterable[Path]) -> List[str]
                 elts = call.args[0].elts
                 if not elts or not (isinstance(elts[0], ast.Constant) and elts[0].value == "make"):
                     continue
-                if not any(isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value.startswith("batch-") for e in elts[1:]):
+                if not any(isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value.startswith(("batch-", "om-")) for e in elts[1:]):
                     continue
                 env_kw = next((kw.value for kw in call.keywords if kw.arg == "env"), None)
                 is_iso = (isinstance(env_kw, ast.Name) and env_kw.id in iso_vars) or (
@@ -72,7 +72,7 @@ def collect_unisolated_batch_make_calls(test_files: Iterable[Path]) -> List[str]
                 )
                 if not is_iso:
                     seen_lines.add(call.lineno)
-                    violations.append(f"{fpath.as_posix()}:{call.lineno}: unisolated make batch-* subprocess.run call")
+                    violations.append(f"{fpath.as_posix()}:{call.lineno}: unisolated make batch-*/om-* subprocess.run call")
     return violations
 
 

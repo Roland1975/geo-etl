@@ -1,10 +1,17 @@
 # tests/global_arc/config/test_GLOBAL_ARC_28_test_override_delta.py
 
+import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
 import pytest
 
 from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
+import tests.conftest as conftest_mod
 from tests.conftest import get_mock_config
 from tests.global_arc.config.mixin_config import ConfigSuiteMixin
 
@@ -48,3 +55,26 @@ class TestGlobalArc28TestOverrideDelta(ConfigSuiteMixin, BaseGeoETLTest):
             cfg["global.export_validation_max_lines_subreports"]
             == CONFIG["global.export_validation_max_lines_subreports"]
         )
+
+        # Verify atexit.register registration for default PID override dir (unit check)
+        prev_cache, prev_printed = conftest_mod._CACHED_TEST_CONFIG, conftest_mod._DELTA_PRINTED
+        expected_pid_dir = Path(tempfile.gettempdir()) / f"geo_etl_test_override_{os.getpid()}"
+        try:
+            conftest_mod._CACHED_TEST_CONFIG = None
+            with patch("tests.conftest.atexit.register") as mock_reg:
+                get_mock_config(override_dir=None)
+            mock_reg.assert_called_once_with(shutil.rmtree, expected_pid_dir, True)
+        finally:
+            conftest_mod._CACHED_TEST_CONFIG = prev_cache
+            conftest_mod._DELTA_PRINTED = prev_printed
+
+        # Verify real process-exit cleanup of /tmp/geo_etl_test_override_<pid> (end-to-end check)
+        proc = subprocess.run(
+            [sys.executable, "-c", "import os; from tests.conftest import get_mock_config; get_mock_config(); print(os.getpid())"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        sub_pid = proc.stdout.strip().splitlines()[-1].strip()
+        assert sub_pid.isdigit()
+        assert not (Path(tempfile.gettempdir()) / f"geo_etl_test_override_{sub_pid}").exists()
