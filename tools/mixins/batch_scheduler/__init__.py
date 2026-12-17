@@ -35,6 +35,7 @@ from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
 from tools.mixins.batch_scheduler.mixin_batch_ergonomics import BatchErgonomicsMixin
 from tools.mixins.batch_scheduler.mixin_batch_git_commit import BatchGitCommitMixin
 from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE, BatchHierarchyMixin
+from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import KV_TELEMETRY_FILENAME, BatchKvTelemetryMixin
 from tools.mixins.batch_scheduler.mixin_batch_materializer import (
     DEQUEUE_GUARD_ERROR_CODES,
     STEP_LOG_FILES,
@@ -76,6 +77,7 @@ __all__ = [
     "FATAL_SIGNAL_EXIT_CODES",
     "SELF_HEAL_ACTIVE_ENV",
     "SELF_HEAL_EVENTS_FILENAME",
+    "KV_TELEMETRY_FILENAME",
     "DEFAULT_UNSTALL_SCHEDULE",
     "DEFAULT_STARTUP_STALL_TIMEOUT",
     "DEFAULT_MAX_STARTUP_RETRIES",
@@ -102,6 +104,7 @@ __all__ = [
     "BatchExitClassifierMixin",
     "BatchGitCommitMixin",
     "BatchHierarchyMixin",
+    "BatchKvTelemetryMixin",
     "BatchMaterializerMixin",
     "BatchPtyHealingMixin",
     "BatchQueueMixin",

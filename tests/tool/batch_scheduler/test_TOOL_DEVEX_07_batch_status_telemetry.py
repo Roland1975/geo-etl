@@ -134,8 +134,8 @@ class TestToolDevex07BatchStatusTelemetry(BaseGeoETLTest):
         assert "🔧 [SELF-HEAL]" in st_detail
         q_hdr = next(ln for ln in st_detail.splitlines() if "RANK" in ln and "BATCH_ID" in ln)
         s_hdr = next(ln for ln in st_detail.splitlines() if "SEQ" in ln and "SLUG" in ln)
-        assert [c.strip() for c in q_hdr.strip("| ").split("|")] == ["RANK", "LOT", "BATCH_ID", "TYPE", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "PASSES", "EST_TOK", "EXIT"]
-        assert [c.strip() for c in s_hdr.strip("| ").split("|")] == ["SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "PASSES", "EST_TOK", "COMMIT", "EXIT"]
+        assert [c.strip() for c in q_hdr.strip("| ").split("|")] == ["RANK", "LOT", "BATCH_ID", "TYPE", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "PASSES", "EST_TOK", "KV%", "EXIT"]
+        assert [c.strip() for c in s_hdr.strip("| ").split("|")] == ["SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "PASSES", "EST_TOK", "KV%", "COMMIT", "EXIT"]
         assert "—" in st and "~2.5k" in st_detail and "~3.0k" in st_detail
 
         # 6. Parity in export_batch_reports()
@@ -143,8 +143,8 @@ class TestToolDevex07BatchStatusTelemetry(BaseGeoETLTest):
         exp_txt = Path(exp["output_file"]).read_text(encoding="utf-8")
         exp_q_hdr = next(ln for ln in exp_txt.splitlines() if "RANK" in ln and "BATCH_ID" in ln)
         exp_s_hdr = next(ln for ln in exp_txt.splitlines() if "SEQ" in ln and "SLUG" in ln)
-        assert [c.strip() for c in exp_q_hdr.strip("| ").split("|")] == ["RANK", "LOT", "BATCH_ID", "TYPE", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "PASSES", "EST_TOK", "EXIT"]
-        assert [c.strip() for c in exp_s_hdr.strip("| ").split("|")] == ["SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "PASSES", "EST_TOK", "COMMIT", "EXIT"]
+        assert [c.strip() for c in exp_q_hdr.strip("| ").split("|")] == ["RANK", "LOT", "BATCH_ID", "TYPE", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "PASSES", "EST_TOK", "KV%", "EXIT"]
+        assert [c.strip() for c in exp_s_hdr.strip("| ").split("|")] == ["SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "PASSES", "EST_TOK", "KV%", "COMMIT", "EXIT"]
 
         # 7. Isolated CLI make batch-status execution
         iso_env = _isolated_batch_env(sim_root)

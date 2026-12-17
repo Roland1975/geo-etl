@@ -153,19 +153,20 @@ class BatchReportsMixin:
             selected_rows, default_fname = ([finished[-1]] if finished else ([rows[-1]] if rows else [])), "batch_reports_last_1.txt"
         lines: List[str] = [f"🟢 [BATCH STATUS] Active batch worker PID={active_pid} (RUNNING) | Queue: {queued_cnt} QUEUED" if active_pid is not None else f"⚪ [BATCH STATUS] Batch worker IDLE | Queue: {queued_cnt} QUEUED"]
         if selected_rows:
-            q_headers: Tuple[str, ...] = ("RANK", "LOT", "BATCH_ID", "TYPE", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "PASSES", "EST_TOK", "EXIT")
-            q_table: List[Tuple[str, ...]] = [(str(rank_by_id[str(r["batch_id"])]), f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), self.resolve_om_type(bdir := self.resolve_batch_dir(r), row=r), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", *self.summarize_batch_telemetry(bdir), str(r["exit_code"])) for r in selected_rows]
+            q_headers: Tuple[str, ...] = ("RANK", "LOT", "BATCH_ID", "TYPE", "STATUS", "MISSIONS", "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "PASSES", "EST_TOK", "KV%", "EXIT")
+            q_table: List[Tuple[str, ...]] = [(str(rank_by_id[str(r["batch_id"])]), f"lot{int(r['lot'])}.{int(r.get('lot_minor') or 0)}", str(r["batch_id"]), self.resolve_om_type(bdir := self.resolve_batch_dir(r), row=r), str(r["status"]), str(r["missions_count"]), str(r["inv_model"]), str(r["run_model"]), str(r["started_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", *self.summarize_batch_telemetry(bdir), self.summarize_batch_kv_telemetry(bdir), str(r["exit_code"])) for r in selected_rows]
             lines.append(format_ascii_table(q_headers, q_table))
         else: lines.append("⚪ [BATCH STATUS] No batch found in data/batches/ISO_*_lot*.")
         lot_payloads: List[Tuple[Dict[str, Any], Path, List[Dict[str, Any]], Dict[str, str]]] = []
-        s_headers: Tuple[str, ...] = ("SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "PASSES", "EST_TOK", "COMMIT", "EXIT")
+        s_headers: Tuple[str, ...] = ("SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT", "DURATION_M", "PASSES", "EST_TOK", "KV%", "COMMIT", "EXIT")
         for q_row in selected_rows:
             batch_id, batch_dir = str(q_row["batch_id"]), self.resolve_batch_dir(q_row)
             step_rows, step_dir_by_seq = self._load_lot_step_rows(batch_dir, q_row)
             lot_payloads.append((q_row, batch_dir, step_rows, step_dir_by_seq))
             if step_rows:
-                s_table: List[Tuple[str, ...]] = [(str(sr["seq"]), str(sr["source_id"]), str(sr["slug"]), self.resolve_om_type(batch_dir, row=q_row, step_row=sr), str(sr["status"]), str(sr["started_at"]), str(sr["ended_at"]), f"{round(float(sr['duration_s']) / 60.0, 2):.2f}", *self.summarize_batch_telemetry(batch_dir, step_row=sr), str(sr["commit_sha"]), str(sr["exit_code"])) for sr in step_rows]
+                s_table: List[Tuple[str, ...]] = [(str(sr["seq"]), str(sr["source_id"]), str(sr["slug"]), self.resolve_om_type(batch_dir, row=q_row, step_row=sr), str(sr["status"]), str(sr["started_at"]), str(sr["ended_at"]), f"{round(float(sr['duration_s']) / 60.0, 2):.2f}", *self.summarize_batch_telemetry(batch_dir, step_row=sr), self.summarize_batch_kv_telemetry(batch_dir, step_row=sr), str(sr["commit_sha"]), str(sr["exit_code"])) for sr in step_rows]
                 lines.extend([f"📋 [BATCH DETAIL] {batch_id}", format_ascii_table(s_headers, s_table)])
+                if (kv_summary := self.summarize_batch_kv_telemetry(batch_dir, detail=True)): lines.append(kv_summary)
             else: lines.append(f"📋 [BATCH DETAIL] {batch_id} (STATUS: {q_row['status']} — no batch_state.parquet)")
         missions_total, reports_found, reports_missing = 0, 0, 0
         for q_row, batch_dir, step_rows, step_dir_by_seq in lot_payloads:

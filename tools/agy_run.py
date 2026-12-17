@@ -11,6 +11,7 @@ from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_E
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_agy_usage_hygiene import AgyUsageHygieneMixin
+from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import AGY_BRAIN_DIR_ENV, BatchKvTelemetryMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import DEFAULT_MAX_STARTUP_RETRIES, DEFAULT_STARTUP_STALL_TIMEOUT, DEFAULT_UNSTALL_SCHEDULE, PTY_STARTUP_STALL_MARKER, BatchPtyHealingMixin
 MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS = 3, 16384
 _VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
@@ -19,18 +20,15 @@ _MODE_RO_RE = _MODE_RO_ANY_RE
 clean_ansi, extract_clean_turn_lines = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines
 prepare_isolated_prompt_initio, has_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.prepare_isolated_prompt_initio, AgyPromptContractMixin.has_custom_mission_brief, AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
 resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
-
 def install_sighup_shield() -> None:
     if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
 install_sighup_shield()
-
 def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
     if not docs_dir.is_dir(): raise FileNotFoundError(f"[TOOL-DEVEX-04] Documentation directory not found: {docs_dir.as_posix()}")
     if (docs_dir / "ssot").is_dir(): return "ssot"
     candidates: List[Tuple[Tuple[int, ...], str, str]] = [(tuple(int(x) for x in re.findall(r"\d+", e.name)), re.sub(r"^v\d+\.\d+", "", e.name), e.name[1:]) for e in docs_dir.iterdir() if e.is_dir() and _VER_DIR_RE.match(e.name)]
     if not candidates: raise FileNotFoundError("[TOOL-DEVEX-04] No docs/ssot/ or versioned directory docs/v*/ found.")
     return sorted(candidates, key=lambda item: (item[0], item[1]))[-1][2]
-
 def resolve_max_timeout(timeout: Optional[float] = None) -> float: return AgySettingsMixin.resolve_batch_timeout("max", override=timeout)
 def resolve_idle_timeout(idle_timeout: Optional[float] = None) -> float: return AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout)
 def _write_all(fd: int, payload: bytes) -> None:
@@ -95,7 +93,6 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
         final_lns = extract_clean_turn_lines("".join(chunks[post_activity_idx:]), True, seen_lines, prompt_norm)
         if final_lns: _emit_dual(log_handle, "\n".join(final_lns) + "\n")
     return "".join(chunks)
-
 def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float, max_timeout: float, raw_handle: Optional[IO[str]] = None, agy_bin: Optional[str] = None) -> str:
     if proc.poll() is not None: return "N/A"
     if agy_bin and (json_usage := AgyUsageHygieneMixin.capture_usage_json(agy_bin, timeout_s=min(idle_timeout, max_timeout))): return json_usage
@@ -132,6 +129,9 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     has_sfx = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS
     cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, *(["--effort", resolved_effort] if resolved_effort and not has_sfx else [])]
     def _run_single_attempt(_attempt: int, _max_attempts: int, rem_max: float) -> Path:
+        b_root = Path(env_b) if (env_b := os.environ.get(AGY_BRAIN_DIR_ENV, "").strip()) else (Path.home() / ".gemini/antigravity-cli/brain")
+        try: pre_conv_ids: Set[str] = {d.name for d in b_root.iterdir() if d.is_dir()} if b_root.is_dir() else set()
+        except OSError: pre_conv_ids = set()
         master_fd, slave_fd = pty.openpty()
         fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 220, 0, 0))
         proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), env={**os.environ, "TZ": "Europe/Brussels"}, close_fds=True, start_new_session=True)
@@ -188,11 +188,11 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                 if prev_sigterm is not None:
                     try: signal.signal(signal.SIGTERM, prev_sigterm)
                     except ValueError: pass
+        if not aborted_by_sigterm: BatchKvTelemetryMixin.capture_phase_kv_telemetry(prompt_abs.parent, mode, prompt_text, log_rel, build_id=build_id, model=resolved_model, session_start_epoch=session_start_epoch, pre_existing_ids=pre_conv_ids)
         return log_path
     try: return BatchPtyHealingMixin.run_phase_with_self_healing(_run_single_attempt, max_timeout=eff_max, max_startup_retries=max_startup_retries, log_path=log_path, raw_log_path=raw_log_path, start_wall=start_wall)
     finally:
         if not aborted_by_sigterm: sync_repo_tree(root_dir=root_dir, version=version)
-
 def build_arg_parser() -> argparse.ArgumentParser:
     epilog = "Internal PTY runner invoked exclusively by run_batch.sh (user entrypoint: make batch-plan ids=\"...\").\nExamples:\n  python3 tools/agy_run.py inv --om <slug> --draft-file <step>/draft.md --prompt-file <step>/prompt_initio.txt --log-file <step>/inv_thinking.log --raw-log-file <step>/inv_raw.log\n  python3 tools/agy_run.py run --om <slug> --prompt-file <step>/prompt_initio.txt --report-file <step>/final_report.md --log-file <step>/run_thinking.log --raw-log-file <step>/run_raw.log\n"
     parser = argparse.ArgumentParser(description="Internal non-interactive PTY runner for Antigravity CLI (inv / run phases via batch_scheduler).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog)
