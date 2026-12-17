@@ -12,17 +12,20 @@ specifications:
       (CLI > AGY_SELF_HEAL_TIMEOUT > INI, DEFAULT_SELF_HEAL_TIMEOUT) et resolve_self_heal_max_attempts().
       2) Tier-1 Déterministe (BatchExitClassifierMixin, 4/4 defs, 0 LLM) : taxonomie fermée EXIT_CATEGORIES
       (fatal, recoverable_deterministic, recoverable_llm), anti-récursion BATCH_SELF_HEAL_ACTIVE=1, Fail-Fast absolu
-      sur READ_ONLY git dirty, signaux (-15, 130, 137, 143), timeouts non-startup, max_spawn_depth et quota épuisé ;
-      sanitize_manifest_or_om_text() ({var}/${VAR}, sections OM_CANONICAL_SECTIONS) ; apply_tier1_deterministic_heal()
+      sur READ_ONLY git dirty, signaux (-15, 130, 137, 143), timeouts harnais (_TIMEOUT_TOKENS réels hors timeout/inactivity
+      génériques et hors phase=qa), max_spawn_depth et quota épuisé ; sanitize_manifest_or_om_text() ({var}/${VAR}, sections
+      OM_CANONICAL_SECTIONS, borné à AUTO_PLAN_MANIFEST_START..END préservant prose/HTML/SVG externes) ; apply_tier1_deterministic_heal()
       atomique + câblage Tier-1 dans tools/batch_spawn_plan.py (hors dry_run) sans altérer le Fail-Fast BatchAutoSpawnMixin.
       3) Tier-2 LLM Borné & Confinement (BatchSelfHealRunnerMixin, 4/4 defs) : build_self_heal_prompt() (stderr <= 2000c,
-      tmp/last_error_report.txt <= 4000c, clause confinement READ_ONLY_PLAN & Single-Writer), _append_self_heal_event()
-      JSONL atomique sous flock (self_heal_events.jsonl, schémas Parquet 24c/13c intacts), summarize_batch_self_heal()
+      tmp/last_error_report.txt <= 4000c, confinement strict READ_ONLY[_PLAN] sur final_report.md seul & Single-Writer), _append_self_heal_event()
+      JSONL atomique sous flock (self_heal_events.jsonl, schémas Parquet 29c/13c intacts), summarize_batch_self_heal()
       affiché par BatchControlMixin.render_batch_status() (🔧 [SELF-HEAL] lotN.M: T1=ok/tot T2=ok/tot (verdict)), et
       run_self_heal_recovery() (Tier-1 -> boucle Tier-2 headless agy --print bornée par max_attempts & timeout, logs dédiés
       heal_attempt<k>.log sans jamais écrire dans run_thinking.log, contrôle pré/post-passe git status en READ_ONLY_PLAN,
       lecture de la queue <= 2000c du journal actif/repli batch_master.log hors préambule prompt en phase=run pour activer
-      phase_timeout -> fatal et alimenter le prompt Tier-2, déduplication Tier-1 sur phase=spawn via self_heal_events.jsonl,
+      phase_timeout -> fatal et alimenter le prompt Tier-2, propagation spawn_depth/batch_master.log en phase=spawn
+      (max_spawn_depth -> fatal, 0 LLM), déduplication Tier-1 sur phase=spawn via self_heal_events.jsonl, parité closure_py en
+      phase=run [strip préambule =================================, USAGE FIN et TÉLÉMÉTRIE FIN END= par fichier + rep_txt.strip() non vide]
       et validation stricte extract_auto_plan_manifest() en clôture Tier-2 om-plan).
       4) Câblage CLI & SSOT : sous-commande tools/batch_scheduler.py heal, hooks run_batch.sh (mixin_batch_runs.py) sur
       run/qa/spawn (0 heal sur READ_ONLY git dirty ; propagation BATCH_INV_MODEL/INV_EFFORT_ARGS en branche monophase

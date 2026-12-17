@@ -7,7 +7,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 from config.settings import CONFIG
 from core.utils.utils_logging_cli import now_brussels
 from tools.export_codebase import sync_repo_tree
-from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import AUTO_PLAN_START_MARKER, BatchAutoSpawnMixin
+from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, BatchAutoSpawnMixin
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS
 from tools.mixins.om_manager.mixin_om_linter import _ALLOWED_CLI_ANGLES, _ANGLE_PLACEHOLDER_RE
 from tools.om_manager import OmManagerTool
@@ -17,11 +17,12 @@ EXIT_CATEGORIES: Tuple[str, ...] = ("fatal", "recoverable_deterministic", "recov
 FATAL_SIGNAL_EXIT_CODES: FrozenSet[int] = frozenset({-15, 130, 137, 143})
 SELF_HEAL_EVENTS_FILENAME, SELF_HEAL_ACTIVE_ENV = "self_heal_events.jsonl", "BATCH_SELF_HEAL_ACTIVE"
 _PROTECTED_BLOCK_RE = re.compile(r"(<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>)")
+_MANIFEST_START_LN_RE = re.compile(r"^[ \t]*" + re.escape(AUTO_PLAN_START_MARKER) + r"[ \t]*$", re.MULTILINE)
 _VALIDATION_CMD_LINE_RE, _OM_DOC_MARKER_RE = re.compile(r"^\s*validation_cmd\s*:"), re.compile(r"(?:<!--\s*OM_TEMPLATE:|^\s*#\s*Mission\s+\d{3}\b)", re.MULTILINE)
 _H2_LINE_RE, _HTML_COMMENT_STRIP_RE = re.compile(r"^##\s+(.+?)\s*$"), re.compile(r"<!--[\s\S]*?-->")
 _QA_HEADER_WORD_RE, _NON_IDENT_RE = re.compile(r"\bheaders?\b"), re.compile(r"[^A-Za-z0-9_]+")
 _QA_NON_MECH_RE = re.compile(r"\b(?:mypy|pytest|fractal|over|near|unused\s+import|untagged|forbidden)\b")
-_TIMEOUT_TOKENS = ("timeouterror", "max_timeout_sec", "idle_timeout_sec", "inactivity", "timeout")
+_TIMEOUT_TOKENS = ("timeouterror", "timeoutexpired", "timed out after", "max_timeout_sec", "idle_timeout_sec", "global phase timeout", "non-startup phase timeout", "of inactivity waiting for prompt")
 _DEFAULT_OM_SECTION_LINES: Dict[str, str] = {
     "Contexte": "- Contexte normalisé par réparation déterministe Tier-1.",
     "Faits & Mesures": "- Mesures vérifiées à confirmer lors de l'exécution.",
@@ -81,7 +82,7 @@ class BatchExitClassifierMixin:
             category, tier, reason, recoverable = "fatal", 0, "pre_lot_git_dirty", False
         elif code in FATAL_SIGNAL_EXIT_CODES:
             category, tier, reason, recoverable = "fatal", 0, f"fatal_signal_{code}", False
-        elif "pty_startup_stall" not in low and any(tok in low for tok in _TIMEOUT_TOKENS):
+        elif phase_norm != "qa" and "pty_startup_stall" not in low and any(tok in low for tok in _TIMEOUT_TOKENS):
             category, tier, reason, recoverable = "fatal", 0, "phase_timeout", False
         elif "max_spawn_depth" in low:
             category, tier, reason, recoverable = "fatal", 0, "max_spawn_depth_exceeded", False
@@ -110,8 +111,20 @@ class BatchExitClassifierMixin:
     @staticmethod
     def sanitize_manifest_or_om_text(text: str, is_shell_cmd: bool = False) -> Tuple[str, List[str]]:
         changes: List[str] = []
+        prefix, target, suffix = "", text, ""
+        if not is_shell_cmd and AUTO_PLAN_START_MARKER in text and AUTO_PLAN_END_MARKER in text:
+            s_i, e_i = -1, -1
+            for m_st in reversed(list(_MANIFEST_START_LN_RE.finditer(text))):
+                if (cand_e := text.find(AUTO_PLAN_END_MARKER, m_st.end())) != -1:
+                    s_i, e_i = m_st.start(), cand_e; break
+            if s_i == -1:
+                s_i = text.find(AUTO_PLAN_START_MARKER)
+                e_i = text.find(AUTO_PLAN_END_MARKER, s_i + len(AUTO_PLAN_START_MARKER)) if s_i != -1 else -1
+            if s_i != -1 and e_i != -1:
+                e_end = e_i + len(AUTO_PLAN_END_MARKER)
+                prefix, target, suffix = text[:s_i], text[s_i:e_end], text[e_end:]
         rebuilt: List[str] = []
-        for idx, seg in enumerate(_PROTECTED_BLOCK_RE.split(text)):
+        for idx, seg in enumerate(_PROTECTED_BLOCK_RE.split(target)):
             if idx % 2 == 1:
                 rebuilt.append(seg); continue
             out_lines: List[str] = []
@@ -130,7 +143,7 @@ class BatchExitClassifierMixin:
                     pos = match.end()
                 chunks.append(line[pos:]); out_lines.append("".join(chunks))
             rebuilt.append("".join(out_lines))
-        sanitized = "".join(rebuilt)
+        sanitized = prefix + "".join(rebuilt) + suffix
         if not is_shell_cmd and AUTO_PLAN_START_MARKER not in sanitized and _OM_DOC_MARKER_RE.search(sanitized):
             had_nl, lines = sanitized.endswith("\n"), sanitized.splitlines()
             for sec in OM_CANONICAL_SECTIONS:

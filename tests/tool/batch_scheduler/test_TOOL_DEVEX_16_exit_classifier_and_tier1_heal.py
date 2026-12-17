@@ -95,8 +95,13 @@ class TestToolDevex16ExitClassifierAndTier1Heal(BaseGeoETLTest):
             for sig_code in (-15, 130, 137, 143):
                 c_sig = BatchExitClassifierMixin.classify_premature_exit("run", "WRITE_COMMIT", sig_code)
                 assert c_sig["category"] == "fatal" and c_sig["reason"] == f"fatal_signal_{sig_code}"
-            assert BatchExitClassifierMixin.classify_premature_exit("run", "WRITE_COMMIT", 1, stderr_text="TimeoutError: inactivity")["reason"] == "phase_timeout"
-            assert BatchExitClassifierMixin.classify_premature_exit("run", "WRITE_COMMIT", 1, stderr_text="PTY_STARTUP_STALL timeout")["category"] == "recoverable_llm"
+            for to_tok in ("TimeoutError: x", "TimeoutExpired", "timed out after 900s", "max_timeout_sec", "idle_timeout_sec", "Global phase timeout", "Non-startup phase timeout", "of inactivity waiting for prompt"):
+                assert BatchExitClassifierMixin.classify_premature_exit("run", "WRITE_COMMIT", 1, stderr_text=to_tok)["reason"] == "phase_timeout"
+            assert BatchExitClassifierMixin.classify_premature_exit("run", "WRITE_COMMIT", 1, stderr_text="Session active without timeout or inactivity issue")["category"] == "recoverable_llm"
+            for qa_fp in ("test_TOOL_DEVEX_04_batch_timeout_ini_param.py ... batch.max_timeout_sec timeout", "PYTEST TimeoutError: mock"):
+                c_qfp = BatchExitClassifierMixin.classify_premature_exit("qa", "WRITE_COMMIT", 1, error_report_text=qa_fp)
+                assert c_qfp["category"] == "recoverable_llm" and c_qfp["reason"] == "qa_failure_llm_heal"
+            assert BatchExitClassifierMixin.classify_premature_exit("run", "WRITE_COMMIT", 1, stderr_text="PTY_STARTUP_STALL TimeoutError")["category"] == "recoverable_llm"
             assert BatchExitClassifierMixin.classify_premature_exit("spawn", "READ_ONLY_PLAN", 1, stderr_text="max_spawn_depth=1 exceeded")["reason"] == "max_spawn_depth_exceeded"
             c_ang = BatchExitClassifierMixin.classify_premature_exit("spawn", "READ_ONLY_PLAN", 1, stderr_text="unresolved angle placeholder(s): ['<stage>']")
             assert c_ang["category"] == "recoverable_deterministic" and c_ang["tier"] == 1 and c_ang["recoverable"] is True
@@ -132,6 +137,10 @@ class TestToolDevex16ExitClassifierAndTier1Heal(BaseGeoETLTest):
         san_om, ch_om = BatchExitClassifierMixin.sanitize_manifest_or_om_text(broken_om, is_shell_cmd=False)
         assert "{stage}" in san_om and "{dataset}" in san_om and "<stage_id>" in san_om and len(ch_om) >= 5
         assert OmManagerTool(root_dir=self.tmp_path).lint_mission_text("docs/missions/480_heal_om.md", san_om, preflight=False) == []
+        scoped_rep = f"<!-- final_report.md -->\n<div><text><clipPath>Keep <stage> in prose\n{AUTO_PLAN_START_MARKER}\n```yaml\ntitle: Fix <stage>\n```\n{AUTO_PLAN_END_MARKER}\n<svg><span>Footer</span></svg>\n"
+        san_sc, ch_sc = BatchExitClassifierMixin.sanitize_manifest_or_om_text(scoped_rep, is_shell_cmd=False)
+        assert "<div><text><clipPath>Keep <stage> in prose" in san_sc and "<svg><span>Footer</span></svg>" in san_sc
+        assert "title: Fix {stage}" in san_sc and ch_sc == ["angle:<stage>->{stage}"]
 
         # 5. apply_tier1_deterministic_heal (om_lint, qa, spawn) & BatchSpawnPlanTool end-to-end
         sim_root = self.tmp_path / "sim_tier1_repo"

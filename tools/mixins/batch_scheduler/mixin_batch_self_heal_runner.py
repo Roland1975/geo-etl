@@ -1,7 +1,7 @@
 # tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py
 """[TOOL-DEVEX-16] & [GLOBAL-ARC-31] Bounded Tier-2 LLM self-healing runner, confinement guard, JSONL event log and status summary mixin."""
 
-import fcntl, json, os, subprocess, sys, time
+import fcntl, json, os, subprocess, sys, time, yaml
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
 from core.utils.utils_logging_cli import now_brussels
@@ -9,7 +9,7 @@ from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS, _AUTO_CONT_BLOCK_RE
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CLOSURE_FRAG_RE
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
-from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
+from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, MAX_SPAWN_DEPTH
 from tools.mixins.batch_scheduler.mixin_batch_exit_classifier import SELF_HEAL_ACTIVE_ENV, SELF_HEAL_EVENTS_FILENAME
 from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE
 from tools.om_manager import OmManagerTool
@@ -43,8 +43,7 @@ class BatchSelfHealRunnerMixin:
         }
         lines = [f"[TOOL-DEVEX-16] Bounded Tier-2 Self-Healing Pass (attempt {int(attempt)}/{int(max_attempts)})", f"Context: phase={phase_norm} | mode={mode_norm} | seq={seq} | slug={slug} | exit_code={int(exit_code)} | step_dir={step_rel}", f"Objective: {goal_map.get(phase_norm, goal_map['run'])}", "SINGLE-WRITER CONTRACT: Strictly forbidden to create, write, append, or redirect into 'run_thinking.log' or 'inv_thinking.log'."]
         if mode_norm in ("READ_ONLY", "READ_ONLY_PLAN"):
-            extra = " and untracked docs/missions/050..999_*.md files if spawning" if phase_norm == "spawn" else ""
-            lines.append(f"STRICT CONFINEMENT ({mode_norm}): ZERO mutations allowed on any Git-tracked file ('git status --porcelain' MUST remain empty). Only editing '{step_rel}/final_report.md'{extra} is permitted.")
+            lines.append(f"STRICT CONFINEMENT ({mode_norm}): ZERO mutations allowed on any Git-tracked file ('git status --porcelain' MUST remain empty). Only editing '{step_rel}/final_report.md' is permitted.")
         if err_excerpt: lines.extend(["", "=== STDERR / FAILURE DIAGNOSTIC ===", err_excerpt])
         if rep_excerpt: lines.extend(["", f"=== {'tmp/last_error_report.txt' if phase_norm == 'qa' else 'ERROR DIAGNOSTIC'} ===", rep_excerpt])
         return "\n".join(lines) + "\n"
@@ -74,10 +73,8 @@ class BatchSelfHealRunnerMixin:
                 if isinstance((parsed := json.loads(raw_ln)), dict): events.append(parsed)
             except json.JSONDecodeError: continue
         if not events: return None
-        t1_evs = [e for e in events if int(e.get("tier") or 0) == 1]
-        t2_evs = [e for e in events if int(e.get("tier") or 0) == 2]
-        t1_ok = sum(1 for e in t1_evs if str(e.get("verdict") or "").upper() == "RECOVERED")
-        t2_ok = sum(1 for e in t2_evs if str(e.get("verdict") or "").upper() == "RECOVERED")
+        t1_evs, t2_evs = [e for e in events if int(e.get("tier") or 0) == 1], [e for e in events if int(e.get("tier") or 0) == 2]
+        t1_ok, t2_ok = sum(1 for e in t1_evs if str(e.get("verdict") or "").upper() == "RECOVERED"), sum(1 for e in t2_evs if str(e.get("verdict") or "").upper() == "RECOVERED")
         verdict = str(events[-1].get("verdict") or "UNKNOWN").upper()
         m = _LOT_SUFFIX_RE.search(batch_dir.name)
         lot_lbl = f"lot{int(m.group(1))}.{int(m.group(2)) if m.group(2) is not None else 0}" if m is not None else batch_dir.name
@@ -102,11 +99,19 @@ class BatchSelfHealRunnerMixin:
             git_dirty = bool(g_pre.returncode == 0 and g_pre.stdout.strip())
         err_txt, rep_err, qa_rep_p = stderr_text or "", error_report_text or "", self.root_dir / "tmp/last_error_report.txt"
         if phase_norm == "qa" and not rep_err and qa_rep_p.is_file(): rep_err = qa_rep_p.read_text(encoding="utf-8", errors="replace")
-        elif phase_norm == "spawn" and not err_txt and not rep_err and rep_target.is_file():
-            try:
-                if self.extract_auto_plan_manifest(rep_target.read_text(encoding="utf-8", errors="replace")) is None and mode_norm == "READ_ONLY_PLAN":
-                    err_txt = "[TOOL-DEVEX-07] Fail-Fast: completed without mandatory AUTO_PLAN_MANIFEST_START block."
-            except (ValueError, RuntimeError) as exc: err_txt = str(exc)
+        elif phase_norm == "spawn" and not err_txt and not rep_err:
+            if rep_target.is_file():
+                try:
+                    if self.extract_auto_plan_manifest(rep_target.read_text(encoding="utf-8", errors="replace")) is None and mode_norm == "READ_ONLY_PLAN":
+                        err_txt = "[TOOL-DEVEX-07] Fail-Fast: completed without mandatory AUTO_PLAN_MANIFEST_START block."
+                except (ValueError, RuntimeError) as exc: err_txt = str(exc)
+            if not err_txt:
+                p_doc = (yaml.safe_load((bdir / "batch_plan.yaml").read_text(encoding="utf-8", errors="replace")) or {}) if (bdir / "batch_plan.yaml").is_file() else {}
+                p_bid = str((p_doc.get("batch_id") if isinstance(p_doc, dict) else None) or bdir.name)
+                q_rows = self.read_queue_rows(ensure_exists=False) if hasattr(self, "read_queue_rows") else []
+                p_dep = max(int((p_doc.get("spawn_depth") if isinstance(p_doc, dict) else 0) or 0), max((int(r.get("spawn_depth") or 0) for r in q_rows if str(r.get("batch_id") or "") == p_bid), default=0))
+                if p_dep >= MAX_SPAWN_DEPTH: err_txt = f"[TOOL-DEVEX-07] Fail-Fast: Auto-spawn refused — max_spawn_depth={MAX_SPAWN_DEPTH} exceeded (parent_batch_id='{p_bid}', spawn_depth={p_dep})."
+                elif (mst_p := bdir / "batch_master.log").is_file(): err_txt = mst_p.read_text(encoding="utf-8", errors="replace").rsplit("=================================\n", 1)[-1].strip()[-_MAX_STDERR_CHARS:]
         elif phase_norm == "om_lint" and not err_txt and not rep_err and rep_target.is_file():
             rel_t = rep_target.resolve().relative_to(self.root_dir.resolve()).as_posix() if rep_target.resolve().is_relative_to(self.root_dir.resolve()) else rep_target.as_posix()
             if (lint_issues := OmManagerTool(root_dir=self.root_dir).lint_mission_text(rel_t, rep_target.read_text(encoding="utf-8", errors="replace"), preflight=False)): err_txt = "\n".join(lint_issues)
@@ -115,10 +120,8 @@ class BatchSelfHealRunnerMixin:
             act_t = act_p.read_text(encoding="utf-8", errors="replace").rsplit("=================================\n", 1)[-1].strip() if act_p.is_file() else ""
             mst_t = mst_p.read_text(encoding="utf-8", errors="replace").rsplit("=================================\n", 1)[-1].strip() if mst_p.is_file() else ""
             mst_tail = mst_t[-_MAX_STDERR_CHARS:]
-            if act_t:
-                add_mst = bool(mst_tail and any(k in mst_tail.lower() for k in ("timeouterror", "traceback")) and mst_tail not in act_t)
-                err_txt = (f"{act_t}\n{mst_tail}" if add_mst else act_t)[-_MAX_STDERR_CHARS:]
-            else: err_txt = mst_tail
+            add_mst = bool(act_t and mst_tail and any(k in mst_tail.lower() for k in ("timeouterror", "traceback")) and mst_tail not in act_t)
+            err_txt = ((f"{act_t}\n{mst_tail}" if add_mst else act_t) if act_t else mst_tail)[-_MAX_STDERR_CHARS:]
         cls_info = self.classify_premature_exit(phase=phase_norm, mode=mode_norm, exit_code=exit_code, stderr_text=err_txt, error_report_text=rep_err, git_dirty=git_dirty, attempt=0, max_attempts=eff_max)
         if cls_info["category"] == "recoverable_deterministic":
             skip_t1 = False
@@ -189,15 +192,16 @@ class BatchSelfHealRunnerMixin:
                 lint_post = OmManagerTool(root_dir=self.root_dir).lint_mission_text(rel_t, rep_target.read_text(encoding="utf-8", errors="replace"), preflight=False)
                 gate_ok = lint_post == []
                 if not gate_ok: err_txt = "\n".join(lint_post)
-            elif phase_norm == "run" and rep_target.is_file() and rep_target.stat().st_size > 0:
-                rep_txt = rep_target.read_text(encoding="utf-8", errors="replace")
+            elif phase_norm == "run" and rep_target.is_file() and (rep_txt := rep_target.read_text(encoding="utf-8", errors="replace")).strip():
                 if mode_norm != "READ_ONLY_PLAN": plan_ok = True
                 else:
                     try:
                         plan_ok = self.extract_auto_plan_manifest(rep_txt) is not None
                         if not plan_ok: err_txt = "[TOOL-DEVEX-07] Fail-Fast: missing mandatory AUTO_PLAN_MANIFEST block."
                     except (ValueError, RuntimeError) as exc: plan_ok, err_txt = False, str(exc)
-                eff_log = _AUTO_CONT_BLOCK_RE.sub("", "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in (heal_log, step_dir / "run_thinking.log", *([step_dir / "inv_thinking.log"] if mode_norm in ("READ_ONLY", "READ_ONLY_PLAN") else [])) if p.is_file()))
+                log_ps = (heal_log, step_dir / "run_thinking.log", *([step_dir / "inv_thinking.log"] if mode_norm in ("READ_ONLY", "READ_ONLY_PLAN") else []))
+                clean_logs = ["\n".join(ln for ln in (b.split("=================================\n", 1)[1] if "=================================\n" in b else b).rsplit("--- [USAGE FIN] ---", 1)[0].splitlines() if not ln.lstrip().startswith("=== [TÉLÉMÉTRIE FIN] END=")) for p in log_ps if p.is_file() for b in (p.read_text(encoding="utf-8", errors="replace"),)]
+                eff_log = _AUTO_CONT_BLOCK_RE.sub("", "\n".join(clean_logs))
                 has_close = "=== RAPPORT DE CLÔTURE ===" in eff_log or "[TÉLÉMÉTRIE FIN]" in eff_log or any(_CLOSURE_FRAG_RE.match(ln.strip()) for ln in eff_log.splitlines())
                 gate_ok = bool(plan_ok and (has_close or t2_rc == 0))
             verdict = "RECOVERED" if gate_ok else ("EXHAUSTED" if attempt == eff_max else "RETRY")

@@ -20,26 +20,18 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         assert issubclass(BatchSchedulerTool, BatchSelfHealRunnerMixin)
         assert len(BATCH_QUEUE_SCHEMA) == 29 and len(BATCH_STATE_SCHEMA) == 13
         sim_root = self.tmp_path / "sim_tier2_repo"
-        for sub in ("docs/missions", "docs/prompts", "docs/ssot", "tmp"):
-            (sim_root / sub).mkdir(parents=True, exist_ok=True)
-        for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]):
-            subprocess.run(gcmd, cwd=str(sim_root), check=True)
+        for sub in ("docs/missions", "docs/prompts", "docs/ssot", "tmp"): (sim_root / sub).mkdir(parents=True, exist_ok=True)
+        for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"]): subprocess.run(gcmd, cwd=str(sim_root), check=True)
         (sim_root / "docs/missions/011_plan_audit.md").write_text(render_canonical_om("docs/missions/011_plan_audit.md", "011", mode="READ_ONLY_PLAN", title="Plan Audit"), encoding="utf-8")
         (sim_root / "docs/missions/012_write_fix.md").write_text(render_canonical_om("docs/missions/012_write_fix.md", "012", mode="WRITE_COMMIT", title="Write Fix"), encoding="utf-8")
-        for fn in ("inv.txt", "run.txt", "inv_plan.txt", "run_plan.txt", "inv_write.txt", "run_write.txt"):
-            (sim_root / "docs/prompts" / fn).write_text("PROMPT {OM_SLUG}\n", encoding="utf-8")
+        for fn in ("inv.txt", "run.txt", "inv_plan.txt", "run_plan.txt", "inv_write.txt", "run_write.txt"): (sim_root / "docs/prompts" / fn).write_text("PROMPT {OM_SLUG}\n", encoding="utf-8")
         (sim_root / "docs/ssot/prompt_initio.txt").write_text("# docs/ssot/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
-        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\ndocument:\n  title: test\n", encoding="utf-8")
-        (sim_root / "tracked.py").write_text("# tracked.py\nVAL = 1\n", encoding="utf-8")
-        (sim_root / ".gitignore").write_text("data/\ntmp/\n", encoding="utf-8")
-        subprocess.run(["git", "add", "."], cwd=str(sim_root), check=True)
-        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(sim_root), check=True)
+        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\ndocument:\n  title: test\n", encoding="utf-8"); (sim_root / "tracked.py").write_text("# tracked.py\nVAL = 1\n", encoding="utf-8"); (sim_root / ".gitignore").write_text("data/\ntmp/\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=str(sim_root), check=True); subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(sim_root), check=True)
 
         tool = BatchSchedulerTool(root_dir=sim_root)
-        b_wc = tool.plan_batch("012", lot_override=60, auto_start=False, materialize=True)
-        b_rop = tool.plan_batch("011", lot_override=61, auto_start=False, materialize=True)
-        s_wc = b_wc / "01__012_write_fix"
-        s_rop = b_rop / "01__011_plan_audit"
+        b_wc, b_rop = tool.plan_batch("012", lot_override=60, auto_start=False, materialize=True), tool.plan_batch("011", lot_override=61, auto_start=False, materialize=True)
+        s_wc, s_rop = b_wc / "01__012_write_fix", b_rop / "01__011_plan_audit"
         (s_wc / "run_thinking.log").write_text("ORIGINAL_SINGLE_WRITER_LOG\n", encoding="utf-8")
 
         # 2. build_self_heal_prompt: stderr truncation, auto-read tmp/last_error_report.txt, spawn diag, READ_ONLY_PLAN confinement & Single-Writer
@@ -49,7 +41,7 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         assert "...[truncated]" in p_qa and "E" * 2100 not in p_qa
         assert "MYPY error: incompatible type at tools/x.py:10" in p_qa and "run_thinking.log" in p_qa and "STRICT CONFINEMENT" not in p_qa
         p_rop = tool.build_self_heal_prompt("spawn", "READ_ONLY_PLAN", "01", "plan_audit", b_rop, 1, attempt=1, max_attempts=2, stderr_text="Invalid YAML in AUTO_PLAN_MANIFEST", root_dir=sim_root)
-        assert "STRICT CONFINEMENT (READ_ONLY_PLAN)" in p_rop and "git status --porcelain" in p_rop and "run_thinking.log" in p_rop and "Invalid YAML" in p_rop
+        assert "STRICT CONFINEMENT (READ_ONLY_PLAN)" in p_rop and "git status --porcelain" in p_rop and "run_thinking.log" in p_rop and "Invalid YAML" in p_rop and "docs/missions/050..999_*.md" not in p_rop
 
         # 3. summarize_batch_self_heal & BatchControlMixin.render_batch_status (None when absent, formatted line when present)
         assert tool.summarize_batch_self_heal(b_wc) is None
@@ -62,19 +54,14 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         assert "🔧 [SELF-HEAL] lot60.0: T1=1/1 T2=1/1 (RECOVERED)" in status_healed
         (b_wc / SELF_HEAL_EVENTS_FILENAME).unlink()
 
-        # 4. Anti-recursion guard (BATCH_SELF_HEAL_ACTIVE=1) -> FATAL, 0 Tier-2 calls
+        # 4 & 5. Anti-recursion guard (BATCH_SELF_HEAL_ACTIVE=1) & max_attempts=0 -> FATAL, 0 Tier-2 calls
         t2_calls: List[Dict[str, Any]] = []
         def _fake_runner_ok(**kw: Any) -> int:
-            t2_calls.append(dict(kw))
-            kw["log_path"].write_text("Tier-2 output\n=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
-            return 0
+            t2_calls.append(dict(kw)); kw["log_path"].write_text("Tier-2 output\n=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8"); return 0
         with patch.dict(os.environ, {SELF_HEAL_ACTIVE_ENV: "1"}, clear=False):
             assert tool.run_self_heal_recovery(b_wc, "01", "write_fix", "qa", "WRITE_COMMIT", 1, error_report_text="MYPY fail", tier2_runner=_fake_runner_ok) == 1
-        assert len(t2_calls) == 0
         evs_rec = [json.loads(ln) for ln in (b_wc / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
-        assert evs_rec[-1]["reason"] == "self_heal_recursion_guard" and evs_rec[-1]["verdict"] == "FATAL"
-
-        # 5. max_self_heal_attempts=0 disables Tier-2 -> FATAL, 0 Tier-2 calls
+        assert len(t2_calls) == 0 and evs_rec[-1]["reason"] == "self_heal_recursion_guard" and evs_rec[-1]["verdict"] == "FATAL"
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
             assert tool.run_self_heal_recovery(b_wc, "01", "write_fix", "qa", "WRITE_COMMIT", 1, error_report_text="MYPY fail", max_attempts=0, tier2_runner=_fake_runner_ok) == 1
@@ -99,23 +86,18 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         assert evs_wc[-1]["verdict"] == "EXHAUSTED"
 
         # 7. READ_ONLY_PLAN pre-pass git_dirty -> FATAL (0 Tier-1/Tier-2) & post-pass confinement breach -> FATAL
-        t2_calls.clear()
-        (sim_root / "tracked.py").write_text("# dirty pre\nVAL = 2\n", encoding="utf-8")
+        t2_calls.clear(); (sim_root / "tracked.py").write_text("# dirty pre\nVAL = 2\n", encoding="utf-8")
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
-            rc_pre_dirty = tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "run", "READ_ONLY_PLAN", 1, tier2_runner=_fake_runner_ok)
-        assert rc_pre_dirty == 1 and len(t2_calls) == 0
+            assert tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "run", "READ_ONLY_PLAN", 1, tier2_runner=_fake_runner_ok) == 1 and len(t2_calls) == 0
         (sim_root / "tracked.py").write_text("# tracked.py\nVAL = 1\n", encoding="utf-8")
         def _breach_runner(**kw: Any) -> int:
-            t2_calls.append(dict(kw))
-            (sim_root / "tracked.py").write_text("# mutated during tier2\nVAL = 99\n", encoding="utf-8")
+            t2_calls.append(dict(kw)); (sim_root / "tracked.py").write_text("# mutated during tier2\nVAL = 99\n", encoding="utf-8")
             (s_rop / "final_report.md").write_text(f"{AUTO_PLAN_START_MARKER}\nmode: WRITE_COMMIT\n{AUTO_PLAN_END_MARKER}\n", encoding="utf-8")
-            kw["log_path"].write_text("=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
-            return 0
+            kw["log_path"].write_text("=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8"); return 0
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
-            rc_breach = tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "run", "READ_ONLY_PLAN", 1, tier2_runner=_breach_runner)
-        assert rc_breach == 1 and len(t2_calls) == 1
+            assert tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "run", "READ_ONLY_PLAN", 1, tier2_runner=_breach_runner) == 1 and len(t2_calls) == 1
         evs_rop = [json.loads(ln) for ln in (b_rop / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
         assert evs_rop[-1]["reason"] == "read_only_plan_confinement_breach" and evs_rop[-1]["verdict"] == "FATAL"
         (sim_root / "tracked.py").write_text("# tracked.py\nVAL = 1\n", encoding="utf-8")
@@ -172,6 +154,29 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         assert len(t2_calls) == 2 and "[TOOL-DEVEX-07]" in t2_calls[1]["prompt"]
         evs_pk = [json.loads(ln) for ln in (b_rop / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
         assert evs_pk[-2]["verdict"] == "RETRY" and evs_pk[-1]["verdict"] == "RECOVERED"
+        # Closure parity (preamble/USAGE FIN/TÉLÉMÉTRIE FIN END= stripped + whitespace-only report rejected) & spawn_depth/batch_master.log fatal
+        (s_wc / "run_thinking.log").write_text("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===\n=== RAPPORT DE CLÔTURE ===\n[TÉLÉMÉTRIE FIN]\n=================================\nPartial output\n--- [USAGE FIN] ---\n=== [TÉLÉMÉTRIE FIN] END=2026-12-17\n", encoding="utf-8")
+        (s_wc / "final_report.md").write_text("# Report\n", encoding="utf-8"); t2_calls.clear()
+        def _t2_fail_noclose(**kw: Any) -> int:
+            t2_calls.append(dict(kw)); kw["log_path"].write_text("still incomplete\n", encoding="utf-8"); return 1
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
+            assert tool.run_self_heal_recovery(b_wc, "01", "write_fix", "run", "WRITE_COMMIT", 1, max_attempts=1, tier2_runner=_t2_fail_noclose) == 1
+            (s_wc / "final_report.md").write_text("  \n\t\n", encoding="utf-8")
+            assert tool.run_self_heal_recovery(b_wc, "01", "write_fix", "run", "WRITE_COMMIT", 1, max_attempts=1, tier2_runner=_fake_runner_ok) == 1
+        evs_cl = [json.loads(ln) for ln in (b_wc / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
+        assert evs_cl[-2]["verdict"] == "EXHAUSTED" and evs_cl[-1]["verdict"] == "EXHAUSTED"
+        (s_rop / "final_report.md").write_text(f"# Plan\n{AUTO_PLAN_START_MARKER}\n```yaml\n{valid_yml}```\n{AUTO_PLAN_END_MARKER}\n", encoding="utf-8")
+        plan_p = b_rop / "batch_plan.yaml"; orig_plan = plan_p.read_text(encoding="utf-8"); t2_calls.clear()
+        for dep_val, mst_body in ((1, ""), (0, "=================================\n[TOOL-DEVEX-07] Fail-Fast: max_spawn_depth=1 exceeded\n")):
+            p_obj = yaml.safe_load(orig_plan); p_obj["spawn_depth"] = dep_val; plan_p.write_text(yaml.safe_dump(p_obj), encoding="utf-8")
+            (b_rop / "batch_master.log").write_text(mst_body, encoding="utf-8")
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop(SELF_HEAL_ACTIVE_ENV, None)
+                assert tool.run_self_heal_recovery(b_rop, "01", "plan_audit", "spawn", "READ_ONLY_PLAN", 1, max_attempts=2, tier2_runner=_fake_runner_ok) == 1
+            evs_dp = [json.loads(ln) for ln in (b_rop / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()]
+            assert len(t2_calls) == 0 and evs_dp[-1]["reason"] == "max_spawn_depth_exceeded" and evs_dp[-1]["verdict"] == "FATAL"
+        plan_p.write_text(orig_plan, encoding="utf-8")
         # CLI subcommand 'heal' dispatch & run_batch.sh wiring (bash -n, monophase BATCH_INV_MODEL vs WRITE_COMMIT BATCH_RUN_MODEL)
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool), patch.object(BatchSchedulerTool, "run_self_heal_recovery", return_value=0) as m_heal:
             assert batch_main(["heal", "--batch-dir", b_wc.as_posix(), "--seq", "01", "--slug", "write_fix", "--phase", "qa", "--mode", "WRITE_COMMIT", "--exit-code", "1", "--max-attempts", "2", "--timeout", "300"]) == 0
