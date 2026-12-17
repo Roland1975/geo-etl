@@ -106,13 +106,13 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
         assert "## 1b. Publication Funnel & Private Offer Strategy (3 Public + 2 Free Samples vs 8 Private Offers)" in pb_txt and pb_txt.count("**Introductory Description (copy-paste)**:") == 5
         assert "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/" in pb_txt and "data/free_sample/sample_arlon_lux_border/FREE_SAMPLE/" in pb_txt and "sample_01_address_grid_res12.parquet" not in pb_txt
         pb_tpl = yaml.safe_load(Path("config/templates/exports/playbooks_and_legal_templates.yaml").read_text(encoding="utf-8"))
-        pub5 = ("dr_corridor_public", "dr_be_public", "dr_lu_cb_public", "dr_sample_brussels_free", "dr_sample_arlon_lux_border")
-        assert set(pb_tpl["route_subtitles_by_route_id"]) == set(pub5) and set(pb_tpl["route_intro_descriptions_by_route_id"]) == set(pub5)
-        for rid in pub5:
+        pub3, smp2 = ("dr_corridor_public", "dr_be_public", "dr_lu_cb_public"), ("dr_sample_brussels_free", "dr_sample_arlon_lux_border")
+        assert set(pb_tpl["route_subtitles_by_route_id"]) == set(pub3 + smp2) == set(pb_tpl["route_intro_descriptions_by_route_id"]) and "Unlike straight-line Euclidean distances" not in pb_txt
+        for rid in pub3 + smp2:
             s_t, i_t = str(pb_tpl["route_subtitles_by_route_id"][rid]), str(pb_tpl["route_intro_descriptions_by_route_id"][rid])
-            assert all(b not in s_t.lower() for b in ("corridor", "floor_area_ratio_3d")) and all(b not in i_t.lower() for b in ("corridor", "3d", "floor_area_ratio_3d"))
-            assert all(tok in i_t for tok in ("walk", "bicycle", "transit", "auto", "building density", "Euclidean", "MAIDs", "mobile device IDs", "DPA", "Data Processing Agreement", "Tailored Packs & Custom Areas", "7-table", "04_urban_poles_ref"))
-            assert all(bad not in i_t for bad in ("(`PUBLIC_LISTING`", "(`PRIVATE_OFFER`", "(`FREE_SAMPLE`"))
+            assert all(b not in s_t.lower() for b in ("corridor", "floor_area_ratio_3d")) and all(b not in i_t.lower() for b in ("corridor", "3d", "floor_area_ratio_3d")) and "Unlike straight-line Euclidean distances" not in i_t and all(bad not in i_t for bad in ("(`PUBLIC_LISTING`", "(`PRIVATE_OFFER`", "(`FREE_SAMPLE`"))
+            exp_t = ("Straight-line (`Euclidean`) distances to key infrastructure are also included alongside routed durations", "4 modes", "walk", "bicycle", "transit", "auto", "building density", "MAIDs", "mobile device IDs", "Data Processing Agreement", "DPA", "Tailored Packs & Custom Areas", "7-table") if rid in pub3 else ("Complete 7-Table Bundle", "04_urban_poles_ref", "12 Ready-to-Run SQL Demos & Preview Maps", "0 PII & Zero-Rewrite Scale-Up", "walk", "bicycle", "transit", "auto", "building density", "MAIDs", "mobile device IDs", "DPA")
+            assert all(tok in i_t for tok in exp_t) and i_t.strip() in pb_txt
         assert all(b not in (pb_tpl["route_subtitles_by_route_id"]["dr_sample_brussels_free"] + pb_tpl["route_intro_descriptions_by_route_id"]["dr_sample_brussels_free"]).lower() for b in ("luxembourg", "cross-border", "sample_arlon_lux_border"))
         cl_low = (p_dir / "docs" / "CHANGELOG.md").read_text(encoding="utf-8").lower()
         assert all(other not in cl_low for other in PORTAL_ORDER if other != portal)

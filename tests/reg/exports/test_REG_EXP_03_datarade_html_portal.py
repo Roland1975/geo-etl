@@ -105,7 +105,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         assert all(hx in css_txt for hx in ("#0B1120", "#0F172A", "#22D3EE", "#F59E0B", "#EC4899")) and not any(bad in css_txt.lower() for bad in ("nth-child", "nth-of-type", "even", "odd"))
         assert all(cls in css_txt for cls in (".sql-card", ".sql-alt", "max-width:1200px", "pre.sql-block", ".copy-sql-btn", ".angle-list", ".angle-pill", ".angle-desc", ".rel-sql-list", ".tbl-wrap", ".sql-preview-wrap", ".sql-preview-tbl", ".sql-map", ".tbl-link", ".imap-shell", ".imap-toolbar", ".imap-canvas", ".imap-cmdbar", "@media print"))
         js_txt = (portal_root / INTERACTIVE_MAP_JS_FILENAME).read_text(encoding="utf-8")
-        assert all(tok in js_txt for tok in ("maplibre-gl", "https://tiles.openfreemap.org/styles/positron", "Interactive MapLibre (OpenFreeMap / OSM)", "mapObj.on('error'", "preserveDrawingBuffer", "make exp-docs map_view=")) and all(bad not in js_txt for bad in ("cartocdn", "OSM / CARTO", "`")) and _BANNED_CRS_STR not in js_txt.upper() and not any(hx.upper() in js_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
+        assert all(tok in js_txt for tok in ("maplibre-gl", "https://tiles.openfreemap.org/styles/positron", "Interactive MapLibre (OpenFreeMap / OSM)", "mapObj.on('error'", "preserveDrawingBuffer", "make exp-docs map_view=", "territory-perimeter", "#93C5FD", "'fill-opacity':0.18", "#2563EB", "'line-width':1.5", "'line-opacity':0.55")) and all(bad not in js_txt for bad in ("cartocdn", "OSM / CARTO", "`")) and _BANNED_CRS_STR not in js_txt.upper() and not any(hx.upper() in js_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
         html_pages: List[Path] = res["html_portal_pages"]
         scope = res["portal_scopes"]["datarade"]
         assert res["html_portal_index"] == portal_root / "index.html" and 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in (portal_root / "index.html").read_text(encoding="utf-8")
@@ -153,7 +153,10 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
             else:
                 imap_raws = _IMAP_DATA_RE.findall(txt)
                 assert len(map_srcs) == n_blocks and txt.count('<div class="imap-shell"') == n_blocks and len(imap_raws) == n_blocks
-                assert all({"route_id", "query_key", "points"}.issubset(json.loads(html.unescape(jp))) for jp in imap_raws)
+                for jo in (json.loads(html.unescape(jp)) for jp in imap_raws):
+                    pm = jo["perimeter"]
+                    rings = pm["coordinates"] if pm["type"] == "Polygon" else [rg for pl in pm["coordinates"] for rg in pl]
+                    assert {"route_id", "query_key", "points", "perimeter"}.issubset(jo) and pm["type"] in ("Polygon", "MultiPolygon") and rings and all(len(rg) >= 4 and all(-180.0 <= c[0] <= 180.0 and -90.0 <= c[1] <= 90.0 and round(c[0], 5) == c[0] and round(c[1], 5) == c[1] for c in rg) for rg in rings)
                 for ms in map_srcs:
                     svg_p = (page.parent / ms).resolve()
                     assert svg_p.is_file() and svg_p.is_relative_to(p_dir_res)

@@ -130,7 +130,7 @@ class DataradeBusinessSqlMixin:
             resolved[theme] = f"{rel_dir}/{pfx}_{theme}_part*.parquet" if len(matched) >= 2 else (matched[0] if len(matched) == 1 else f"{rel_dir}/{pfx}_{theme}{'.geoparquet' if theme == ROLLUP_RES9_THEME_SLUG else '.parquet'}")
         return resolved
 
-    def build_route_business_sql_bundle(self: Any, route: Mapping[str, Any], deliverables: Sequence[Mapping[str, Any]], templates: Mapping[str, Any], preview_limit: int = 10, theme_hrefs: Optional[Mapping[str, str]] = None, sql_previews: Optional[Mapping[Tuple[str, str], Mapping[str, Any]]] = None, sql_svg_paths: Optional[Mapping[Tuple[str, str], Path]] = None, html_page_dir: Optional[Path] = None, territory_country_iso2: Optional[str] = None) -> Dict[str, Any]:
+    def build_route_business_sql_bundle(self: Any, route: Mapping[str, Any], deliverables: Sequence[Mapping[str, Any]], templates: Mapping[str, Any], preview_limit: int = 10, theme_hrefs: Optional[Mapping[str, str]] = None, sql_previews: Optional[Mapping[Tuple[str, str], Mapping[str, Any]]] = None, sql_svg_paths: Optional[Mapping[Tuple[str, str], Path]] = None, html_page_dir: Optional[Path] = None, territory_country_iso2: Optional[str] = None, territory_perimeter: Optional[Any] = None) -> Dict[str, Any]:
         """3. Renders multi-table DuckDB SQL queries and rich HTML cards (Copy SQL, clickable tables, #sql-{qid} anchors, 2-dec/5-dec floats & SVG maps)."""
         try: lim_int = -1 if isinstance(preview_limit, bool) else int(preview_limit)
         except (TypeError, ValueError) as exc: raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid preview_limit={preview_limit!r}: {exc}") from exc
@@ -192,7 +192,7 @@ class DataradeBusinessSqlMixin:
                 if sku_id in ("FREE_SAMPLE", "PRO_FULL") and sql_svg_paths is not None and html_page_dir is not None and (r_id, qk) in sql_svg_paths and Path(sql_svg_paths[(r_id, qk)]).is_file():
                     rel_svg = Path(os.path.relpath(Path(sql_svg_paths[(r_id, qk)]), html_page_dir)).as_posix()
                     pts_w = list(sql_previews[(r_id, qk)]["points"]) if (sql_previews is not None and (r_id, qk) in sql_previews and "points" in sql_previews[(r_id, qk)]) else []
-                    mp_h = self.render_interactive_map_widget(r_id, qk, (alt_q if qk.endswith("_alt") else q_txt), pts_w, rel_svg, territory_slug=t_slug)
+                    mp_h = self.render_interactive_map_widget(r_id, qk, (alt_q if qk.endswith("_alt") else q_txt), pts_w, rel_svg, territory_slug=t_slug, perimeter_geom=territory_perimeter)
                 pm_html[qk] = (pv_h, mp_h)
             pv_html, map_html = pm_html[qid]
             alt_box = (f'<div class="sql-alt"><div class="sql-card-hdr"><h4>Quick Alternative: {alt_q_html}</h4><button type="button" class="copy-sql-btn" onclick="copySql(this)">Copy SQL</button></div><pre class="sql-block"><code>{html.escape(alt_sql_out)}</code></pre>{pm_html[f"{qid}_alt"][0]}{pm_html[f"{qid}_alt"][1]}</div>' if alt_sql_out else "")

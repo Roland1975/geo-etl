@@ -48,72 +48,50 @@ route_subtitles_by_route_id:
   dr_sample_arlon_lux_border: "Free Luxembourg-Belgium border evaluation bundle: 7 ready-to-join tables at 10m & 175m H3 for cross-border GTFS mobility & building density (0 PII)."
 
 route_intro_descriptions_by_route_id:
-  dr_corridor_public: >-
-    Access a unified spatial dataset covering Belgium, Luxembourg, and bordering regions of France,
-    the Netherlands, and Germany ({countries_count} countries, {res12_cells} H3 Res 12 street cells
-    at ~10 m and {res9_hexes} H3 Res 9 neighborhood blocks at ~175 m). Measure real accessibility
-    across all four modes — walk, bicycle, transit, and auto — using routed network travel times
-    compiled from OpenStreetMap and {gtfs_count} official GTFS transit schedules. Unlike
-    straight-line Euclidean distances, every travel time is routed along the real street and transit
-    network. Combine mobility metrics with street-level building density, local amenities,
-    commercial POI gravity, and multi-tier urban hubs on ready-to-join INT64 H3 keys. Built
-    exclusively from public open data with 0 PII, zero mobile device IDs (MAIDs), and no Data
-    Processing Agreement (DPA) required under GDPR. Tailored Packs & Custom Areas: request private
-    vertical packs (V1 PropTech, V2 Retail, V3 Mobility, V4 Insurance, V5 Logistics, V6
-    Cross-Border) or custom regional slices, and start evaluating immediately with our free 7-table
-    sample bundle (`01..06` + `04_urban_poles_ref`).
-  dr_be_public: >-
-    Unlock complete national coverage across Belgium (Brussels, Flanders, and Wallonia) harmonized
-    on a single H3 Res 12 (~10 m) and H3 Res 9 (~175 m) spatial grid. Quantify door-to-door
-    accessibility across all four modes — walk, bicycle, transit, and auto — with routed network
-    travel times built from OpenStreetMap and official STIB, TEC, De Lijn, and SNCB GTFS schedules.
-    Unlike straight-line Euclidean distances, every travel time is routed along the real street and
-    transit network. Enrich property valuation, site selection, and underwriting models with
-    street-level building density, road canopy, commercial POI affluence, and N1-N2-N3 urban poles.
-    Built exclusively from public open data with 0 PII, zero mobile device IDs (MAIDs), and no Data
-    Processing Agreement (DPA) required under GDPR. Tailored Packs & Custom Areas: request private
-    vertical packs (V1 PropTech, V2 Retail, V3 Mobility, V4 Insurance, V5 Logistics, V6 Regional
-    Mobility) or custom municipality slices, and test the full schema with our free 7-table sample
-    bundle (`01..06` + `04_urban_poles_ref`).
-  dr_lu_cb_public: >-
-    Analyze the Grand Duchy of Luxembourg and its surrounding Greater Region commuter basin (Arlon,
-    Thionville, Longwy, Trier, and West Saar) on one continuous H3 Res 12 (~10 m) and H3 Res 9
-    (~175 m) spatial grid. Evaluate daily commuter reach across all four modes — walk, bicycle,
-    transit, and auto — through routed network travel times integrating OpenStreetMap and official
-    Luxembourg and neighboring GTFS transit feeds. Unlike straight-line Euclidean distances, every
-    travel time is routed along the real street and transit network. Pair multimodal travel times
-    with street-level building density, retail catchment, and cross-border rail hub access without
-    boundary blind spots. Built exclusively from public open data with 0 PII, zero mobile device IDs
-    (MAIDs), and no Data Processing Agreement (DPA) required under GDPR. Tailored Packs & Custom
-    Areas: request private vertical packs (V1 PropTech, V2 Retail, V3 Mobility, V4 Insurance, V5
-    Logistics, V6 Cross-Border) or custom catchment areas, and validate your workflow with our free
-    7-table sample bundle (`01..06` + `04_urban_poles_ref`).
-  dr_sample_brussels_free: >-
-    Evaluate our full urban schema at zero cost over Uccle and Ixelles in Brussels (H3 Res 12 ~10 m
-    street cells and H3 Res 9 ~175 m neighborhood blocks). Inspect real-world accessibility across
-    all four modes — walk, bicycle, transit, and auto — with routed network travel times built from
-    OpenStreetMap and official Brussels public transit GTFS schedules. Unlike straight-line
-    Euclidean distances, every travel time is routed along the real street and transit network.
-    Explore street-level building density, road canopy, local amenities, commercial POIs, and
-    multi-tier urban poles in one complete 7-table sample bundle (`01..06` + `04_urban_poles_ref`)
-    delivered in Parquet, GeoParquet, GeoPackage, and CSV. Built exclusively from public open data
-    with 0 PII, zero mobile device IDs (MAIDs), and no Data Processing Agreement (DPA) required
-    under GDPR. Tailored Packs & Custom Areas: upgrade seamlessly to national coverage, private
-    vertical packs (V1 PropTech, V2 Retail, V3 Mobility, V4 Insurance, V5 Logistics, V6 Regional
-    Mobility), or custom urban areas.
-  dr_sample_arlon_lux_border: >-
-    Evaluate our seamless border spatial schema at zero cost across Arlon, Steinfort, Mamer, and
-    Capellen on the Belgium-Luxembourg frontier (H3 Res 12 ~10 m street cells and H3 Res 9 ~175 m
-    neighborhood blocks). Test real commuter accessibility across all four modes — walk, bicycle,
-    transit, and auto — with routed network travel times combining OpenStreetMap and official
-    Belgian and Luxembourg GTFS schedules. Unlike straight-line Euclidean distances, every travel
-    time is routed along the real street and transit network. Inspect street-level building density,
-    commercial POIs, rail hub access, and cross-border urban poles in one complete 7-table sample
-    bundle (`01..06` + `04_urban_poles_ref`) delivered in Parquet, GeoParquet, GeoPackage, and CSV.
-    Built exclusively from public open data with 0 PII, zero mobile device IDs (MAIDs), and no Data
-    Processing Agreement (DPA) required under GDPR. Tailored Packs & Custom Areas: upgrade directly
-    to full Benelux coverage, private vertical packs (V1 PropTech, V2 Retail, V3 Mobility, V4
-    Insurance, V5 Logistics, V6 Cross-Border), or custom regional slices.
+  dr_corridor_public: |-
+    **Skip 6 to 9 months of spatial data engineering.** This dataset covers Belgium, Luxembourg, northern France, southern Netherlands, and western Germany. It delivers 14.97M street-level cells (H3 Res 12, ~10 m) and 476.2k neighborhood blocks (H3 Res 9, ~175 m).
+
+    Instead of buying separate POI, building, and transit datasets, every 10 m cell is already pre-joined on a single `h3_res12` key:
+    - **4-Mode Routed Travel Times (13 Official GTFS Feeds + OSM)**: Exact travel-time durations on the network (`4 modes`: `walk`, `bicycle`, `transit`, `auto`) to train stations, metro/tram/bus stops, motorway ramps, EV chargers, schools, supermarkets, pharmacies, hospitals, and parks.
+    - **Buildings & Urban Context**: Building counts, housing units, building density, calm streets, and green canopy. Straight-line (`Euclidean`) distances to key infrastructure are also included alongside routed durations to contrast direct proximity with actual network travel.
+    - **Retail & Urban Gravity**: Brand affluence scores, independent vs. chain POI ratios, 10-minute walkable catchments, and multi-tier commercial hub centrality.
+    - **0 PII & GDPR-Safe**: Built strictly from public infrastructure data (Overture Maps CDLA-2.0, OpenStreetMap ODbL-1.0, and 13 official GTFS schedules). Contains zero mobile device IDs (`MAIDs`) and zero personal tracking, so no GDPR Data Processing Agreement (`DPA`) is needed.
+
+    **Tailored Packs & Custom Areas**: Full Benelux & Border Regions edition starts at **EUR 19,500 / yr** (quarterly updates). Need a single use case (PropTech, Retail, Mobility, ESG, Logistics) or a specific region? **Custom sub-regions and single-vertical packs are available via Private Offer starting at EUR 6,900 / yr.** Test the schema now with our **Free Sample Preview** (Arlon–Luxembourg 7-table bundle).
+  dr_be_public: |-
+    **Complete national spatial coverage across all three Belgian regions (Brussels-Capital, Flanders, and Wallonia).** Harmonized across French, Dutch, and German linguistic zones, this dataset delivers 6.65M street-level cells (H3 Res 12, ~10 m) and 212.4k neighborhood blocks (H3 Res 9, ~175 m).
+
+    Instead of merging fragmented regional portals or separate POI, building, and transit datasets, every 10 m cell is already pre-joined on a single `h3_res12` key:
+    - **4-Mode Routed Travel Times (Official GTFS Feeds + OSM)**: Exact travel-time durations on the network (`4 modes`: `walk`, `bicycle`, `transit`, `auto`) integrating **SNCB, STIB, De Lijn, and TEC** schedules alongside cross-border rail hubs.
+    - **Buildings & Urban Context**: Building counts, housing units, building density, calm streets, and green canopy. Straight-line (`Euclidean`) distances to key infrastructure are also included alongside routed durations to contrast direct proximity with actual network travel.
+    - **Retail & Urban Gravity**: Brand affluence scores, independent vs. chain POI ratios, 10-minute walkable catchments, and multi-tier commercial hub centrality.
+    - **0 PII & GDPR-Safe**: Built strictly from public infrastructure data (Overture Maps CDLA-2.0, OpenStreetMap ODbL-1.0, and official GTFS schedules). Contains zero mobile device IDs (`MAIDs`) and zero personal tracking, so no GDPR Data Processing Agreement (`DPA`) is needed.
+
+    **Tailored Packs & Custom Areas**: Full Belgium National edition starts at **EUR 13,900 / yr** (quarterly updates). Need a single use case (**V1 PropTech**, **V2 Retail**, **V4 Insurance/ESG**) or a regional cut? **Custom sub-regions and single-vertical packs are available via Private Offer starting at EUR 8,400 / yr.** Test the schema now with our **Brussels (Uccle & Ixelles) Free Sample** (7-table bundle).
+  dr_lu_cb_public: |-
+    **Seamless cross-border mobility, building, and retail data across the Grand Duchy of Luxembourg and its commuter basin.** Covering Luxembourg, Arlon (Belgium), Thionville, Longwy, Trier, and West Saarland, it delivers 1.55M street-level cells (H3 Res 12, ~10 m) and 57.4k neighborhood blocks (H3 Res 9, ~175 m).
+
+    Built to eliminate national border blind spots in Greater Region labor-shed, real-estate, and retail models, every 10 m cell is already pre-joined on a single `h3_res12` key:
+    - **4-Mode Routed Travel Times (Cross-Border GTFS + OSM)**: Exact travel-time durations on the network (`4 modes`: `walk`, `bicycle`, `transit`, `auto`) integrating **Mobiliteit.lu, SNCB, SNCF, Grand Est, and DELFI** transit schedules to rail stations, P+R hubs, and urban centers.
+    - **Buildings & Urban Context**: Building counts, housing units, building density, calm streets, and green canopy. Straight-line (`Euclidean`) distances to key infrastructure are also included alongside routed durations to contrast direct proximity with actual network travel.
+    - **Retail & Urban Gravity**: Brand affluence scores, independent vs. chain POI ratios, 10-minute walkable catchments, and multi-tier commercial hub centrality.
+    - **0 PII & GDPR-Safe**: Built strictly from public infrastructure data (Overture Maps CDLA-2.0, OpenStreetMap ODbL-1.0, and official GTFS schedules). Contains zero mobile device IDs (`MAIDs`) and zero personal tracking, so no GDPR Data Processing Agreement (`DPA`) is needed.
+
+    **Tailored Packs & Custom Areas**: Full Luxembourg & Greater Region edition starts at **EUR 9,900 / yr** (quarterly updates). Need a specific cross-border sub-basin or single vertical? **Custom territories and vertical packs are available via Private Offer.** Test cross-border joins immediately with our **Luxembourg–Belgium Border Free Sample** (7-table bundle).
+  dr_sample_brussels_free: |-
+    **Free 7-table evaluation bundle covering Uccle and Ixelles in Brussels-Capital.** Includes 18,908 street-level cells (H3 Res 12, ~10 m) and 344 neighborhood blocks (H3 Res 9, ~175 m) at **EUR 0 / yr**.
+
+    Test our complete schema, strict Parquet/Arrow types, and multi-table SQL joins in under 5 minutes using DuckDB, Python, Spark, or QGIS:
+    - **Complete 7-Table Bundle (`01..06` + `04_urban_poles_ref`)**: Pre-joined `h3_res12` tables (`01..05`) plus ready-to-map H3 Res 9 roll-ups (`06` in GeoParquet 1.1, GeoPackage, and CSV.gz) combining **STIB, SNCB, De Lijn, and TEC** GTFS schedules, 4-mode routed travel times (`walk`, `bicycle`, `transit`, `auto`), building density, and retail gravity.
+    - **12 Ready-to-Run SQL Demos & Preview Maps**: Includes 6 core business queries + 6 quick alternatives (covering housing density, retail high streets, calm-street livability, industrial access, and a 5-table ML feature matrix) with 12 topographic preview maps.
+    - **0 PII & Zero-Rewrite Scale-Up**: Built strictly from public open data (zero mobile device IDs `MAIDs`, zero personal tracking, no `DPA` required). Every SQL query validated on this sample runs **without modification** on the full **Belgium National** (`6.65M` cells) and **Benelux** (`14.97M` cells) commercial editions.
+  dr_sample_arlon_lux_border: |-
+    **Free 7-table cross-border evaluation bundle spanning Arlon (Belgium) and Steinfort, Mamer, and Capellen (Luxembourg).** Includes 25,903 street-level cells (H3 Res 12, ~10 m) and 898 neighborhood blocks (H3 Res 9, ~175 m) at **EUR 0 / yr**.
+
+    Designed to test seamless cross-border continuity without projection breaks or missing transit links:
+    - **Complete 7-Table Bundle (`01..06` + `04_urban_poles_ref`)**: Pre-joined `h3_res12` tables (`01..05`) plus ready-to-map H3 Res 9 roll-ups (`06` in GeoParquet 1.1, GeoPackage, and CSV.gz) combining **SNCB, TEC, and Mobiliteit.lu** GTFS schedules, 4-mode routed travel times (`walk`, `bicycle`, `transit`, `auto`), building density, and retail gravity.
+    - **12 Ready-to-Run SQL Demos & Preview Maps**: Includes 6 core business queries + 6 quick alternatives (covering cross-border housing density, retail catchments, industrial highway/EV access, and a 5-table ML feature matrix) with 12 topographic preview maps.
+    - **0 PII & Zero-Rewrite Scale-Up**: Built strictly from public open data (zero mobile device IDs `MAIDs`, zero personal tracking, no `DPA` required). Every SQL query validated on this sample runs **without modification** on the full **Luxembourg & Greater Region** (`1.55M` cells) and **Benelux** (`14.97M` cells) commercial editions.
 
 route_subtitles_by_sku:
   PRO_FULL: "{territory_name} — 5-block H3 Res 12 (~10 m) GTFS & 3D FAR spatial mart."

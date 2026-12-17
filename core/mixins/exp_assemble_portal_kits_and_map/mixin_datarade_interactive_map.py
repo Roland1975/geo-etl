@@ -3,9 +3,14 @@
 import html
 import json
 import math
+from pathlib import Path
 import re
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+import h3
+import pyarrow.parquet as pq
 import pyproj
+from shapely.geometry import Polygon, shape
+from shapely.ops import unary_union
 
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_basemap import MINIMAP_VIEWPORT
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import BANNED_VIOLET_HEX_CODES
@@ -78,7 +83,7 @@ class DataradeInteractiveMapMixin:
             "    var b=new window.maplibregl.LngLatBounds();",
             "    for(var i=0;i<pts.length;i++){(function(idx){var p=pts[idx];b.extend([p.lon,p.lat]);var el=document.createElement('div');el.className='imap-marker '+(p.kind==='centroid'?'imap-marker-centroid':'imap-marker-direct');el.textContent=String(p.rank);el.title=p.label||('Location #'+p.rank);el.addEventListener('click',function(ev){ev.stopPropagation();selectIdx(idx);if(tbody&&tbody.rows[idx]){tbody.rows[idx].scrollIntoView({block:'nearest'});}});new window.maplibregl.Marker({element:el}).setLngLat([p.lon,p.lat]).setPopup(new window.maplibregl.Popup({offset:14}).setText(p.rank+'. '+(p.label||''))).addTo(mapObj);markers.push(el);})(i);}",
             "    var syncView=function(){if(!mapObj){return;}var mb=mapObj.getBounds(),bs=mb.getWest().toFixed(5)+','+mb.getSouth().toFixed(5)+','+mb.getEast().toFixed(5)+','+mb.getNorth().toFixed(5);if(bboxEl){bboxEl.textContent='BBOX: '+bs+' | z='+mapObj.getZoom().toFixed(2);}if(cmdEl){cmdEl.textContent='make exp-docs map_view=\"'+cfg.route_id+':'+cfg.query_key+':'+bs+'\"';}};",
-            "    mapObj.on('load',function(){loaded=true;if(pts.length>1){mapObj.fitBounds(b,{padding:48,maxZoom:15.5,duration:0});}else{mapObj.jumpTo({center:[pts[0].lon,pts[0].lat],zoom:14.5});}syncView();});",
+            "    mapObj.on('load',function(){loaded=true;if(cfg.perimeter&&cfg.perimeter.type&&cfg.perimeter.coordinates){mapObj.addSource('territory-perimeter',{type:'geojson',data:{type:'Feature',properties:{},geometry:cfg.perimeter}});mapObj.addLayer({id:'territory-perimeter-fill',type:'fill',source:'territory-perimeter',paint:{'fill-color':'#93C5FD','fill-opacity':0.18}});mapObj.addLayer({id:'territory-perimeter-line',type:'line',source:'territory-perimeter',paint:{'line-color':'#2563EB','line-width':1.5,'line-opacity':0.55}});}if(pts.length>1){mapObj.fitBounds(b,{padding:48,maxZoom:15.5,duration:0});}else{mapObj.jumpTo({center:[pts[0].lon,pts[0].lat],zoom:14.5});}syncView();});",
             "    mapObj.on('error',function(){if(!loaded){fig.classList.remove('is-live-map');if(toggleBtn){toggleBtn.hidden=true;}if(statusEl){statusEl.textContent='Static SVG fallback (basemap unavailable)';}}});",
             "    mapObj.on('moveend',syncView);mapObj.on('zoomend',syncView);",
             "    if(statusEl){statusEl.textContent='Interactive MapLibre (OpenFreeMap / OSM)';}",
@@ -92,6 +97,7 @@ class DataradeInteractiveMapMixin:
     def render_interactive_map_widget(
         self: Any, route_id: str, query_key: str, query_label: str,
         points: Sequence[Mapping[str, Any]], rel_svg: str, territory_slug: str = "",
+        perimeter_geom: Optional[Any] = None,
     ) -> str:
         """3. Emits <figure class="sql-map"><img ...><div class="imap-shell" data-imap="...">...</div><figcaption>...</figcaption></figure>."""
         r_id, q_k, r_svg, q_lbl = str(route_id).strip(), str(query_key).strip(), str(rel_svg).strip(), str(query_label).strip()
@@ -117,8 +123,57 @@ class DataradeInteractiveMapMixin:
             bbox_s = f"{max(-180.0, lo0 - dlon):.5f},{max(-90.0, la0 - dlat):.5f},{min(180.0, lo1 + dlon):.5f},{min(90.0, la1 + dlat):.5f}"
         else:
             bbox_s = "4.33000,50.80000,4.39000,50.83000"
+        perim_out: Optional[Dict[str, Any]] = None
+        if perimeter_geom is not None:
+            perim_cache: Dict[Any, Optional[Dict[str, Any]]] = self.__dict__.setdefault("_imap_perimeter_cache", {})
+            c_key: Any = ("path", perimeter_geom.as_posix()) if isinstance(perimeter_geom, Path) else (("geom", str(territory_slug).strip(), id(perimeter_geom)) if isinstance(perimeter_geom, Mapping) else None)
+            if c_key is not None and c_key in perim_cache:
+                perim_out = perim_cache[c_key]
+            elif c_key is not None:
+                g_sh: Any = None
+                if isinstance(perimeter_geom, Path) and perimeter_geom.is_file():
+                    tbl_h9 = pq.read_table(perimeter_geom.as_posix(), columns=["h3_res9"])
+                    h9_strs = sorted({(h3.int_to_str(int(v)) if isinstance(v, int) else str(v).strip()) for v in tbl_h9.column("h3_res9").to_pylist() if v is not None and not isinstance(v, bool)})
+                    polys_h9: List[Polygon] = []
+                    for h9s in h9_strs:
+                        if h3.is_valid_cell(h9s):
+                            ring = [(float(lon), float(lat)) for lat, lon in h3.cell_to_boundary(h9s)]
+                            ring.append(ring[0])
+                            polys_h9.append(Polygon(ring))
+                    if polys_h9:
+                        g_sh = unary_union(polys_h9)
+                elif isinstance(perimeter_geom, Mapping) and "type" in perimeter_geom and "coordinates" in perimeter_geom:
+                    g_sh = shape(perimeter_geom)
+                if g_sh is not None and not g_sh.is_empty:
+                    if not g_sh.is_valid:
+                        g_sh = g_sh.buffer(0)
+                    minx, miny, maxx, maxy = g_sh.bounds
+                    span_deg = max(float(maxx) - float(minx), float(maxy) - float(miny))
+                    g_simp = g_sh.simplify(max(0.0003, min(0.006, span_deg * 0.0015)), preserve_topology=True)
+                    poly_parts = [g_simp] if g_simp.geom_type == "Polygon" else ([gp for gp in g_simp.geoms if gp.geom_type == "Polygon"] if g_simp.geom_type in ("MultiPolygon", "GeometryCollection") else [])
+                    rings_all: List[List[List[List[float]]]] = []
+                    for poly in poly_parts:
+                        if poly.is_empty:
+                            continue
+                        ext_r = [[round(float(x), 5), round(float(y), 5)] for x, y in poly.exterior.coords]
+                        if len(ext_r) < 4:
+                            continue
+                        p_rings: List[List[List[float]]] = [ext_r]
+                        for hole in poly.interiors:
+                            hr = [[round(float(x), 5), round(float(y), 5)] for x, y in hole.coords]
+                            if len(hr) >= 4:
+                                p_rings.append(hr)
+                        rings_all.append(p_rings)
+                    if len(rings_all) == 1:
+                        perim_out = {"type": "Polygon", "coordinates": rings_all[0]}
+                    elif len(rings_all) > 1:
+                        perim_out = {"type": "MultiPolygon", "coordinates": rings_all}
+                perim_cache[c_key] = perim_out
         cmd_s = f'make exp-docs map_view="{r_id}:{q_k}:{bbox_s}"'
-        payload_json = json.dumps({"route_id": r_id, "query_key": q_k, "label": q_lbl.replace("`", ""), "svg": r_svg, "points": pts_clean}, ensure_ascii=True, separators=(",", ":"))
+        payload_obj: Dict[str, Any] = {"route_id": r_id, "query_key": q_k, "label": q_lbl.replace("`", ""), "svg": r_svg, "points": pts_clean}
+        if perim_out is not None:
+            payload_obj["perimeter"] = perim_out
+        payload_json = json.dumps(payload_obj, ensure_ascii=True, separators=(",", ":"))
         esc_svg, esc_qk, esc_json = html.escape(r_svg, quote=True), html.escape(q_k, quote=True), html.escape(payload_json, quote=True)
         esc_dl, esc_bbox, esc_cmd = html.escape(f"{r_id}_{q_k}.svg", quote=True), html.escape(bbox_s), html.escape(cmd_s)
         out_html = (
