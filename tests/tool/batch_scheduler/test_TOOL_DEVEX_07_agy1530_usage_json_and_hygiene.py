@@ -47,20 +47,7 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
         defs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         assert len(defs) == 3 and [c for fn in defs for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))] == []
 
-        payload_147 = {
-            "status": "SUCCESS",
-            "command": {
-                "data": {
-                    "groups": [{
-                        "name": "Gemini 4",
-                        "buckets": [
-                            {"name": "Weekly", "window": "7d", "remaining_fraction": 0.89, "reset_time": "2026-12-20T00:00:00Z"},
-                            {"name": "Five Hour", "window": "5h", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"},
-                        ],
-                    }]
-                }
-            },
-        }
+        payload_147 = {"status": "SUCCESS", "command": {"data": {"groups": [{"name": "Gemini 4", "buckets": [{"name": "Weekly", "window": "7d", "remaining_fraction": 0.89, "reset_time": "2026-12-20T00:00:00Z"}, {"name": "Five Hour", "window": "5h", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"}]}]}}}
         s_147 = AgyUsageHygieneMixin.format_usage_summary(payload_147)
         assert "Gemini 4 | Weekly: 89% (remaining_fraction=0.8900) | reset=2026-12-20T00:00:00Z" in s_147
         assert "Gemini 4 | Five Hour: 100% (remaining_fraction=1.0000)" in s_147
@@ -102,6 +89,17 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
             assert AgyUsageHygieneMixin.capture_usage_json("/usr/local/bin/agy") is None
         with patch(sub_mod, side_effect=subprocess.TimeoutExpired("agy", 5.0)):
             assert AgyUsageHygieneMixin.capture_usage_json("/usr/local/bin/agy") is None
+        mono_mod = "tools.mixins.batch_scheduler.mixin_agy_usage_hygiene.time.monotonic"
+        seen_tos: List[float] = []
+        def _fake_to(cmd: List[str], **kw: Any) -> MagicMock:
+            seen_tos.append(float(kw["timeout"]))
+            return MagicMock(returncode=2, stdout="", stderr="err") if cmd[1] == "usage" else MagicMock(returncode=0, stdout=json.dumps(payload_147), stderr="")
+        with patch(mono_mod, side_effect=[100.0, 100.0, 104.0]), patch(sub_mod, side_effect=_fake_to):
+            res_dl = AgyUsageHygieneMixin.capture_usage_json("/usr/local/bin/agy", timeout_s=10.0)
+        assert res_dl is not None and "Gemini 4 | Weekly: 89%" in res_dl and seen_tos == [pytest.approx(10.0), pytest.approx(6.0)]
+        with patch(mono_mod, side_effect=[200.0, 200.0, 209.7]), patch(sub_mod, return_value=MagicMock(returncode=2, stdout="", stderr="slow")) as m_exh:
+            assert AgyUsageHygieneMixin.capture_usage_json("/usr/local/bin/agy", timeout_s=10.0) is None
+        assert m_exh.call_count == 1
 
         # 5) run_conversations_hygiene (Fail-Fast, dry_run, nominal 1.5.30, 1.4.7 degradation, rc=1 error)
         for bad_kr in (0, -5, True):

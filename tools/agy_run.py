@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
-
 import argparse, codecs, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
 from pathlib import Path
 from typing import Any, IO, List, Optional, Set, Tuple
-
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_logging_cli import now_brussels, resolve_current_build_id
 from tools.export_codebase import sync_repo_tree
@@ -14,7 +12,6 @@ from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_TIMEOUT, AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_agy_usage_hygiene import AgyUsageHygieneMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import DEFAULT_MAX_STARTUP_RETRIES, DEFAULT_STARTUP_STALL_TIMEOUT, DEFAULT_UNSTALL_SCHEDULE, PTY_STARTUP_STALL_MARKER, BatchPtyHealingMixin
-
 MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS = 3, 16384
 _VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
 _INCOMPLETE_ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|[\]P][^\x07\x1b]*\x1b?)?$")
@@ -152,8 +149,8 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                 _read_until_prompt_ready(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
                 for cont_idx in range(MAX_AUTO_CONTINUATIONS if agy_cmd is None else 0):
                     if proc.poll() is not None or _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch, prompt_initio_path=prompt_path, report_path=report_path) or (time.monotonic() - start_wall) >= eff_max: break
-                    d_txt = (prompt_path.parent / "draft.md").read_text(encoding="utf-8", errors="replace") if (prompt_path.parent / "draft.md").is_file() else ""
-                    p_txt = prompt_path.read_text(encoding="utf-8", errors="replace") if prompt_path.is_file() else ""
+                    d_src = next((p for p in (((draft_file if draft_file.is_absolute() or draft_file.is_file() else root_dir / draft_file),) if draft_file is not None else ()) + (prompt_path.parent / "draft.md",) if p.is_file()), None)
+                    d_txt, p_txt = (d_src.read_text(encoding="utf-8", errors="replace") if d_src is not None else ""), (prompt_path.read_text(encoding="utf-8", errors="replace") if prompt_path.is_file() else "")
                     is_ro_plan = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))
                     is_ro = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_RE.search(d_txt) or _MODE_RO_RE.search(p_txt))
                     ro_plan_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} avec bloc AUTO_PLAN_MANIFEST_START..END ou === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git : finalise {report_rel} avec le manifeste AUTO_PLAN_MANIFEST_START..END obligatoire et affiche directement dans ta réponse finale du chat === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
@@ -162,7 +159,10 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                     cont_msg = (ro_plan_msg if is_ro_plan else (ro_msg if is_ro else wc_msg)) if mode == "run" else ((ro_plan_msg if _MODE_RO_PLAN_RE.search(d_txt) else ro_msg) if (not _MODE_WRITE_RE.search(d_txt) and _MODE_RO_ANY_RE.search(d_txt)) else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais {ssot_rel}/prompt_initio.txt) et affiche [TÉLÉMÉTRIE FIN].")
                     _emit_dual(log_f, f"\n--- [AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] ---\n{cont_msg}\n", raw_f)
                     _write_all(master_fd, f"\x1b[200~{BatchPtyHealingMixin.sanitize_pty_prompt_payload(cont_msg)}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
-                    _read_until_prompt_ready(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
+                    try: _read_until_prompt_ready(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
+                    except TimeoutError as c_err:
+                        if PTY_STARTUP_STALL_MARKER not in str(c_err): raise TimeoutError(f"[TOOL-DEVEX-07] AUTO-CONTINUATION timeout: {c_err}") from c_err
+                        _emit_dual(log_f, f"\n[BATCH SELF-HEALING] [TOOL-DEVEX-07] Non-destructive AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS} stall ({c_err}); preserving logs and workspace without phase restart\n", raw_f); break
                 rem_end = max(1.0, eff_max - (time.monotonic() - start_wall))
                 try: u_end = _capture_and_close_usage(master_fd, proc, eff_idle, rem_end, raw_handle=raw_f, agy_bin=(cmd[0] if agy_cmd is None else None)) if proc.poll() is None else "N/A"
                 except TimeoutError as u_err:

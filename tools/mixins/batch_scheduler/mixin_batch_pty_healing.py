@@ -28,7 +28,7 @@ _STARTUP_CHROME_RE = re.compile(
     r"Models\s*&\s*Quota|Weekly Limit Remaining|Five Hour Limit Remaining|Refreshes in|"
     r"Quota available|Quota:|Loading quota summary|esc\s+Close|Account:|↑/↓\s*Scroll|"
     r"^>\s*$|^❯\s*$|^/app$|^\[Pasted text|^\[[█░]+\]|^\d{1,3}[hms]$|"
-    r"^\S+@\S+\.\S+$|└ Tip:|Press ctrl\+|Use /|^─+$|▄▀▀|▀▀▀|^/[a-z][a-z0-9_-]*\s{2,})",
+    r"^\S+@\S+\.\S+$|└ Tip:|Press ctrl\+|Use /|^─+$|▄▀▀|▀▀▀|^/[a-z][a-z0-9_-]*\s{2,}|(?:Press\s+)?esc to interrupt|Model Selection)",
     re.MULTILINE,
 )
 _USEFUL_ACTIVITY_RE = re.compile(

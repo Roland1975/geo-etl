@@ -19,32 +19,15 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
 
     def test_TOOL_DEVEX_07_pty_self_healing(self) -> None:
         # 1) Leading '/' payload sanitization (direct + BatchSchedulerTool MRO)
-        assert BatchPtyHealingMixin.sanitize_pty_prompt_payload("") == ""
-        assert BatchPtyHealingMixin.sanitize_pty_prompt_payload("/add-dir test") == " /add-dir test"
-        assert BatchPtyHealingMixin.sanitize_pty_prompt_payload("\n/help") == " /help"
-        assert BatchPtyHealingMixin.sanitize_pty_prompt_payload("\r\n/usage") == " /usage"
-        assert BatchPtyHealingMixin.sanitize_pty_prompt_payload(" /ok") == " /ok"
-        assert BatchPtyHealingMixin.sanitize_pty_prompt_payload("[TÉLÉMÉTRIE DÉBUT]\n/app") == "[TÉLÉMÉTRIE DÉBUT]\n/app"
+        assert all(BatchPtyHealingMixin.sanitize_pty_prompt_payload(i) == o for i, o in (("", ""), ("/add-dir test", " /add-dir test"), ("\n/help", " /help"), ("\r\n/usage", " /usage"), (" /ok", " /ok"), ("[TÉLÉMÉTRIE DÉBUT]\n/app", "[TÉLÉMÉTRIE DÉBUT]\n/app")))
         assert BatchSchedulerTool.sanitize_pty_prompt_payload("/add-dir mro") == " /add-dir mro"
 
         # 2) Useful PTY activity predicate vs ANSI slash-menu & lot47 Models & Quota redraw chrome
-        slash_chrome = (
-            "\x1b[36m> /add-dir\x1b[0m   Add a directory to the workspace\n"
-            "/agents     List available custom agents\n/artifact   View and review artifacts\n"
-            "/btw        Ask a side question\n/changelog  View release notes\n"
-            "↓ 34 more\n↑/↓ Navigate · enter Select · tab Complete\n? for shortcuts\n"
-        )
-        quota_chrome = (
-            "Models & Quota\nAccount: user@example.com (Google AI Ultra)\n"
-            "Weekly Limit Remaining [██████████]\nFive Hour Limit Remaining\n"
-            "Refreshes in 19m\n0m\n5m\n19m\nLoading quota summary...\nesc Close\n"
-        )
-        assert BatchPtyHealingMixin.has_useful_pty_activity(slash_chrome) is False
-        assert BatchPtyHealingMixin.has_useful_pty_activity(quota_chrome) is False
+        slash_chrome = "\x1b[36m> /add-dir\x1b[0m   Add a directory to the workspace\n/agents     List available custom agents\n/artifact   View and review artifacts\n/btw        Ask a side question\n/changelog  View release notes\n↓ 34 more\n↑/↓ Navigate · enter Select · tab Complete\n? for shortcuts\n"
+        quota_chrome = "Models & Quota\nAccount: user@example.com (Google AI Ultra)\nWeekly Limit Remaining [██████████]\nFive Hour Limit Remaining\nRefreshes in 19m\n0m\n5m\n19m\nLoading quota summary...\nesc Close\n"
+        assert BatchPtyHealingMixin.has_useful_pty_activity(slash_chrome) is False and BatchPtyHealingMixin.has_useful_pty_activity(quota_chrome) is False
         assert BatchPtyHealingMixin.has_useful_pty_activity("Echoed prompt instruction line", prompt_norm="Echoed prompt instruction line") is False
-        assert BatchPtyHealingMixin.has_useful_pty_activity(slash_chrome + "○ Thought for 0.1s\n") is True
-        assert BatchPtyHealingMixin.has_useful_pty_activity(quota_chrome + "● Ran make etl\n") is True
-        assert BatchPtyHealingMixin.has_useful_pty_activity("Mission completed cleanly.\n") is True
+        assert BatchPtyHealingMixin.has_useful_pty_activity(slash_chrome + "○ Thought for 0.1s\n") is True and BatchPtyHealingMixin.has_useful_pty_activity(quota_chrome + "● Ran make etl\n") is True and BatchPtyHealingMixin.has_useful_pty_activity("Mission completed cleanly.\n") is True
 
         # Shared isolated simulated repo for real PTY self-healing scenarios
         ver = detect_latest_version(Path("docs"))
@@ -100,31 +83,9 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
             BatchPtyHealingMixin.run_phase_with_self_healing(_non_startup_timeout, max_timeout=5.0, max_startup_retries=3)
 
         # 5) Immediate and permanent disarm once first useful token arrives
-        cap3 = sim_root / "data/batches/ISO_20261125_000003_lot3/01__76_disarm"
-        cap3.mkdir(parents=True, exist_ok=True)
-        cli_disarm = (
-            "import sys, time\nsys.stdout.write('>\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-            "in_modal, buf = False, ''\n"
-            "while True:\n"
-            "    ch = sys.stdin.read(1)\n"
-            "    if not ch: break\n"
-            "    if ch == '\\x1b':\n"
-            "        if in_modal: in_modal = False; sys.stdout.write('\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-            "        continue\n"
-            "    buf += ch\n"
-            "    if ch in ('\\r', '\\n'):\n"
-            "        line, buf = buf.strip(), ''\n"
-            "        if '/usage' in line: in_modal = True; sys.stdout.write('Models & Quota\\nWeekly Limit Remaining 95%\\nesc Close\\n'); sys.stdout.flush()\n"
-            "        elif '/exit' in line and not in_modal: break\n"
-            "        elif line and not in_modal:\n"
-            "            time.sleep(0.02); sys.stdout.write('○ Thought for 0.1s\\n'); sys.stdout.flush()\n"
-            "            time.sleep(0.18); sys.stdout.write('Final answer emitted cleanly after prolonged silence.\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-        )
-        log3 = run_pty_session(
-            "inv", "om_disarm", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", cli_disarm],
-            idle_timeout=0.35, max_timeout=5.0, log_file=cap3 / "inv_thinking.log", raw_log_file=cap3 / "inv_raw.log",
-            prompt_file=cap3 / "prompt_initio.txt", unstall_schedule=(0.04, 0.09), startup_stall_timeout=0.11, max_startup_retries=3,
-        )
+        cap3 = sim_root / "data/batches/ISO_20261125_000003_lot3/01__76_disarm"; cap3.mkdir(parents=True, exist_ok=True)
+        cli_disarm = "import sys, time\nsys.stdout.write('>\\n? for shortcuts\\n'); sys.stdout.flush()\nin_modal, buf = False, ''\nwhile (ch := sys.stdin.read(1)):\n    if ch == '\\x1b':\n        if in_modal: in_modal = False; sys.stdout.write('\\n? for shortcuts\\n'); sys.stdout.flush()\n        continue\n    buf += ch\n    if ch in ('\\r', '\\n'):\n        line, buf = buf.strip(), ''\n        if '/usage' in line: in_modal = True; sys.stdout.write('Models & Quota\\nWeekly Limit Remaining 95%\\nesc Close\\n'); sys.stdout.flush()\n        elif '/exit' in line and not in_modal: break\n        elif line and not in_modal:\n            time.sleep(0.02); sys.stdout.write('○ Thought for 0.1s\\n'); sys.stdout.flush()\n            time.sleep(0.18); sys.stdout.write('Final answer emitted cleanly after prolonged silence.\\n? for shortcuts\\n'); sys.stdout.flush()\n"
+        log3 = run_pty_session("inv", "om_disarm", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", cli_disarm], idle_timeout=0.35, max_timeout=5.0, log_file=cap3 / "inv_thinking.log", raw_log_file=cap3 / "inv_raw.log", prompt_file=cap3 / "prompt_initio.txt", unstall_schedule=(0.04, 0.09), startup_stall_timeout=0.11, max_startup_retries=3)
         log3_txt = log3.read_text(encoding="utf-8")
         assert "Final answer emitted cleanly after prolonged silence." in log3_txt and "[BATCH SELF-HEALING]" not in log3_txt
         assert not (cap3 / "inv_raw.aborted_attempt1.log").exists()
@@ -208,3 +169,20 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
         assert "Complete final response line preserved before idle prompt." in lot205_clean and all(f.strip() not in lot205_clean for f in lot205_frags)
         for close_tok in ("=== RAPPORT DE CLÔTURE ===", "[TÉLÉMÉTRIE FIN]", "[USAGE FIN]", "=== RAPPORT DE CLÔ", "ORT DE CLÔT"):
             assert close_tok in extract_clean_turn_lines(f"{close_tok}\n⢿ Working...\n", True, set())
+
+        # 10) agy 1.5.30 chrome filtering, non-destructive AUTO-CONTINUATION stall & draft_file priority
+        assert extract_clean_turn_lines(" esc to interrupt generation.\nPress esc to interrupt\nReal output line preserved cleanly.\n", True, set()) == ["Real output line preserved cleanly."]
+        assert all(BatchPtyHealingMixin.has_useful_pty_activity(t) is False for t in (" esc to interrupt generation.\n", "Press esc to interrupt\n", "Model Selection\n"))
+        cap6 = sim_root / "data/batches/ISO_20261125_000006_lot6/01__586_cont_guard"; cap6.mkdir(parents=True, exist_ok=True)
+        (cap6 / "prompt_initio.txt").write_text("<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n", encoding="utf-8")
+        (cap6 / "draft.md").write_text("<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n", encoding="utf-8")
+        ro_draft = sim_root / "explicit_ro_plan_draft.md"; ro_draft.write_text("<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
+        with patch.object(agy_run_mod.pty, "openpty", return_value=(993, 994)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", side_effect=[False, True]), patch.object(agy_run_mod.time, "sleep"), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="ok"), patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=["", "", TimeoutError(f"[TOOL-DEVEX-07] {PTY_STARTUP_STALL_MARKER} cont stall")]):
+            log6 = run_pty_session("run", "om_cont_guard", draft_file=ro_draft, root_dir=sim_root, agy_cmd=None, max_timeout=30.0, log_file=cap6 / "run_thinking.log", raw_log_file=cap6 / "run_raw.log", prompt_file=cap6 / "prompt_initio.txt", report_file=cap6 / "final_report.md")
+        log6_txt = log6.read_text(encoding="utf-8")
+        assert all(tok in log6_txt for tok in ("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===", "[BATCH SELF-HEALING] [TOOL-DEVEX-07] Non-destructive AUTO-CONTINUATION #1/3 stall", "--- [USAGE FIN] ---", "[TÉLÉMÉTRIE FIN]", "MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN"))
+        assert list(cap6.glob("*.aborted_attempt*.log")) == []
+        with patch.object(agy_run_mod.pty, "openpty", return_value=(995, 996)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", return_value=False), patch.object(agy_run_mod.time, "sleep"), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="ok"), patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=["", "", TimeoutError("[TOOL-DEVEX-04] idle cont timeout")]):
+            with pytest.raises(TimeoutError, match=r"\[TOOL-DEVEX-07\] Non-startup phase timeout.*AUTO-CONTINUATION timeout"):
+                run_pty_session("run", "om_cont_err", root_dir=sim_root, agy_cmd=None, max_timeout=30.0, log_file=cap6 / "err_thinking.log", raw_log_file=cap6 / "err_raw.log", prompt_file=cap6 / "prompt_initio.txt", report_file=cap6 / "final_report.md")
+        assert list(cap6.glob("*.aborted_attempt*.log")) == [] and "=== [PROMPT CONSOLIDÉ ENVOYÉ] ===" in (cap6 / "err_thinking.log").read_text(encoding="utf-8")

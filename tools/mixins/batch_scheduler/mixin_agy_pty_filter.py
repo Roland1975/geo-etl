@@ -14,7 +14,7 @@ _CTRL_RE, _CTRL_O_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]"), re.compi
 _BRAILLE_RE = re.compile(r"[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]")
 _CHROME_RE = re.compile(
     r"(?:esc to cancel|\? for shortcuts|└ Tip:|Tip:\s+To disable tips|Start your message with !|"
-    r"toggle Show Tips|Press esc to interrupt|Use /fork to branch|external editor for long prompts|"
+    r"toggle Show Tips|(?:Press\s+)?esc to interrupt|Use /fork to branch|external editor for long prompts|"
     r"Use /help to see all commands|Use /voice|View and review artifacts with /artifact|In request-review mode|"
     r"Press \? to see keyboard shortcuts|tasks to see background tasks|context to see what files|"
     r"Scroll · pgup/pgdown Page|Within each group, models share a weekly limit|consumed proportionally to the cost|"

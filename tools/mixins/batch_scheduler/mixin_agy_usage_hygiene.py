@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 from typing import Any, Dict, List, Optional
 
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
@@ -79,10 +80,14 @@ class AgyUsageHygieneMixin:
         if not bin_p:
             return None
         eff_to = 15.0 if isinstance(timeout_s, bool) or not math.isfinite(float(timeout_s)) else max(1.0, min(float(timeout_s), 20.0))
+        deadline = time.monotonic() + eff_to
         probe_env = {**os.environ, "TZ": "Europe/Brussels", "AGY_CLI_HIDE_ACCOUNT_INFO": "1", "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
         for cmd in ([bin_p, "usage", "--output-format", "json"], [bin_p, "-p", "/usage", "--output-format", "json"]):
+            rem_to = deadline - time.monotonic()
+            if rem_to < 0.5:
+                break
             try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=eff_to, check=False, cwd=str(cwd) if cwd is not None else None, env=probe_env)
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=rem_to, check=False, cwd=str(cwd) if cwd is not None else None, env=probe_env)
             except (subprocess.TimeoutExpired, OSError):
                 continue
             if res.returncode != 0 or not (raw_out := (res.stdout or "").strip()):
