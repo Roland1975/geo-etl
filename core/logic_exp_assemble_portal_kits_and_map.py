@@ -239,7 +239,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
             map_geom=map_geom, templates=pb_templates, svg_max_bytes=svg_max_bytes, catalog_version=catalog_version,
         )
         asset_svgs = [*editorial_svgs, *thematic_svgs]
-        biz_sql_res: Dict[str, Any] = {"path": None, "route_docs": {}, "split_files_count": 0, "routes_count": 0, "rendered_queries_count": 0}
+        biz_sql_res: Dict[str, Any] = {"path": None, "routes_count": 0, "rendered_queries_count": 0}
         sql_maps_res: Dict[str, Any] = {"assets_dir": None, "svg_paths": {}, "svgs_count": 0, "total_bytes": 0}
         html_portal_res: Dict[str, Any] = {"index_path": None, "pages": [], "pages_count": 0}
         if "datarade" in portal_scopes:
@@ -268,7 +268,6 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "portal_pricing_matrices_count": len(portal_pricing_matrices), "portal_data_files_total": sum(portal_data_counts.values()),
             "txt_companions_count": txt_companions_count, "html_portal_pages_count": int(html_portal_res["pages_count"]),
             "business_sql_queries_count": int(biz_sql_res["rendered_queries_count"]),
-            "business_sql_split_files_count": int(biz_sql_res["split_files_count"]),
             "business_sql_minimap_svgs_count": int(sql_maps_res["svgs_count"]),
             "gtfs_operators_count": int(legal_res["gtfs_operators_count"]), "svg_size_bytes": int(maps_res["root_size_bytes"]),
             "res6_tiles_mapped": int(maps_res["res6_tiles_count"]),
@@ -282,9 +281,8 @@ class ExpAssemblePortalKitsAndMapProcessor(
             "client_notebooks": nb_res["client_notebooks"], "master_pricing_matrix": master_pricing_matrix,
             "portal_pricing_matrices": portal_pricing_matrices, "portal_data_counts": portal_data_counts,
             "s3_upload_manifest": s3_upload_manifest, "txt_companions_count": txt_companions_count,
-            "datarade_business_sql_doc": biz_sql_res["path"], "datarade_business_sql_route_docs": biz_sql_res["route_docs"],
-            "datarade_business_sql_minimap_svgs": sql_maps_res["svg_paths"], "html_portal_index": html_portal_res["index_path"],
-            "html_portal_pages": html_portal_res["pages"], "root_interactive_svg": maps_res["root_svg_path"],
+            "datarade_business_sql_doc": biz_sql_res["path"], "datarade_business_sql_minimap_svgs": sql_maps_res["svg_paths"],
+            "html_portal_index": html_portal_res["index_path"], "html_portal_pages": html_portal_res["pages"], "root_interactive_svg": maps_res["root_svg_path"],
             "interactive_svg": maps_res["mirror_svg_path"], "portal_coverage_maps": maps_res["portal_maps"],
             "asset_svgs": asset_svgs, "portal_manifests": manifest_res["portal_manifests"],
             "release_manifest": manifest_res["release_manifest"], "reports": manifest_res["reports"],

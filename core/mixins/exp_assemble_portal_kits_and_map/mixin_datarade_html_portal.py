@@ -189,7 +189,7 @@ class DataradeHtmlPortalMixin:
         elif legacy_bs.is_dir(): shutil.rmtree(legacy_bs)
         if portal_root.exists():
             for ent in list(portal_root.iterdir()):
-                if ent.name in ("assets", "routes"): continue
+                if ent.name == "assets": continue
                 if ent.is_dir() and not ent.is_symlink(): shutil.rmtree(ent)
                 else: ent.unlink()
         css_path = self._write_portal_file(portal_root / "style.css", _PORTAL_DARK_CSS + self.build_interactive_map_css())

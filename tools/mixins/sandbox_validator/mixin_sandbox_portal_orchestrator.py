@@ -86,6 +86,8 @@ class SandboxPortalOrchestratorMixin:
             errs.append("forbidden_shared_data_dir")
         if portal == "datarade" and ((portal_dir / "docs" / "business_sql").exists() or (portal_dir / "docs" / "business_sql").is_symlink()):
             errs.append("forbidden_legacy_business_sql_dir:docs/business_sql")
+        if portal == "datarade" and ((portal_dir / "docs" / "portal" / "routes").exists() or (portal_dir / "docs" / "portal" / "routes").is_symlink()):
+            errs.append("forbidden_legacy_portal_routes_dir:docs/portal/routes")
         other_names = set().union(*(PORTAL_EXCLUSIVE_FILENAMES[p] for p in PORTAL_ORDER if p != portal)) | {"executive_demo.ipynb"}
         files_scanned, svgs_xml_checked = 0, 0
         for fp in sorted(p for p in portal_dir.rglob("*") if p.is_file()):

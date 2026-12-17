@@ -14,7 +14,6 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg imp
 
 logger = logging.getLogger(__name__)
 
-PORTAL_ROUTES_SUBDIR: str = "portal/routes"
 PORTAL_ASSETS_SUBDIR: str = "portal/assets"
 MINIMAP_SVG_MAX_BYTES: int = 150_000
 

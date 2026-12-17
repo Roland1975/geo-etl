@@ -37,10 +37,8 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             assert min_d <= len(all_defs) <= 4 and len([n for n in cls_nodes[0].body if isinstance(n, ast.FunctionDef)]) == len(all_defs)
 
         # 2) Build realistic mono-portal Datarade flat 01..06 release_v1.0 (0 snowflake/databricks/carto, 0 canonical/rollups, 0 release/data/)
-        rel, out_dir = self.tmp_path / "EXP_20261214_demo/release_v1.0", self.tmp_path / "validation_out"
-        pdir = rel / "datarade"
-        sku_dir = pdir / "data/free_sample/sample_brussels_uccle/FREE_SAMPLE"
-        sku_dir.mkdir(parents=True, exist_ok=True)
+        rel, out_dir = self.tmp_path / "EXP_20261214_demo/release_v1.0", self.tmp_path / "validation_out"; pdir = rel / "datarade"
+        sku_dir = pdir / "data/free_sample/sample_brussels_uccle/FREE_SAMPLE"; sku_dir.mkdir(parents=True, exist_ok=True)
         kv_meta = {b"attribution": b"Overture CDLA-2.0", b"license": b"CDLA_2_0", b"schema_version": b"1.0.0", b"catalog_version": b"v1.0"}
         p_01, p_04 = sku_dir / "sample_01_address_grid_res12.parquet", sku_dir / "sample_04_urban_poles_ref.parquet"
         p_gpq, p_gpkg, p_csv = sku_dir / "sample_06_neighborhood_res9.geoparquet", sku_dir / "sample_06_neighborhood_res9.gpkg", sku_dir / "sample_06_neighborhood_res9.csv.gz"
@@ -68,9 +66,9 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         s6_p = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet"
         q_items = tuple((f"m{i}", f"SELECT a.h3_res12, p.pole_id FROM read_parquet('{s1_p}') a CROSS JOIN read_parquet('{s4_p}') p WHERE a.n_buildings >= {i % 3 + 1} LIMIT {i};", f"SELECT a.h3_res12, p.pole_id FROM read_parquet('{s1_p}') a CROSS JOIN read_parquet('{s4_p}') p WHERE a.n_buildings >= {i % 3 + 1} ORDER BY 1 LIMIT {i};") for i in range(1, 6)) + (("m6", f"SELECT g.h3_res9_hex, g.n_buildings_sum FROM read_parquet('{s6_p}') g CROSS JOIN read_parquet('{s1_p}') a LIMIT 2;", f"SELECT g.h3_res9_hex, g.n_buildings_sum FROM read_parquet('{s6_p}') g CROSS JOIN read_parquet('{s1_p}') a ORDER BY 1 LIMIT 2;"),)
         svg_mm = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560"><defs><clipPath id="c1"><rect x="16" y="82" width="780" height="462"/></clipPath></defs><rect width="1200" height="560" fill="#F8FAFC"/><g clip-path="url(#c1)"><circle cx="200" cy="200" r="7" fill="#2563EB"/></g><text font-family="DejaVu Sans">dr_sample_brussels_free</text><text font-family="DejaVu Sans">Question</text><text font-family="DejaVu Sans">Top Preview Locations</text><text font-family="DejaVu Sans">1. Top 1</text></svg>'
-        mm_dir, rt_dir = pdir / "docs/portal/assets", pdir / "docs/portal/routes"; mm_dir.mkdir(parents=True, exist_ok=True); rt_dir.mkdir(parents=True, exist_ok=True)
+        mm_dir = pdir / "docs/portal/assets"; mm_dir.mkdir(parents=True, exist_ok=True)
         for qid, _, _ in q_items: (mm_dir / f"dr_sample_brussels_free_{qid}.svg").write_text(svg_mm, encoding="utf-8"); (mm_dir / f"dr_sample_brussels_free_{qid}_alt.svg").write_text(svg_mm, encoding="utf-8")
-        (rt_dir / "dr_sample_brussels_free.md").write_text("# dr_sample_brussels_free\n- **Offer**: Brussels Sample | **Exposure**: `FREE_SAMPLE`\n\n" + "\n\n".join(f"- **Business and Commercial Value**: val {qid}\n- **Technical and QA Proof**: proof {qid}\n```sql\n{q}\n```\n| col |\n| --- |\n| 1 |\n![Visual Preview — {qid}](../assets/dr_sample_brussels_free_{qid}.svg)\n\n#### Quick Alternative — alt {qid}\n```sql\n{qa}\n```\n| col |\n| --- |\n| 1 |\n![Visual Preview — {qid}_alt](../assets/dr_sample_brussels_free_{qid}_alt.svg)" for qid, q, qa in q_items) + "\n", encoding="utf-8")
+        biz_md = "# Business SQL\n| 1 | [`dr_sample_brussels_free`](portal/sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html) |\n\n## Showcase SQL & Top-10 Previews (12 Blocks)\n\n" + "\n\n".join(f"### [dr_sample_brussels_free] {qid} — Question {qid}\n- **Business and Commercial Value**: This demonstrates value {qid}\n```sql\n{q}\n```\n| col |\n| --- |\n| 1 |\n![Visual Preview — {qid}](portal/assets/dr_sample_brussels_free_{qid}.svg)\n\n### [dr_sample_brussels_free] {qid}_alt — Quick Alternative: alt {qid}\n- **Business and Commercial Value**: This demonstrates value {qid}\n```sql\n{qa}\n```\n| col |\n| --- |\n| 1 |\n![Visual Preview — {qid}_alt](portal/assets/dr_sample_brussels_free_{qid}_alt.svg)" for qid, q, qa in q_items) + "\n"
         dd_hdr = "col_name,block_id,pack_sku,tier_min,verticals_pipe,public_dtype,rollup_agg_rule,license_tag,qa_policy,unit,description"
         dd_r12 = [f"{c},B1_SPINE,{pk},FREE_SAMPLE,V1,VARCHAR,NONE,CDLA_2_0,ok,val,Desc {c}" for c, pk in (("h3_res12", "01_address_grid_res12"), ("n_buildings", "01_address_grid_res12"), ("qa_status_code", "01_address_grid_res12"), ("pole_id", "04_urban_poles_ref"), ("pole_lat", "04_urban_poles_ref"))]
         dd_r9 = [f"{c},ROLLUP_BI,06_neighborhood_res9,DISCOVERY,ALL,{dt},ROLLUP,{lc},rollup,val,Desc {c}" for c, dt, _, lc in ROLLUP_RES9_AGG_SPEC]
@@ -78,7 +76,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             fp = pdir / rel_f; fp.parent.mkdir(parents=True, exist_ok=True)
             if rel_f.endswith(".svg"): fp.write_text(svg_ok, encoding="utf-8")
             elif rel_f == "docs/DATA_DICTIONARY.csv": fp.write_text("\n".join([dd_hdr, *dd_r12, *dd_r9]) + "\n", encoding="utf-8")
-            elif rel_f == "docs/BUSINESS_USE_CASES_AND_SQL.md": fp.write_text("# Business SQL\n- [dr_sample_brussels_free](portal/routes/dr_sample_brussels_free.md)\n", encoding="utf-8")
+            elif rel_f == "docs/BUSINESS_USE_CASES_AND_SQL.md": fp.write_text(biz_md, encoding="utf-8")
             elif rel_f == "manifests/territory_boundaries.geojson": fp.write_text('{"type":"FeatureCollection","crs_name":"OGC:CRS84","features":[]}\n', encoding="utf-8")
             elif rel_f == "docs/portal/style.css": fp.write_text(":root{--bg:#0B1120;--cyan:#22D3EE;}body{background:var(--bg);color:#F8FAFC;}\n", encoding="utf-8")
             elif rel_f == "docs/portal/index.html": fp.write_text('<!DOCTYPE html><html><head><link rel="stylesheet" href="style.css"></head><body><a href="sample_brussels_uccle/index.html">Sample</a><a href="../DATA_DICTIONARY.csv">Dict</a><a href="../BUSINESS_USE_CASES_AND_SQL.md">SQL</a></body></html>\n', encoding="utf-8")
@@ -141,7 +139,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
             assert set(rep["command_inventory"].keys()) == {"make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd"}
             dr_g = rep["portals"]["datarade"]["gates"]
             assert dr_g["hygiene"]["status"] == "PASS" and dr_g["flat_portal"]["status"] == "PASS" and dr_g["flat_portal"]["business_sql"]["status"] == "PASS" and dr_g["1a"]["status"] == "PASS"
-            assert dr_g["flat_portal"]["business_sql"]["split_files_count"] == 1 and dr_g["flat_portal"]["business_sql"]["svg_minimaps_validated"] == 12 and dr_g["flat_portal"]["business_sql"]["markdown_queries_count"] == 12
+            assert dr_g["flat_portal"]["business_sql"]["route_links_count"] == 1 and dr_g["flat_portal"]["business_sql"]["svg_minimaps_validated"] == 12 and dr_g["flat_portal"]["business_sql"]["markdown_queries_count"] == 12
             assert all(dr_g[g]["status"] == "SKIPPED" for g in ("1b", "2", "3"))
             assert dr_g["4"]["status"] == "PASS" and dr_g["4"]["geoparquet"]["geoparquet_files"] == 1 and dr_g["4"]["gpkg_and_csv"]["csv_gz_files"] == 1 and dr_g["4"]["gpkg_and_csv"]["gpkg_files"] == 1
             assert dr_g["5"]["pngs_validated"] == 25 and rep["internal_qa"]["gates"]["5"]["pngs_validated"] == 1 and (out_dir / "datarade/docs/portal/assets/dr_sample_brussels_free_m1.png").is_file() and any(a["png"] == "dr_sample_brussels_free_m1.png" and a["size"] == [1200, 560] for a in dr_g["5"]["assets"])
@@ -172,6 +170,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
                 (lambda: (pdir / "assets/05_map_be_national.svg").unlink(), lambda: (pdir / "assets/05_map_be_national.svg").write_text(svg_ok, encoding="utf-8"), r"missing_territory_map", "miss_map", "1a"),
                 (lambda: (rel / "data").mkdir(), lambda: (rel / "data").rmdir(), r"forbidden_shared_data_dir", "shared_d", "1a"),
                 (lambda: (pdir / "docs/business_sql").mkdir(), lambda: (pdir / "docs/business_sql").rmdir(), r"gate 'hygiene'.*forbidden_legacy_business_sql_dir", "leg_bs", "1a"),
+                (lambda: (pdir / "docs/portal/routes").mkdir(), lambda: (pdir / "docs/portal/routes").rmdir(), r"gate 'hygiene'.*forbidden_legacy_portal_routes_dir", "leg_rt", "1a"),
             ):
                 setup_fn()
                 with pytest.raises(RuntimeError, match=rx):

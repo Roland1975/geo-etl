@@ -26,7 +26,6 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_basemap imp
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_svg_maps import (
     MINIMAP_SVG_MAX_BYTES,
     PORTAL_ASSETS_SUBDIR,
-    PORTAL_ROUTES_SUBDIR,
     DataradeSqlSvgMapsMixin,
 )
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import (
@@ -77,7 +76,6 @@ __all__ = [
     "PORTAL_NOTEBOOK_KEYS",
     "PORTAL_ORDER",
     "PORTAL_PLAYBOOK_FILENAMES",
-    "PORTAL_ROUTES_SUBDIR",
     "PORTAL_SQL_FILES",
     "ROLLUP_RES9_AGG_SPEC",
     "ROLLUP_RES9_THEME_SLUG",

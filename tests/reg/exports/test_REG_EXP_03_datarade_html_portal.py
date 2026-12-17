@@ -95,7 +95,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                 sub_p.mkdir(parents=True, exist_ok=True)
                 (sub_p / fn).write_bytes(raw_b)
 
-        (rel_dir / "datarade/docs/business_sql").mkdir(parents=True, exist_ok=True); (rel_dir / "datarade/docs/business_sql/stale.md").write_text("legacy", encoding="utf-8")
+        for leg_p in (rel_dir / "datarade/docs/business_sql/stale.md", rel_dir / "datarade/docs/portal/routes/stale.md"): leg_p.parent.mkdir(parents=True, exist_ok=True); leg_p.write_text("legacy", encoding="utf-8")
         proc = ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True}))
         res = proc.process_portal_kits_and_map(canonical_root=c_root, rollups_root=r_root, release_dir=rel_dir, reports_out_dir=self.tmp_path / "s30_out", run_reports_dir=self.tmp_path / "run_rep", lineage_meta={"parent_iso_run_id": "ISO_REF", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"}, root_dir=Path("."))
 
@@ -108,7 +108,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         assert all(tok in js_txt for tok in ("maplibre-gl", "https://tiles.openfreemap.org/styles/positron", "Interactive MapLibre (OpenFreeMap / OSM)", "mapObj.on('error'", "preserveDrawingBuffer", "make exp-docs map_view=", "territory-perimeter", "#93C5FD", "'fill-opacity':0.18", "#2563EB", "'line-width':1.5", "'line-opacity':0.55", "extendGeomBounds", "padding:36", "Top Preview Locations", "drawLivePng")) and all(bad not in js_txt for bad in ("cartocdn", "OSM / CARTO", "`")) and _BANNED_CRS_STR not in js_txt.upper() and not any(hx.upper() in js_txt.upper() for hx in BANNED_VIOLET_HEX_CODES)
         html_pages: List[Path] = res["html_portal_pages"]
         scope = res["portal_scopes"]["datarade"]
-        assert res["html_portal_index"] == portal_root / "index.html" and 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in (portal_root / "index.html").read_text(encoding="utf-8") and 'href="../datarade_business_sql_templates.yaml"' in (portal_root / "index.html").read_text(encoding="utf-8") and not (p_dir / "docs/business_sql").exists() and (portal_root / "assets").is_dir() and (portal_root / "routes").is_dir()
+        assert res["html_portal_index"] == portal_root / "index.html" and 'href="../BUSINESS_USE_CASES_AND_SQL.md"' in (portal_root / "index.html").read_text(encoding="utf-8") and 'href="../datarade_business_sql_templates.yaml"' in (portal_root / "index.html").read_text(encoding="utf-8") and not (p_dir / "docs/business_sql").exists() and (portal_root / "assets").is_dir() and not (portal_root / "routes").exists()
         page_texts: Dict[Path, str] = {p.resolve(): p.read_text(encoding="utf-8") for p in html_pages}
         checked_svgs: Set[Path] = set()
         total_sql_cards, total_sql_alts, total_sql_blocks, priv_l4_sample_links, l5_rel_pages, poles_ref_pages, p_dir_res = 0, 0, 0, 0, 0, 0, p_dir.resolve()
@@ -195,7 +195,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         assert all("docs/portal/index.html" in (p_dir / "docs" / fn).read_text(encoding="utf-8") and "docs/BUSINESS_USE_CASES_AND_SQL.md" in (p_dir / "docs" / fn).read_text(encoding="utf-8") for fn in ("PUBLISH_PLAYBOOK_DATARADE.md", "LISTING_DATARADE.md"))
         for mf_p, prefix in ((p_dir / "manifests" / "release_manifest.json", "docs/portal/"), (rel_dir / "manifests" / "release_manifest.json", "datarade/docs/portal/")):
             portal_entries = [f for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"] if str(f["path"]).startswith(prefix)]
-            assert len(portal_entries) == len(html_pages) + 48 and all(f["artifact_role"] == "portal_kit_doc" for f in portal_entries)
+            assert len(portal_entries) == len(html_pages) + 35 and all(f["artifact_role"] == "portal_kit_doc" for f in portal_entries)
 
         # 5) Unit test Markdown backtick -> <code> conversion & negative Fail-Fast guards
         bt_tpl = {"territory_context": {"sample_brussels_uccle": "Uccle urban slice."}, "skus": {"FREE_SAMPLE": {"sku_label": "Sample", "decision_focus": "Focus", "tables": {}, "multi_table": [{"id": "m_bt", "question": "Join `n_buildings`?", "business_value": "Correlates `local_poi_cnt`.", "technical_qa_proof": "Verifies `h3_res12`.", "metric_col": "n_buildings", "sector_angles": {"Retail": "Ranks `brand_affluence_score`.", "Cross-Border": "Hidden on BE."}, "required_tables": ["01_address_grid_res12", "02_buildings_street_res12"], "sql": "SELECT a.street_name, b.n_buildings, a.h3_res12 FROM read_parquet('{tbl_01_address_grid_res12}') a JOIN read_parquet('{tbl_02_buildings_street_res12}') b ON a.h3_res12 = b.h3_res12 LIMIT {preview_limit};"}]}}}

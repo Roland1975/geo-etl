@@ -13,12 +13,11 @@ from tools.sandbox_validator import SandboxValidatorTool
 
 _BANNED_CRS_TOK = "EPSG" + ":4326"
 _SVG_MM_OK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560"><defs><clipPath id="c1"><rect x="16" y="82" width="780" height="462"/></clipPath></defs><rect width="1200" height="560" fill="#F8FAFC"/><g clip-path="url(#c1)"><circle cx="200" cy="200" r="7" fill="#2563EB"/></g><text font-family="DejaVu Sans">dr_sample_brussels_free</text><text font-family="DejaVu Sans">Question</text><text font-family="DejaVu Sans">Top Preview Locations</text><text font-family="DejaVu Sans">1. Top 1</text></svg>\n'
-_PRIV_MD_LINKS = "> Free samples: [b](dr_sample_brussels_free.md) and [a](dr_sample_arlon_lux_border.md)."
 _PRIV_HTML_LINKS = '<a href="../../../sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html">B</a><a href="../../../sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html">A</a>'
 
 
 class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
-    """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Real DuckDB gate for 41 SQL / 33 SVGs 1200x560 Datarade catalog."""
+    """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Real DuckDB gate for unified Datarade SQL, 1200x560 SVGs & PRO_FULL alt."""
 
     def test_REG_EXP_04_sandbox_business_sql_gate(self) -> None:
         # 1) AST, fractal & GLOBAL-ARC-23 compliance on SandboxBusinessSqlMixin and constants
@@ -38,7 +37,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             assert ctx_id in tracker.active_connections and conn.execute("SELECT 42").fetchone() == (42,)
         assert ctx_id not in tracker.active_connections
 
-        # 3) Build Datarade fixture covering FREE_SAMPLE (6/6), PUBLIC_LISTING (3/3), PRIVATE_OFFER (1/0) — 100% multi-table L4 + L5 anchors
+        # 3) Build Datarade fixture covering FREE_SAMPLE (6+6), PUBLIC_LISTING (3+0..3), PRIVATE_OFFER (1/0) — unified MD + HTML L4/L5
         pdir = self.tmp_path / "release_v1.0/datarade"
         d_sample, d_pub = pdir / "data/free_sample/sample_brussels_uccle/FREE_SAMPLE", pdir / "data/public/be_national/PRO_FULL"; d_sample.mkdir(parents=True, exist_ok=True); d_pub.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.table({"h3_res12": pa.array([101, 102, 103], type=pa.int64()), "n_buildings": pa.array([2, 5, 8], type=pa.int32()), "qa_status_code": pa.array(["OK", "OK", "ENCLAVE_BARRIER"], type=pa.string())}), (d_sample / "sample_01_address_grid_res12.parquet").as_posix())
@@ -53,53 +52,42 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         gobj["columns"]["geometry"]["crs"] = crs84.to_json_dict(); gmd[b"geo"] = json.dumps(gobj).encode("utf-8")
         pq.write_table(gtbl.replace_schema_metadata(gmd), gpq_p.as_posix())
 
-        s_pq = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet"
-        p_pq = "data/public/be_national/PRO_FULL/be_02_buildings_street_res12_part*.parquet"
+        s_pq, p_pq = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet", "data/public/be_national/PRO_FULL/be_02_buildings_street_res12_part*.parquet"
         g_pq = "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_06_neighborhood_res9.geoparquet"
         qs_s: List[Tuple[str, str]] = [(f"m{i}", f"SELECT a.h3_res12, a.n_buildings, p.local_poi_cnt FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE a.n_buildings >= {i - 1} ORDER BY p.local_poi_cnt DESC LIMIT {i};") for i in range(1, 6)] + [("m6", f"SELECT g.h3_res9_hex, g.n_buildings_sum, COUNT(*) AS n_c FROM read_parquet('{g_pq}') g CROSS JOIN read_parquet('{s_pq}') a GROUP BY 1, 2 ORDER BY 2 DESC LIMIT 2;")]
         qs_s_alt: List[Tuple[str, str]] = [(f"m{i}_alt", f"SELECT a.h3_res12, a.n_buildings FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE a.n_buildings >= {i - 1} ORDER BY a.n_buildings ASC LIMIT {i};") for i in range(1, 6)] + [("m6_alt", f"SELECT a.h3_res12 FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE 1 = 0 LIMIT 2;")]
         qs_p: List[Tuple[str, str]] = [(f"pm{i}", f"SELECT a.h3_res12, p.local_poi_cnt FROM read_parquet('{s_pq}') a INNER JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE p.local_poi_cnt >= {i} ORDER BY p.local_poi_cnt DESC LIMIT {i + 1};") for i in range(1, 4)]
-        q_v1 = f"SELECT a.h3_res12, p.local_poi_cnt FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE a.n_buildings >= 2 LIMIT 2;"
-        q_no_join = f"SELECT h3_res12, local_poi_cnt FROM read_parquet('{p_pq}') LIMIT 2;"
+        q_pm1_alt = f"SELECT a.h3_res12 FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE 1 = 0 LIMIT 1;"
+        q_v1, q_no_join = f"SELECT a.h3_res12, p.local_poi_cnt FROM read_parquet('{s_pq}') a JOIN read_parquet('{p_pq}') p ON a.h3_res12 = p.h3_res12 WHERE a.n_buildings >= 2 LIMIT 2;", f"SELECT h3_res12, local_poi_cnt FROM read_parquet('{p_pq}') LIMIT 2;"
 
-        # Split Markdown sheets + 15 SVG minimaps (12 FREE_SAMPLE incl. 6 Quick Alternative + 3 PUBLIC_LISTING + 0 PRIVATE_OFFER)
-        md_p, split_dir, assets_dir = pdir / BUSINESS_SQL_DOC_REL, pdir / "docs/portal/routes", pdir / "docs/portal/assets"
-        split_dir.mkdir(parents=True, exist_ok=True); assets_dir.mkdir(parents=True, exist_ok=True)
-        mk_sheet: Any = lambda rid, exp, pairs, svg=True, alts=(): "\n\n".join([
-            f"# {rid}\n- **Offer**: {rid} | **Exposure**: `{exp}`",
-            *([_PRIV_MD_LINKS] if exp == "PRIVATE_OFFER" else []),
-            *(f"- **Business and Commercial Value**: This demonstrates value {qid}\n- **Technical and QA Proof**: proof {qid}\n- **Sector Angles (1)**: **PropTech**: insight\n```sql\n{sql_s}\n```\n| col |\n| --- |\n| 1 |" + (f"\n![Visual Preview — {qid}](../assets/{rid}_{qid}.svg)" if svg else "") + (f"\n\n#### Quick Alternative — alt {alts[i][0]}\n```sql\n{alts[i][1]}\n```\n" + ("_0 rows returned for current dataset slice._" if alts[i][0] == "m6_alt" else "| col |\n| --- |\n| 1 |") + f"\n![Visual Preview — {alts[i][0]}](../assets/{rid}_{alts[i][0]}.svg)" if i < len(alts) else "") for i, (qid, sql_s) in enumerate(pairs)),
-        ]) + "\n"
+        md_p, assets_dir = pdir / BUSINESS_SQL_DOC_REL, pdir / "docs/portal/assets"
+        assets_dir.mkdir(parents=True, exist_ok=True)
         for rid, pairs in (("dr_sample_brussels_free", [*qs_s, *qs_s_alt]), ("dr_be_public", qs_p)):
             for qid, _ in pairs: (assets_dir / f"{rid}_{qid}.svg").write_text(_SVG_MM_OK, encoding="utf-8")
-        s1_p, s2_p, s3_p = split_dir / "dr_sample_brussels_free.md", split_dir / "dr_be_public.md", split_dir / "dr_be_v1_proptech.md"
-        s1_ok, s2_ok = mk_sheet("dr_sample_brussels_free", "FREE_SAMPLE", qs_s, True, qs_s_alt), mk_sheet("dr_be_public", "PUBLIC_LISTING", qs_p, True)
-        s3_ok = mk_sheet("dr_be_v1_proptech", "PRIVATE_OFFER", [("v1", q_v1)], False)
-        for sp, txt in ((s1_p, s1_ok), (s2_p, s2_ok), (s3_p, s3_ok)): sp.write_text(txt, encoding="utf-8")
-        md_ok = "# Datarade Business SQL\n" + "\n".join(f"- [{r}](portal/routes/{r}.md)" for r in ("dr_sample_brussels_free", "dr_be_public", "dr_be_v1_proptech")) + "\n\n## Showcase SQL & Top-10 Previews (15 Blocks)\n" + "\n".join(f"```sql\n{sq}\n```" for _, sq in [*qs_s, *qs_s_alt, *qs_p]) + "\n"
+        mk_blk: Any = lambda rid, qid, sq, zero=False: f"### [{rid}] {qid} — {'Quick Alternative: ' if qid.endswith('_alt') else ''}Question {qid}\n- **Business and Commercial Value**: This demonstrates value {qid}\n```sql\n{sq}\n```\n" + ("_0 rows returned for current dataset slice._" if zero else "| col |\n| --- |\n| 1 |") + f"\n![Visual Preview — {qid}](portal/assets/{rid}_{qid}.svg)"
+        md_idx_hdr = "# Datarade Business SQL\n| 1 | [`dr_sample_brussels_free`](portal/sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html) |\n| 2 | [`dr_be_public`](portal/be_national/public/PRO_FULL/index.html) |\n| 3 | [`dr_be_v1_proptech`](portal/be_national/private/V1_PROPTECH_RESIDENTIAL/index.html) |\n"
+        base_blks = [*(mk_blk("dr_sample_brussels_free", q, s) for q, s in qs_s), *(mk_blk("dr_sample_brussels_free", q, s, q == "m6_alt") for q, s in qs_s_alt), *(mk_blk("dr_be_public", q, s) for q, s in qs_p)]
+        md_ok = f"{md_idx_hdr}\n## Showcase SQL & Top-10 Previews ({len(base_blks)} Blocks)\n\n" + "\n\n".join(base_blks) + "\n"
         md_p.write_text(md_ok, encoding="utf-8")
 
-        # Enriched HTML portal Level 1 / 4 / 5 pages across all 3 exposure modes (6/3/1 L4 cards + 6 .sql-alt + L5 anchor links)
         portal_root = pdir / "docs/portal"; l1_p = portal_root / "index.html"; l1_p.parent.mkdir(parents=True, exist_ok=True)
         (portal_root / "style.css").write_text(":root{--bg:#0B1120;--cyan:#22D3EE;}body{background:var(--bg);}\n", encoding="utf-8")
-        js_p, js_ok = portal_root / "interactive_map.js", "(function(){'use strict';var ok='OGC:CRS84';})();\n"
-        js_p.write_text(js_ok, encoding="utf-8")
+        js_p, js_ok = portal_root / "interactive_map.js", "(function(){'use strict';var ok='OGC:CRS84';})();\n"; js_p.write_text(js_ok, encoding="utf-8")
         l1_ok = '<!DOCTYPE html><html><head><link rel="stylesheet" href="style.css"><script src="interactive_map.js" defer></script></head><body><a href="../BUSINESS_USE_CASES_AND_SQL.md">Business SQL</a></body></html>\n'
         l1_p.write_text(l1_ok, encoding="utf-8")
-        mk_cards: Any = lambda items, tbl_hrefs=(), extra="", with_map=True, with_id=True, alts=(): (
+        mk_cards: Any = lambda items, tbl_hrefs=(), extra="", with_map=True, with_id=True, alts=(), rid_pfx="dr_sample_brussels_free": (
             "<!DOCTYPE html><html><body>" + "".join(
                 f'<div class="sql-card"' + (f' id="sql-{qid}"' if with_id else '') + '><button type="button" class="copy-sql-btn">Copy SQL</button>'
                 + "".join(f'<a class="tbl-link" href="{th}"><code>t</code></a>' for th in tbl_hrefs)
                 + '<ul class="angle-list"><li><span class="angle-pill">PropTech</span><span class="angle-desc">Sector insight</span></li></ul>'
                 + f'<pre class="sql-block"><code>{html.escape(q)}</code></pre><table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>'
                 + (f'<figure class="sql-map"><img src="../../../assets/{svg_n}" alt="m"><div class="imap-shell" data-imap="{{}}"></div></figure>' if with_map and svg_n else "")
-                + (f'<div class="sql-alt"><button type="button" class="copy-sql-btn">Copy SQL</button><pre class="sql-block"><code>{html.escape(alts[i][1])}</code></pre>' + ('<p class="sql-meta">DuckDB Preview (TOP 10): 0 rows returned.</p>' if alts[i][0] == "m6_alt" else '<table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>') + f'<figure class="sql-map"><img src="../../../assets/dr_sample_brussels_free_{alts[i][0]}.svg" alt="a"><div class="imap-shell" data-imap="{{}}"></div></figure></div>' if i < len(alts) else "") + "</div>"
+                + (f'<div class="sql-alt"><button type="button" class="copy-sql-btn">Copy SQL</button><pre class="sql-block"><code>{html.escape(alts[i][1])}</code></pre>' + ('<p class="sql-meta">DuckDB Preview (TOP 10): 0 rows returned.</p>' if alts[i][0] in ("m6_alt", "pm1_alt") else '<table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>') + f'<figure class="sql-map"><img src="../../../assets/{rid_pfx}_{alts[i][0]}.svg" alt="a"><div class="imap-shell" data-imap="{{}}"></div></figure></div>' if i < len(alts) else "") + "</div>"
                 for i, (qid, q, svg_n) in enumerate(items)
             ) + extra + "</body></html>\n"
         )
         mk_l5: Any = lambda qids: "<!DOCTYPE html><html><body><ul>" + "".join(f'<li><a class="tbl-link" href="index.html#sql-{qid}"><code>{qid}</code></a></li>' for qid in qids) + "</ul></body></html>\n"
-        d_s_html, d_p_html = portal_root / "sample_brussels_uccle/free_sample/FREE_SAMPLE", portal_root / "be_national/public/PRO_FULL"
-        d_v1_html = portal_root / "be_national/private/V1_PROPTECH_RESIDENTIAL"
+        d_s_html, d_p_html, d_v1_html = portal_root / "sample_brussels_uccle/free_sample/FREE_SAMPLE", portal_root / "be_national/public/PRO_FULL", portal_root / "be_national/private/V1_PROPTECH_RESIDENTIAL"
         for hd in (d_s_html, d_p_html, d_v1_html): hd.mkdir(parents=True, exist_ok=True)
         l2_sample, l3_sample = portal_root / "sample_brussels_uccle/index.html", portal_root / "sample_brussels_uccle/free_sample/index.html"
         l2_s_ok = l3_s_ok = "<!DOCTYPE html><html><body>Brussels Uccle overview</body></html>\n"
@@ -115,54 +103,55 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
         l4_v1_ok = mk_cards([("v1", q_v1, "")], ("v1_01.html", "v1_02.html"), _PRIV_HTML_LINKS, False)
         for hp, txt in ((l4_sample, l4_s_ok), (l4_pub, l4_p_ok), (l4_v1, l4_v1_ok)): hp.write_text(txt, encoding="utf-8")
 
-        # 4) Positive end-to-end execution (16 unique DuckDB queries incl. 1 zero-row alt, 15 SVG minimaps 1200x560, 3 routes)
+        # 4) Positive end-to-end execution (15 MD showcase + 1 private HTML = 16 DuckDB queries, 15 SVGs) + synthetic PRO_FULL quick_alternative_* PASS/FAIL
         tool = SandboxValidatorTool(root_dir=Path("."), config=self.config)
         res = tool.validate_datarade_business_sql_duckdb(pdir)
-        assert res["status"] == "PASS" and res["split_files_count"] == 3 and res["svg_minimaps_validated"] == 15
-        assert res["markdown_queries_count"] == 16 and res["duckdb_queries_executed"] == 16 and res["total_rows_returned"] >= 15
+        assert res["status"] == "PASS" and res["route_links_count"] == 3 and res["svg_minimaps_validated"] == 15
+        assert res["markdown_queries_count"] == 15 and res["duckdb_queries_executed"] == 16 and res["total_rows_returned"] >= 15
         assert res["level4_pages"] == 3 and res["level5_pages"] == 7 and res["html_sql_maps_checked"] == 15 and res["html_preview_tables_checked"] == 15
         assert tool.execute_duckdb_business_sql_queries(pdir, ["SELECT 'BE' AS country_iso2, 'Uccle - Ukkel' AS municipality_name, 420.0 AS avg_rail_tc_s;"])["status"] == "PASS"
 
-        # 5) Fail-Fast negative guards: index, split sheets, 6/3/1 counts, mono-country xborder, SVG, DuckDB & HTML L4/L5 anchors
+        pm1_alt_svg = assets_dir / "dr_be_public_pm1_alt.svg"; pm1_alt_svg.write_text(_SVG_MM_OK, encoding="utf-8")
+        md_alt = f"{md_idx_hdr}\n## Showcase SQL & Top-10 Previews (16 Blocks)\n\n" + "\n\n".join([*base_blks, mk_blk("dr_be_public", "pm1_alt", q_pm1_alt, True)]) + "\n"
+        l4_p_alt = mk_cards([(qid, q, f"dr_be_public_{qid}.svg") for qid, q in qs_p], ("be_02_part01.html", "p_2.html"), alts=[("pm1_alt", q_pm1_alt)], rid_pfx="dr_be_public")
+        md_p.write_text(md_alt, encoding="utf-8"); l4_pub.write_text(l4_p_alt, encoding="utf-8")
+        res_alt = tool.validate_datarade_business_sql_duckdb(pdir)
+        assert res_alt["status"] == "PASS" and res_alt["markdown_queries_count"] == 16 and res_alt["duckdb_queries_executed"] == 17 and res_alt["svg_minimaps_validated"] == 16
+        l4_pub.write_text(l4_p_alt.replace('<table class="sql-preview-tbl"><thead><tr><th>c</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>', '<p class="sql-meta">DuckDB Preview (TOP 10): 0 rows returned.</p>', 1), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*missing_sql_preview_tbl"): tool.validate_datarade_business_sql_duckdb(pdir)
+        l4_pub.write_text(l4_p_alt + '<div class="sql-alt"></div><div class="sql-alt"></div><div class="sql-alt"></div>', encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*missing_html_sql_alt"): tool.validate_datarade_business_sql_duckdb(pdir)
+        md_p.write_text(md_ok, encoding="utf-8"); l4_pub.write_text(l4_p_ok, encoding="utf-8"); pm1_alt_svg.unlink()
+
+        # 5) Fail-Fast negative guards: legacy dirs/links, unified MD showcase, parity, SVG, DuckDB & HTML L4/L5
         md_p.unlink()
         with pytest.raises(FileNotFoundError, match=r"\[REG-EXP-04\]"): tool.validate_datarade_business_sql_duckdb(pdir)
-        for bad_idx, rx in (("# No links\n", r"missing_split_route_links"), ("# Idx\n- [g](portal/routes/ghost.md)\n", r"missing_split_sheet"), (md_ok.rsplit("```sql", 1)[0], r"invalid_showcase_digest_blocks")):
-            md_p.write_text(bad_idx, encoding="utf-8")
+        md_p.write_text(md_ok, encoding="utf-8")
+        for leg_d, rx in ((pdir / "docs/business_sql", r"forbidden_legacy_business_sql_dir"), (pdir / "docs/portal/routes", r"forbidden_legacy_portal_routes_dir")):
+            leg_d.mkdir(parents=True, exist_ok=True)
+            with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
+            leg_d.rmdir()
+        for bad_md, rx in (
+            (md_ok + "\n- [old](portal/routes/old.md)\n", r"forbidden_legacy_portal_routes_link"),
+            ("# No links\n" + "\n\n".join(base_blks), r"missing_route_html_links"),
+            ("# Idx\n- [g](portal/ghost/public/PRO_FULL/index.html)\n" + "\n\n".join(base_blks), r"missing_route_html_target"),
+            (md_idx_hdr + "\n## Showcase SQL & Top-10 Previews (0 Blocks)\n", r"no_sql_blocks"),
+            (f"# Bad {_BANNED_CRS_TOK}\n" + md_ok, r"banned_crs"),
+            (md_ok.replace("LIMIT 1;", "LIMIT {preview_limit};", 1), r"unresolved_placeholder"),
+            (md_ok.replace("(15 Blocks)", "(14 Blocks)"), r"invalid_showcase_digest_blocks"),
+            (f"{md_idx_hdr}\n## Showcase SQL & Top-10 Previews (14 Blocks)\n\n" + "\n\n".join(base_blks[:-1]) + "\n", r"Markdown/HTML showcase SQL parity mismatch"),
+            (md_ok.replace("- **Business and Commercial Value**: This demonstrates value m1\n", "", 1), r"missing_business_value"),
+            (md_ok.replace("This demonstrates value m1", "This demonstrates schema QA audit", 1), r"bv_qa_jargon_leak"),
+            (md_ok.replace("This demonstrates value m1", "This demonstrates Luxembourg cross-border value", 1), r"brussels_lux_leak"),
+            (md_ok.replace("This demonstrates value pm1", "**Cross-Border**: leaked", 1), r"mono_country_xborder_leak"),
+            (md_ok.replace("![Visual Preview — m6](portal/assets/dr_sample_brussels_free_m6.svg)", ""), r"missing_md_svg_ref"),
+            (md_ok.replace("| col |\n| --- |\n| 1 |", "", 1), r"missing_md_preview_table"),
+            (md_ok.replace("portal/assets/dr_sample_brussels_free_m1.svg", "portal/assets/ghost.svg", 1), r"missing_sql_minimap_svg"),
+            (md_ok.replace(s_pq, "../outside.parquet", 1), r"unconfined_read_parquet_path"),
+        ):
+            md_p.write_text(bad_md, encoding="utf-8")
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
         md_p.write_text(md_ok, encoding="utf-8")
-        (pdir / "docs/business_sql").mkdir(parents=True, exist_ok=True)
-        with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*forbidden_legacy_business_sql_dir"): tool.validate_datarade_business_sql_duckdb(pdir)
-        (pdir / "docs/business_sql").rmdir()
-        s_one: Any = lambda q, exp="FREE_SAMPLE", dv=True, tbl=True, svg="../assets/dr_sample_brussels_free_m1.svg", bv="v": (
-            (f"- **Offer**: x | **Exposure**: `{exp}`\n" if exp else "") + (_PRIV_MD_LINKS + "\n" if exp == "PRIVATE_OFFER" else "")
-            + (f"- **Business and Commercial Value**: {bv}\n- **Technical and QA Proof**: p\n" if dv else "")
-            + f"```sql\n{q}\n```\n" + ("| c |\n| --- |\n| 1 |\n" if tbl else "") + (f"![m]({svg})\n" if svg else "")
-        )
-        for tgt_p, orig_s, bad_s, rx in (
-            (s1_p, s1_ok, f"# Bad {_BANNED_CRS_TOK}\n" + s_one(qs_s[0][1]), r"banned_crs"),
-            (s1_p, s1_ok, s_one("SELECT * FROM read_parquet('{table_path}');"), r"unresolved_placeholder"),
-            (s1_p, s1_ok, "# No SQL\n", r"no_sql_blocks"),
-            (s1_p, s1_ok, s_one(qs_s[0][1], exp=""), r"missing_exposure_mode"),
-            (s1_p, s1_ok, s_one(qs_s[0][1], exp="FREE_SAMPLE"), r"invalid_public_sql_count"),
-            (s2_p, s2_ok, s_one(qs_p[0][1], exp="PUBLIC_LISTING", svg="../assets/dr_be_public_pm1.svg"), r"invalid_public_sql_count"),
-            (s1_p, s1_ok, s1_ok.replace("![Visual Preview — m6](../assets/dr_sample_brussels_free_m6.svg)", ""), r"missing_md_svg_ref"),
-            (s1_p, s1_ok, s1_ok + "\nLuxembourg cross-border note\n", r"brussels_lux_leak"),
-            (s1_p, s1_ok, s1_ok + "\nSee sample_arlon_lux_border\n", r"brussels_lux_leak"),
-            (s2_p, s2_ok, s2_ok + "\n- **Sector Angles (1)**: **Cross-Border**: leaked\n", r"mono_country_xborder_leak"),
-            (s1_p, s1_ok, s1_ok.replace("This demonstrates value m1", "This demonstrates schema QA audit"), r"bv_qa_jargon_leak"),
-            (s1_p, s1_ok, s_one(qs_s[0][1], dv=False), r"missing_double_value"),
-            (s1_p, s1_ok, s_one(qs_s[0][1], tbl=False), r"missing_md_preview_table"),
-            (s1_p, s1_ok, s1_ok.replace("../assets/dr_sample_brussels_free_m1.svg", "../assets/ghost.svg"), r"missing_sql_minimap_svg"),
-            (s3_p, s3_ok, s3_ok + f"\n- **Business and Commercial Value**: v2\n- **Technical and QA Proof**: p2\n```sql\n{q_v1}\n```\n| c |\n| --- |\n| 1 |\n", r"invalid_private_sql_count"),
-            (s3_p, s3_ok, s3_ok + "\n![m](../assets/dr_sample_brussels_free_m1.svg)\n", r"unexpected_private_svg_ref"),
-            (s3_p, s3_ok, s3_ok.replace(_PRIV_MD_LINKS, ""), r"missing_private_sample_link"),
-            (s3_p, s3_ok, s_one("SELECT * FROM read_parquet('../outside.parquet');", exp="PRIVATE_OFFER", svg=""), r"unconfined_read_parquet_path"),
-            (s3_p, s3_ok, s_one(f"SELECT bad_col FROM read_parquet('{s_pq}');", exp="PRIVATE_OFFER", svg=""), r"DuckDB execution failed"),
-            (s3_p, s3_ok, s_one(f"SELECT h3_res12 FROM read_parquet('{s_pq}') WHERE 1 = 0;", exp="PRIVATE_OFFER", svg=""), r"returned 0 rows"),
-        ):
-            tgt_p.write_text(bad_s, encoding="utf-8")
-            with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
-            tgt_p.write_text(orig_s, encoding="utf-8")
 
         svg_0 = assets_dir / "dr_sample_brussels_free_m1.svg"
         for bad_svg, rx in (("<svg><text>A & B</text></svg>", r"invalid_svg_xml"), (_SVG_MM_OK.replace("#F8FAFC", "#CC79A7"), r"svg_banned_violet"), (_SVG_MM_OK.replace("</svg>", '<text paint-order="stroke">B</text></svg>'), r"svg_banned_paint_order"), (_SVG_MM_OK.replace("clipPath", "g"), r"svg_missing_clip_path"), (_SVG_MM_OK.replace("Top 1", "631001234567890"), r"svg_raw_h3_preview_label"), (_SVG_MM_OK.replace("1200 560", "800 450"), r"svg_invalid_viewbox"), (_SVG_MM_OK.replace("Question", "SQL Spatial Preview"), r"svg_forbidden_legacy_label"), (_SVG_MM_OK.replace("Question", "Topographic Legend"), r"svg_forbidden_legacy_label"), (_SVG_MM_OK.replace("Question", "Mapped Points:"), r"svg_forbidden_legacy_label"), (_SVG_MM_OK.replace("Question", "Static Option A"), r"svg_forbidden_legacy_label")):
@@ -170,7 +159,7 @@ class TestRegExp04SandboxBusinessSqlGate(BaseGeoETLTest):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.validate_datarade_business_sql_duckdb(pdir)
         svg_0.write_text(_SVG_MM_OK, encoding="utf-8")
 
-        for bad_q, rx in ((["SELECT * FROM read_parquet('../esc.parquet');"], r"Unconfined read_parquet path"), ([], r"Cannot execute empty"), (["SELECT 'UNKNOWN' AS country_iso2;"], r"unknown_country_iso2"), (["SELECT 'UNKNOWN' AS country_iso2_dominant;"], r"unknown_country_iso2"), (["SELECT 'BE' AS country_iso2, CAST(NULL AS DOUBLE) AS avg_rail_tc_s;"], r"null_rail_tc_s")):
+        for bad_q, rx in ((["SELECT * FROM read_parquet('../esc.parquet');"], r"Unconfined read_parquet path"), ([], r"Cannot execute empty"), ([f"SELECT bad_col FROM read_parquet('{s_pq}');"], r"DuckDB execution failed"), ([f"SELECT h3_res12 FROM read_parquet('{s_pq}') WHERE 1 = 0;"], r"returned 0 rows"), (["SELECT 'UNKNOWN' AS country_iso2;"], r"unknown_country_iso2"), (["SELECT 'UNKNOWN' AS country_iso2_dominant;"], r"unknown_country_iso2"), (["SELECT 'BE' AS country_iso2, CAST(NULL AS DOUBLE) AS avg_rail_tc_s;"], r"null_rail_tc_s")):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-04\].*{rx}"): tool.execute_duckdb_business_sql_queries(pdir, bad_q)
         with pytest.raises(ValueError, match=r"\[REG-EXP-04\].*All quick_alternative_sql queries returned 0 rows globally"):
             tool.execute_duckdb_business_sql_queries(pdir, ["SELECT 1 AS x WHERE 1 = 0;"], allow_zero_row_queries=["SELECT 1 AS x WHERE 1 = 0;"])

@@ -1,6 +1,6 @@
 # tests/reg/exports/test_REG_EXP_03_datarade_business_sql.py
 
-import ast, copy, hashlib, json, os, re
+import ast, copy, hashlib, html, json, os, re
 from pathlib import Path
 from typing import Any, Dict, List
 import h3, pyarrow.parquet as pq, pytest, yaml
@@ -8,7 +8,7 @@ import h3, pyarrow.parquet as pq, pytest, yaml
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import (
     BANNED_VIOLET_HEX_CODES, BUSINESS_SQL_DOC_FILENAME, DATARADE_PACK_THEME_MAP, DATARADE_SKU_FLAT_PACKS,
-    PORTAL_ASSETS_SUBDIR, PORTAL_ROUTES_SUBDIR, ROLLUP_RES9_THEME_SLUG, THEME_TO_CONTRACT_ID,
+    PORTAL_ASSETS_SUBDIR, ROLLUP_RES9_THEME_SLUG, THEME_TO_CONTRACT_ID,
 )
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.exports_catalog_loader import FORBIDDEN_INTERNAL_COL_PATTERNS, validate_commercial_exports_catalog
@@ -35,7 +35,7 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
         meth_nodes = [n for n in cls_nodes[0].body if isinstance(n, ast.FunctionDef)]
         assert len(meth_nodes) == 4 and not [n for n in tree.body if isinstance(n, ast.FunctionDef)]
         assert all(not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m) for m in meth_nodes)
-        assert len(THEME_TO_CONTRACT_ID) == 8 and ROLLUP_RES9_THEME_SLUG in THEME_TO_CONTRACT_ID and PORTAL_ROUTES_SUBDIR == "portal/routes" and PORTAL_ASSETS_SUBDIR == "portal/assets"
+        assert len(THEME_TO_CONTRACT_ID) == 8 and ROLLUP_RES9_THEME_SLUG in THEME_TO_CONTRACT_ID and PORTAL_ASSETS_SUBDIR == "portal/assets"
 
         # 2) Validate real SSOT 15-model ML-ready multi-table YAML catalog (6/3/1 topology, 7..14 L, 0 04_urban_poles_ref on PRO_FULL & FREE_SAMPLE dissociation)
         tpl = yaml.safe_load(Path("config/templates/exports/datarade_business_sql_templates.yaml").read_text(encoding="utf-8"))
@@ -122,34 +122,30 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
                 sub_p.mkdir(parents=True, exist_ok=True)
                 (sub_p / fn).write_bytes(raw_b)
 
-        # 4) Run Stage 30 & verify 41 SQL / 33 SVGs, 33 digest blocks (21 matrix rows), mono-country Cross-Border purge & private sample links
+        # 4) Run Stage 30 & verify purge of legacy portal/routes/, 41 SQL / 33 SVGs, 33 showcase blocks, 13 HTML links & mono-country isolation
+        (rel_dir / "datarade/docs/portal/routes").mkdir(parents=True, exist_ok=True); (rel_dir / "datarade/docs/portal/routes/stale.md").write_text("legacy", encoding="utf-8")
         lin_meta = {"parent_iso_run_id": "ISO_REF", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"}
         res = proc.process_portal_kits_and_map(canonical_root=c_root, rollups_root=r_root, release_dir=rel_dir, reports_out_dir=self.tmp_path / "s30_out", run_reports_dir=self.tmp_path / "run_rep", lineage_meta=lin_meta, root_dir=Path("."))
         p_dir, biz_doc = rel_dir / "datarade", rel_dir / "datarade" / "docs" / BUSINESS_SQL_DOC_FILENAME
-        assert res["datarade_business_sql_doc"] == biz_doc and biz_doc.is_file() and res["summary_metrics"]["business_sql_queries_count"] == 41
-        assert res["summary_metrics"]["business_sql_split_files_count"] == 13 and res["summary_metrics"]["business_sql_minimap_svgs_count"] == 33
+        assert res["datarade_business_sql_doc"] == biz_doc and biz_doc.is_file() and res["summary_metrics"]["business_sql_queries_count"] == 41 and res["summary_metrics"]["business_sql_minimap_svgs_count"] == 33 and "business_sql_split_files_count" not in res["summary_metrics"] and "datarade_business_sql_route_docs" not in res
         idx_txt = biz_doc.read_text(encoding="utf-8")
-        assert _BANNED_CRS_STR not in idx_txt.upper() and not _UNRESOLVED_PH_RE.search(idx_txt) and len(_SQL_FENCE_RE.findall(idx_txt)) == 33
-        assert "## Showcase Questions & Value Matrix (21 Queries)" in idx_txt and "## Showcase SQL & Top-10 Previews (33 Blocks)" in idx_txt and len(re.findall(r"(?m)^\| --- \|", idx_txt)) == 33 and "0.109999" not in idx_txt and "1.259999" not in idx_txt
-        route_docs = res["datarade_business_sql_route_docs"]
-        all_route_txts = {rid: rp.read_text(encoding="utf-8") for rid, rp in route_docs.items()}
-        assert len(route_docs) == 13 and all(f"({PORTAL_ROUTES_SUBDIR}/{rid}.md)" in idx_txt for rid in route_docs) and not (p_dir / "docs/business_sql").exists()
-        bru_txt, be_pub_txt = all_route_txts["dr_sample_brussels_free"], all_route_txts["dr_be_public"]
-        assert "luxembourg" not in bru_txt.lower() and "cross-border" not in bru_txt.lower() and "sample_weight" in bru_txt and "calm_street_ratio" in bru_txt and bru_txt.count("#### Quick Alternative — ") == 6 and bru_txt.count("_alt.svg)") == 6
-        assert '<div class="tbl-wrap sql-preview-wrap"><table class="sql-preview-tbl">' in (p_dir / "docs/portal/sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html").read_text(encoding="utf-8")
-        assert "**Cross-Border**:" not in be_pub_txt and "**Cross-Border**:" in all_route_txts["dr_corridor_public"]
-        for rid, rtxt in all_route_txts.items():
-            assert all(bad not in rtxt for bad in ("| UNKNOWN |", "Rue UnknownMax", "0.109999", "1.259999")) and "SELECT * FROM (" not in rtxt.upper() and "## Single-Table" not in rtxt
-        assert "Rue NoRail" not in all_route_txts["dr_be_v1_proptech"] and "Rue NoRail" not in all_route_txts["dr_corridor_public"].split("### M2.")[0]
-        priv_routes = [str(r["route_id"]) for r in res["portal_scopes"]["datarade"]["routes"] if r["exposure_mode"] == "PRIVATE_OFFER"]
-        assert len(priv_routes) == 8 and all("(dr_sample_brussels_free.md)" in all_route_txts[pr] and "(dr_sample_arlon_lux_border.md)" in all_route_txts[pr] and "../assets/" not in all_route_txts[pr] for pr in priv_routes)
+        assert _BANNED_CRS_STR not in idx_txt.upper() and not _UNRESOLVED_PH_RE.search(idx_txt) and "portal/routes/" not in idx_txt and not (p_dir / "docs/business_sql").exists() and not (p_dir / "docs/portal/routes").exists()
+        assert "[datarade_business_sql_templates.yaml](datarade_business_sql_templates.yaml)" in idx_txt and "[HTML Catalog Portal](portal/index.html)" in idx_txt and len(_SQL_FENCE_RE.findall(idx_txt)) == 33 and len(re.findall(r"!\[Visual Preview — [^\]]+\]\(portal/assets/[^)]+\.svg\)", idx_txt)) == 33
+        assert "## Showcase Questions & Value Matrix (21 Queries)" in idx_txt and "## Showcase SQL & Top-10 Previews (33 Blocks)" in idx_txt and len(re.findall(r"(?m)^\| --- \|", idx_txt)) == 33 and all(bad not in idx_txt for bad in ("| UNKNOWN |", "Rue UnknownMax", "0.109999", "1.259999")) and "SELECT * FROM (" not in idx_txt.upper()
+        dr_routes, cat_map = res["portal_scopes"]["datarade"]["routes"], {"PUBLIC_LISTING": "public", "PRIVATE_OFFER": "private", "FREE_SAMPLE": "free_sample"}
+        html_links = re.findall(r"\[`([^`]+)`\]\((portal/[^/\s]+/(?:public|private|free_sample)/[^/\s]+/index\.html)\)", idx_txt)
+        assert len(html_links) == 13 and all(f"[`{r['route_id']}`](portal/{r['territory_slug']}/{cat_map[str(r['exposure_mode'])]}/{r['sku_id']}/index.html)" in idx_txt and (p_dir / "docs" / f"portal/{r['territory_slug']}/{cat_map[str(r['exposure_mode'])]}/{r['sku_id']}/index.html").is_file() for r in dr_routes)
+        bru_secs = re.findall(r"(?ms)^###\s+\[dr_sample_brussels_free\]\s+(\S+)\s+—\s+([^\n]+)\n(.*?)(?=^###\s+\[|\Z)", idx_txt); bru_txt = "\n".join(f"{t}\n{b}" for _, t, b in bru_secs)
+        assert len(bru_secs) == 12 and "luxembourg" not in bru_txt.lower() and "cross-border" not in bru_txt.lower() and "sample_weight" in bru_txt and "calm_street_ratio" in bru_txt and bru_txt.count("_alt.svg)") == 6
+        assert '<div class="tbl-wrap sql-preview-wrap"><table class="sql-preview-tbl">' in (p_dir / "docs/portal/sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html").read_text(encoding="utf-8") and "Rue NoRail" not in (p_dir / "docs/portal/be_national/private/V1_PROPTECH_RESIDENTIAL/index.html").read_text(encoding="utf-8") and "Rue NoRail" not in idx_txt.split("### [dr_corridor_public] pro_full_m1")[1].split("### [dr_corridor_public] pro_full_m2")[0]
         for mf_p, rel_pfx in ((p_dir / "manifests/release_manifest.json", "docs/"), (rel_dir / "manifests/release_manifest.json", "datarade/docs/")):
             roles = {f["path"]: f["artifact_role"] for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"]}
-            assert roles[f"{rel_pfx}{BUSINESS_SQL_DOC_FILENAME}"] == "portal_kit_doc" and all(roles[f"{rel_pfx}{PORTAL_ROUTES_SUBDIR}/{rid}.md"] == "portal_kit_doc" for rid in route_docs)
+            assert roles[f"{rel_pfx}{BUSINESS_SQL_DOC_FILENAME}"] == "portal_kit_doc" and not any("portal/routes/" in k for k in roles)
 
-        # 5) Real DuckDB execution of 41/41 multi-table SQL blocks: 7..14 L, 1..10 rows, avg_rail_tc_s <= 1800, 0 UNKNOWN, sample_weight & BE/LU parity
-        route_sqls = [(rid, blk) for rid, r_txt in all_route_txts.items() for blk in _SQL_FENCE_RE.findall(r_txt)]
-        assert len(route_sqls) == 41
+        # 5) Real DuckDB execution of 41/41 SQL blocks (33 MD showcase + 8 private HTML L4) & synthetic PRO_FULL quick_alternative_* plumbing
+        showcase_sqls = [(r_id, _SQL_FENCE_RE.findall(body)[0]) for r_id, _, body in re.findall(r"(?ms)^###\s+\[([^\]]+)\]\s+\S+\s+—\s+([^\n]+)\n(.*?)(?=^###\s+\[|\Z)", idx_txt)]
+        priv_sqls = [(str(r["route_id"]), html.unescape(m)) for r in dr_routes if r["exposure_mode"] == "PRIVATE_OFFER" for m in re.findall(r'<pre class="sql-block"><code>(.*?)</code></pre>', (p_dir / "docs/portal" / str(r["territory_slug"]) / "private" / str(r["sku_id"]) / "index.html").read_text(encoding="utf-8"), re.DOTALL)]
+        route_sqls = [*showcase_sqls, *priv_sqls]; assert len(showcase_sqls) == 33 and len(priv_sqls) == 8 and len(route_sqls) == 41
         arlon_be_lu_ok, prev_cwd = False, Path.cwd()
         try:
             os.chdir(p_dir)
@@ -175,6 +171,9 @@ class TestRegExp03DataradeBusinessSql(BaseGeoETLTest):
         finally:
             os.chdir(prev_cwd)
         assert arlon_be_lu_ok
+        tpl_alt = copy.deepcopy(tpl); pf0 = tpl_alt["skus"]["PRO_FULL"]["multi_table"][0]
+        pf0["quick_alternative_question"], pf0["quick_alternative_sql"] = "Which low-FAR residential streets offer rail access?", str(pf0["sql"]).replace(">= 0.40", "< 0.40")
+        assert proc.validate_business_sql_templates(tpl_alt)["alt_queries_count"] == 7 and '<div class="sql-alt">' in proc.build_route_business_sql_bundle(next(r for r in dr_routes if r["sku_id"] == "PRO_FULL"), [], tpl_alt, preview_limit=10)["multi_table_html"]
 
         # 6) Negative Fail-Fast [REG-EXP-03] template guards (7..14 L, 'This demonstrates', forbidden SQL syntax & preview_rows < 1 / bool)
         muts: List[Any] = [

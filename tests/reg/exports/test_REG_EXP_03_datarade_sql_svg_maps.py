@@ -12,7 +12,7 @@ from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAnd
 from core.mixins.exp_assemble_portal_kits_and_map import (
     BANNED_VIOLET_HEX_CODES, BUSINESS_SQL_DOC_FILENAME,
     MINIMAP_CITY_REPULSION_PX, MINIMAP_MIN_HALF_SPAN_M, MINIMAP_MIN_REPULSION_PX, MINIMAP_SVG_MAX_BYTES, MINIMAP_VIEWPORT,
-    PORTAL_ASSETS_SUBDIR, PORTAL_ROUTES_SUBDIR, DataradeSqlBasemapMixin, DataradeSqlSvgMapsMixin,
+    PORTAL_ASSETS_SUBDIR, DataradeSqlBasemapMixin, DataradeSqlSvgMapsMixin,
 )
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.exports_catalog_loader import validate_commercial_exports_catalog
@@ -21,8 +21,8 @@ from tests.base_test import BaseGeoETLTest
 _BANNED_CRS_4326, _BANNED_CRS_3812 = "EPSG" + ":4326", "EPSG" + ":3812"
 _SVG_NS = "{http://www.w3.org/2000/svg}"
 _SQL_FENCE_RE = re.compile(r"```sql\n(.*?)\n```", re.DOTALL)
-_MD_ROUTE_LINK_RE = re.compile(r"\[`([^`]+)`\]\((portal/routes/[^)]+\.md)\)")
-_MD_SVG_IMG_RE = re.compile(r"!\[Visual Preview — ([^\]]+)\]\((\.\./assets/[^)]+\.svg)\)")
+_MD_ROUTE_LINK_RE = re.compile(r"\[`([^`]+)`\]\((portal/[^/\s]+/(?:public|private|free_sample)/[^/\s]+/index\.html)\)")
+_MD_SVG_IMG_RE = re.compile(r"!\[Visual Preview — ([^\]]+)\]\((portal/assets/[^)]+\.svg)\)")
 _RAW_H3_TEXT_RE = re.compile(r"\b\d{10,}\b|\b8[0-9a-f]{14}\b", re.IGNORECASE)
 
 
@@ -45,7 +45,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
             assert len(meth_nodes) == 4 and not [n for n in tree.body if isinstance(n, ast.FunctionDef)]
             assert all(not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m) for m in meth_nodes)
         assert DataradeSqlSvgMapsMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__ and DataradeSqlBasemapMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__
-        assert PORTAL_ROUTES_SUBDIR == "portal/routes" and PORTAL_ASSETS_SUBDIR == "portal/assets" and MINIMAP_SVG_MAX_BYTES == 150_000
+        assert PORTAL_ASSETS_SUBDIR == "portal/assets" and MINIMAP_SVG_MAX_BYTES == 150_000
         assert MINIMAP_VIEWPORT == (16.0, 82.0, 780.0, 462.0) and MINIMAP_MIN_REPULSION_PX == 22.0 and MINIMAP_CITY_REPULSION_PX == 22.0 and MINIMAP_MIN_HALF_SPAN_M == 1500.0
         pb_cities = yaml.safe_load(Path("config/templates/exports/playbooks_and_legal_templates.yaml").read_text(encoding="utf-8"))["map_reference_cities"]
         assert len(pb_cities) == 19 and {"Steinfort", "Mamer", "Capellen", "Thionville", "Bastogne"}.issubset({c["name"] for c in pb_cities})
@@ -128,18 +128,12 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         bru_bm, bru_b = bm_req["sample_brussels_uccle"]["basemap_bounds"], bm_req["sample_brussels_uccle"]["bounds"]
         assert bru_bm[0] <= bru_b[0] and bru_bm[1] >= bru_b[1] and bru_bm[2] <= bru_b[2] and bru_bm[3] >= bru_b[3] and (bru_bm[1] - bru_bm[0]) >= 3000.0 and (bru_bm[3] - bru_bm[2]) >= 3000.0
         sm = res["summary_metrics"]
-        assert sm["business_sql_split_files_count"] == 13 and sm["business_sql_minimap_svgs_count"] == 33 and sm["asset_svgs_count"] == 12
+        assert "business_sql_split_files_count" not in sm and sm["business_sql_minimap_svgs_count"] == 33 and sm["asset_svgs_count"] == 12
         p_dir, idx_p = rel_dir / "datarade", rel_dir / "datarade" / "docs" / BUSINESS_SQL_DOC_FILENAME
-        route_links = _MD_ROUTE_LINK_RE.findall(idx_p.read_text(encoding="utf-8"))
-        assert len(route_links) == 13 and len(res["datarade_business_sql_minimap_svgs"]) == 33
-        total_sql, total_svg_links, total_preview_tables = 0, 0, 0
-        for r_id, rel_md in route_links:
-            r_p = (idx_p.parent / rel_md).resolve()
-            r_txt = r_p.read_text(encoding="utf-8")
-            r_sqls, r_svgs = _SQL_FENCE_RE.findall(r_txt), _MD_SVG_IMG_RE.findall(r_txt)
-            assert r_p.is_file() and f"../../{BUSINESS_SQL_DOC_FILENAME}" in r_txt and len(r_sqls) > 0 and all((r_p.parent / rs).resolve().is_file() for _, rs in r_svgs)
-            total_sql, total_svg_links, total_preview_tables = total_sql + len(r_sqls), total_svg_links + len(r_svgs), total_preview_tables + len(re.findall(r"(?m)^\| --- \|", r_txt))
-        assert total_sql == 41 and total_svg_links == 33 and total_preview_tables == 41
+        idx_txt = idx_p.read_text(encoding="utf-8")
+        route_links, md_svgs = _MD_ROUTE_LINK_RE.findall(idx_txt), _MD_SVG_IMG_RE.findall(idx_txt)
+        assert len(route_links) == 13 and all((idx_p.parent / rel_h).resolve().is_file() for _, rel_h in route_links) and len(res["datarade_business_sql_minimap_svgs"]) == 33
+        assert len(_SQL_FENCE_RE.findall(idx_txt)) == 33 and len(md_svgs) == 33 and len(re.findall(r"(?m)^\| --- \|", idx_txt)) == 33 and all((idx_p.parent / rs).resolve().is_file() for _, rs in md_svgs)
 
         # 4) Validate 33/33 clean 1200x560 SVGs: uncluttered header, wrapped question/locations (0 ellipsis), *_alt.svg, topography & zero float32 noise
         svg_dir = p_dir / "docs" / PORTAL_ASSETS_SUBDIR
@@ -159,7 +153,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         assert "· 0.80<" in (svg_dir / "dr_sample_brussels_free_sample_m4.svg").read_text(encoding="utf-8") and "· 14<" in (svg_dir / "dr_be_public_pro_full_m3.svg").read_text(encoding="utf-8")
         be_m2_txt = (svg_dir / "dr_be_public_pro_full_m2.svg").read_text(encoding="utf-8")
         assert '<g class="topo-parks" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.6"><path ' in be_m2_txt and '<g class="topo-communes" fill="none" stroke="#CBD5E1" stroke-width="0.7" stroke-opacity="0.85"><path ' in be_m2_txt and '<g class="topo-roads-' in be_m2_txt
-        assert "0.109999" not in (p_dir / "docs" / PORTAL_ROUTES_SUBDIR / "dr_be_public.md").read_text(encoding="utf-8") and "1.259999" not in (p_dir / "docs" / PORTAL_ROUTES_SUBDIR / "dr_be_v1_proptech.md").read_text(encoding="utf-8")
+        assert "0.109999" not in idx_txt and "1.259999" not in idx_txt and "1.259999" not in (p_dir / "docs/portal/be_national/private/V1_PROPTECH_RESIDENTIAL/index.html").read_text(encoding="utf-8")
 
         # 5) Direct union viewport (0 clipping, symmetric center, >=3000m floor), territory_hull_xy consumption, marker repulsion & float32 cleanup
         vp_b = proc.compute_sql_minimap_viewport_bounds([{"mx": 3923600.0, "my": 3097200.0}, {"mx": 4100000.0, "my": 3097340.0}], (3780000.0, 4060000.0, 2980000.0, 3200000.0), (0.0, 1.0, 0.0, 1.0), MINIMAP_VIEWPORT)
@@ -203,10 +197,10 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         ov_b = ov_map[("dr_t", "q_t")]
         assert "sx * 0.22" in bm_src and "sy * 0.22" in bm_src and r_pts[0]["label"].endswith("· 1.00") and i_pts[0]["label"].endswith("· 27") and abs((ov_b[1] - ov_b[0]) / (ov_b[3] - ov_b[2]) - (780.0 / 462.0)) < 1e-4 and proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [], "spatial_mode": "footprint"}, {**mg_stub, "_bbox_overrides": ov_map}, "v1.0")[1] > 0
 
-        # 6) Manifest portal_kit_doc indexing (13 MD + 33 SVGs) & negative Fail-Fast guards
+        # 6) Manifest portal_kit_doc indexing (0 portal/routes/*.md + 33 SVGs) & negative Fail-Fast guards
         for mf_p, pfx in ((p_dir / "manifests/release_manifest.json", "docs/"), (rel_dir / "manifests/release_manifest.json", "datarade/docs/")):
             mf_roles = {f["path"]: f["artifact_role"] for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"]}
-            assert sum(1 for k in mf_roles if k.startswith(f"{pfx}{PORTAL_ROUTES_SUBDIR}/") and k.endswith(".md")) == 13 and sum(1 for k in mf_roles if k.startswith(f"{pfx}{PORTAL_ASSETS_SUBDIR}/") and k.endswith(".svg")) == 33
+            assert not any("portal/routes/" in k for k in mf_roles) and sum(1 for k in mf_roles if k.startswith(f"{pfx}{PORTAL_ASSETS_SUBDIR}/") and k.endswith(".svg")) == 33
         for bad_ov in ("dr_t:q_t:4.39,50.80,4.33,50.83", "bad_item", f"dr_t:q_t:{_BANNED_CRS_4326}"):
             with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"): proc.parse_map_view_overrides(bad_ov, str(cfg_s30["global.metric_crs"]))
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"): proc.execute_business_sql_previews(p_dir, [{"route_id": "dr_bad", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle", "multi_table": [{"id": "bad_q", "question": "Bad?", "sql": "SELECT * FROM read_parquet('../outside.parquet') LIMIT 5;"}], "tables": {}}])
