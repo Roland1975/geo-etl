@@ -36,10 +36,10 @@ _RAW_TT1_RE, _FREE_SAMPLE_3D_RE = re.compile(r"\btt1_[a-z0-9_]+\b", re.IGNORECAS
 
 
 class DataradeBusinessSqlMixin:
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-27] Validates SSOT 15-model (+6 alt) ML-ready B2B SQL templates (7..14 L, 41 SQL / 33 SVGs) and renders BUSINESS_USE_CASES_AND_SQL.md."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-27] Validates SSOT 15+9 ML-ready B2B SQL templates (7..14 L, 50 SQL / 42 SVGs) and renders BUSINESS_USE_CASES_AND_SQL.md."""
 
     def validate_business_sql_templates(self: Any, templates: Mapping[str, Any]) -> Dict[str, int]:
-        """1. Fail-Fast validates territory_context and the 8-SKU / 15+6 multi-table YAML (6/3/1 topology, 7..14 L, 'This demonstrates', clean SQL syntax)."""
+        """1. Fail-Fast validates territory_context and the 8-SKU / 15+9 multi-table YAML (6/3/1 topology, 7..14 L, 'This demonstrates', clean SQL syntax)."""
         if not isinstance(templates, Mapping) or "markdown_header" not in templates or not str(templates["markdown_header"]).strip(): raise ValueError("[REG-EXP-03] Invalid business SQL templates payload: missing non-empty 'markdown_header'.")
         hdr_txt = str(templates["markdown_header"])
         if _BANNED_CRS_RE.search(hdr_txt) or any(hx.upper() in hdr_txt.upper() for hx in BANNED_VIOLET_HEX_CODES): raise ValueError("[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS or palette hex detected in business SQL markdown_header.")
@@ -98,16 +98,18 @@ class DataradeBusinessSqlMixin:
                 alt_q = str(entry["quick_alternative_question"]).strip() if ("quick_alternative_question" in entry and entry["quick_alternative_question"] is not None) else ""
                 alt_bv = str(entry["quick_alternative_business_value"]).strip() if ("quick_alternative_business_value" in entry and entry["quick_alternative_business_value"] is not None) else ""
                 alt_sql = str(entry["quick_alternative_sql"]).strip() if ("quick_alternative_sql" in entry and entry["quick_alternative_sql"] is not None) else ""
-                if (sku_id == "FREE_SAMPLE" and (not alt_q or not alt_sql)) or (bool(alt_q) != bool(alt_sql)):
-                    raise ValueError(f"[REG-EXP-03] Missing or unpaired quick_alternative_question/quick_alternative_sql in SQL '{qid}'.")
+                if (sku_id in ("FREE_SAMPLE", "PRO_FULL") and (not alt_q or not alt_bv or not alt_sql)) or (bool(alt_q) != bool(alt_sql)):
+                    raise ValueError(f"[REG-EXP-03] Missing or unpaired quick_alternative_question/quick_alternative_business_value/quick_alternative_sql in SQL '{qid}'.")
                 if alt_bv and not alt_sql:
                     raise ValueError(f"[REG-EXP-03] quick_alternative_business_value without quick_alternative_sql in SQL '{qid}'.")
                 if alt_bv and (not alt_bv.startswith("This demonstrates") or _BV_QA_JARGON_RE.search(alt_bv)):
                     raise ValueError(f"[REG-EXP-03] Missing 'This demonstrates' prefix or QA jargon in quick_alternative_business_value for SQL '{qid}'.")
-                if sku_id == "FREE_SAMPLE" and _RAW_TT1_RE.search("\n".join([bv_txt, alt_bv, *(str(v) for v in angles.values())])):
-                    raise ValueError(f"[REG-EXP-03] Raw tt1_* column identifier forbidden in FREE_SAMPLE prose/sector_angles for SQL '{qid}'.")
-                if sku_id == "FREE_SAMPLE" and _FREE_SAMPLE_3D_RE.search("\n".join([q_txt, bv_txt, alt_q, alt_bv, *(str(v) for v in angles.values())])):
-                    raise ValueError(f"[REG-EXP-03] Forbidden '3D' token in FREE_SAMPLE commercial prose/sector_angles for SQL '{qid}'.")
+                if sku_id in ("FREE_SAMPLE", "PRO_FULL") and _RAW_TT1_RE.search("\n".join([q_txt, bv_txt, alt_q, alt_bv, *(str(v) for v in angles.values())])):
+                    raise ValueError(f"[REG-EXP-03] Raw tt1_* column identifier forbidden in {sku_id} prose/sector_angles for SQL '{qid}'.")
+                if sku_id in ("FREE_SAMPLE", "PRO_FULL") and _FREE_SAMPLE_3D_RE.search("\n".join([str(sku_cfg["sku_label"]), str(sku_cfg["decision_focus"]), q_txt, bv_txt, alt_q, alt_bv, *(str(v) for v in angles.values())])):
+                    raise ValueError(f"[REG-EXP-03] Forbidden '3D' token in {sku_id} commercial prose/sector_angles for SQL '{qid}'.")
+                if sku_id == "PRO_FULL" and "ENCLAVE_BARRIER" in f"{sql_txt}\n{alt_sql}".upper():
+                    raise ValueError(f"[REG-EXP-03] Forbidden ENCLAVE_BARRIER predicate in PRO_FULL SQL '{qid}'.")
                 if alt_sql:
                     n_alt_l, alt_tbls = len([ln for ln in alt_sql.splitlines() if ln.strip()]), _TBL_PH_RE.findall(alt_sql)
                     if not (7 <= n_alt_l <= 14) or "r9_adm" in alt_sql.lower() or not _PREVIEW_LIMIT_END_RE.search(alt_sql) or _HARDCODED_LIMIT_RE.search(alt_sql) or not any(tok in alt_sql for tok in SPATIAL_SQL_TOKENS):

@@ -23,7 +23,7 @@ _UNRESOLVED_PH_RE, _IMAP_DATA_RE = re.compile(r"\{[A-Za-z0-9_]+\}"), re.compile(
 
 
 class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-31] 5-level dark-theme Datarade HTML portal (29 L4 cards, 12 .sql-alt, 41 SQL, 33 SVGs, L5 anchors)."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-31] 5-level dark-theme Datarade HTML portal (29 L4 cards, 21 .sql-alt, 50 SQL, 42 SVGs, L5 anchors)."""
 
     def test_REG_EXP_03_datarade_html_portal(self) -> None:
         # 1) AST & fractal checks on mixin_datarade_html_portal.py & mixin_datarade_interactive_map.py (<= 295 L, 4 defs, 0 nested/free def, 0 violet/CRS)
@@ -38,7 +38,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
             assert all(not any(isinstance(sub, ast.FunctionDef) for sub in ast.walk(m) if sub is not m) for m in meth_nodes)
         assert DataradeInteractiveMapMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__
 
-        # 2) Build enriched contractual fixture covering 41/41 DuckDB queries (QA_MISSING_ADMIN on UNKNOWN, low-FAR Rue Villa, >=14 transit stops, 16-col poles_ref)
+        # 2) Build enriched contractual fixture covering 50/50 DuckDB queries (QA_MISSING_ADMIN on UNKNOWN, low-FAR Rue Villa, >=14 transit stops, 16-col poles_ref)
         v3, catalog = ParquetContractValidator(), validate_commercial_exports_catalog(root_dir=Path("."))
         pts_all = [
             (50.8150, 4.3550, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Portal", "OK", 1.26),
@@ -67,7 +67,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                 "pack_spine_res12": [{"h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i], "lat": pts[i][0], "lon": pts[i][1], **adm(i), "language_zone": "'FR'", "region_scope": f"'{pts[i][3]}'", "region_name": "'Brussels'", "admin_province_name": "'Brussels'", "postcode": "'1180'", "is_xborder_local": True, "is_xborder_rail_hub": False, "data_confidence_score": 0.95, "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": f"'{pts[i][6]}'"} for i in range(len(pts))],
                 "pack_local_res12": [{"h3_res12": h12s[i], **adm(i), "road_class": "'residential'", "n_buildings": 5 + i + u_b(i), "n_addresses": 6 + i, "n_bosa_units": 8 + i + u_b(i), "local_house_cnt": 4, "built_coverage_2d": 0.11, "floor_area_ratio_3d": pts[i][7], "residential_purity_3d": 0.8, "true_canopy_ratio": 0.11, "calm_street_ratio": 0.8, "walk_circuity_ratio": 1.35, "barrier_park_walk_ratio": 1.25, "quiet_motorway_access_ratio": 1.45, "dist_park_perim_m": 1 if pts[i][2] == "UNKNOWN" else (200 + i * 10), "local_industrial_cnt": 1 + i + u_b(i)} for i in range(len(pts))],
                 "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": 3 + i + u_b(i), "independent_poi_ratio": 0.65, "brand_affluence_score": 0.11, "medical_specialist_ratio": 0.1, "cat_grocery_10m_ped_cnt": 4, "cat_quarter_commercial_10m_bike_cnt": 5, "cat_restaurant_10m_bike_cnt": 15, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
-                "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.11 + i + u_b(i), "gravity_n3_urban_core_score": 40.26, "tt1_n1_retail_daily_walk_s": 180, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
+                "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.11 + i + u_b(i), "gravity_n3_urban_core_score": 40.26, "tt1_n1_retail_daily_walk_s": 180, "tt1_n2_quarter_comm_walk_s": 240, "tt1_n2_quarter_comm_bike_s": 120, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
                 "poles_hierarchy_ref": [{"pole_id": f"'p_{i}'", "country_iso2": f"'{pts[i][2]}'", "municipality_name": f"'{pts[i][4]}'", "pole_stratum_slug": "'N2_COMMERCE'", "pole_level_id": "'LEVEL_2_RES10_RING3'", "pole_elected_h3": h9s[i], "pole_elected_h3_res": 9, "pole_selection_regime": "'URBAN_ABS'", "pole_gravity_loco_score": 45.0 + i, "pole_entity_ring3_cnt": 15 + i, "pole_target_res11": h12s[i], "pole_target_res9": h9s[i], "pole_target_res8": h8s[i], "pole_lat": pts[i][0], "pole_lon": pts[i][1], "is_external_halo_pole": False} for i in range(len(pts))],
                 "pack_gtfs_tt_res12_mob": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 14 + i + u_b(i), "cat_public_transit_30m_tc_cnt": 24, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_metro_stop_walk_s": 300, "tt1_rail_station_walk_s": 420, "tt1_rail_station_bike_s": 240, "tt1_rail_station_transit_s": 600, "tt1_rail_station_auto_s": 360, "tt1_motorway_onramp_auto_s": 240, "tt1_primary_road_auto_s": 120, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
                 "pack_gtfs_tt_res12_full": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 14 + i + u_b(i), "cat_public_transit_30m_tc_cnt": 24, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_metro_stop_walk_s": 300, "tt1_rail_station_walk_s": 420, "tt1_rail_station_bike_s": 240, "tt1_rail_station_transit_s": 600, "tt1_rail_station_auto_s": 360, "tt1_motorway_onramp_auto_s": 240, "tt1_primary_road_auto_s": 120, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
@@ -99,7 +99,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         proc = ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True}))
         res = proc.process_portal_kits_and_map(canonical_root=c_root, rollups_root=r_root, release_dir=rel_dir, reports_out_dir=self.tmp_path / "s30_out", run_reports_dir=self.tmp_path / "run_rep", lineage_meta={"parent_iso_run_id": "ISO_REF", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"}, root_dir=Path("."))
 
-        # 3) Dark-theme CSS & 5-level HTML structure (29 L4 .sql-card, 12 .sql-alt, 41 SQL/copy/preview, 33 SVGs, 0 private SVG, L5 anchors)
+        # 3) Dark-theme CSS & 5-level HTML structure (29 L4 .sql-card, 21 .sql-alt, 50 SQL/copy/preview, 42 SVGs, 0 private SVG, L5 anchors)
         p_dir, portal_root = rel_dir / "datarade", rel_dir / "datarade" / "docs" / "portal"
         css_txt = (portal_root / "style.css").read_text(encoding="utf-8")
         assert all(hx in css_txt for hx in ("#0B1120", "#0F172A", "#22D3EE", "#F59E0B", "#EC4899")) and not any(bad in css_txt.lower() for bad in ("nth-child", "nth-of-type", "even", "odd"))
@@ -130,7 +130,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                 assert n_cards > 0 and len(card_ids) == n_cards
                 total_sql_cards, total_sql_alts, total_sql_blocks = total_sql_cards + n_cards, total_sql_alts + n_alts, total_sql_blocks + n_blocks
                 assert txt.count('<pre class="sql-block">') == n_blocks and txt.count('class="copy-sql-btn"') == n_blocks and txt.count('<ul class="angle-list">') == n_cards
-                assert "Business &amp; Commercial Value" in txt and "Technical &amp; QA Proof" in txt and "JOIN" in txt.upper() and len(_TBL_LINK_RE.findall(txt)) >= 2 and (rel_parts[1] != "free_sample" or txt.count('<p class="sql-dv">') == n_blocks)
+                assert "Business &amp; Commercial Value" in txt and "Technical &amp; QA Proof" in txt and "JOIN" in txt.upper() and len(_TBL_LINK_RE.findall(txt)) >= 2 and (rel_parts[1] not in ("free_sample", "public") or txt.count('<p class="sql-dv">') == n_blocks)
                 pv_tbls = _PV_TBL_RE.findall(txt)
                 assert len(pv_tbls) == n_blocks and txt.count('<div class="tbl-wrap sql-preview-wrap"><table class="sql-preview-tbl">') == n_blocks and all(1 <= tb.count("<tr>") <= 10 for _, tb in pv_tbls)
                 for _, tb in pv_tbls:
@@ -173,7 +173,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
                 assert tgt.is_file() and tgt.is_relative_to(p_dir_res)
                 if frag:
                     assert f'id="{frag}"' in page_texts[tgt], f"Broken fragment #{frag} from {page} -> {tgt}"
-        assert (total_sql_cards, total_sql_alts, total_sql_blocks, len(checked_svgs), priv_l4_sample_links) == (29, 12, 41, 33, 8) and l5_rel_pages >= 60 and poles_ref_pages >= 6 and bru_depths == {2, 3, 4, 5}
+        assert (total_sql_cards, total_sql_alts, total_sql_blocks, len(checked_svgs), priv_l4_sample_links) == (29, 21, 50, 42, 8) and l5_rel_pages >= 60 and poles_ref_pages >= 6 and bru_depths == {2, 3, 4, 5}
 
         # 4) Strict 4-col Res 12 vs 5-col Res 9 schema tables, .txt companions, manifests & playbook link
         be_sku_dir = portal_root / "be_national" / "public" / "PRO_FULL"
@@ -195,7 +195,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         assert all("docs/portal/index.html" in (p_dir / "docs" / fn).read_text(encoding="utf-8") and "docs/BUSINESS_USE_CASES_AND_SQL.md" in (p_dir / "docs" / fn).read_text(encoding="utf-8") for fn in ("PUBLISH_PLAYBOOK_DATARADE.md", "LISTING_DATARADE.md"))
         for mf_p, prefix in ((p_dir / "manifests" / "release_manifest.json", "docs/portal/"), (rel_dir / "manifests" / "release_manifest.json", "datarade/docs/portal/")):
             portal_entries = [f for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"] if str(f["path"]).startswith(prefix)]
-            assert len(portal_entries) == len(html_pages) + 35 and all(f["artifact_role"] == "portal_kit_doc" for f in portal_entries)
+            assert len(portal_entries) == len(html_pages) + 44 and all(f["artifact_role"] == "portal_kit_doc" for f in portal_entries)
 
         # 5) Unit test Markdown backtick -> <code> conversion & negative Fail-Fast guards
         bt_tpl = {"territory_context": {"sample_brussels_uccle": "Uccle urban slice."}, "skus": {"FREE_SAMPLE": {"sku_label": "Sample", "decision_focus": "Focus", "tables": {}, "multi_table": [{"id": "m_bt", "question": "Join `n_buildings`?", "business_value": "Correlates `local_poi_cnt`.", "technical_qa_proof": "Verifies `h3_res12`.", "metric_col": "n_buildings", "sector_angles": {"Retail": "Ranks `brand_affluence_score`.", "Cross-Border": "Hidden on BE."}, "required_tables": ["01_address_grid_res12", "02_buildings_street_res12"], "sql": "SELECT a.street_name, b.n_buildings, a.h3_res12 FROM read_parquet('{tbl_01_address_grid_res12}') a JOIN read_parquet('{tbl_02_buildings_street_res12}') b ON a.h3_res12 = b.h3_res12 LIMIT {preview_limit};"}]}}}

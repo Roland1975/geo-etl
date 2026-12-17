@@ -27,7 +27,7 @@ _RAW_H3_TEXT_RE = re.compile(r"\b\d{10,}\b|\b8[0-9a-f]{14}\b", re.IGNORECASE)
 
 
 class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-27] [GLOBAL-ARC-31] 33 clean 1200x560 topographic Option A SVG minimaps, 19 cities & union basemap."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-27] [GLOBAL-ARC-31] 42 clean 1200x560 topographic Option A SVG minimaps, 19 cities & union basemap."""
 
     def test_REG_EXP_03_datarade_sql_svg_maps(self) -> None:
         # 1) AST, fractal & MRO guardrails + 19 reference cities in playbooks_and_legal_templates.yaml
@@ -79,7 +79,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
                 "pack_spine_res12": [{"h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i], "lat": pts[i][0], "lon": pts[i][1], **adm(i), "language_zone": "'FR'", "region_scope": f"'{pts[i][3]}'", "region_name": "'Brussels'", "admin_province_name": "'Brussels'", "postcode": "'1180'", "is_xborder_local": True, "is_xborder_rail_hub": False, "data_confidence_score": 0.95, "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": f"'{pts[i][6]}'"} for i in range(len(pts))],
                 "pack_local_res12": [{"h3_res12": h12s[i], **adm(i), "road_class": "'residential'", "n_buildings": 5 + i, "n_addresses": 6 + i, "n_bosa_units": 8 + i, "local_house_cnt": 4, "built_coverage_2d": 0.11, "floor_area_ratio_3d": pts[i][7], "residential_purity_3d": 0.8, "true_canopy_ratio": 0.11, "calm_street_ratio": 0.8, "walk_circuity_ratio": 1.35, "barrier_park_walk_ratio": 1.25, "quiet_motorway_access_ratio": 1.45, "dist_park_perim_m": 200 + i * 10, "local_industrial_cnt": 1 + i} for i in range(len(pts))],
                 "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": (45 if pts[i][4] == "Bruxelles - Brussel" else 0) if mode_k == "be" else (3 + i), "independent_poi_ratio": 0.65, "brand_affluence_score": 0.11, "medical_specialist_ratio": 0.1, "cat_grocery_10m_ped_cnt": 4, "cat_quarter_commercial_10m_bike_cnt": 5, "cat_restaurant_10m_bike_cnt": 15, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
-                "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.5 + i, "gravity_n3_urban_core_score": 40.0, "tt1_n1_retail_daily_walk_s": 180, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
+                "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.5 + i, "gravity_n3_urban_core_score": 40.0, "tt1_n1_retail_daily_walk_s": 180, "tt1_n2_quarter_comm_walk_s": 240, "tt1_n2_quarter_comm_bike_s": 120, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
                 "poles_hierarchy_ref": poles_rows,
                 "pack_gtfs_tt_res12_mob": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 14 + i, "cat_public_transit_30m_tc_cnt": 24, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_metro_stop_walk_s": 300, "tt1_rail_station_walk_s": 420, "tt1_rail_station_bike_s": 240, "tt1_rail_station_transit_s": 600, "tt1_rail_station_auto_s": 360, "tt1_motorway_onramp_auto_s": 240, "tt1_primary_road_auto_s": 120, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
                 "pack_gtfs_tt_res12_full": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 14 + i, "cat_public_transit_30m_tc_cnt": 24, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_metro_stop_walk_s": 300, "tt1_rail_station_walk_s": 420, "tt1_rail_station_bike_s": 240, "tt1_rail_station_transit_s": 600, "tt1_rail_station_auto_s": 360, "tt1_motorway_onramp_auto_s": 240, "tt1_primary_road_auto_s": 120, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
@@ -118,7 +118,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         road_lns = [LineString([(4.31, 50.81), (4.41, 50.82)]), LineString([(4.345, 50.846), (4.360, 50.848)]), LineString([(5.77, 49.68), (5.95, 49.66)])]
         pq.write_table(pa.table({"subtype": ["road", "road", "road"], "class": ["motorway", "tertiary", "primary"], "geometry": pa.array([ln.wkb for ln in road_lns], type=pa.binary()), "bbox": pa.array([{"xmin": ln.bounds[0], "xmax": ln.bounds[2], "ymin": ln.bounds[1], "ymax": ln.bounds[3]} for ln in road_lns], type=bb_t)}), (ov_lake / "raw_transportation_segment_test.parquet").as_posix())
 
-        # 3) Run Stage 30 & verify 41 SQL / 41 preview tables / 33 SVGs (24 FREE_SAMPLE incl. 12 *_alt.svg + 9 PRO_FULL, 0 PRIVATE_OFFER)
+        # 3) Run Stage 30 & verify 50 SQL / 50 preview tables / 42 SVGs (24 FREE_SAMPLE incl. 12 *_alt.svg + 18 PRO_FULL incl. 9 *_alt.svg, 0 PRIVATE_OFFER)
         cfg_s30 = dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True})
         proc = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_s30)
         lin_meta = {"parent_iso_run_id": "ISO_REF", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"}
@@ -128,17 +128,17 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         bru_bm, bru_b = bm_req["sample_brussels_uccle"]["basemap_bounds"], bm_req["sample_brussels_uccle"]["bounds"]
         assert bru_bm[0] <= bru_b[0] and bru_bm[1] >= bru_b[1] and bru_bm[2] <= bru_b[2] and bru_bm[3] >= bru_b[3] and (bru_bm[1] - bru_bm[0]) >= 3000.0 and (bru_bm[3] - bru_bm[2]) >= 3000.0
         sm = res["summary_metrics"]
-        assert "business_sql_split_files_count" not in sm and sm["business_sql_minimap_svgs_count"] == 33 and sm["asset_svgs_count"] == 12
+        assert "business_sql_split_files_count" not in sm and sm["business_sql_minimap_svgs_count"] == 42 and sm["asset_svgs_count"] == 12
         p_dir, idx_p = rel_dir / "datarade", rel_dir / "datarade" / "docs" / BUSINESS_SQL_DOC_FILENAME
         idx_txt = idx_p.read_text(encoding="utf-8")
         route_links, md_svgs = _MD_ROUTE_LINK_RE.findall(idx_txt), _MD_SVG_IMG_RE.findall(idx_txt)
-        assert len(route_links) == 13 and all((idx_p.parent / rel_h).resolve().is_file() for _, rel_h in route_links) and len(res["datarade_business_sql_minimap_svgs"]) == 33
-        assert len(_SQL_FENCE_RE.findall(idx_txt)) == 33 and len(md_svgs) == 33 and len(re.findall(r"(?m)^\| --- \|", idx_txt)) == 33 and all((idx_p.parent / rs).resolve().is_file() for _, rs in md_svgs)
+        assert len(route_links) == 13 and all((idx_p.parent / rel_h).resolve().is_file() for _, rel_h in route_links) and len(res["datarade_business_sql_minimap_svgs"]) == 42
+        assert len(_SQL_FENCE_RE.findall(idx_txt)) == 42 and len(md_svgs) == 42 and len(re.findall(r"(?m)^\| --- \|", idx_txt)) == 42 and all((idx_p.parent / rs).resolve().is_file() for _, rs in md_svgs)
 
-        # 4) Validate 33/33 clean 1200x560 SVGs: uncluttered header, wrapped question/locations (0 ellipsis), *_alt.svg, topography & zero float32 noise
+        # 4) Validate 42/42 clean 1200x560 SVGs: uncluttered header, wrapped question/locations (0 ellipsis), *_alt.svg, topography & zero float32 noise
         svg_dir = p_dir / "docs" / PORTAL_ASSETS_SUBDIR
         svg_files = sorted(svg_dir.glob("*.svg"))
-        assert len(svg_files) == 33 and sum(f.name.startswith("dr_sample_") for f in svg_files) == 24 and sum(f.name.endswith("_alt.svg") for f in svg_files) == 12 and all(f.name.startswith(("dr_sample_", "dr_corridor_public_", "dr_be_public_", "dr_lu_cb_public_")) for f in svg_files)
+        assert len(svg_files) == 42 and sum(f.name.startswith("dr_sample_") for f in svg_files) == 24 and sum(f.name.startswith(("dr_corridor_public_", "dr_be_public_", "dr_lu_cb_public_")) for f in svg_files) == 18 and sum(f.name.endswith("_alt.svg") for f in svg_files) == 21 and all(f.name.startswith(("dr_sample_", "dr_corridor_public_", "dr_be_public_", "dr_lu_cb_public_")) for f in svg_files)
         banned_legacy = ("SQL Spatial Preview", "Topographic Legend", "Mapped Points:", "Static Option A", "SKU:", "Territory:", "Query ID:", "Datarade |")
         for svg_p in svg_files:
             s_txt, root = svg_p.read_text(encoding="utf-8"), ET.fromstring(svg_p.read_text(encoding="utf-8"))
@@ -148,7 +148,7 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         m1_alt_svg, m6_svg = (svg_dir / "dr_sample_brussels_free_sample_m1_alt.svg").read_text(encoding="utf-8"), (svg_dir / "dr_sample_brussels_free_sample_m6.svg").read_text(encoding="utf-8")
         be_m1_svg = (svg_dir / "dr_be_public_pro_full_m1.svg").read_text(encoding="utf-8")
         assert ">dr_sample_brussels_free<" in m1_svg and "| sample_m1" not in m1_svg and 'data-marker-kind="direct"' in m1_svg and "Chaussée de Waterloo Longue — Uccle (BE) · 18<" in m1_svg and "…" not in m1_svg
-        assert ">dr_sample_brussels_free — Quick Alternative<" in m1_alt_svg and "| sample_m1_alt" not in m1_alt_svg and "· 24<" in m1_alt_svg
+        assert ">dr_sample_brussels_free — Quick Alternative<" in m1_alt_svg and "| sample_m1_alt" not in m1_alt_svg and "· 24<" in m1_alt_svg and ">dr_be_public — Quick Alternative<" in (svg_dir / "dr_be_public_pro_full_m1_alt.svg").read_text(encoding="utf-8")
         assert 'y="48"' in m6_svg and 'y="65"' in m6_svg and "..." not in m6_svg and "· 0.95<" in m6_svg and 'data-marker-kind="centroid"' in be_m1_svg
         assert "· 0.80<" in (svg_dir / "dr_sample_brussels_free_sample_m4.svg").read_text(encoding="utf-8") and "· 240<" in (svg_dir / "dr_sample_brussels_free_sample_m5.svg").read_text(encoding="utf-8") and "· 1.45<" in (svg_dir / "dr_sample_brussels_free_sample_m5_alt.svg").read_text(encoding="utf-8") and "· 14<" in (svg_dir / "dr_be_public_pro_full_m3.svg").read_text(encoding="utf-8")
         be_m2_txt = (svg_dir / "dr_be_public_pro_full_m2.svg").read_text(encoding="utf-8")
@@ -197,10 +197,10 @@ class TestRegExp03DataradeSqlSvgMaps(BaseGeoETLTest):
         ov_b = ov_map[("dr_t", "q_t")]
         assert "sx * 0.22" in bm_src and "sy * 0.22" in bm_src and r_pts[0]["label"].endswith("· 1.00") and i_pts[0]["label"].endswith("· 27") and abs((ov_b[1] - ov_b[0]) / (ov_b[3] - ov_b[2]) - (780.0 / 462.0)) < 1e-4 and proc._render_single_sql_minimap_svg(bdl_stub, q_stub, {"points": [], "spatial_mode": "footprint"}, {**mg_stub, "_bbox_overrides": ov_map}, "v1.0")[1] > 0
 
-        # 6) Manifest portal_kit_doc indexing (0 portal/routes/*.md + 33 SVGs) & negative Fail-Fast guards
+        # 6) Manifest portal_kit_doc indexing (0 portal/routes/*.md + 42 SVGs) & negative Fail-Fast guards
         for mf_p, pfx in ((p_dir / "manifests/release_manifest.json", "docs/"), (rel_dir / "manifests/release_manifest.json", "datarade/docs/")):
             mf_roles = {f["path"]: f["artifact_role"] for f in json.loads(mf_p.read_text(encoding="utf-8"))["files"]}
-            assert not any("portal/routes/" in k for k in mf_roles) and sum(1 for k in mf_roles if k.startswith(f"{pfx}{PORTAL_ASSETS_SUBDIR}/") and k.endswith(".svg")) == 33
+            assert not any("portal/routes/" in k for k in mf_roles) and sum(1 for k in mf_roles if k.startswith(f"{pfx}{PORTAL_ASSETS_SUBDIR}/") and k.endswith(".svg")) == 42
         for bad_ov in ("dr_t:q_t:4.39,50.80,4.33,50.83", "bad_item", f"dr_t:q_t:{_BANNED_CRS_4326}"):
             with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"): proc.parse_map_view_overrides(bad_ov, str(cfg_s30["global.metric_crs"]))
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"): proc.execute_business_sql_previews(p_dir, [{"route_id": "dr_bad", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle", "multi_table": [{"id": "bad_q", "question": "Bad?", "sql": "SELECT * FROM read_parquet('../outside.parquet') LIMIT 5;"}], "tables": {}}])

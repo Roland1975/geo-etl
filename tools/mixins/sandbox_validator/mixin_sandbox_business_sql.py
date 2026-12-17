@@ -83,13 +83,13 @@ class SandboxBusinessSqlMixin:
                     if not any(el.tag == "clipPath" or el.tag.endswith("}clipPath") for el in s_root.iter()) or not _SVG_CLIP_REF_RE.search(s_txt): errs.append(f"svg_missing_clip_path:{rel_svg}")
                     if any(_RAW_H3_TOKEN_RE.search(tv) for tv in txt_vals): errs.append(f"svg_raw_h3_preview_label:{rel_svg}")
         all_sql_cnt, hdr_m = len(_SQL_FENCE_RE.findall(raw)), _MD_SHOWCASE_HDR_RE.search(raw)
-        if all_sql_cnt != len(showcase_secs) or all_sql_cnt != len(checked_svgs) or (hdr_m is not None and all_sql_cnt != int(hdr_m.group(1))) or (len(route_links) == 13 and not (len(primary_queries) == 21 and 12 <= len(alt_queries) <= 21)): errs.append(f"invalid_showcase_digest_blocks:{all_sql_cnt}/{len(showcase_secs)}/{len(checked_svgs)}")
+        if all_sql_cnt != len(showcase_secs) or all_sql_cnt != len(checked_svgs) or (hdr_m is not None and all_sql_cnt != int(hdr_m.group(1))) or (len(route_links) == 13 and not (len(primary_queries) == 21 and len(alt_queries) == 21)): errs.append(f"invalid_showcase_digest_blocks:{all_sql_cnt}/{len(showcase_secs)}/{len(checked_svgs)}")
         if errs: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Datarade business SQL Markdown validation failed ({len(errs)} issues): {errs[:8]}")
         return {"doc_path": doc_path.as_posix(), "route_links_count": len(route_links), "svg_minimaps_validated": len(checked_svgs), "queries": queries, "primary_queries": primary_queries, "alt_queries": alt_queries, "queries_count": len(queries)}
 
     @classmethod
     def validate_html_portal_sql_cards(cls: Any, portal_dir: Path) -> Dict[str, Any]:
-        """Validates Level 1 SQL link and enriched Level 4/5 SQL cards (Copy SQL, .sql-alt incl. PRO_FULL 0..3, a.tbl-link, sql-preview-tbl & sql-map)."""
+        """Validates Level 1 SQL link and enriched Level 4/5 SQL cards (Copy SQL, .sql-alt incl. PRO_FULL 3+3, a.tbl-link, sql-preview-tbl & sql-map)."""
         p_dir = Path(portal_dir).resolve(); portal_root, errs = p_dir / "docs" / "portal", []
         idx_p = portal_root / "index.html"
         if not idx_p.is_file(): errs.append("missing_portal_index_html")
@@ -97,7 +97,7 @@ class SandboxBusinessSqlMixin:
         html_pages = sorted(portal_root.rglob("*.html")) if portal_root.is_dir() else []
         level4_pages, level5_pages, html_sql_blocks_checked, showcase_sql_blocks, html_preview_tables_checked, html_sql_maps_checked = 0, 0, 0, 0, 0, 0
         html_queries: List[str] = []; html_primary_queries: List[str] = []; html_alt_queries: List[str] = []
-        route_html_sqls: Dict[Tuple[str, str, str], Set[str]] = {}; route_alt_cnts: Dict[Tuple[str, str, str], int] = {}; l4_card_ids: Dict[Tuple[str, str, str], Set[str]] = {}; l5_anchors: List[Tuple[Path, str, List[str]]] = []
+        route_html_sqls: Dict[Tuple[str, str, str], Set[str]] = {}; l4_card_ids: Dict[Tuple[str, str, str], Set[str]] = {}; l5_anchors: List[Tuple[Path, str, List[str]]] = []
         for html_p in html_pages:
             parts = html_p.relative_to(portal_root).parts
             depth = 1 if len(parts) == 1 else (len(parts) if parts[-1] == "index.html" else len(parts) + 1)
@@ -113,12 +113,12 @@ class SandboxBusinessSqlMixin:
             exp_cards = (6 if cat == "free_sample" else (3 if cat == "public" else 1)) if depth == 4 else 0
             if raw.count('class="copy-sql-btn"') != n_blocks: errs.append(f"missing_copy_sql_btn:{rel_html}")
             if len(ang_lists := _HTML_ANGLE_LIST_RE.findall(raw)) != exp_cards or any('class="angle-pill"' not in al or 'class="angle-desc"' not in al for al in ang_lists): errs.append(f"missing_html_angle_list:{rel_html}:{len(ang_lists)}")
-            if cat == "free_sample" and any(_RAW_TT1_RE.search(ad) for al in ang_lists for ad in _HTML_ANGLE_DESC_RE.findall(al)): errs.append(f"free_sample_raw_tt1_angle:{rel_html}")
+            if cat in ("free_sample", "public") and any(_RAW_TT1_RE.search(ad) for al in ang_lists for ad in _HTML_ANGLE_DESC_RE.findall(al)): errs.append(f"{'free_sample' if cat == 'free_sample' else 'public'}_raw_tt1_angle:{rel_html}")
             if "`" in raw: errs.append(f"raw_backtick_in_html_card:{rel_html}")
             if depth == 4:
-                if not ((n_alts == 6) if cat == "free_sample" else ((0 <= n_alts <= 3) if cat == "public" else (n_alts == 0))): errs.append(f"missing_html_sql_alt:{rel_html}:{n_alts}")
+                if not ((n_alts == 6) if cat == "free_sample" else ((n_alts == 3) if cat == "public" else (n_alts == 0))): errs.append(f"missing_html_sql_alt:{rel_html}:{n_alts}")
                 if n_blocks != (exp_l4 := exp_cards + n_alts): errs.append(f"invalid_level4_sql_block_count:{rel_html}:{n_blocks}/{exp_l4}")
-                route_alt_cnts[r_key] = n_alts; showcase_sql_blocks += n_blocks if cat in ("free_sample", "public") else 0
+                showcase_sql_blocks += n_blocks if cat in ("free_sample", "public") else 0
                 if is_priv and any(sr not in raw for sr in _PRIV_SAMPLE_HTML_REFS): errs.append(f"missing_private_sample_link:{rel_html}")
                 card_ids = _HTML_CARD_ID_RE.findall(raw); l4_card_ids[r_key] = set(card_ids)
                 if len(card_ids) != exp_cards: errs.append(f"missing_level4_sql_card_id:{rel_html}:{len(card_ids)}/{exp_cards}")
@@ -161,7 +161,7 @@ class SandboxBusinessSqlMixin:
                 t_p = tp.relative_to(portal_root).parts if (tp is not None and tp.is_relative_to(portal_root) and tp.name == "index.html" and tp.is_file()) else ()
                 if len(t_p) != 4 or rl.split("#", 1)[1] not in (l4_card_ids[(t_p[0], t_p[1], t_p[2])] if (t_p[0], t_p[1], t_p[2]) in l4_card_ids else set()): errs.append(f"broken_level5_sql_anchor_link:{rel_html}:{rl}")
         for (t_s, c_s, s_id), r_sqls in sorted(route_html_sqls.items()):
-            r_k = (t_s, c_s, s_id); exp_n = 12 if c_s == "free_sample" else ((3 + (route_alt_cnts[r_k] if r_k in route_alt_cnts else 0)) if c_s == "public" else 1)
+            exp_n = 12 if c_s == "free_sample" else (6 if c_s == "public" else 1)
             if len(r_sqls) != exp_n: errs.append(f"invalid_route_html_sql_count:{t_s}/{c_s}/{s_id}:{len(r_sqls)}/{exp_n}")
         if level4_pages < 1 or level5_pages < 1: errs.append("missing_level4_sku_pages" if level4_pages < 1 else "missing_level5_deliverable_pages")
         if errs: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Datarade HTML portal business SQL validation failed ({len(errs)} issues): {errs[:8]}")

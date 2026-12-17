@@ -1,7 +1,7 @@
 # config/templates/exports/datarade_business_sql_templates.yaml
 document:
   title: "Datarade B2B Business Questions & Executable DuckDB SQL Catalog"
-  description: "SSOT English B2B decision-oriented catalog covering all 8 Datarade SKUs with 15 concise ML-ready multi-table SQL templates (7-14 lines; FREE_SAMPLE: 6 vertical M1..M6 incl. livability M4 and 5-table ML matrix M6 + 6 FREE_SAMPLE quick_alternative_sql -> 41 rendered DuckDB queries, 33 showcase digest blocks and 33 Option A SVG minimaps across 13 active Datarade routes) [REG-EXP-03] [GLOBAL-ARC-10]."
+  description: "SSOT English B2B decision-oriented catalog covering all 8 Datarade SKUs with 15+9 concise ML-ready multi-table SQL templates (7-14 lines; PRO_FULL: 3+3, FREE_SAMPLE: 6+6 vertical M1..M6 incl. livability M4 and 5-table ML matrix M6 -> 50 rendered DuckDB queries, 42 showcase digest blocks and 42 Option A SVG minimaps across 13 active Datarade routes) [REG-EXP-03] [GLOBAL-ARC-10]."
   version: "4.0.0"
 
 markdown_header: |
@@ -9,7 +9,7 @@ markdown_header: |
 
   - **Release Mode**: `{release_mode}` | **Active Datarade Routes**: `{routes_count}` | **Scoped Territories**: `{territories_count}` | **Packaged SKUs**: `{skus_count}` | **Rendered DuckDB Queries**: `{rendered_queries_count}`
   - **Execution Directory**: Run every query below from `release_{catalog_version}/datarade/` using DuckDB (`duckdb` CLI or Python `duckdb.connect()`). All file paths are relative to the standalone `datarade/` buyer kit (`data/public/...`, `data/private/...`, `data/free_sample/...`).
-  - **ML-Ready Multi-Table SQL & GeoParquet 1.1**: All `{rendered_queries_count}` queries are concise 7-14 line analytical joins across Res 12 and Res 9 layers (`01..06`) on `h3_res12` or `h3_res9` (`33` static Option A topographic SVG minimaps and full showcase SQL + Top-10 previews below for public and free-sample routes). Large sharded tables use the DuckDB wildcard glob `_part*.parquet`, and Res 9 `.geoparquet` files are queried directly on their 30 scalar KPI columns without `LOAD spatial`.
+  - **ML-Ready Multi-Table SQL & GeoParquet 1.1**: All `{rendered_queries_count}` queries are concise 7-14 line analytical joins across Res 12 and Res 9 layers (`01..06`) on `h3_res12` or `h3_res9` (`42` static Option A topographic SVG minimaps and full showcase SQL + Top-10 previews below for public and free-sample routes). Large sharded tables use the DuckDB wildcard glob `_part*.parquet`, and Res 9 `.geoparquet` files are queried directly on their 30 scalar KPI columns without `LOAD spatial`.
   - **Governance**: Strict `OGC:CRS84`, `INT32`/`INT64` Arrow types, `0` PII (GDPR-safe), `0` internal lineage columns.
 
 territory_context:
@@ -24,76 +24,126 @@ territory_context:
 
 skus:
   PRO_FULL:
-    sku_label: "Pro Full — Complete 5-Block Multimodal Accessibility & 3D Urban Morphology"
+    sku_label: "Pro Full — Complete 5-Block Multimodal Accessibility & Urban Morphology"
     decision_focus: "Enterprise site selection, real-estate AVM underwriting, multimodal catchment modeling and territorial investment ranking."
     multi_table:
       - id: "pro_full_m1"
-        question: "Which postcode-verified streets combine the highest built-stock volume, strong floor-area density and sub-30-minute rail transit?"
-        business_value: "This demonstrates how buyers identify dense, rail-connected residential and mixed-use streets across Benelux and border regions for institutional acquisition, AVM calibration and transit-oriented development."
-        technical_qa_proof: "Joins 01_address_grid_res12, 02_buildings_street_res12 and sharded 05_transit_travel_times_res12 (_part*.parquet) on h3_res12 grouped by (country_iso2, municipality_name, postcode, street_name) with AVG(floor_area_ratio_3d) >= 0.40 and AVG(tt1_rail_station_transit_s) <= 1800."
+        question: "Which dense urban streets per municipality combine the highest building stock, strong floor-area density and sub-15-minute rail transit?"
+        business_value: "This demonstrates how one H3 join pairs street-level building stock with sub-15-minute real-network rail transit, not straight-line distance. Institutional property teams rank dense transit-oriented streets per municipality without building a routing engine."
+        technical_qa_proof: "Joins 01_address_grid_res12, 02_buildings_street_res12 and sharded 05_transit_travel_times_res12 (_part*.parquet) on h3_res12 with SELECT DISTINCT ON (country_iso2, municipality_name), qa_status_code = 'OK', AVG(floor_area_ratio_3d) >= 0.80, AVG(tt1_rail_station_transit_s) <= 900 and cat_public_transit_10m_ped_cnt > 0."
         metric_col: "buildings_sum"
         required_tables: ["01_address_grid_res12", "02_buildings_street_res12", "05_transit_travel_times_res12"]
         sector_angles:
-          "PropTech": "Ranks high-capacity residential streets combining verified postcode precision, floor-area density and sub-30-minute rail transit for build-to-rent acquisition."
-          "Mobility": "Measures public rail transit travel time (tt1_rail_station_transit_s) along high-density residential axes."
-          "Retail": "Identifies high-footfall residential feeder streets suited for convenience and neighborhood retail."
-          "Cross-Border": "Compares top rail-connected built-stock streets seamlessly across the five-country Benelux footprint."
+          "PropTech": "Ranks high-capacity residential and mixed-use streets combining floor-area density and sub-15-minute rail transit for institutional build-to-rent acquisition."
+          "Mobility": "Measures real-network public rail transit travel time and 10-minute walkable stop supply along high-density municipal axes."
+          "Retail": "Identifies high-footfall residential feeder streets per municipality suited for convenience and neighborhood retail."
+          "Cross-Border": "Compares top rail-connected built-stock streets seamlessly across Belgium, Luxembourg, northern France, southern Netherlands and western Germany."
         sql: |
-          SELECT
-            s.country_iso2, s.municipality_name, s.postcode, s.street_name,
+          SELECT DISTINCT ON (s.country_iso2, s.municipality_name)
+            s.country_iso2, s.municipality_name, s.street_name,
             SUM(b.n_buildings) AS buildings_sum, AVG(b.floor_area_ratio_3d) AS avg_far_3d,
-            AVG(t.tt1_rail_station_transit_s) AS avg_rail_tc_s, AVG(s.lat) AS centroid_lat, AVG(s.lon) AS centroid_lon
+            AVG(t.tt1_rail_station_transit_s) AS avg_rail_tc_s, AVG(t.cat_public_transit_10m_ped_cnt) AS avg_stops_10m_walk,
+            AVG(s.lat) AS centroid_lat, AVG(s.lon) AS centroid_lon
           FROM read_parquet('{tbl_01_address_grid_res12}') s
           JOIN read_parquet('{tbl_02_buildings_street_res12}') b USING (h3_res12)
           JOIN read_parquet('{tbl_05_transit_travel_times_res12}') t USING (h3_res12)
-          WHERE s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND s.country_iso2 != 'UNKNOWN' AND s.street_name IS NOT NULL
-            AND s.postcode IS NOT NULL AND b.n_buildings > 0 AND t.tt1_rail_station_transit_s IS NOT NULL
-          GROUP BY 1, 2, 3, 4 HAVING COUNT(*) >= 3 AND AVG(b.floor_area_ratio_3d) >= 0.40 AND AVG(t.tt1_rail_station_transit_s) <= 1800
+          WHERE s.qa_status_code = 'OK' AND s.country_iso2 != 'UNKNOWN' AND s.street_name IS NOT NULL
+            AND b.n_buildings > 0 AND t.tt1_rail_station_transit_s IS NOT NULL AND t.cat_public_transit_10m_ped_cnt > 0
+          GROUP BY 1, 2, 3 HAVING COUNT(*) >= 3 AND AVG(b.floor_area_ratio_3d) >= 0.80 AND AVG(t.tt1_rail_station_transit_s) <= 900
           ORDER BY buildings_sum DESC, avg_rail_tc_s ASC, s.street_name ASC LIMIT {preview_limit};
+        quick_alternative_question: "Which transit-rich city streets deliver precomputed 4-mode rail travel times (walk, bike, GTFS transit, car) alongside measured walking detour ratios?"
+        quick_alternative_business_value: "This demonstrates how precomputed 4-mode real-network rail travel times and measured walking detour ratios replace straight-line circles, enabling mobility and real-estate teams to compare walk, bike, GTFS transit and car access side by side."
+        quick_alternative_sql: |
+          SELECT DISTINCT ON (s.country_iso2, s.municipality_name)
+            s.country_iso2, s.municipality_name, s.street_name,
+            b.floor_area_ratio_3d AS far_3d, b.walk_circuity_ratio AS walk_detour_ratio,
+            t.tt1_rail_station_walk_s AS rail_walk_s, t.tt1_rail_station_bike_s AS rail_bike_s,
+            t.tt1_rail_station_transit_s AS rail_transit_s, t.tt1_rail_station_auto_s AS rail_auto_s, s.h3_res12
+          FROM read_parquet('{tbl_01_address_grid_res12}') s
+          JOIN read_parquet('{tbl_02_buildings_street_res12}') b USING (h3_res12)
+          JOIN read_parquet('{tbl_05_transit_travel_times_res12}') t USING (h3_res12)
+          WHERE s.qa_status_code = 'OK' AND s.country_iso2 != 'UNKNOWN' AND s.street_name IS NOT NULL
+            AND s.data_confidence_score >= 0.70 AND b.floor_area_ratio_3d >= 0.45 AND t.cat_public_transit_10m_ped_cnt >= 10
+            AND t.tt1_rail_station_walk_s <= 900 AND t.tt1_rail_station_transit_s <= 900
+            AND t.tt1_rail_station_bike_s IS NOT NULL AND t.tt1_rail_station_auto_s IS NOT NULL
+          ORDER BY t.gtfs_distinct_countries_tc_cnt DESC, t.cat_public_transit_10m_ped_cnt DESC, b.floor_area_ratio_3d DESC, s.h3_res12 ASC LIMIT {preview_limit};
       - id: "pro_full_m2"
-        question: "Which retail streets combine high non-medical POI density, 10-minute walkable grocery supply and district commercial hub gravity?"
-        business_value: "This demonstrates how commercial teams isolate prime high-street retail pockets across Benelux and border regions for flagship leasing, franchise rollout and commercial rent benchmarking."
-        technical_qa_proof: "Joins 03_commerce_poi_res12 and 04_urban_poles_res12 directly on h3_res12 grouped by (country_iso2, municipality_name, street_name) filtering local_poi_cnt > 0, medical_specialist_ratio < 0.35 and cat_grocery_10m_ped_cnt >= 4."
-        metric_col: "max_local_poi_cnt"
+        question: "Which shopping streets combine the highest storefront volume, 10-minute walkable groceries, district commercial gravity and fast real-network hub walk times?"
+        business_value: "This demonstrates how pairing street-level storefront volume, district commercial gravity and real-network walk times—not straight-line buffers—isolates prime shopping streets for flagship leasing, franchise rollout and commercial rent benchmarking."
+        technical_qa_proof: "Joins 03_commerce_poi_res12 and 04_urban_poles_res12 directly on h3_res12 grouped by (country_iso2, municipality_name, street_name) filtering local_poi_cnt > 0, gravity_n2_commercial_score > 0 and cat_grocery_10m_ped_cnt >= 4 with HAVING SUM(local_poi_cnt) >= 10."
+        metric_col: "total_pois"
         required_tables: ["03_commerce_poi_res12", "04_urban_poles_res12"]
         sector_angles:
-          "Retail": "Ranks genuine shopping streets combining merchant density, 10-minute walkable grocery catchment and district commercial hub gravity while excluding medical-clinic clusters."
+          "Retail": "Ranks prime shopping streets combining total storefront volume, 10-minute walkable groceries, district commercial gravity and fast hub walk access."
           "PropTech": "Supports mixed-use ground-floor commercial yield benchmarking at ~10 m street precision."
           "Cross-Border": "Compares vibrant high-street trade areas across neighboring national markets in a single join."
         sql: |
           SELECT
-            p.country_iso2, p.municipality_name, p.street_name, MAX(p.local_poi_cnt) AS max_local_poi_cnt,
-            AVG(p.brand_affluence_score) AS avg_brand_affluence, AVG(p.cat_grocery_10m_ped_cnt) AS avg_grocery_10m_cnt,
-            MAX(u.gravity_n2_commercial_score) AS max_n2_gravity, MIN(p.h3_res12) AS h3_res12
+            p.country_iso2, p.municipality_name, p.street_name,
+            SUM(p.local_poi_cnt) AS total_pois, AVG(p.brand_affluence_score) AS avg_brand_affluence,
+            AVG(p.cat_grocery_10m_ped_cnt) AS avg_grocery_10m_walk, MAX(u.gravity_n2_commercial_score) AS max_n2_gravity,
+            AVG(u.tt1_n2_quarter_comm_walk_s) AS avg_hub_walk_s, MIN(p.h3_res12) AS h3_res12
           FROM read_parquet('{tbl_03_commerce_poi_res12}') p
           JOIN read_parquet('{tbl_04_urban_poles_res12}') u USING (h3_res12)
           WHERE p.country_iso2 != 'UNKNOWN' AND p.street_name IS NOT NULL
-            AND p.local_poi_cnt > 0 AND p.medical_specialist_ratio < 0.35 AND p.cat_grocery_10m_ped_cnt >= 4
-          GROUP BY 1, 2, 3
-          ORDER BY max_local_poi_cnt DESC, avg_brand_affluence DESC, p.street_name ASC LIMIT {preview_limit};
+            AND p.local_poi_cnt > 0 AND u.gravity_n2_commercial_score > 0 AND p.cat_grocery_10m_ped_cnt >= 4
+          GROUP BY 1, 2, 3 HAVING SUM(p.local_poi_cnt) >= 10
+          ORDER BY total_pois DESC, max_n2_gravity DESC, p.street_name ASC LIMIT {preview_limit};
+        quick_alternative_question: "Which independent retail and dining streets combine strong daily hub gravity, 10-minute bikeable restaurants and fast real-network walk vs bike access?"
+        quick_alternative_business_value: "This demonstrates how combining independent merchant share, daily hub gravity and precomputed real-network walk vs bike times—not straight-line circles—pinpoints vibrant local retail and dining streets."
+        quick_alternative_sql: |
+          SELECT
+            p.country_iso2, p.municipality_name, p.street_name,
+            SUM(p.local_poi_cnt) AS total_pois, AVG(p.independent_poi_ratio) AS avg_independent_share,
+            AVG(p.cat_restaurant_10m_bike_cnt) AS avg_restaurants_10m_bike, MAX(u.gravity_n1_retail_score) AS max_n1_gravity,
+            AVG(u.tt1_n2_quarter_comm_walk_s) AS avg_hub_walk_s, AVG(u.tt1_n2_quarter_comm_bike_s) AS avg_hub_bike_s,
+            MIN(p.h3_res12) AS h3_res12
+          FROM read_parquet('{tbl_03_commerce_poi_res12}') p
+          JOIN read_parquet('{tbl_04_urban_poles_res12}') u USING (h3_res12)
+          WHERE p.country_iso2 != 'UNKNOWN' AND p.street_name IS NOT NULL
+            AND p.local_poi_cnt > 0 AND u.gravity_n1_retail_score > 0 AND p.independent_poi_ratio >= 0.50 AND p.cat_restaurant_10m_bike_cnt >= 15
+          GROUP BY 1, 2, 3 HAVING SUM(p.local_poi_cnt) >= 10
+          ORDER BY max_n1_gravity DESC, avg_restaurants_10m_bike DESC, p.street_name ASC LIMIT {preview_limit};
       - id: "pro_full_m3"
-        question: "Which H3 Resolution 9 neighborhoods lead in commercial POI volume alongside 10-minute walkable transit stops and public rail travel time?"
-        business_value: "This demonstrates how portfolio teams run immediate ~175 m neighborhood triage combining commercial activity, built volume, walkable stop supply and rail transit access."
-        technical_qa_proof: "Directly joins 06_neighborhood_res9 scalar columns with 01_address_grid_res12 (USING h3_res9) and sharded 05_transit_travel_times_res12 (USING h3_res12) with zero CTE and local_poi_cnt_sum >= 10."
+        question: "Which ~175 m neighborhoods lead in storefront volume alongside 10-minute walkable GTFS stops, multi-operator coverage and real-network rail transit?"
+        business_value: "This demonstrates how portfolio teams run immediate ~175 m neighborhood triage combining storefront volume, multi-operator GTFS stops and real-network rail transit times, not straight-line distance."
+        technical_qa_proof: "Directly joins 06_neighborhood_res9 scalar columns with 01_address_grid_res12 (USING h3_res9) and sharded 05_transit_travel_times_res12 (USING h3_res12) with zero CTE, qa_status_code = 'OK', cat_public_transit_10m_ped_cnt > 0, tt1_rail_station_transit_s IS NOT NULL and local_poi_cnt_sum >= 10."
         metric_col: "local_poi_cnt_sum"
         required_tables: ["06_neighborhood_res9", "01_address_grid_res12", "05_transit_travel_times_res12"]
         sector_angles:
-          "Mobility": "Separates 10-minute walkable transit stop density from public rail travel time (tt1_rail_station_transit_s) at neighborhood scale."
-          "Retail": "Benchmarks trade-area POI concentration and brand affluence across ~175 m H3 Res 9 neighborhoods."
+          "Mobility": "Separates 10-minute walkable GTFS stop supply, distinct transit operators and real-network rail travel time at ~175 m neighborhood scale."
+          "Retail": "Benchmarks trade-area storefront concentration and built stock across ~175 m H3 Res 9 neighborhoods."
           "PropTech": "Screens transit-served mixed-use neighborhoods for rapid regional investment triage."
-          "Cross-Border": "Evaluates commercial-transit neighborhoods uniformly across the five-country Benelux footprint."
+          "Cross-Border": "Evaluates multi-operator commercial-transit neighborhoods uniformly across five countries with reachable GTFS country counts."
         sql: |
           SELECT
             g.country_iso2_dominant AS country_iso2, MODE(s.municipality_name) AS municipality_name,
-            g.local_poi_cnt_sum, g.n_buildings_sum, AVG(t.cat_public_transit_10m_ped_cnt) AS avg_transit_10m_cnt,
-            AVG(t.tt1_rail_station_transit_s) AS avg_rail_tc_s, g.brand_affluence_score_avg AS avg_brand_affluence, g.h3_res9_hex
+            g.local_poi_cnt_sum, g.n_buildings_sum, AVG(t.cat_public_transit_10m_ped_cnt) AS avg_stops_10m_walk,
+            AVG(t.tt1_rail_station_transit_s) AS avg_rail_tc_s, MAX(t.gtfs_distinct_operators_10m_walk_cnt) AS max_gtfs_ops,
+            MAX(t.gtfs_distinct_countries_tc_cnt) AS max_gtfs_countries, g.h3_res9_hex
           FROM read_parquet('{tbl_06_neighborhood_res9}') g
           JOIN read_parquet('{tbl_01_address_grid_res12}') s USING (h3_res9)
           JOIN read_parquet('{tbl_05_transit_travel_times_res12}') t USING (h3_res12)
           WHERE g.country_iso2_dominant != 'UNKNOWN' AND g.local_poi_cnt_sum >= 10
-            AND s.qa_status_code IN ('OK', 'ENCLAVE_BARRIER') AND s.country_iso2 != 'UNKNOWN' AND t.tt1_rail_station_transit_s IS NOT NULL
-          GROUP BY g.country_iso2_dominant, g.local_poi_cnt_sum, g.n_buildings_sum, g.brand_affluence_score_avg, g.h3_res9_hex
-          ORDER BY g.local_poi_cnt_sum DESC, avg_transit_10m_cnt DESC, g.h3_res9_hex ASC LIMIT {preview_limit};
+            AND s.qa_status_code = 'OK' AND s.country_iso2 != 'UNKNOWN'
+            AND t.cat_public_transit_10m_ped_cnt > 0 AND t.tt1_rail_station_transit_s IS NOT NULL
+          GROUP BY 1, 3, 4, 9 ORDER BY g.local_poi_cnt_sum DESC, avg_stops_10m_walk DESC, g.h3_res9_hex ASC LIMIT {preview_limit};
+        quick_alternative_question: "Which ~175 m city hubs maximize distinct GTFS operators and reachable countries while balancing green canopy, rail transit and car times?"
+        quick_alternative_business_value: "This demonstrates how comparing multi-operator GTFS reach, green canopy and precomputed real-network rail transit vs car travel times—not straight-line buffers—identifies balanced multimodal city hubs per municipality."
+        quick_alternative_sql: |
+          SELECT DISTINCT ON (g.country_iso2_dominant, MODE(s.municipality_name))
+            g.country_iso2_dominant AS country_iso2, MODE(s.municipality_name) AS municipality_name,
+            MAX(t.gtfs_distinct_operators_10m_walk_cnt) AS max_gtfs_ops, MAX(t.gtfs_distinct_countries_tc_cnt) AS max_gtfs_countries,
+            g.n_buildings_sum, g.true_canopy_ratio_avg AS avg_canopy,
+            g.tt1_rail_station_transit_s_med AS med_rail_transit_s, g.tt1_n3_urban_core_auto_s_med AS med_core_drive_s, g.h3_res9_hex
+          FROM read_parquet('{tbl_06_neighborhood_res9}') g
+          JOIN read_parquet('{tbl_01_address_grid_res12}') s USING (h3_res9)
+          JOIN read_parquet('{tbl_05_transit_travel_times_res12}') t USING (h3_res12)
+          WHERE g.country_iso2_dominant != 'UNKNOWN' AND s.qa_status_code = 'OK' AND s.country_iso2 != 'UNKNOWN'
+            AND g.n_buildings_sum >= 100 AND g.true_canopy_ratio_avg >= 0.05 AND t.cat_public_transit_10m_ped_cnt >= 10
+            AND g.tt1_rail_station_transit_s_med IS NOT NULL AND g.tt1_n3_urban_core_auto_s_med IS NOT NULL
+          GROUP BY 1, 5, 6, 7, 8, 9
+          ORDER BY max_gtfs_ops DESC, max_gtfs_countries DESC, g.n_buildings_sum DESC, g.h3_res9_hex ASC LIMIT {preview_limit};
     tables: {}
 
   FREE_SAMPLE:
