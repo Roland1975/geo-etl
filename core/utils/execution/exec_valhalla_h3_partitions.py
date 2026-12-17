@@ -3,6 +3,7 @@
 import logging
 from pathlib import Path
 import re
+import threading
 from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
 import h3.api.basic_int as h3_int
@@ -19,6 +20,9 @@ _H3_RES6_PART_RE = re.compile(
     r"^(?:([0-9a-f]{15})__(?:edges_res11|macro_edges_res9|transit_probes_res9|isochrones_res9|isochrones_shared|isochrones_transit)__[0-9a-f]{8}|h3_res6=([0-9a-f]{15}))\.parquet$"
 )
 _ALLOWED_ORIGIN_RES = frozenset({7, 8, 9, 10})
+_REQUIRED_H3_RES6_CACHE_MAX = 256
+_REQUIRED_H3_RES6_CACHE: Dict[bytes, Tuple[str, ...]] = {}
+_REQUIRED_H3_RES6_CACHE_LOCK = threading.Lock()
 
 
 def compute_required_h3_res6(geom_or_bbox: Union[Sequence[float], str]) -> List[str]:
@@ -54,8 +58,18 @@ def compute_required_h3_res6(geom_or_bbox: Union[Sequence[float], str]) -> List[
             f"[REG-VAL-11] Expected WKT string or 4-element BBOX sequence, got {type(geom_or_bbox).__name__}."
         )
 
-    wkb = geom.wkb
-    return sorted({f"{h3_int.cell_to_parent(int(c), 6):x}" for res in (8, 9) for c in h3_polyfill_udf(wkb, res)})
+    wkb: bytes = geom.wkb
+    with _REQUIRED_H3_RES6_CACHE_LOCK:
+        if wkb in _REQUIRED_H3_RES6_CACHE:
+            return list(_REQUIRED_H3_RES6_CACHE[wkb])
+    tiles: Tuple[str, ...] = tuple(
+        sorted({f"{h3_int.cell_to_parent(int(c), 6):x}" for res in (8, 9) for c in h3_polyfill_udf(wkb, res)})
+    )
+    with _REQUIRED_H3_RES6_CACHE_LOCK:
+        if wkb not in _REQUIRED_H3_RES6_CACHE and len(_REQUIRED_H3_RES6_CACHE) >= _REQUIRED_H3_RES6_CACHE_MAX:
+            _REQUIRED_H3_RES6_CACHE.pop(next(iter(_REQUIRED_H3_RES6_CACHE)), None)
+        _REQUIRED_H3_RES6_CACHE[wkb] = tiles
+    return list(tiles)
 
 
 def list_h3_res6_partitions(partition_dir: Path) -> Dict[str, Path]:

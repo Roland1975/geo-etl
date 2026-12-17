@@ -1,34 +1,25 @@
 # tests/reg/valhalla/test_REG_VAL_11_h3_res6_partition_primitives.py
 
 import re
+from unittest.mock import patch
 import h3.api.basic_int as h3_int
 import pytest
 from shapely import wkt as shapely_wkt
 
 from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
+import core.utils.execution.exec_valhalla_h3_partitions as h3_part_mod
 from core.utils.execution import (
-    build_h3_res6_tile_origins,
-    compute_profile_required_h3_res6,
-    compute_required_h3_res6,
-    compute_toi_required_h3_res6,
-    format_h3_res6_partition_filename,
-    list_h3_res6_partitions,
-    load_gtfs_prune_polygons_cfg,
-    resolve_partition_parquet_expr,
-    resolve_profile_polygon_wkt,
-    resolve_valhalla_cache_dir_names,
-    resolve_valhalla_cache_paths,
+    build_h3_res6_tile_origins, compute_profile_required_h3_res6, compute_required_h3_res6,
+    compute_toi_required_h3_res6, format_h3_res6_partition_filename, list_h3_res6_partitions,
+    load_gtfs_prune_polygons_cfg, resolve_partition_parquet_expr, resolve_profile_polygon_wkt,
+    resolve_valhalla_cache_dir_names, resolve_valhalla_cache_paths,
 )
 from core.utils.utils_execution import (
-    build_h3_res6_tile_origins as facade_build_origins,
-    compute_profile_required_h3_res6 as facade_compute_profile_h3_res6,
-    compute_required_h3_res6 as facade_compute_h3_res6,
-    compute_toi_required_h3_res6 as facade_compute_toi_h3_res6,
-    format_h3_res6_partition_filename as facade_format_v2_fn,
-    list_h3_res6_partitions as facade_list_partitions,
-    resolve_partition_parquet_expr as facade_resolve_expr,
-    resolve_profile_polygon_wkt as facade_resolve_profile_wkt,
+    build_h3_res6_tile_origins as facade_build_origins, compute_profile_required_h3_res6 as facade_compute_profile_h3_res6,
+    compute_required_h3_res6 as facade_compute_h3_res6, compute_toi_required_h3_res6 as facade_compute_toi_h3_res6,
+    format_h3_res6_partition_filename as facade_format_v2_fn, list_h3_res6_partitions as facade_list_partitions,
+    resolve_partition_parquet_expr as facade_resolve_expr, resolve_profile_polygon_wkt as facade_resolve_profile_wkt,
     resolve_valhalla_cache_dir_names as facade_resolve_v2_dirs,
 )
 from tests.base_test import BaseGeoETLTest
@@ -48,15 +39,8 @@ class TestRegVal11H3Res6PartitionPrimitives(BaseGeoETLTest):
         # 1. Exact H3 Res 6 tile counts on all 9 production TOIs (p6(r8) U p6(r9))
         prod_cfg = load_config(apply_override=False)
         expected_toi_counts = {
-            "uccle_churchill": 3,
-            "uccle_commune": 6,
-            "colfontaine_commune": 4,
-            "brussels": 28,
-            "leuven": 12,
-            "arlon": 17,
-            "namur": 21,
-            "hainaut": 448,
-            "belgium": 2347,
+            "uccle_churchill": 3, "uccle_commune": 6, "colfontaine_commune": 4,
+            "brussels": 28, "leuven": 12, "arlon": 17, "namur": 21, "hainaut": 448, "belgium": 2347,
         }
         hex_re = re.compile(r"^[0-9a-f]{15}$")
         uccle_tiles: list[str] = []
@@ -87,14 +71,12 @@ class TestRegVal11H3Res6PartitionPrimitives(BaseGeoETLTest):
         r9_a = int(sorted(h3_int.cell_to_children(h3_int.str_to_int(tile_a), 9))[0])
         r9_b = int(sorted(h3_int.cell_to_children(h3_int.str_to_int(tile_b), 9))[0])
         pq_a = self.given_parquet(
-            "iso_part_a",
-            iso_contract,
+            "iso_part_a", iso_contract,
             rows=[{"origin_h3": r9_a, "origin_res": 9, "target_res9": r9_a, "mode": "'pedestrian'", "min_contour_min": 5}],
             filename=f"iso_parts/h3_res6={tile_a}.parquet",
         )
         pq_b = self.given_parquet(
-            "iso_part_b",
-            iso_contract,
+            "iso_part_b", iso_contract,
             rows=[{"origin_h3": r9_b, "origin_res": 9, "target_res9": r9_b, "mode": "'bicycle'", "min_contour_min": 10}],
             filename=f"iso_parts/h3_res6={tile_b}.parquet",
         )
@@ -160,8 +142,7 @@ class TestRegVal11H3Res6PartitionPrimitives(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[REG-VAL-11\]"):
                 resolve_valhalla_cache_dir_names(*bad_dirs)
         pq_a_v2 = self.given_parquet(
-            "iso_part_a_v2",
-            iso_contract,
+            "iso_part_a_v2", iso_contract,
             rows=[{"origin_h3": r9_a, "origin_res": 9, "target_res9": r9_a, "mode": "'pedestrian'", "min_contour_min": 5}],
             filename=f"iso_parts/{tile_a}__isochrones_res9__deadbeef.parquet",
         )
@@ -206,3 +187,19 @@ class TestRegVal11H3Res6PartitionPrimitives(BaseGeoETLTest):
         for bad_slug in ("far_away", "unknown_toi_xyz", ""):
             with pytest.raises(ValueError, match=r"\[REG-VAL-11\].*\[GLOBAL-ARC-14\]"):
                 compute_toi_required_h3_res6(disjoint_cfg, toi_slug=bad_slug)
+
+        # 9. Pure bounded memoization of compute_required_h3_res6: cache hit, immutability & FIFO cap <= 256
+        assert shapely_wkt.loads(wkt_poly).wkb in h3_part_mod._REQUIRED_H3_RES6_CACHE
+        first = compute_required_h3_res6(wkt_poly)
+        first.append("deadbeef0000000")
+        first.clear()
+        with patch.object(h3_part_mod, "h3_polyfill_udf", side_effect=AssertionError("unexpected cache miss")):
+            second = compute_required_h3_res6(wkt_poly)
+        assert second == uccle_tiles and second is not first
+        assert h3_part_mod._REQUIRED_H3_RES6_CACHE_MAX == 256
+        with patch.dict(h3_part_mod._REQUIRED_H3_RES6_CACHE, {}, clear=True), patch.object(
+            h3_part_mod, "h3_polyfill_udf", return_value=[r9_a]
+        ):
+            for i in range(h3_part_mod._REQUIRED_H3_RES6_CACHE_MAX + 5):
+                compute_required_h3_res6([4.30 + i * 1e-4, 50.80, 4.31 + i * 1e-4, 50.81])
+            assert len(h3_part_mod._REQUIRED_H3_RES6_CACHE) == h3_part_mod._REQUIRED_H3_RES6_CACHE_MAX
