@@ -477,3 +477,15 @@ pins:
 		$(if $(dag),--dag "$(dag)",) \
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
+
+# Purpose: Idempotently backfill missing pin_origin.json metadata and data/pins/INDEX.md from on-disk manifests
+# Examples:
+#   make pins-backfill dry_run=1
+#   make pins-backfill
+#   make pins-backfill dag=iso json=1
+pins-backfill:
+	@$(EXEC_PY) tools/manage_pins.py backfill \
+		$(if $(dag),--dag "$(dag)",) \
+		$(if $(filter 1 true TRUE yes,$(dry_run)),--dry-run,) \
+		$(if $(data_dir),--data-dir "$(data_dir)",) \
+		$(if $(filter 1 true TRUE yes,$(json)),--json,)

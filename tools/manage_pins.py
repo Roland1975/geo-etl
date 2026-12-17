@@ -13,12 +13,12 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.dag.pin_resolver import VALID_PIN_DAGS, list_all_pins, validate_pin_alias
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
-from tools.mixins.manage_pins import PinOriginIndexMixin
+from tools.mixins.manage_pins import PinBackfillMixin, PinOriginIndexMixin
 
 logger = logging.getLogger(__name__)
 
 
-class ManagePinsTool(PinOriginIndexMixin, BaseCLITool):
+class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
     """[TOOL-DEVEX-14] [GLOBAL-ARC-27] CLI manager for relative symlink pins under data/pins/{overture,infra,iso,exports}."""
 
     def _resolve_data_dir(self, data_dir: Optional[Union[str, Path]] = None) -> Path:
@@ -137,7 +137,7 @@ class ManagePinsTool(PinOriginIndexMixin, BaseCLITool):
     def execute(
         self, action: str = "list", dag: Optional[str] = None, alias: Optional[str] = None,
         target: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None,
-        build_id: Optional[str] = None, git_commit: Optional[str] = None,
+        build_id: Optional[str] = None, git_commit: Optional[str] = None, dry_run: bool = False,
     ) -> Any:
         act = str(action).strip().lower()
         if act == "pin":
@@ -153,6 +153,8 @@ class ManagePinsTool(PinOriginIndexMixin, BaseCLITool):
         if act == "list":
             eff_data = self._resolve_data_dir(data_dir)
             return self.enrich_pin_rows_with_origin(eff_data, list_all_pins(eff_data, dag_name=dag))
+        if act == "backfill":
+            return self.backfill_pins_metadata(data_dir=data_dir, dag=dag, dry_run=dry_run)
         logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unknown manage_pins action %r.", action)
         raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unknown manage_pins action {action!r}.")
 
@@ -172,7 +174,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_unpin.add_argument("--alias", required=True)
     p_list = sub.add_parser("list", help="List active and broken pins.")
     p_list.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS))
-    for sp in (p_pin, p_unpin, p_list):
+    p_bf = sub.add_parser("backfill", help="Backfill missing pin_origin.json and INDEX.md from disk.")
+    p_bf.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS))
+    p_bf.add_argument("--dry-run", action="store_true")
+    for sp in (p_pin, p_unpin, p_list, p_bf):
         sp.add_argument("--data-dir", default=None)
         sp.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
@@ -180,21 +185,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         action=args.action, dag=getattr(args, "dag", None), alias=getattr(args, "alias", None),
         target=getattr(args, "target", None), force=bool(getattr(args, "force", False)),
         data_dir=getattr(args, "data_dir", None), build_id=getattr(args, "build_id", None),
-        git_commit=getattr(args, "git_commit", None),
+        git_commit=getattr(args, "git_commit", None), dry_run=bool(getattr(args, "dry_run", False)),
     )
     if args.as_json:
         print(json.dumps(res, indent=2, sort_keys=True))
     elif args.action == "list":
         rows: List[Tuple[str, ...]] = [
-            (
-                str(r["dag"]), str(r["alias"]), str(r["target_rel"]), str(r["status"]),
-                str(r["source_run_id"] or "-"), str(r["build_id"] or "-"), str(r["git_commit"] or "-"),
-                str(r["pinned_at"] or "-"), str(r["lineage_chain"]), f"{float(r['size_gib']):.4f}",
-            )
+            (str(r["dag"]), str(r["alias"]), str(r["target_rel"]), str(r["status"]), str(r["source_run_id"] or "-"), str(r["build_id"] or "-"), str(r["git_commit"] or "-"), str(r["pinned_at"] or "-"), str(r["lineage_chain"]), f"{float(r['size_gib']):.4f}")
             for r in res
         ]
         headers = ("DAG", "Alias", "Target", "Status", "Source Run", "Build ID", "Git Commit", "Pinned At", "Lineage Chain", "Size GiB")
         print(format_ascii_table(headers, rows) if rows else "=== [TOOL-DEVEX-14] PINS ===\n(no pins registered)")
+    elif args.action == "backfill":
+        mode = "DRY-RUN" if res["dry_run"] else "APPLIED"
+        print(f"[TOOL-DEVEX-14] BACKFILL ({mode}) written={res['written_count']} skipped_existing={res['skipped_existing']} skipped_broken={res['skipped_broken']} index_updated={res['index_updated']}")
     else:
         print(f"[TOOL-DEVEX-14] {res['action'].upper()} {res['dag']}/{res['alias']} -> {res.get('target_rel') or res.get('removed_target')}")
     return 0
