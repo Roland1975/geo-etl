@@ -9,6 +9,7 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_kit_scoping impor
     PORTAL_ORDER,
     SKU_CANONICAL_PACKS_MAP,
 )
+from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_playbooks_and_docs import COVERAGE_DISPLAY_LABELS
 from core.utils.config.exports_catalog_loader import ANNUAL_EUR_PRICE_RE
 
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
@@ -223,8 +224,10 @@ class PortalPricingMatricesMixin:
             f_rows = ["| Territory | Display Name | Coverage | H3 Res 12 | H3 Res 9 | H3 Res 8 | H3 Res 6 | ZSTD MB | Boundary Caveat |", "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |"]
             for slug in sc["all_territories"]:
                 t_info, m = territories[slug], territory_metrics[slug]
+                raw_cov = str(t_info["coverage_completeness"])
+                cov_disp = COVERAGE_DISPLAY_LABELS[raw_cov] if raw_cov in COVERAGE_DISPLAY_LABELS else f"`{raw_cov}`"
                 clean_caveat = _QA_MISSING_ADMIN_RE.sub("", str(t_info["bounds_caveat_note"])).strip()
-                f_rows.append(f"| `{slug}` | {t_info['display_name']} | `{t_info['coverage_completeness']}` | {m['res12_cells']:,} | {m['res9_cells']:,} | {m['res8_cells']:,} | {m['res6_tiles']:,} | {m['total_zstd_mb']:.2f} | {clean_caveat} |")
+                f_rows.append(f"| `{slug}` | {t_info['display_name']} | {cov_disp} | {m['res12_cells']:,} | {m['res9_cells']:,} | {m['res8_cells']:,} | {m['res6_tiles']:,} | {m['total_zstd_mb']:.2f} | {clean_caveat} |")
 
             lines: List[str] = [
                 f"# {str(p_tpl['title']).format(**p_ctx)}", "", f"> {str(p_tpl['subtitle']).format(**p_ctx)}", "",
@@ -247,6 +250,8 @@ class PortalPricingMatricesMixin:
                 raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS detected in {portal}/docs/{p_tpl['filename']}.")
             if "QA_MISSING_ADMIN" in md_text:
                 raise ValueError(f"[REG-EXP-03] Unmasked QA_MISSING_ADMIN token detected in {portal}/docs/{p_tpl['filename']}.")
+            if "BORDER_CORRIDOR" in md_text:
+                raise ValueError(f"[REG-EXP-03] Unmapped BORDER_CORRIDOR token detected in {portal}/docs/{p_tpl['filename']}.")
             md_low = md_text.lower()
             leaked = [other for other in PORTAL_ORDER if other != portal and other in md_low]
             if leaked:

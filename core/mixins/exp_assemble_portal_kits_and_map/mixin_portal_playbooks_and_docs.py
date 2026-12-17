@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 PORTAL_PLAYBOOK_FILENAMES: Dict[str, str] = {"snowflake": "PUBLISH_PLAYBOOK_SNOWFLAKE.md", "datarade": "PUBLISH_PLAYBOOK_DATARADE.md", "databricks": "PUBLISH_PLAYBOOK_DATABRICKS.md", "carto": "PUBLISH_PLAYBOOK_CARTO.md"}
 PORTAL_LISTING_FILENAMES: Dict[str, str] = {"snowflake": "LISTING_SNOWFLAKE.md", "datarade": "LISTING_DATARADE.md", "databricks": "README_DATABRICKS.md", "carto": "LISTING_CARTO.md"}
+COVERAGE_DISPLAY_LABELS: Dict[str, str] = {"BORDER_CORRIDOR": "Regional Cross-Border"}
 _QA_MISSING_ADMIN_RE = re.compile(r";\s*[^;]*QA_MISSING_ADMIN[^;]*")
 _DATABRICKS_SKU_PACK_MAP: Dict[str, Tuple[str, ...]] = {
     "B5_GTFS_PEAK_TT": ("pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"),
@@ -104,9 +105,9 @@ class PortalPlaybooksAndDocsMixin:
                 raise ValueError(f"[REG-EXP-03] Portal '{portal}' subtitle exceeds 160 chars ({len(subtitle)}).")
             cov_lines = ["| Territory | Coverage | H3 Res 12 | H3 Res 9 | H3 Res 8 | H3 Res 6 | ZSTD MB | Countries | Boundary Caveat |", "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- |"]
             for slug in routed_slugs:
-                t_info, m_info = territories[slug], territory_metrics[slug]
+                t_info, m_info, raw_cov = territories[slug], territory_metrics[slug], str(territories[slug]["coverage_completeness"])
                 c_str = ", ".join(f"{k}:{v}" for k, v in sorted(m_info["country_counts"].items()) if str(k).upper() != "UNKNOWN") or "NONE"
-                cov_lines.append(f"| `{slug}` | `{t_info['coverage_completeness']}` | {m_info['res12_cells']:,} | {m_info['res9_cells']:,} | {m_info['res8_cells']:,} | {m_info['res6_tiles']:,} | {m_info['total_zstd_mb']:.2f} | {c_str} | {_QA_MISSING_ADMIN_RE.sub('', str(t_info['bounds_caveat_note'])).strip()} |")
+                cov_lines.append(f"| `{slug}` | {COVERAGE_DISPLAY_LABELS[raw_cov] if raw_cov in COVERAGE_DISPLAY_LABELS else '`' + raw_cov + '`'} | {m_info['res12_cells']:,} | {m_info['res9_cells']:,} | {m_info['res8_cells']:,} | {m_info['res6_tiles']:,} | {m_info['total_zstd_mb']:.2f} | {c_str} | {_QA_MISSING_ADMIN_RE.sub('', str(t_info['bounds_caveat_note'])).strip()} |")
             cov_table = "\n".join(cov_lines)
             roi_txt, ml_txt, border_txt, gdpr_txt = str(common["roi_pitch_build_vs_buy"]).format(**p_ctx), str(common["ml_ai_ready_summary"]).format(**p_ctx), str(common["border_honesty_notice"]).format(**p_ctx), str(common["gdpr_summary"]).format(**p_ctx)
             funnel_txt = str(pb_spec["publication_funnel_strategy"]).format(**p_ctx).strip()
@@ -147,7 +148,7 @@ class PortalPlaybooksAndDocsMixin:
             routed_non_sample = [s for s in routed_slugs if str(territories[s]["category"]) != "FREE_SAMPLE"]
             upload_entries: List[Tuple[str, str]] = [
                 (str(img["filename"]).format(**ctx), str(img["caption"]).format(**ctx)) for img in img_seq
-                for ctx in ([{**p_ctx, "territory_slug": s, "territory_name": territories[s]["display_name"], "coverage_completeness": territories[s]["coverage_completeness"]} for s in routed_non_sample] if "{territory_slug}" in str(img["filename"]) else [p_ctx])
+                for ctx in ([{**p_ctx, "territory_slug": s, "territory_name": territories[s]["display_name"], "coverage_completeness": COVERAGE_DISPLAY_LABELS[str(territories[s]["coverage_completeness"])] if str(territories[s]["coverage_completeness"]) in COVERAGE_DISPLAY_LABELS else str(territories[s]["coverage_completeness"])} for s in routed_non_sample] if "{territory_slug}" in str(img["filename"]) else [p_ctx])
             ]
             pb_lines.extend([
                 "", "## 3. Copy-Paste Pitch, Geographic Coverage Breakdown & GDPR Summary",
