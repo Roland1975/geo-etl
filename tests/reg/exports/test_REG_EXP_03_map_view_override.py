@@ -77,7 +77,7 @@ class TestRegExp03MapViewOverride(BaseGeoETLTest):
             ("build_route_business_sql_bundle", {"return_value": {"route_id": "r1", "territory_slug": "be_national", "sku_id": "PRO_FULL", "multi_table": [], "tables": {}}}),
             ("execute_business_sql_previews", {"return_value": {}}),
             ("render_datarade_sql_minimap_svgs", {"side_effect": lambda _d, _b, _p, mg, _cv, overture_divisions_dir=None: (captured.setdefault("ov", mg["_bbox_overrides"]), {"assets_dir": None, "svg_paths": {}, "svgs_count": 0, "total_bytes": 0})[1]}),
-            ("render_datarade_business_sql_markdown", {"return_value": {"path": None, "route_docs": {}, "split_files_count": 0, "routes_count": 0, "rendered_queries_count": 0}}),
+            ("render_datarade_business_sql_markdown", {"return_value": {"path": None, "routes_count": 0, "rendered_queries_count": 0, "showcase_blocks_count": 0}}),
             ("render_datarade_html_portal", {"return_value": {"index_path": None, "pages": [], "pages_count": 0}}),
             ("write_release_manifest_and_audit_report", {"return_value": {"portal_geojsons": {}, "portal_manifests": {}, "release_manifest": rel_dir / "rm.json", "reports": [], "audit_parquet": None}}),
         )
