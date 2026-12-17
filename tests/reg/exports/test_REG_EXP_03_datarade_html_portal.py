@@ -2,15 +2,14 @@
 
 import ast, html, json, re
 from pathlib import Path
-from typing import Any, Dict, List, Set
+from typing import Dict, List, Set
 import xml.etree.ElementTree as ET
-import h3, pyarrow as pa, pyarrow.parquet as pq, pytest
+import pyarrow as pa, pyarrow.parquet as pq, pytest
 
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import BANNED_VIOLET_HEX_CODES, INTERACTIVE_MAP_JS_FILENAME, ROLLUP_RES9_AGG_SPEC, DataradeInteractiveMapMixin
-from core.parquet_contracts import ParquetContractValidator
-from core.utils.config.exports_catalog_loader import validate_commercial_exports_catalog
 from tests.base_test import BaseGeoETLTest
+from tests.reg.exports.mixin_exports import ExportsSuiteMixin
 
 _BANNED_CRS_STR = "EPSG" + ":4326"
 _LINK_RE = re.compile(r'(?:href|src)="([^"]+)"')
@@ -22,7 +21,7 @@ _MAP_IMG_RE = re.compile(r'<figure class="sql-map"><img src="([^"]+)"', re.DOTAL
 _UNRESOLVED_PH_RE, _IMAP_DATA_RE = re.compile(r"\{[A-Za-z0-9_]+\}"), re.compile(r'<div class="imap-shell" data-imap="([^"]+)">')
 
 
-class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
+class TestRegExp03DataradeHtmlPortal(ExportsSuiteMixin, BaseGeoETLTest):
     """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-31] 5-level dark-theme Datarade HTML portal (29 L4 cards, 21 .sql-alt, 50 SQL, 42 SVGs, L5 anchors)."""
 
     def test_REG_EXP_03_datarade_html_portal(self) -> None:
@@ -39,61 +38,7 @@ class TestRegExp03DataradeHtmlPortal(BaseGeoETLTest):
         assert DataradeInteractiveMapMixin in ExpAssemblePortalKitsAndMapProcessor.__mro__
 
         # 2) Build enriched contractual fixture covering 50/50 DuckDB queries (QA_MISSING_ADMIN on UNKNOWN, low-FAR Rue Villa, >=14 transit stops, 16-col poles_ref)
-        v3, catalog = ParquetContractValidator(), validate_commercial_exports_catalog(root_dir=Path("."))
-        pts_all = [
-            (50.8150, 4.3550, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Portal", "OK", 1.26),
-            (50.8155, 4.3555, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Portal", "OK", 1.26),
-            (50.8160, 4.3560, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Portal", "OK", 1.26),
-            (50.8120, 4.3510, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Villa", "OK", 0.30),
-            (50.8125, 4.3515, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Villa", "OK", 0.30),
-            (50.8130, 4.3520, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Villa", "OK", 0.30),
-            (50.8220, 4.3710, "BE", "BE-BRU", "Ixelles - Elsene", "Avenue Louise", "OK", 1.26),
-            (49.6830, 5.8170, "BE", "BE-WAL", "Arlon", "Rue Arlon", "ENCLAVE_BARRIER", 1.26),
-            (49.6600, 5.9150, "LU", "LU", "Steinfort", "Rue Lux", "OK", 1.26),
-            (51.1000, 3.1000, "UNKNOWN", "BE-VLG", "Coast", "Rue UnknownMax", "QA_MISSING_ADMIN", 1.26),
-            (50.8170, 4.3570, "BE", "BE-BRU", "Uccle - Ukkel", "Rue Orphan", "QA_ROUTING_ORPHAN_WALK", 1.26),
-        ]
-        rel_dir = self.tmp_path / "release_v1.0"
-        c_root, r_root = rel_dir / "data" / "canonical", rel_dir / "data" / "rollups"
-        geo_meta = json.dumps({"version": "1.1.0", "primary_column": "geometry", "columns": {"geometry": {"encoding": "WKB", "geometry_types": ["Polygon"]}}}).encode("utf-8")
-        tpl_by_mode: Dict[str, Dict[str, bytes]] = {}
-        for mode_k, pts in (("full", pts_all), ("bru", [p for p in pts_all if p[2] == "BE" and p[3] == "BE-BRU"]), ("arl", [p for p in pts_all if p[2] != "UNKNOWN"])):
-            h12s = [h3.str_to_int(h3.latlng_to_cell(lat, lon, 12)) for lat, lon, *_ in pts]
-            h9s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h), 9)) for h in h12s]
-            h8s = [h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h), 8)) for h in h12s]
-            adm = lambda i: {"country_iso2": f"'{pts[i][2]}'", "municipality_name": f"'{pts[i][4]}'", "street_name": f"'{pts[i][5]}'"}
-            u_b = lambda i: 900 if pts[i][2] == "UNKNOWN" else 0
-            pack_rows: Dict[str, List[Dict[str, Any]]] = {
-                "pack_spine_res12": [{"h3_res12": h12s[i], "h3_res12_hex": f"'{h12s[i]:x}'", "h3_res9": h9s[i], "h3_res8": h8s[i], "lat": pts[i][0], "lon": pts[i][1], **adm(i), "language_zone": "'FR'", "region_scope": f"'{pts[i][3]}'", "region_name": "'Brussels'", "admin_province_name": "'Brussels'", "postcode": "'1180'", "is_xborder_local": True, "is_xborder_rail_hub": False, "data_confidence_score": 0.95, "conf_3d_morpho": 0.9, "conf_road_attrs": 0.9, "qa_status_code": f"'{pts[i][6]}'"} for i in range(len(pts))],
-                "pack_local_res12": [{"h3_res12": h12s[i], **adm(i), "road_class": "'residential'", "n_buildings": 5 + i + u_b(i), "n_addresses": 6 + i, "n_bosa_units": 8 + i + u_b(i), "local_house_cnt": 4, "built_coverage_2d": 0.11, "floor_area_ratio_3d": pts[i][7], "residential_purity_3d": 0.8, "true_canopy_ratio": 0.11, "calm_street_ratio": 0.8, "walk_circuity_ratio": 1.35, "barrier_park_walk_ratio": 1.25, "quiet_motorway_access_ratio": 1.45, "dist_park_perim_m": 1 if pts[i][2] == "UNKNOWN" else (200 + i * 10), "local_industrial_cnt": 1 + i + u_b(i)} for i in range(len(pts))],
-                "pack_magnets_res12_pro": [{"h3_res12": h12s[i], **adm(i), "local_poi_cnt": 3 + i + u_b(i), "independent_poi_ratio": 0.65, "brand_affluence_score": 0.11, "medical_specialist_ratio": 0.1, "cat_grocery_10m_ped_cnt": 4, "cat_quarter_commercial_10m_bike_cnt": 5, "cat_restaurant_10m_bike_cnt": 15, "cat_park_10m_ped_cnt": 2, "cat_highway_access_10m_auto_cnt": 2} for i in range(len(pts))],
-                "pack_poles_hierarchy_res12": [{"h3_res12": h12s[i], **adm(i), "gravity_n1_retail_score": 12.5, "gravity_n2_commercial_score": 25.11 + i + u_b(i), "gravity_n3_urban_core_score": 40.26, "tt1_n1_retail_daily_walk_s": 180, "tt1_n2_quarter_comm_walk_s": 240, "tt1_n2_quarter_comm_bike_s": 120, "tt1_n3_urban_core_transit_s": 900, "tt1_n3_urban_core_auto_s": 700, "has_cat_urban_core_30m_tc": True} for i in range(len(pts))],
-                "poles_hierarchy_ref": [{"pole_id": f"'p_{i}'", "country_iso2": f"'{pts[i][2]}'", "municipality_name": f"'{pts[i][4]}'", "pole_stratum_slug": "'N2_COMMERCE'", "pole_level_id": "'LEVEL_2_RES10_RING3'", "pole_elected_h3": h9s[i], "pole_elected_h3_res": 9, "pole_selection_regime": "'URBAN_ABS'", "pole_gravity_loco_score": 45.0 + i, "pole_entity_ring3_cnt": 15 + i, "pole_target_res11": h12s[i], "pole_target_res9": h9s[i], "pole_target_res8": h8s[i], "pole_lat": pts[i][0], "pole_lon": pts[i][1], "is_external_halo_pole": False} for i in range(len(pts))],
-                "pack_gtfs_tt_res12_mob": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 14 + i + u_b(i), "cat_public_transit_30m_tc_cnt": 24, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_metro_stop_walk_s": 300, "tt1_rail_station_walk_s": 420, "tt1_rail_station_bike_s": 240, "tt1_rail_station_transit_s": 600, "tt1_rail_station_auto_s": 360, "tt1_motorway_onramp_auto_s": 240, "tt1_primary_road_auto_s": 120, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
-                "pack_gtfs_tt_res12_full": [{"h3_res12": h12s[i], **adm(i), "has_local_bus_route": False, "has_local_tram_route": False, "cat_public_transit_10m_ped_cnt": 14 + i + u_b(i), "cat_public_transit_30m_tc_cnt": 24, "gtfs_distinct_operators_10m_walk_cnt": 2, "gtfs_distinct_countries_tc_cnt": 2, "tt1_bus_stop_walk_s": 180, "tt1_tram_stop_walk_s": 150, "tt1_metro_stop_walk_s": 300, "tt1_rail_station_walk_s": 420, "tt1_rail_station_bike_s": 240, "tt1_rail_station_transit_s": 600, "tt1_rail_station_auto_s": 360, "tt1_motorway_onramp_auto_s": 240, "tt1_primary_road_auto_s": 120, "tt1_ev_charging_auto_s": 300} for i in range(len(pts))],
-            }
-            seen_r9: Dict[int, int] = {}
-            for i, h9 in enumerate(h9s): seen_r9.setdefault(h9, i)
-            r9_rows: List[Dict[str, Any]] = [{"h3_res9": h9, "h3_res9_hex": f"'{h9:x}'", "lat": pts[i][0], "lon": pts[i][1], "country_iso2_dominant": f"'{pts[i][2]}'", "active_cells_res12_cnt": 1, "n_buildings_sum": 120 + i + u_b(i), "n_addresses_sum": 8, "n_bosa_units_sum": 250, "local_poi_cnt_sum": 12 + i, "local_transit_stop_cnt_sum": 3, "brand_affluence_score_avg": 0.11, "true_canopy_ratio_avg": 0.21, "built_coverage_2d_avg": 0.11, "tt1_rail_station_transit_s_med": 600, "tt1_n3_urban_core_auto_s_med": 700, "xborder_local_share_pct": 50.0} for h9, i in seen_r9.items()]
-            r9_geo_rows = [{**row, "geometry": f"ST_GeomFromText('POLYGON(({row['lon']} {row['lat']},{row['lon']+0.01} {row['lat']},{row['lon']+0.01} {row['lat']+0.01},{row['lon']} {row['lat']+0.01},{row['lon']} {row['lat']}))')"} for row in r9_rows]
-            bmap = {pk: self.given_parquet(f"hp_{mode_k}_{pk}", v3.get_contract(pk), rows, filename=f"hp_{mode_k}_{pk}.parquet").read_bytes() for pk, rows in pack_rows.items()}
-            bmap["rollup_res9"] = self.given_parquet(f"hp_{mode_k}_r9", v3.get_contract("rollup_res9"), r9_rows, filename=f"hp_{mode_k}_r9.parquet").read_bytes()
-            geo_p = self.given_parquet(f"hp_{mode_k}_r9g", v3.get_contract("rollup_geo_res9"), r9_geo_rows, filename=f"hp_{mode_k}_r9g.parquet")
-            gt = pq.read_table(geo_p.as_posix())
-            pq.write_table(gt.replace_schema_metadata({**(gt.schema.metadata or {}), b"geo": geo_meta}), geo_p.as_posix(), compression="ZSTD")
-            bmap["rollup_geo_res9"] = geo_p.read_bytes()
-            tpl_by_mode[mode_k] = bmap
-        for slug in catalog["territories"]:
-            bm = tpl_by_mode["bru" if slug == "sample_brussels_uccle" else ("arl" if slug == "sample_arlon_lux_border" else "full")]
-            for pk in ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "poles_hierarchy_ref", "pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"):
-                d = c_root / pk / f"territory={slug}"
-                d.mkdir(parents=True, exist_ok=True)
-                (d / "part-00000.parquet").write_bytes(bm[pk])
-                if pk == "pack_gtfs_tt_res12_full":
-                    (d / "part-00001.parquet").write_bytes(bm[pk])
-            for sub_p, fn, raw_b in ((r_root / "parquet" / "rollup_res9" / f"territory={slug}", "rollup_res9.parquet", bm["rollup_res9"]), (r_root / "geoparquet" / "rollup_geo_res9" / f"territory={slug}", "rollup_geo_res9.geoparquet", bm["rollup_geo_res9"]), (r_root / "gpkg" / f"territory={slug}", "rollup_res9.gpkg", b"GPKG9"), (r_root / "csv_gz" / f"territory={slug}", "rollup_res9.csv.gz", b"CSV9")):
-                sub_p.mkdir(parents=True, exist_ok=True)
-                (sub_p / fn).write_bytes(raw_b)
+        rel_dir, c_root, r_root, catalog = self.build_datarade_10t_fixture("hp", primary_street="Rue Portal")
 
         for leg_p in (rel_dir / "datarade/docs/business_sql/stale.md", rel_dir / "datarade/docs/portal/routes/stale.md"): leg_p.parent.mkdir(parents=True, exist_ok=True); leg_p.write_text("legacy", encoding="utf-8")
         proc = ExpAssemblePortalKitsAndMapProcessor(self.db, config=dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True}))
