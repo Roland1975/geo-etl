@@ -17,8 +17,8 @@ specifications:
       sous heartbeat_monitor et vérifie sandbox_validation_report.json (incl. flat_portal).
       2) ExpSandboxCommandsMixin (mixin_exp_sandbox_commands.py) construit command_inventory (5 clés),
       porte le CLI propre de make sandbox-validate (portals=datarade, 0 one-liner python -c), synchronise
-      atomiquement les 47 PNGs (14 x 1600x900 : 12 assets + coverage_map_datarade + commercial_lots_map + miroir
-      + 33 x 1200x560 sous datarade/docs/portal/assets/*.png), ré-indexe SHA-256 et data_files_count
+      atomiquement les 56 PNGs (14 x 1600x900 : 12 assets + coverage_map_datarade + commercial_lots_map + miroir
+      + 42 x 1200x560 sous datarade/docs/portal/assets/*.png), ré-indexe SHA-256 et data_files_count
       (0 shared_data_files_count, préservation artifact_role='portal_kit_doc') dans les 2 release_manifest.json
       (racine + datarade), inscrit sandbox_image_digest dans lineage_manifest.json et émet le résumé
       docs/guides/GEO_SANDBOX_TEST_GUIDE.md dans 01_report_exp_validate_sandbox_and_publish.txt.

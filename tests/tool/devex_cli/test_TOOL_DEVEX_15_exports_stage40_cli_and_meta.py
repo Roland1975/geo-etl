@@ -134,7 +134,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
             r_doc2 = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
             assert r_doc2["files_count"] == 5 and all("artifact_role" in e for e in r_doc2["files"])
             rep_txt = res_ok["report_txt"].read_text(encoding="ascii")
-            for k in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "47 rasterized PNGs", "05_map_*", "CERTIFIED_COMMERCIAL"):
+            for k in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "56 rasterized PNGs", "05_map_*", "CERTIFIED_COMMERCIAL"):
                 assert k in rep_txt
             assert json.loads((exp_run_dir / "lineage_manifest.json").read_text(encoding="utf-8"))["sandbox_image_digest"] == "sha256:abc123def456"
             assert pq.ParquetFile(res_ok["audit_parquet"]).metadata.row_group(0).column(0).compression == "ZSTD"
@@ -157,7 +157,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
         with patch(f"{mod_p}.ExpSandboxDockerMixin.run_sandbox_docker", return_value={"status": "PASS"}) as m_run, contextlib.redirect_stdout(cli_buf):
             assert ExpSandboxCommandsMixin.run_sandbox_validate_cli(["--release-dir", rel_dir.as_posix(), "--gates", "1a,4,5", "--sample-only", "1"]) == 0
         cli_out = cli_buf.getvalue()
-        for tok in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "47 rasterized PNGs", "05_map_*"):
+        for tok in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "56 rasterized PNGs", "05_map_*"):
             assert tok in cli_out
         assert m_run.call_count == 1 and m_run.call_args.kwargs["portals"] == "datarade" and m_run.call_args.kwargs["gates"] == "1a,4,5"
 

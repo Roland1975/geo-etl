@@ -58,7 +58,7 @@ class ExpSandboxCommandsMixin:
             "  - Report Verdict  : Inspect sandbox_validation_report.json (global_status, portals.{portal}.gates, internal_qa, exit_code).",
             "  - Isolated Debug  : make sandbox-validate run=<EXP_*> portals=datarade gates=1a,4,5 sample_only=1",
             "  - Output Layout   : Inspect validation_out/{portal}/ (assets, reports, delta, iceberg, executed_notebooks) and validation_out/_internal_qa/.",
-            "  - Visual PNG QA   : Verify 47 rasterized PNGs (14 x 1600x900 + 33 x 1200x560, < 500 KB, text pixel-diff) across {portal}/assets/{01..04,05_map_*,06}_*.png, {portal}/docs/portal/assets/*.png, {portal}/reports/coverage_map_{portal}.png and reports/commercial_lots_map.png.",
+            "  - Visual PNG QA   : Verify 56 rasterized PNGs (14 x 1600x900 + 42 x 1200x560, < 500 KB, text pixel-diff) across {portal}/assets/{01..04,05_map_*,06}_*.png, {portal}/docs/portal/assets/*.png, {portal}/reports/coverage_map_{portal}.png and reports/commercial_lots_map.png.",
         ])
         return "\n".join(lines)
 

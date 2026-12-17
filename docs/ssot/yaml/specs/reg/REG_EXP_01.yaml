@@ -27,8 +27,8 @@ specifications:
       exclusive par data/pins/exports/commercial_v1_0 (0 symlink actif legacy dans CleanWhitelistMixin,
       AGENTS.md, Charte et Guide Sandbox) et garde-fous statiques étendus (GEO_SANDBOX_TEST_GUIDE.md,
       datarade_business_sql_templates.yaml (copie SSOT docs/), business_sql_preview_rows=10, BUSINESS_USE_CASES_AND_SQL.md
-      + docs/portal/assets/, 41 SQL multi-tables incl. quick_alternative_sql (PRO_FULL 0..3) / 33 couples SVG+PNG 1200x560 épurés, concave_hull Option 2 (CONCAVE_HULL_BUFFER_M=300m) 0 trou, 19 villes, DATA_DICTIONARY.csv 11c/31c Res9,
-      16 requis Datarade + forbidden_legacy_business_sql_dir/portal_routes_dir + DuckDB flat_portal + mono_country_xborder_leak + masquage QA_MISSING_ADMIN, 15 SVGs 1600x900 (H3 Res 6 05_map_*) / 47 PNGs (14x1600x900 + 33x1200x560) / docs/portal/index.html / s3_upload_manifest.json / artifact_role / qa_companion_txt, 0 paint-order, 0 violet).
+      + docs/portal/assets/, 50 SQL multi-tables (15+9) incl. quick_alternative_sql (PRO_FULL 3+3) / 42 couples SVG+PNG 1200x560 épurés, concave_hull Option 2 (CONCAVE_HULL_BUFFER_M=300m) 0 trou, 19 villes, DATA_DICTIONARY.csv 11c/31c Res9,
+      16 requis Datarade + forbidden_legacy_business_sql_dir/portal_routes_dir + DuckDB flat_portal + public_raw_tt1_angle + mono_country_xborder_leak + masquage QA_MISSING_ADMIN, 15 SVGs 1600x900 (H3 Res 6 05_map_*) / 56 PNGs (14x1600x900 + 42x1200x560) / docs/portal/index.html / s3_upload_manifest.json / artifact_role / qa_companion_txt, 0 paint-order, 0 violet).
       4) Stage 10 exp_build_canonical_packs (01_spine_qa_xborder.sql, 02_export_blocks.sql,
       ExpPacksWriterMixin, ExpPacksAuditMixin, ExpBuildCanonicalPacksProcessor/Executor) : dérivation
       autonome is_xborder_local/is_xborder_rail_hub/qa_status_code (6 codes), normalisation DE/LU, arrondis FLOAT 4 déc.,

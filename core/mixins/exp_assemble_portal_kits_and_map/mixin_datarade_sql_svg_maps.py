@@ -30,7 +30,7 @@ _RATIO_METRIC_TOKENS: Tuple[str, ...] = ("ratio", "weight", "far", "score", "aff
 
 
 class DataradeSqlSvgMapsMixin:
-    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 33 clean Option A 1200x560 SVG minimaps."""
+    """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] [GLOBAL-ARC-27] Executes deduplicated DuckDB SQL previews and renders 42 clean Option A 1200x560 SVG minimaps."""
 
     def execute_business_sql_previews(
         self: Any, portal_dir: Path, bundles: Sequence[Mapping[str, Any]], memory_limit: str = "4GB", threads: int = 4,
@@ -236,7 +236,7 @@ class DataradeSqlSvgMapsMixin:
         previews: Mapping[Tuple[str, str], Mapping[str, Any]], map_geom: Mapping[str, Any], catalog_version: str,
         overture_divisions_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """4. Precomputes per-territory H3 unions & viewport-union Overture v3 topographic basemaps once and writes 33 Option A SVG minimaps (FREE_SAMPLE + PRO_FULL)."""
+        """4. Precomputes per-territory H3 unions & viewport-union Overture v3 topographic basemaps once and writes 42 Option A SVG minimaps (FREE_SAMPLE + PRO_FULL)."""
         svg_bundles = [b for b in bundles if (bool(b["generate_svg"]) if "generate_svg" in b else str(b["sku_id"]) in ("FREE_SAMPLE", "PRO_FULL"))]
         svg_q_specs: List[Tuple[Mapping[str, Any], Dict[str, Any]]] = []
         for bdl in svg_bundles:
