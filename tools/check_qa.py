@@ -13,6 +13,15 @@ _FILE_LINE_RE = re.compile(r"([a-zA-Z0-9_./-]+\.(?:py|sql|ini|yaml)):(\d+)")
 _NEAR_COUNT_RE = re.compile(r"NEAR >= 85%:\s*(\d+)")
 _IMPORT_RE = re.compile(r"^\s*(?:from\s+([a-zA-Z0-9_.]+)\s+import\b|import\s+([a-zA-Z0-9_.]+))", re.MULTILINE)
 _STEM_PREFIX_RE = re.compile(r"^(?:logic_|exec_|mixin_|utils_)")
+_NON_PY_SSOT_RULES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
+    ("config/csv/", ".csv", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_canonical_footprint_cascade.py")),
+    ("config/csv/commercial_", ".csv", ("tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py",)),
+    ("config/contracts/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py", "tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py")),
+    ("config/ini/", ".ini", ("tests/global_arc/config/test_GLOBAL_ARC_25_physical_ini_no_inline_comments.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py")),
+    ("config/templates/exports/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/reg/exports/test_REG_EXP_03_datarade_business_sql.py", "tests/reg/exports/test_REG_EXP_03_portal_kits_playbooks_and_svg.py")),
+    ("makefiles/", ".mk", ("tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py",)),
+    ("Makefile", "", ("tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py",)),
+)
 
 
 class CheckQaTool(BaseCLITool):
@@ -65,43 +74,35 @@ class CheckQaTool(BaseCLITool):
     @staticmethod
     def write_error_diagnostic_report(root_dir: Path, failed_blocks: List[Tuple[str, str]], report_path: Optional[Path] = None) -> Path:
         """Write full failure output and +/- 10 numbered source lines per referenced file:line."""
-        rep_path = report_path if report_path is not None else (root_dir / "tmp/last_error_report.txt")
-        rep_path.parent.mkdir(parents=True, exist_ok=True)
+        rep_path = report_path if report_path is not None else (root_dir / "tmp/last_error_report.txt"); rep_path.parent.mkdir(parents=True, exist_ok=True)
         ts = now_brussels().strftime("%Y-%m-%d %H:%M:%S")
         lines: List[str] = ["=" * 95, f"GEO-ETL DIAGNOSTIC ERROR REPORT | Timestamp: {ts}", "=" * 95]
         seen_snips: Set[Tuple[str, int]] = set()
         for label, raw_out in failed_blocks:
             lines.extend([f"\n--- FAILED CHECK: {label} ---", raw_out.strip()])
             for m in _FILE_LINE_RE.finditer(raw_out):
-                rel_f, lno = m.group(1), int(m.group(2))
-                fp = root_dir / rel_f
+                rel_f, lno = m.group(1), int(m.group(2)); fp = root_dir / rel_f
                 if fp.exists() and fp.is_file() and (rel_f, lno) not in seen_snips:
                     seen_snips.add((rel_f, lno))
                     src_lns = fp.read_text(encoding="utf-8", errors="replace").splitlines()
                     lo, hi = max(1, lno - 10), min(len(src_lns), lno + 10)
                     lines.append(f"\n[SOURCE CONTEXT] {rel_f}:{lno} (lines {lo}..{hi}):")
                     lines.extend(f"  {'>>' if i == lno else '  '} {i:04d} | {src_lns[i - 1]}" for i in range(lo, hi + 1))
-        rep_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return rep_path
+        rep_path.write_text("\n".join(lines) + "\n", encoding="utf-8"); return rep_path
 
     @staticmethod
     def resolve_fast_targets(root_dir: Path, files_arg: Optional[str] = None) -> List[str]:
         """Resolve normalized relative target paths from explicit --files or git status --porcelain."""
-        raw_items: List[str] = []
         if files_arg and files_arg.strip():
-            raw_items = [tok.strip() for tok in re.split(r"[\s,]+", files_arg.strip()) if tok.strip()]
+            raw_items: List[str] = [tok.strip() for tok in re.split(r"[\s,]+", files_arg.strip()) if tok.strip()]
         else:
             res = subprocess.run(["git", "status", "--porcelain"], cwd=root_dir.as_posix(), capture_output=True, text=True)
-            if res.returncode == 0:
-                for ln in res.stdout.splitlines():
-                    if len(ln) >= 4:
-                        entry = ln[3:].strip()
-                        raw_items.append((entry.split(" -> ")[-1].strip() if " -> " in entry else entry).strip('"'))
+            raw_items = [(ln[3:].strip().split(" -> ")[-1].strip()).strip('"') for ln in res.stdout.splitlines() if len(ln) >= 4] if res.returncode == 0 else []
         return list(dict.fromkeys(p.replace("\\", "/").lstrip("./") for p in raw_items if p.strip()))
 
     @staticmethod
     def resolve_impacted_tests(root_dir: Path, target_files: List[str]) -> List[str]:
-        """Resolve test files directly modified, matching target stems/imports, or via targeted parent-module fallback."""
+        """Resolve test files directly modified, matching target stems/imports, parent modules, or non-Python SSOT rules."""
         direct: List[str] = []; non_tests: List[str] = []
         for rel in target_files:
             p = Path(rel)
@@ -110,11 +111,8 @@ class CheckQaTool(BaseCLITool):
         matched: List[str] = list(dict.fromkeys(direct))
         tests_dir = root_dir / "tests"
         if not non_tests or not tests_dir.is_dir(): return matched
-        test_index: List[Tuple[str, str, Set[str]]] = [
-            (tf.relative_to(root_dir).as_posix(), tf.stem, {m.group(1) or m.group(2) for m in _IMPORT_RE.finditer(tf.read_text(encoding="utf-8", errors="replace"))})
-            for tf in sorted(tests_dir.rglob("test_*.py"))
-        ]
-        seen: Set[str] = set(matched)
+        test_index: List[Tuple[str, str, Set[str]]] = [(tf.relative_to(root_dir).as_posix(), tf.stem, {m.group(1) or m.group(2) for m in _IMPORT_RE.finditer(tf.read_text(encoding="utf-8", errors="replace"))}) for tf in sorted(tests_dir.rglob("test_*.py"))]
+        seen: Set[str] = set(matched); existing_tests: Set[str] = {rel_t for rel_t, _, _ in test_index}
         for rel in non_tests:
             p = Path(rel)
             stems: Set[str] = {cand for cand in (_STEM_PREFIX_RE.sub("", p.stem), p.stem) if p.stem != "__init__" and len(cand) >= 4}
@@ -125,17 +123,16 @@ class CheckQaTool(BaseCLITool):
                     if rel_t not in seen: seen.add(rel_t); matched.append(rel_t)
             elif len(p.parts) >= 4 and p.parts[1] in ("mixins", "sql"):
                 pkg = p.parts[2]
-                parent_pair: Optional[Tuple[str, str]] = (
-                    (pkg, f"tools.{pkg}") if p.parts[0] == "tools" and p.parts[1] == "mixins" and (root_dir / f"tools/{pkg}.py").is_file()
-                    else (pkg, f"core.logic_{pkg}") if p.parts[0] == "core" and (root_dir / f"core/logic_{pkg}.py").is_file()
-                    else (pkg, f"executors.exec_{pkg}") if p.parts[0] == "executors" and p.parts[1] == "mixins" and (root_dir / f"executors/exec_{pkg}.py").is_file()
-                    else None
-                )
+                parent_pair: Optional[Tuple[str, str]] = (pkg, f"tools.{pkg}") if p.parts[0] == "tools" and p.parts[1] == "mixins" and (root_dir / f"tools/{pkg}.py").is_file() else (pkg, f"core.logic_{pkg}") if p.parts[0] == "core" and (root_dir / f"core/logic_{pkg}.py").is_file() else (pkg, f"executors.exec_{pkg}") if p.parts[0] == "executors" and p.parts[1] == "mixins" and (root_dir / f"executors/exec_{pkg}.py").is_file() else None
                 if parent_pair:
                     p_stem, p_mod = parent_pair
                     for rel_t, t_stem, t_imps in test_index:
                         if rel_t not in seen and ((len(p_stem) >= 4 and p_stem in t_stem) or any(im == p_mod or im.startswith(f"{p_mod}.") for im in t_imps)):
                             seen.add(rel_t); matched.append(rel_t)
+            for pfx, sfx, gov_tests in _NON_PY_SSOT_RULES:
+                if rel == pfx if not sfx else (rel.startswith(pfx) and p.suffix == sfx):
+                    for rel_t in gov_tests:
+                        if rel_t in existing_tests and rel_t not in seen: seen.add(rel_t); matched.append(rel_t)
         return matched
 
     def _run_fast_loop(self, report_path: Optional[Path], files: Optional[str], k_expr: Optional[str]) -> int:
