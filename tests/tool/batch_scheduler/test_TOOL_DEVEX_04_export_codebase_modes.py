@@ -202,3 +202,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         ssot_pl = ExportCodebaseTool.summarize_repo_file_ast("docs/ssot/yaml/pipeline/mock_stage.yaml", ceilings, root_dir=self.tmp_path)[0]
         assert "[5/45L]" in ssot_sp and "spec_id=TOOL-MOCK-01" in ssot_sp and "test_binding=[test_mock.py]" in ssot_sp and ",+" not in ssot_sp
         assert "stage_id=mock_stage" in ssot_pl
+        tool_specs = sorted(Path(f"docs/{ver}/yaml/specs/tool").glob("TOOL_*.yaml"))
+        assert tool_specs, f"Expected TOOL_*.yaml specs under docs/{ver}/yaml/specs/tool"
+        for sp in tool_specs:
+            assert sp.stat().st_size < 46080, f"{sp.name} exceeds single read_file 46080 B limit ({sp.stat().st_size} B)"
+        assert Path(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml").stat().st_size <= 28000
