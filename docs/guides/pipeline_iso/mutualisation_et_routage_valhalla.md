@@ -1,4 +1,4 @@
-# docs/guides/17_mutualisation_et_routage_valhalla.md
+# docs/guides/pipeline_iso/mutualisation_et_routage_valhalla.md
 
 # Guide 17 — `INFRA 50` (`infra_build_routing_pillars`) & `INFRA 55` (`infra_build_transit_probes`) : Double Déduplication Anti-Shadowing, Mutualisation `(h3_res7, mode)`, Partitionnement `h3_res6_v3` & Consommation `0` HTTP en `ISO 37/38/52`
 
@@ -115,7 +115,7 @@ $$tt_{\text{tc\_s}}(r_9) = \text{ROUND}\!\left(\min\!\left(tt_{\text{walk\_tram\
 
 ## 5. Architecture Hybride `infra_v3` & Partitionnement `h3_res6_v3` : Cache Incrémental Pushdown, Verrou `valhalla_cache_write_lock` & Consommation `0` HTTP (`[GLOBAL-ARC-14]`, `[REG-VAL-07]`, `[REG-VAL-09]`, `[REG-VAL-11]`, `[REG-VAL-12]`)
 
-L'architecture `infra_v3` + `h3_res6_v3` (détaillée dans le [Guide 24](docs/guides/24_referentiel_implementation_valhalla_3_5_et_gtfs.md)) combine quatre garanties complémentaires permettant au DAG `ISO` (`7` étapes) de s'exécuter avec **`0` appel HTTP Valhalla** (Dual-Valhalla arrêté via `make valhalla-stop` `[OPS-VALHALLA-MEM]`) :
+L'architecture `infra_v3` + `h3_res6_v3` (détaillée dans le [Guide 24](docs/guides/infra/referentiel_implementation_valhalla_3_5_et_gtfs.md)) combine quatre garanties complémentaires permettant au DAG `ISO` (`7` étapes) de s'exécuter avec **`0` appel HTTP Valhalla** (Dual-Valhalla arrêté via `make valhalla-stop` `[OPS-VALHALLA-MEM]`) :
 1. **Cache incrémental Parquet partitionné `H3 Res 6` (`cache_layout = "h3_res6_v3"`, `[REG-VAL-11]`)** : persistance des `5` tables partitionnées (`shared_isochrones`, `transit_isochrones`, `edges_res11_cache`, `macro_edges_res9_cache`, `transit_probes_res9_cache`) avec `hive_partitioning=false`, résolution delta par `ANTI JOIN` + negative caching `-1` (`0` requête HTTP sur cache chaud), et upsert atomique protégé par `valhalla_cache_write_lock` (`core/utils/execution/exec_infra_locks.py`) ;
 2. **Contrat Fail-Fast ensembliste `INFRA -> ISO` (`verify_infra_preflight` & `verify_infra_v3_pillars_preflight`, `[GLOBAL-ARC-14]`)** : `core/utils/dag/infra_preflight_guard.py` et `core/utils/dag/infra_pillars_guard.py` vérifient `infra_manifest.json` (`infra_v3`), la concordance de la tri-empreinte (`tiles_hash`, `gtfs_bundle_hash`, `active_gtfs_profile`) et la couverture complète `required_h3_res6` sur les `5` tables `h3_res6_v3` ;
 3. **Pré-filtre topologique anti-barrière partitionné `H3 Res 6` avec exemption `rk <= knn_quota` (`INFRA 50`)** : `01_nms_fusion_and_sparse_p3.sql` exempte tous les candidats `is_knn_core` (`rk <= knn_quota`) pour garantir l'anti-`NULL` `ISO 38` `[REG-VAL-07]` et confronte les candidats de marge aux partitions `h3_res6_v3` dilatées par `grid_disk(..., 1)` (`expand_h3_grid_rings_to_flat_arrow_table`, zéro `UNNEST` `[GLOBAL-ARC-45]`) ;

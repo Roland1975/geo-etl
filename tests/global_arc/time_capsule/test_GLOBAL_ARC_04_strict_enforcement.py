@@ -67,19 +67,19 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert "global.override.transit_route" in audit_txt
 
         guide_files = sorted(Path("docs/guides").rglob("*.md"))
-        assert 7 <= len(guide_files) <= 28, f"Expected between 7 and 28 guides, found {len(guide_files)}"
-        numbered_guides = [g for g in guide_files if g.name[:2].isdigit()]
-        assert [int(g.name[:2]) for g in numbered_guides] == list(range(1, len(numbered_guides) + 1))
+        allowed_cats = {"infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports", "devex_batch"}
+        assert len(guide_files) == 28 and list(Path("docs/guides").glob("*.md")) == []
+        assert {p.name for p in Path("docs/guides").iterdir() if p.is_dir()} == allowed_cats
 
         assert not (run_dir / "html").exists()
         assert list(run_dir.rglob("*.html")) == []
         for expected_md in self.EXPECTED_MD_FILES:
             assert (run_dir / "md" / expected_md).is_file(), f"Missing {expected_md} in Time Capsule md/"
         for g in guide_files:
-            rel_g = g.relative_to(Path("docs/guides")).as_posix()
-            assert re.match(r"^(?:(?:0[1-9]|1[0-9]|2[0-6])_[a-z0-9_]+|[A-Z][A-Z0-9_]+|[a-z][a-z0-9_]+)\.md$", g.name), f"Invalid guide name: {g.name}"
-            assert (run_dir / "md" / rel_g).is_file(), f"Missing frozen Markdown for {rel_g}"
-        assert "01_bare_metal_and_dood.md" in (run_dir / "md" / "README.md").read_text(encoding="utf-8")
+            rel_parts = g.relative_to(Path("docs/guides")).parts
+            assert len(rel_parts) == 2 and rel_parts[0] in allowed_cats and re.match(r"^[a-z][a-z0-9_]*\.md$", g.name), f"Invalid guide path: {g}"
+            assert (run_dir / "md" / g.relative_to(Path("docs/guides"))).is_file(), f"Missing frozen Markdown for {g}"
+        assert "docs/guides/infra/bare_metal_and_dood.md" in (run_dir / "md" / "README.md").read_text(encoding="utf-8")
 
         assert not any(a.startswith("html/") for a in _CAPSULE_REQUIRED_ARTIFACTS) and "md/README.md" in _CAPSULE_REQUIRED_ARTIFACTS
         _, cap_alerts = InspectCapsuleTool(root_dir=self.tmp_path, config=self.config).inspect_parquets_and_reports(run_dir)

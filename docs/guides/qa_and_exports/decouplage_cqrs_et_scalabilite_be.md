@@ -1,8 +1,8 @@
-# docs/guides/23_decouplage_cqrs_et_scalabilite_be.md
+# docs/guides/qa_and_exports/decouplage_cqrs_et_scalabilite_be.md
 
 # Guide 23 — Frontière Architecturale CQRS `[GLOBAL-ARC-34]` avec `geo-etl-qa` (FastAPI, DuckDB, MapLibre GL JS), Contrat de Schéma Consolidé Post-`OM-C3` & Dimensionnement Flandre (`BE-VLG`) / Wallonie (`BE-WAL`) / Belgique (`BE`)
 
-Ce guide appartient à la collection des **`27` guides techniques et métier (`01..26` + `AGY_BATCH_DEBUGGING_AND_RECOVERY.md`)** et documente la frontière de découplage **CQRS (*Command Query Responsibility Segregation*, `[GLOBAL-ARC-34]`)** entre le moteur batch **`geo-etl`** et l'application d'exploration visuelle **`geo-etl-qa`**, le contrat de schéma GeoParquet consolidé Multi-DAG V3 (`OVERTURE v3`, `INFRA v3`, `ISO v3`), et le dimensionnement du passage à l'échelle de Bruxelles vers la Flandre (`BE-VLG`), la Wallonie (`BE-WAL`), la Belgique entière (`belgium`) et le corridor transfrontalier (`benelux_fr_de`) (`[GLOBAL-ARC-34]`, `[GLOBAL-ARC-42]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-48]`, `[GLOBAL-ARC-50]`, `[GLOBAL-CFG-2]`, `[TOOL-DEVEX-02]`, `[TOOL-DEVEX-05]`, `[REG-VAL-08]`, `[REG-VAL-11]`, `[REG-VAL-12]`).
+Ce guide appartient à la collection des **`28` guides techniques et métier (`docs/guides/{infra,theory,ssot_csv,pipeline_iso,qa_and_exports,devex_batch}/*.md`)** et documente la frontière de découplage **CQRS (*Command Query Responsibility Segregation*, `[GLOBAL-ARC-34]`)** entre le moteur batch **`geo-etl`** et l'application d'exploration visuelle **`geo-etl-qa`**, le contrat de schéma GeoParquet consolidé Multi-DAG V3 (`OVERTURE v3`, `INFRA v3`, `ISO v3`), et le dimensionnement du passage à l'échelle de Bruxelles vers la Flandre (`BE-VLG`), la Wallonie (`BE-WAL`), la Belgique entière (`belgium`) et le corridor transfrontalier (`benelux_fr_de`) (`[GLOBAL-ARC-34]`, `[GLOBAL-ARC-42]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-44]`, `[GLOBAL-ARC-48]`, `[GLOBAL-ARC-50]`, `[GLOBAL-CFG-2]`, `[TOOL-DEVEX-02]`, `[TOOL-DEVEX-05]`, `[REG-VAL-08]`, `[REG-VAL-11]`, `[REG-VAL-12]`).
 
 ---
 

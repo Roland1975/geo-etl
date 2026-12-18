@@ -1,4 +1,4 @@
-# docs/guides/20_quatre_familles_de_ratios.md
+# docs/guides/pipeline_iso/quatre_familles_de_ratios.md
 
 # Guide 20 — Les `4` Familles de Ratios de Centralité (+ Ratios d'Accès Silencieux, Sinuosité & Gravité de Hansen) : Formules Exactes, Régularisation des Dénominateurs & Interprétation Urbaine
 

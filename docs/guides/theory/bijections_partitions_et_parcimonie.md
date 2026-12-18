@@ -1,4 +1,4 @@
-# docs/guides/06_bijections_partitions_et_parcimonie.md
+# docs/guides/theory/bijections_partitions_et_parcimonie.md
 
 # Théorèmes de Structure : Bijections Inter-CSV, Partitions Disjointes & Parcimonie (`~2%`)
 

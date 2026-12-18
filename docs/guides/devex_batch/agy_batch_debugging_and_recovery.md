@@ -1,4 +1,4 @@
-# docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md
+# docs/guides/devex_batch/agy_batch_debugging_and_recovery.md
 
 # Guide Opérationnel — Diagnostic, Déblocage et Reprise des Batches AGY
 

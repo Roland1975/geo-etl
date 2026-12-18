@@ -1,4 +1,4 @@
-# docs/guides/01_bare_metal_and_dood.md
+# docs/guides/infra/bare_metal_and_dood.md
 
 # Bare-Metal Setup (`tuxedo1` & `tuxedo2`), Storage & Docker-out-of-Docker Reference
 
@@ -99,7 +99,7 @@ echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
       - `audit/audit_schema_<id>.txt` and `audit/audit_samples_<id>.txt` (continuous streamed pure-ASCII vertical schema and hydrated samples audit `[TOOL-AUDIT-00]`).
     - `yaml/`: Consolidated `pipeline.yaml`, `specs.yaml`, and `parquet_contracts.yaml` frozen at run startup (`[GLOBAL-ARC-4]`).
     - `csv/`: Consolidated `*_cfg.csv` (`25` parametric SSOT tables with non-destructive `<stage>.override.<pk>` rules applied by `consolidate_run_csv_configs`).
-    - `md/`: Frozen Markdown documentation (`README.md` and all `27` guides `01_*.md` .. `26_*.md` + `AGY_BATCH_DEBUGGING_AND_RECOVERY.md`; zero HTML compilation and zero `html/` directory).
+    - `md/`: Frozen Markdown documentation (`README.md` and all `28` guides under `docs/guides/{infra,theory,ssot_csv,pipeline_iso,qa_and_exports,devex_batch}/*.md`; zero HTML compilation and zero `html/` directory).
     - `settings.ini`, `dag_routing_audit.txt`, `execution_<run_id>.txt`, and `logs/telemetry_{heartbeats,events}.parquet`: Exact effective INI snapshot, upstream fallback routing table, 9-column 3-container ASCII execution summary transcript (real-time compact stream rewritten atomically at run end), and ZSTD Parquet telemetry tables (`[GLOBAL-ARC-46]`).
   - `batches/`: Unified headless batch execution queues (`batch_queue.parquet`, `ISO_<ts>_lot<N>/`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`).
   - `infra/` (`infra_v3` + `h3_res6_v3` partitioned cache): Compiled infrastructure artifacts (`gtfs_patched/`, `transit_baseline/<gtfs_bundle_hash>/`, `valhalla_tiles/<tiles_hash>/`, `valhalla_cache/.../h3_res6_v3/`, `manifests/infra_manifest.json`, `manifests/revisions/INFRA_REV_*.json`); `data/infra/valhalla_tiles/active` is mounted read-only (`:ro`) to `/custom_files` for Dual-Valhalla.

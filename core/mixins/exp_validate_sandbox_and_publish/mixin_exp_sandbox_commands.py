@@ -17,7 +17,7 @@ from core.utils.dag.dag_stage_paths import get_stage_dir_name
 logger = logging.getLogger(__name__)
 
 PORTAL_ORDER: Tuple[str, ...] = ("snowflake", "datarade", "databricks", "carto")
-TEST_GUIDE_REF: str = "docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
+TEST_GUIDE_REF: str = "docs/guides/qa_and_exports/geo_sandbox_test_guide.md"
 
 
 class ExpSandboxCommandsMixin:

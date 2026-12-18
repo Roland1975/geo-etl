@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from core.utils.config.exports_catalog_loader import FORBIDDEN_INTERNAL_COL_PATTERNS
 
 PORTAL_ORDER: Tuple[str, ...] = ("snowflake", "datarade", "databricks", "carto")
-TEST_GUIDE_REF: str = "docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
+TEST_GUIDE_REF: str = "docs/guides/qa_and_exports/geo_sandbox_test_guide.md"
 INTERNAL_QA_NOTEBOOK_REL: str = "reports/qa_notebooks/executive_demo.ipynb"
 PORTAL_SQL_TARGETS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "snowflake": (("snowflake_ddl_and_views.sql", "snowflake"), ("snowflake_usage_examples.sql", "snowflake")),

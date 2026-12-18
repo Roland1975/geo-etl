@@ -202,11 +202,11 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         mp_txt = mp_path.read_text(encoding="utf-8")
         assert len(mp_txt.splitlines()) <= 220 and mp_path.stat().st_size <= 32000 and "TOOL-DEVEX-16" in mp_txt and "BATCH_HARNESS_TWO_TIER_SELF_HEALING" in mp_txt
         agents_txt = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
-        assert "[TOOL-DEVEX-16]" in agents_txt and "TOOL_DEVEX_16.yaml" in agents_txt and "AGY_BATCH_DEBUGGING_AND_RECOVERY.md" in agents_txt
+        assert "[TOOL-DEVEX-16]" in agents_txt and "TOOL_DEVEX_16.yaml" in agents_txt and "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md" in agents_txt
         mk_txt = (repo_root / "makefiles/05_batch.mk").read_text(encoding="utf-8")
         phony_line = next(ln for ln in mk_txt.splitlines() if ln.startswith(".PHONY:"))
         assert len(phony_line.split(":", 1)[1].split()) == 11 and "TOOL-DEVEX-04/07/16" in mk_txt and "SELF-HEAL T1/T2" in mk_txt
         assert not re.search(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]", "\n".join(ln for ln in mk_txt.splitlines() if ln.lstrip().startswith("#")))
-        guide_txt = (repo_root / "docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md").read_text(encoding="utf-8")
+        guide_txt = (repo_root / "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md").read_text(encoding="utf-8")
         assert all(tok in guide_txt for tok in ("[TOOL-DEVEX-16]", "[AUTO-HEAL TIER-1]", "[AUTO-HEAL TIER-2]", "self_heal_events.jsonl", "heal_attempt<k>.log", "max_self_heal_attempts", "self_heal_timeout_sec"))
         assert "[AUTO-HEAL TIER-2]" in capsys.readouterr().out

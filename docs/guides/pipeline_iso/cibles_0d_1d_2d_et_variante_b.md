@@ -1,4 +1,4 @@
-# docs/guides/16_cibles_0d_1d_2d_et_variante_b.md
+# docs/guides/pipeline_iso/cibles_0d_1d_2d_et_variante_b.md
 
 # Guide 16 — `ISO 31` (`prep_targets_0d_point`) & `OVERTURE 60` (`overture_build_routing_targets`) : Cibles `0D_POINT`, `1D_ENTRY`, Polygones `2D` Mono/Multi-Rues & Paradigme **Variante B**
 

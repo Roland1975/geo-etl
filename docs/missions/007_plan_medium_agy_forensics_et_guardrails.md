@@ -26,7 +26,7 @@
    - Auditer la tranche fermée : `tools/om_manager.py`, `tools/mixins/om_manager/mixin_om_linter.py`, `tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py`, `tools/mixins/batch_scheduler/mixin_batch_runs.py`, `tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py`, `tools/mixins/batch_scheduler/mixin_batch_spawn_guards.py` (+ `tools/batch_spawn_plan.py`, `tools/batch_scheduler.py`).
    - Contrôler l'étanchéité entre `docs/ssot/prompt_initio.txt` et la copie isolée par capsule (`om-write`), les court-circuits monophases `om-read` et `om-plan` (`[SKIP RUN MONOPHASE]`), le contrat Single-Writer sur `run_thinking.log`, l'auto-découverte `LOT_CONTEXT.md`, la garde Fail-Fast anti-placeholders chevrons et l'ordonnancement Depth-First.
 3. **Hygiène `agy 1.5.30`, `/usage` JSON & Conteneur (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`)** :
-   - Auditer `tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py`, `makefiles/05_batch.mk` (`make batch-agy-clean`), `Dockerfile`, `docker-compose.yml` (`AGY_CLI_*`) et `docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md` : relevé `/usage` JSON `0` PII (repli PTY), purge `keep_recent=100` / `compact`, stabilité regex TUI et récupération de stall.
+   - Auditer `tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py`, `makefiles/05_batch.mk` (`make batch-agy-clean`), `Dockerfile`, `docker-compose.yml` (`AGY_CLI_*`) et `docs/guides/devex_batch/agy_batch_debugging_and_recovery.md` : relevé `/usage` JSON `0` PII (repli PTY), purge `keep_recent=100` / `compact`, stabilité regex TUI et récupération de stall.
 
 ## Validation
 - `git status --short && make budget && make batch-status && make om-lint`

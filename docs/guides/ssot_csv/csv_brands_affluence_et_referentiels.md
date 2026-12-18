@@ -1,4 +1,4 @@
-# docs/guides/13_csv_brands_affluence_et_referentiels.md
+# docs/guides/ssot_csv/csv_brands_affluence_et_referentiels.md
 
 # Guide 13 — Anatomie Exhaustive de `config/csv/brands_affluence_cfg.csv` (`269` Motifs, `12` Cols) & Inventaire des Référentiels CSV Auxiliaires
 

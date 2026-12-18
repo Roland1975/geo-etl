@@ -52,7 +52,6 @@ docs/*/*
 # 5. On force la conservation du prompt d'initialisation
 !docs/*/prompt_initio.txt
 # 6. On force la conservation des guides techniques fractals et chartes d'architecture
-!docs/guides/*.md
 !docs/guides/*/
 !docs/guides/*/*.md
 !docs/architecture/*.md

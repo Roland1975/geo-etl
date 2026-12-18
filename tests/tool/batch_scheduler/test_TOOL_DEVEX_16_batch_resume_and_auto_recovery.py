@@ -207,6 +207,6 @@ class TestToolDevex16BatchResumeAndAutoRecovery(BaseGeoETLTest):
         assert "--bg" in out_pol and all(f not in out_pol for f in ("--id", "--reinv", "--fg", "--timeout", "--idle-timeout", "--model", "99.9", "88.8"))
         mh = MakeHelpTool(root_dir=repo_root)
         assert mh.validate_makefile_docs() == [] and "make batch-resume" in mh.render_help(show_examples=True) and DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
-        for rel_p, max_l, max_b in (("docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml", 45, 0), ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml", 35, 0), ("docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md", 400, 0), ("AGENTS.md", 60, 0), ("meta_prompt.yaml", 199, 28500)):
+        for rel_p, max_l, max_b in (("docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml", 45, 0), ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml", 35, 0), ("docs/guides/devex_batch/agy_batch_debugging_and_recovery.md", 400, 0), ("AGENTS.md", 60, 0), ("meta_prompt.yaml", 199, 28500)):
             fp_d = repo_root / rel_p; txt_d = fp_d.read_text(encoding="utf-8")
             assert len(txt_d.splitlines()) <= max_l and (not max_b or fp_d.stat().st_size <= max_b) and all(k in txt_d for k in ("make batch-resume", "resume_context.md", "max_auto_resume"))

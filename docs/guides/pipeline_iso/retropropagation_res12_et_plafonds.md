@@ -1,4 +1,4 @@
-# docs/guides/18_retropropagation_res12_et_plafonds.md
+# docs/guides/pipeline_iso/retropropagation_res12_et_plafonds.md
 
 # Guide 18 — Étape `37` (`backprop_tt_edges_res12`) : Rétro-Propagation Vectorisée `Res 11 / Res 9 -> Res 12`, Pénalité `ONEWAY` Exclusivement `auto`, Synthèse `transit` & Re-Classement K-NN
 

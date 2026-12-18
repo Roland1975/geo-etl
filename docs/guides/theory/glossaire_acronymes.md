@@ -1,4 +1,4 @@
-# docs/guides/04_glossaire_acronymes.md
+# docs/guides/theory/glossaire_acronymes.md
 
 # Glossaire Architectural & Dictionnaire des Acronymes (`GEO-ETL`)
 

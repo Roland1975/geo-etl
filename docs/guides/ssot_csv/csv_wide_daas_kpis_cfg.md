@@ -1,4 +1,4 @@
-# docs/guides/11_csv_wide_daas_kpis_cfg.md
+# docs/guides/ssot_csv/csv_wide_daas_kpis_cfg.md
 
 # Guide 11 — Anatomie Exhaustive de `config/csv/wide_daas_kpis_cfg.csv` (`75` KPIs DaaS, `15` Colonnes)
 

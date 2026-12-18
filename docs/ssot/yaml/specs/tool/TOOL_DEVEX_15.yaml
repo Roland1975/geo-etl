@@ -21,7 +21,7 @@ specifications:
       + 42 x 1200x560 sous datarade/docs/portal/assets/*.png), ré-indexe SHA-256 et data_files_count
       (0 shared_data_files_count, préservation artifact_role='portal_kit_doc') dans les 2 release_manifest.json
       (racine + datarade), inscrit sandbox_image_digest dans lineage_manifest.json et émet le résumé
-      docs/guides/GEO_SANDBOX_TEST_GUIDE.md dans 01_report_exp_validate_sandbox_and_publish.txt.
+      docs/guides/qa_and_exports/geo_sandbox_test_guide.md dans 01_report_exp_validate_sandbox_and_publish.txt.
       3) Garde-fou Fail-Fast de certification commerciale pure : verify_commercial_certification_guard()
       n'émet CERTIFIED_COMMERCIAL (+ commande make pin dag=exports alias=commercial_v1_0 target=<EXP_RUN_ID>
       force=1 ; 0 symlink data/exports/active) que si release_mode == COMMERCIAL ET la capsule parente ISO
@@ -32,5 +32,5 @@ specifications:
       [DAG: EXPORTS]) et double garde WKB EXPORTS O(1) dans tools/audit_parquet_meta.py (dag=exports,
       nomenclature plate *_06_neighborhood_res9 -> QGIS_WKB_REQUIRED, *_res12*/*_04_urban_poles_ref ->
       SCALAR_WKB_FORBIDDEN).
-    implementation: "config/ini/exports_dag.ini, config/ini/exp_validate_sandbox_and_publish.ini, core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py, core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_commands.py, core/logic_exp_validate_sandbox_and_publish.py, executors/exec_exp_validate_sandbox_and_publish.py, makefiles/04_dag_exports.mk, Makefile, tools/make_help.py, tools/audit_parquet_meta.py, tools/sandbox_validator.py, tools/mixins/sandbox_validator/__init__.py, tools/mixins/sandbox_validator/mixin_*.py & docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
+    implementation: "config/ini/exports_dag.ini, config/ini/exp_validate_sandbox_and_publish.ini, core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py, core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_commands.py, core/logic_exp_validate_sandbox_and_publish.py, executors/exec_exp_validate_sandbox_and_publish.py, makefiles/04_dag_exports.mk, Makefile, tools/make_help.py, tools/audit_parquet_meta.py, tools/sandbox_validator.py, tools/mixins/sandbox_validator/__init__.py, tools/mixins/sandbox_validator/mixin_*.py & docs/guides/qa_and_exports/geo_sandbox_test_guide.md"
     test_binding: "test_TOOL_DEVEX_15_exports_stage40_cli_and_meta.py"

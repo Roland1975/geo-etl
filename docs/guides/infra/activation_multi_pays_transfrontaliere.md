@@ -1,4 +1,4 @@
-# docs/guides/26_activation_multi_pays_transfrontaliere.md
+# docs/guides/infra/activation_multi_pays_transfrontaliere.md
 
 # Guide 26 — Activation Multi-Pays & Corridors Transfrontaliers (`BE` / `LU` / `FR` / `NL` / `DE`)
 

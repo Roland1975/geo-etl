@@ -1,4 +1,4 @@
-# docs/guides/10_csv_pyramid_strata_nms_cfg.md
+# docs/guides/ssot_csv/csv_pyramid_strata_nms_cfg.md
 
 # Guide 10 — Anatomie Exhaustive de `config/csv/pyramid_strata_nms_cfg.csv` (`6` Strates Pyramidales, `23` Colonnes)
 

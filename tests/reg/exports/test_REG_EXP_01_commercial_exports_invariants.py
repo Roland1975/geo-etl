@@ -175,13 +175,13 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
                 validate_commercial_exports_catalog(sp)
 
-        # 6) GEO_SANDBOX_TEST_GUIDE.md presence & normative tokens
-        guide_p = root / "docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
+        # 6) geo_sandbox_test_guide.md presence & normative tokens
+        guide_p = root / "docs/guides/qa_and_exports/geo_sandbox_test_guide.md"
         assert guide_p.is_file()
         guide_txt = guide_p.read_text(encoding="utf-8")
-        assert guide_txt.splitlines()[0] == "# docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
+        assert guide_txt.splitlines()[0] == "# docs/guides/qa_and_exports/geo_sandbox_test_guide.md"
         for gtok in ("sandbox_validation_report.json", "portals", "internal_qa", "global_status", "command_inventory", "REG-EXP-04", "--portals", "--gates", "--sample-only", "--skip-spark", "1600x900", "ET.fromstring", "15", "16", "56 PNGs", "05_map_", "pixel-diff", "unrouted_rollup_res8", "flat_portal", "s3_upload_manifest.json", "artifact_role", "qa_companion_txt", "docs/portal/index.html", "BUSINESS_USE_CASES_AND_SQL.md", "datarade_business_sql_templates.yaml", "SandboxBusinessSqlMixin", "forbidden_legacy_portal_routes_dir", "forbidden_legacy_portal_routes_link", "CONCAVE_HULL_BUFFER_M", "QA_MISSING_ADMIN", "missing_route_html_links", "missing_route_html_target", "docs/portal/assets/", "concave_hull", "forbidden_legacy_business_sql_dir", "50", "42", "1200x560", "quick_alternative_sql", "quick_alternative_business_value", "copy-sql-btn", "DataradeSqlSvgMapsMixin", "DataradeSqlBasemapMixin", "svg_missing_clip_path", "svg_raw_h3_preview_label", "bv_qa_jargon_leak", "missing_html_angle_list", "raw_backtick_in_html_card", "brussels_lux_leak", "mono_country_xborder_leak", "missing_private_sample_link", "exp-docs", "This demonstrates", "sample_weight", "22 px", "invalid_showcase_digest_blocks", "MINIMAP_MIN_HALF_SPAN_M", "unknown_country_iso2", "null_rail_tc_s", "free_sample_raw_tt1_angle", "public_raw_tt1_angle", "null_free_sample_cell", "sample_arlon_lux_border", "unit", "description", "31", "19", "DATA_DICTIONARY.csv", "poles_hierarchy_ref", "missing_level4_sql_card_id", "missing_level5_sql_anchor_link", "broken_level5_sql_anchor_link", "missing_dict_columns", "empty_dict_unit_or_desc", "internal_pack_sku_in_dict", "incomplete_res9_dictionary", "DataradeInteractiveMapMixin", "interactive_map.js", "sql_minimap_bbox_overrides", "map_view", "tbl-wrap", "unexpected_private_imap_shell", "raw_backtick_js"):
-            assert gtok in guide_txt, f"Missing GEO_SANDBOX_TEST_GUIDE.md token: {gtok}"
+            assert gtok in guide_txt, f"Missing geo_sandbox_test_guide.md token: {gtok}"
         assert EXPECTED_ASSET_SVGS == ASSET_SVG_FILENAMES and len(EXPECTED_ASSET_SVGS) == 6
         assert {"01_layers_res12.svg", "05_map_samples.svg", "06_build_vs_buy.svg"}.issubset(set(EXPECTED_ASSET_SVGS)) and not any(s.startswith(("05a_", "05b_", "05c_")) for s in EXPECTED_ASSET_SVGS)
 
@@ -202,11 +202,11 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
 
         # 9) Autonomous portal kits & exclusive pin governance (0 legacy data/exports/active references)
         wl_txt = (root / "tools/mixins/clean_datalake/mixin_clean_whitelist.py").read_text(encoding="utf-8")
-        for rel_doc, doc_txt in (("AGENTS.md", agents_txt), ("COMMERCIAL_EXPORTS_CHARTER.md", charter_txt), ("GEO_SANDBOX_TEST_GUIDE.md", guide_txt), ("mixin_clean_whitelist.py", wl_txt)):
+        for rel_doc, doc_txt in (("AGENTS.md", agents_txt), ("COMMERCIAL_EXPORTS_CHARTER.md", charter_txt), ("geo_sandbox_test_guide.md", guide_txt), ("mixin_clean_whitelist.py", wl_txt)):
             assert "data/exports/active" not in doc_txt, f"Legacy data/exports/active reference found in {rel_doc}"
-        for rel_doc, doc_txt in (("AGENTS.md", agents_txt), ("COMMERCIAL_EXPORTS_CHARTER.md", charter_txt), ("meta_prompt.yaml", meta_txt), ("GEO_SANDBOX_TEST_GUIDE.md", guide_txt)):
+        for rel_doc, doc_txt in (("AGENTS.md", agents_txt), ("COMMERCIAL_EXPORTS_CHARTER.md", charter_txt), ("meta_prompt.yaml", meta_txt), ("geo_sandbox_test_guide.md", guide_txt)):
             assert "docs/business_sql/" not in doc_txt and "docs/portal/routes/" not in doc_txt, f"Legacy docs/business_sql/ or docs/portal/routes/ reference found in {rel_doc}"
         for tok in ("MASTER_CATALOG_AND_PRICING_MATRIX.md", "PORTAL_OFFERS_AND_PRICING_MATRIX.md", "EUR", "/ yr", "data/pins/exports/commercial_v1_0"):
             assert tok in agents_txt, f"Missing AGENTS.md autonomous governance token: {tok}"
         for gtok in ("PORTAL_OFFERS_AND_PRICING_MATRIX.md", "external_data_ref", "missing_autonomous_data_dir", "forbidden_shared_data_dir", "CERTIFIED_COMMERCIAL", "BLOCKED_TEST_ONLY", "verify_commercial_certification_guard"):
-            assert gtok in guide_txt, f"Missing GEO_SANDBOX_TEST_GUIDE.md autonomous governance token: {gtok}"
+            assert gtok in guide_txt, f"Missing geo_sandbox_test_guide.md autonomous governance token: {gtok}"

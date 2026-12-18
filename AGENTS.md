@@ -36,7 +36,7 @@ Ce document complète `meta_prompt.yaml` (règles absolues d'ingénierie, budget
 
 8. **Symétrie `EXP_*`, héritage parent ISO, reproductibilité E2E, gouvernance exclusive `data/pins/exports/commercial_v1_0` & Guide Sandbox** :
    - Nommage symétrique `[dags.exports] run_id_fields` incluant `global.overture_source_dataset`, héritage automatique des métadonnées parent ISO (`ParentPinResolverMixin` + `capsule_lineage.py`, `0` fuite `uccle_churchill` en `COMMERCIAL`).
-   - Chaînage E2E complet `reproduce_e2e.sh` (`OVERTURE -> INFRA -> ISO 0-100 -> EXPORTS 10-40 -> Cockpit`), gouvernance exclusive des releases commerciales par `data/pins/exports/commercial_v1_0` (`0` symlink actif legacy ni `.exports_swap.lock` ; protection en cascade 100 % déléguée à `data/pins/` dans `tools/clean_datalake.py`), et validation hors-ligne documentée dans `docs/guides/GEO_SANDBOX_TEST_GUIDE.md`.
+   - Chaînage E2E complet `reproduce_e2e.sh` (`OVERTURE -> INFRA -> ISO 0-100 -> EXPORTS 10-40 -> Cockpit`), gouvernance exclusive des releases commerciales par `data/pins/exports/commercial_v1_0` (`0` symlink actif legacy ni `.exports_swap.lock` ; protection en cascade 100 % déléguée à `data/pins/` dans `tools/clean_datalake.py`), et validation hors-ligne documentée dans `docs/guides/qa_and_exports/geo_sandbox_test_guide.md`.
 
 ## [Harnais Batch — Gouvernance Self-Healing & Auto-Resume 1× ([TOOL-DEVEX-16])]
 
@@ -48,8 +48,8 @@ Ce document complète `meta_prompt.yaml` (règles absolues d'ingénierie, budget
 ## Références Normatives SSOT
 
 - Charte complète (préséance normative) : `docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`
-- Guide opérateur & QA `geo-sandbox` : `docs/guides/GEO_SANDBOX_TEST_GUIDE.md`
-- Runbook diagnostic & self-healing batch AGY : `docs/guides/AGY_BATCH_DEBUGGING_AND_RECOVERY.md`
+- Guide opérateur & QA `geo-sandbox` : `docs/guides/qa_and_exports/geo_sandbox_test_guide.md`
+- Runbook diagnostic & self-healing batch AGY : `docs/guides/devex_batch/agy_batch_debugging_and_recovery.md`
 - Contrat IA & garde-fous fractals : `meta_prompt.yaml`
 - Spécifications SSOT : `docs/ssot/yaml/specs/reg/REG_EXP_01.yaml`, `docs/ssot/yaml/specs/reg/REG_EXP_03.yaml`, `docs/ssot/yaml/specs/reg/REG_EXP_04.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_13.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_14.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_15.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml`
 - Chargeur Fail-Fast & validateur SSOT : `core/utils/config/exports_catalog_loader.py`

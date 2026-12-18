@@ -1,4 +1,4 @@
-# docs/guides/02_concurrency_and_scale_up.md
+# docs/guides/infra/concurrency_and_scale_up.md
 
 # High-Concurrency Scale-Up Architecture: Multi-Resolution H3, `spawn` Workers & Z-Ordering
 

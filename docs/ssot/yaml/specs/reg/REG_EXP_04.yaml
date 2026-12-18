@@ -15,7 +15,7 @@ specifications:
       SandboxLakehouseSqlMixin), par défaut --portals datarade (override all/sous-ensemble), isolant
       {out_dir}/{portal}/ et {out_dir}/_internal_qa/, et persistant sandbox_validation_report.json (status,
       global_status, exit_code, portals, internal_qa, gates, command_inventory 5 clés, test_guide_ref
-      docs/guides/GEO_SANDBOX_TEST_GUIDE.md). Applique par portail : garde hygiene (16 fichiers requis Datarade incl.
+      docs/guides/qa_and_exports/geo_sandbox_test_guide.md). Applique par portail : garde hygiene (16 fichiers requis Datarade incl.
       docs/BUSINESS_USE_CASES_AND_SQL.md, docs/datarade_business_sql_templates.yaml [.yaml scanné], manifests/s3_upload_manifest.json + docs/portal/{index.html,style.css},
       DATA_DICTIONARY.csv Datarade 11c unit/description + 31c 06_neighborhood_res9 + 0 pack_* (missing_dict_columns, empty_dict_unit_or_desc, internal_pack_sku_in_dict, incomplete_res9_dictionary),
       3 gardes autonomes external_data_ref / missing_autonomous_data_dir / forbidden_shared_data_dir + forbidden_legacy_business_sql_dir + forbidden_legacy_portal_routes_dir, 0 colonne interne bannie, 0 uccle_churchill en COMMERCIAL,
@@ -32,6 +32,6 @@ specifications:
       datarade), Porte 2 (sqlglot, SKIP datarade), Porte 3 (nbconvert _internal_qa executive_demo.ipynb, SKIP datarade),
       Porte 4a/4b plat (*_06_neighborhood_res9.{geoparquet,gpkg,csv.gz} GeoParquet 1.1 OGC:CRS84 + parité directe
       contre .geoparquet voisin hors geometry/bbox) et Porte 5 (56 PNGs = 14 x 1600x900 pour 15 SVGs + 42 x 1200x560 sous
-      docs/portal/assets/*.png, validation viewBox, stddev > 5.0, < 500 KB, pixel-diff <text> éditoriaux + 05_map_* + 42 mini-cartes). Guide : docs/guides/GEO_SANDBOX_TEST_GUIDE.md.
-    implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py, tools/mixins/sandbox_validator/*.py & docs/guides/GEO_SANDBOX_TEST_GUIDE.md"
+      docs/portal/assets/*.png, validation viewBox, stddev > 5.0, < 500 KB, pixel-diff <text> éditoriaux + 05_map_* + 42 mini-cartes). Guide : docs/guides/qa_and_exports/geo_sandbox_test_guide.md.
+    implementation: "Dockerfile.sandbox, requirements-sandbox.txt, docker-compose.yml, tools/sandbox_validator.py, tools/mixins/sandbox_validator/*.py & docs/guides/qa_and_exports/geo_sandbox_test_guide.md"
     test_binding: "test_REG_EXP_04_sandbox_validator_gates.py, test_REG_EXP_04_sandbox_portal_orchestration_and_inventory.py, test_REG_EXP_04_sandbox_business_sql_gate.py"

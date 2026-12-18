@@ -1,4 +1,4 @@
-# docs/guides/GEO_SANDBOX_TEST_GUIDE.md
+# docs/guides/qa_and_exports/geo_sandbox_test_guide.md
 
 # Guide Opérationnel & Référence QA — Validation Hors-Ligne `geo-sandbox` (`[REG-EXP-04]` / `[TOOL-DEVEX-15]`)
 
@@ -102,7 +102,7 @@ La validation est exécutée séquentiellement sur chaque portail demandé dans 
 | `internal_qa` | `object` | Suite interne racine : `internal_qa.{status, out_dir, gates.{hygiene,3,5}}`. |
 | `gates` | `object` | Agrégation transversale par porte (`hygiene`, `flat_portal`, `1a..5`) : `{status, elapsed_s, by_portal: {portal: "PASS"\|"SKIPPED"}}`. |
 | `command_inventory` | `object` | Les 5 commandes exactes (`make_sandbox_build`, `make_sandbox_validate`, `docker_compose_cmd`, `docker_run_cmd`, `validator_cli_cmd`). |
-| `test_guide_ref` | `string` | Toujours `"docs/guides/GEO_SANDBOX_TEST_GUIDE.md"`. |
+| `test_guide_ref` | `string` | Toujours `"docs/guides/qa_and_exports/geo_sandbox_test_guide.md"`. |
 | `failed_portal` / `failed_gate` / `error` | `string` *(si `FAIL`)* | Portail fautif (`snowflake..carto`, `root` ou `_internal_qa`), porte fautive (`manifest`, `hygiene`, `1a..5`, `internal_qa`) et message d'erreur tagué complet. |
 
 ### Commandes de Lecture Rapide

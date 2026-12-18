@@ -1,4 +1,4 @@
-# docs/guides/15_scoring_ring3_et_election_nms.md
+# docs/guides/pipeline_iso/scoring_ring3_et_election_nms.md
 
 # Guide 15 — Étape `25` (`build_pyramid_poles_nms`) : Concentration de POIs Non Plafonnée (`raw`, `aff`, `loco`), Algorithme `NMS (k = 3)`, Double Seuil Adaptatif `URBAN_ABS` vs `RURAL_REL_RES8` & Rattachement `origins_res11` (`h3_res7`)
 

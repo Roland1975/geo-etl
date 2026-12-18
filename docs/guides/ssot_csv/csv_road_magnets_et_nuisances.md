@@ -1,4 +1,4 @@
-# docs/guides/12_csv_road_magnets_et_nuisances.md
+# docs/guides/ssot_csv/csv_road_magnets_et_nuisances.md
 
 # Guide 12 — Anatomie Exhaustive de `config/csv/road_magnets_cfg.csv` (`12` Classes, `16` Cols) & `config/csv/local_nuisances_cfg.csv` (`10` Métriques, `10` Cols)
 

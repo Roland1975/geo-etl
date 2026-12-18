@@ -1,4 +1,4 @@
-# docs/guides/08_csv_routing_tuples_cfg.md
+# docs/guides/ssot_csv/csv_routing_tuples_cfg.md
 
 # Guide 08 — Anatomie Exhaustive de `config/csv/routing_tuples_cfg.csv` (`813` Tuples, `24` Colonnes)
 
