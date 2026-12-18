@@ -13,9 +13,10 @@ _FORBIDDEN_DOC_REFS = (
     "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "make batch-migrate-lots",
     "make update-paths", "update_paths",
     "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage",
+    "GEO_SANDBOX_TEST_GUIDE.md", "AGY_BATCH_DEBUGGING_AND_RECOVERY.md",
 )
 _EXPLICIT_REPO_PATH_RE = re.compile(
-    r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh))\b"
+    r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh)|docs/guides/[a-zA-Z0-9_/-]+\.md)\b"
 )
 _OBSOLETE_VER_RE = re.compile(r"\bv1\.(?:5\d|60|61|62)\b")
 _VERSIONED_DOCS_PATH_RE = re.compile(r"docs/v\d+\.\d+/")
@@ -51,6 +52,8 @@ _BANNED_CRS_RE = re.compile(r"\bEPSG:(?:3812|4326)\b", re.IGNORECASE)
 _META_PROMPT_MAX_BYTES = 42000
 _STRUCTURED_MISSION_NAME_RE = re.compile(r"^(\d{3})_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
 _FILENAME_MODE_MAP = {"read": "READ_ONLY", "plan": "READ_ONLY_PLAN", "write": "WRITE_COMMIT"}
+_GUIDE_CATEGORIES = frozenset({"infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports", "devex_batch"})
+_GUIDE_SNAKE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*\.md$")
 
 
 class DocCoherenceAuditorMixin:
@@ -65,6 +68,27 @@ class DocCoherenceAuditorMixin:
         for mf in mk_files:
             targets.update(_MK_TARGET_RE.findall(mf.read_text(encoding="utf-8", errors="replace")))
         return targets
+
+    @staticmethod
+    def _collect_guide_layout_issues(root_dir: Path) -> List[str]:
+        guides_dir = root_dir / "docs/guides"
+        if not guides_dir.is_dir():
+            return []
+        issues: List[str] = []
+        allowed = sorted(_GUIDE_CATEGORIES)
+        for entry in sorted(guides_dir.iterdir()):
+            if entry.is_file():
+                issues.append(f"docs/guides/{entry.name}: flat file forbidden in docs/guides/ (must reside under one of {allowed})")
+            elif entry.is_dir() and entry.name not in _GUIDE_CATEGORIES:
+                issues.append(f"docs/guides/{entry.name}: invalid guide category '{entry.name}' (allowed: {allowed})")
+            elif entry.is_dir():
+                for child in sorted(entry.rglob("*")):
+                    rel = child.relative_to(root_dir).as_posix()
+                    if child.is_dir():
+                        issues.append(f"{rel}: nested subdirectory forbidden under docs/guides/{entry.name}/")
+                    elif child.is_file() and child.parent == entry and _GUIDE_SNAKE_NAME_RE.match(child.name) is None:
+                        issues.append(f"{rel}: invalid guide filename '{child.name}' (expected strict snake_case '^[a-z][a-z0-9_]*\\.md$')")
+        return issues
 
     @classmethod
     def _collect_generic_mission_issues(cls, root_dir: Path, mk_targets: Set[str], check_disk: bool) -> List[str]:
@@ -176,4 +200,5 @@ class DocCoherenceAuditorMixin:
             if check_disk:
                 issues.extend(f"{rel}: dangling file path '{p}'" for p in sorted(set(_EXPLICIT_REPO_PATH_RE.findall(txt))) if not (root_dir / p).exists())
         issues.extend(cls._collect_generic_mission_issues(root_dir, mk_targets, check_disk))
+        issues.extend(cls._collect_guide_layout_issues(root_dir))
         return issues

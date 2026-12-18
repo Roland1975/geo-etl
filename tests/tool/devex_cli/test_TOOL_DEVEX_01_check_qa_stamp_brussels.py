@@ -120,7 +120,7 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
 
         # 4. Zero false positives on non-matching extensions/docs and synthetic repo resilience
         for ignored_rel in (
-            "README.md", "docs/guides/01_bare_metal_and_dood.md", "config/csv/notes.txt", "config/contracts/notes.txt",
+            "README.md", "docs/guides/infra/bare_metal_and_dood.md", "config/csv/notes.txt", "config/contracts/notes.txt",
             "config/ini/notes.md", "config/templates/exports/notes.md", "makefiles/README.md", "Makefile.bak", "config/sources_catalog.yaml",
         ):
             assert CheckQaTool.resolve_impacted_tests(repo_root, [ignored_rel]) == []

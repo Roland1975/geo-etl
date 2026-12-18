@@ -13,13 +13,18 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
     """[GLOBAL-ARC-30] Verifies DocCoherenceAuditorMixin mechanical guardrail on generic missions 001..049 and exemptions."""
 
     def test_GLOBAL_ARC_30_generic_missions_coherence(self) -> None:
-        # 1) Real repository check: exactly 18 tracked generic missions (001..018) and zero coherence/om-lint issues
+        # 1) Real repository check: exactly 24 tracked generic missions (001..024) and zero coherence/om-lint issues
         root = Path(".")
         generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
-        assert len(generic_missions) == 18, f"Expected 18 generic missions, found {len(generic_missions)}"
-        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 19)]
-        pat_001_018 = re.compile(r"^0(?:0[1-9]|1[0-8])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
-        assert all(pat_001_018.match(mf.name) for mf in generic_missions), f"Non-canonical 001..018 names: {[mf.name for mf in generic_missions]}"
+        assert len(generic_missions) == 24, f"Expected 24 generic missions, found {len(generic_missions)}"
+        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 25)]
+        pat_001_024 = re.compile(r"^0(?:0[1-9]|1[0-9]|2[0-4])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
+        assert all(pat_001_024.match(mf.name) for mf in generic_missions), f"Non-canonical 001..024 names: {[mf.name for mf in generic_missions]}"
+        mode_counts = {"plan": 0, "write": 0, "read": 0}
+        for mf in generic_missions:
+            mode_counts[mf.name.split("_")[1]] += 1
+        assert mode_counts == {"plan": 22, "write": 1, "read": 1}, f"Unexpected mode split: {mode_counts}"
+        assert generic_missions[5].name.startswith("006_write_") and generic_missions[23].name.startswith("024_read_")
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         om_tool = OmManagerTool(root_dir=root)
         for mf in generic_missions:
@@ -29,42 +34,30 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             assert len(m_lines) >= 4 and OM_TEMPLATE_MARKER_RE.match(m_lines[3].strip()) is not None, f"Missing L4 OM_TEMPLATE in {mf.name}"
             assert om_tool.lint_mission_file(mf, preflight=False) == [], f"Strict om-lint failed on {mf.name}"
 
-        # 2) Isolated positive fixture (READ_ONLY_PLAN + WRITE_COMMIT) with L4 OM_TEMPLATE, 6 canonical sections & TARGET_RUNS
+        # 2) Isolated positive fixture (READ_ONLY_PLAN + WRITE_COMMIT + valid guide layout)
         sim_ok = self.tmp_path / "sim_ok"
-        (sim_ok / "docs/missions").mkdir(parents=True)
-        (sim_ok / "core").mkdir(parents=True)
+        for d in ("docs/missions", "docs/guides/infra", "core"):
+            (sim_ok / d).mkdir(parents=True)
         (sim_ok / "Makefile").write_text("check-q:\n\techo ok\netl:\n\techo etl\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
         (sim_ok / "core/engine.py").write_text("# core/engine.py\n", encoding="utf-8")
+        (sim_ok / "docs/guides/infra/valid_guide.md").write_text("# docs/guides/infra/valid_guide.md\nValid guide.\n", encoding="utf-8")
         (sim_ok / "docs/missions/001_plan_medium_valid.md").write_text(
-            "# docs/missions/001_plan_medium_valid.md\n"
-            "# Mission 001 [READ_ONLY_PLAN] — Valid Read-Only Plan Mission\n"
-            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
-            "<!-- OM_TEMPLATE: om_plan -->\n\n"
-            "## Contexte\n- Use `docs/ssot/`, `overture_v3`, `EPSG:3035` and `core/engine.py`.\n\n"
-            "## Faits & Mesures\n- Baseline checks verified.\n\n"
-            "## Rapports Sources\n- N/A\n\n"
-            "## Objectif & Invariants\n- Keep SSOT coherent.\n\n"
-            "## Pistes d'Exploration\n- Inspect `core/engine.py`.\n\n"
-            "## Validation\n- Run `make check-q`.\n\n"
-            "## Runs Cibles\n"
-            "<!-- >>> [TARGET_RUNS_START] -->\n"
-            "<!-- <<< [TARGET_RUNS_END] -->\n",
+            "# docs/missions/001_plan_medium_valid.md\n# Mission 001 [READ_ONLY_PLAN] — Valid Read-Only Plan Mission\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: om_plan -->\n\n"
+            "## Contexte\n- Use `docs/ssot/`, `overture_v3`, `EPSG:3035`, `core/engine.py` and `docs/guides/infra/valid_guide.md`.\n\n"
+            "## Faits & Mesures\n- Baseline checks verified.\n\n## Rapports Sources\n- N/A\n\n"
+            "## Objectif & Invariants\n- Keep SSOT coherent.\n\n## Pistes d'Exploration\n- Inspect `core/engine.py`.\n\n"
+            "## Validation\n- Run `make check-q`.\n\n## Runs Cibles\n<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
         (sim_ok / "docs/missions/006_write_medium_valid.md").write_text(
-            "# docs/missions/006_write_medium_valid.md\n"
-            "# Mission 006 [WRITE_COMMIT] — Valid Write Mission\n"
-            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
-            "<!-- OM_TEMPLATE: om_write -->\n\n"
+            "# docs/missions/006_write_medium_valid.md\n# Mission 006 [WRITE_COMMIT] — Valid Write Mission\n"
+            "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: om_write -->\n\n"
             "## Contexte\n- Use `docs/ssot/`, `overture_v3`, `EPSG:3035` and `core/engine.py`.\n\n"
-            "## Faits & Mesures\n- Baseline write checks verified.\n\n"
-            "## Rapports Sources\n- N/A\n\n"
+            "## Faits & Mesures\n- Baseline write checks verified.\n\n## Rapports Sources\n- N/A\n\n"
             "## Objectif & Invariants\n- Keep CLI surface aligned.\n\n"
             "## Pistes d'Exploration\n- Use `make iso-activate` (alias silencieux: `make etl-activate`) and `core/engine.py`.\n\n"
-            "## Validation\n- Run `make etl`.\n\n"
-            "## Runs Cibles\n"
-            "<!-- >>> [TARGET_RUNS_START] -->\n"
-            "<!-- <<< [TARGET_RUNS_END] -->\n",
+            "## Validation\n- Run `make etl`.\n\n## Runs Cibles\n<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
         min_sec = "## Contexte\n- Ctx.\n\n## Faits & Mesures\n- Facts.\n\n## Rapports Sources\n- N/A\n\n## Objectif & Invariants\n- Obj.\n\n## Pistes d'Exploration\n- Explore.\n\n## Validation\n- Check.\n<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n"
@@ -99,21 +92,16 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
-        banned_crs_be = "EPSG:" + "3812"
-        banned_crs_wgs = "EPSG:" + "4326"
+        banned_crs_be, banned_crs_wgs = "EPSG:" + "3812", "EPSG:" + "4326"
+        banned_rb1, banned_rb2 = "GEO_SANDBOX_" + "TEST_GUIDE.md", "AGY_BATCH_" + "DEBUGGING_AND_RECOVERY.md"
         (sim_bad / "docs/missions/004_bad_content.md").write_text(
-            "# docs/missions/004_bad_content.md\n"
-            "# Mission 004 [READ_ONLY_PLAN] — Forbidden Content Violations\n"
+            "# docs/missions/004_bad_content.md\n# Mission 004 [READ_ONLY_PLAN] — Forbidden Content Violations\n"
             "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n"
-            "<!-- >>> [TARGET_RUNS_START] -->\n"
-            "<!-- <<< [TARGET_RUNS_END] -->\n"
-            "Paths: docs/v1.62/yaml/ and v1.61.\n"
-            "Legacy INIs: 00_global.ini, 01_global_routing_cube.ini.\n"
-            "Purged refs: tools/build_datalake.py, `make datalake-status`, data/datalake/, datalake_v1, `make update-paths`, data/exports/active, docs/business_sql/, docs/portal/routes/.\n"
-            f"Banned CRS: {banned_crs_be} and {banned_crs_wgs}.\n"
-            "Ghost target: `make ghost-target`.\n"
-            "Legacy CLI: `make activate aliases=0-100`.\n"
-            "Dangling path: core/ghost_missing_module.py.\n",
+            "<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n"
+            "Paths: docs/v1.62/yaml/ and v1.61.\nLegacy INIs: 00_global.ini, 01_global_routing_cube.ini.\n"
+            f"Purged refs: tools/build_datalake.py, `make datalake-status`, data/datalake/, datalake_v1, `make update-paths`, data/exports/active, docs/business_sql/, docs/portal/routes/, {banned_rb1}, {banned_rb2}.\n"
+            f"Banned CRS: {banned_crs_be} and {banned_crs_wgs}.\nGhost target: `make ghost-target`.\n"
+            "Legacy CLI: `make activate aliases=0-100`.\nDangling paths: core/ghost_missing_module.py, docs/guides/infra/ghost_guide.md.\n",
             encoding="utf-8",
         )
         (sim_bad / "docs/missions/005_bad_etl_activate.md").write_text(
@@ -146,13 +134,14 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         )
         for fn, mid, mode, tpl in (("008_plan_ultra_bad_tier.md", "008", "READ_ONLY_PLAN", "om_plan"), ("009_read_medium_mode_mismatch.md", "009", "READ_ONLY_PLAN", "om_plan")):
             (sim_bad / f"docs/missions/{fn}").write_text(f"# docs/missions/{fn}\n# Mission {mid} [{mode}] — Bad Structured\n<!-- MODE: {mode} | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: {tpl} -->\n\n{min_sec}", encoding="utf-8")
-        (sim_bad / "docs/guides").mkdir(parents=True)
+        for d in ("docs/guides/bad_cat", "docs/guides/infra/sub"):
+            (sim_bad / d).mkdir(parents=True)
         (sim_bad / "docs/guides/01_bad_counts.md").write_text(
-            "# docs/guides/01_bad_counts.md\n"
-            "Obsolete counts: 14 étapes ISO, 14 stages ISO, 19 stages ISO, 19 étapes ISO, 21 dossiers SQL, "
-            "`14` étapes ISO, `19` stages ISO, `21` dossiers SQL.\n",
+            "# docs/guides/01_bad_counts.md\nObsolete counts: 14 étapes ISO, 14 stages ISO, 19 stages ISO, 19 étapes ISO, 21 dossiers SQL, `14` étapes ISO, `19` stages ISO, `21` dossiers SQL.\n",
             encoding="utf-8",
         )
+        for gp in ("docs/guides/bad_cat/foo.md", "docs/guides/infra/BadCase.md", "docs/guides/infra/01_prefixed.md", "docs/guides/infra/sub/deep.md"):
+            (sim_bad / gp).write_text(f"# {gp}\n", encoding="utf-8")
         errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_bad)
         expected_fragments = (
             "001_bad_l1_l2_l3.md: invalid L1 fractal header",
@@ -166,12 +155,13 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "004_bad_content.md: hardcoded version 'v1.61'",
             "004_bad_content.md: legacy INI filename '00_global.ini'",
             "004_bad_content.md: legacy INI filename '01_global_routing_cube.ini'",
-            *(f"004_bad_content.md: purged tool/reference '{r}'" for r in ("tools/build_datalake.py", "make datalake-status", "data/datalake/", "datalake_v1", "make update-paths", "data/exports/active", "docs/business_sql/", "docs/portal/routes/")),
+            *(f"004_bad_content.md: purged tool/reference '{r}'" for r in ("tools/build_datalake.py", "make datalake-status", "data/datalake/", "datalake_v1", "make update-paths", "data/exports/active", "docs/business_sql/", "docs/portal/routes/", banned_rb1, banned_rb2)),
             f"004_bad_content.md: banned CRS '{banned_crs_be}'",
             f"004_bad_content.md: banned CRS '{banned_crs_wgs}'",
             "004_bad_content.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
             "004_bad_content.md: unknown Makefile target 'make ghost-target'",
             "004_bad_content.md: dangling file path 'core/ghost_missing_module.py'",
+            "004_bad_content.md: dangling file path 'docs/guides/infra/ghost_guide.md'",
             "005_bad_etl_activate.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
             "006_bad_sections_and_l4.md: missing or invalid L4 OM_TEMPLATE marker",
             "006_bad_sections_and_l4.md: missing required section(s):",
@@ -179,14 +169,12 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "007_bad_tpl_mismatch.md: inconsistent OM_TEMPLATE 'om_write' for mode 'READ_ONLY_PLAN'",
             "008_plan_ultra_bad_tier.md: invalid structured generic mission filename",
             "009_read_medium_mode_mismatch.md: inconsistent filename mode prefix 'read' vs L3 MODE 'READ_ONLY_PLAN'",
-            "01_bad_counts.md: obsolete counter '14 étapes ISO'",
-            "01_bad_counts.md: obsolete counter '14 stages ISO'",
-            "01_bad_counts.md: obsolete counter '19 stages ISO'",
-            "01_bad_counts.md: obsolete counter '19 étapes ISO'",
-            "01_bad_counts.md: obsolete counter '21 dossiers SQL'",
-            "01_bad_counts.md: obsolete counter '`14` étapes ISO'",
-            "01_bad_counts.md: obsolete counter '`19` stages ISO'",
-            "01_bad_counts.md: obsolete counter '`21` dossiers SQL'",
+            *(f"01_bad_counts.md: obsolete counter '{c}'" for c in ("14 étapes ISO", "14 stages ISO", "19 stages ISO", "19 étapes ISO", "21 dossiers SQL", "`14` étapes ISO", "`19` stages ISO", "`21` dossiers SQL")),
+            "docs/guides/01_bad_counts.md: flat file forbidden in docs/guides/",
+            "docs/guides/bad_cat: invalid guide category 'bad_cat'",
+            "docs/guides/infra/BadCase.md: invalid guide filename 'BadCase.md'",
+            "docs/guides/infra/01_prefixed.md: invalid guide filename '01_prefixed.md'",
+            "docs/guides/infra/sub: nested subdirectory forbidden under docs/guides/infra/",
         )
         for frag in expected_fragments:
             assert any(frag in e for e in errs), f"Expected '{frag}' in {errs}"

@@ -25,7 +25,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         lean_excl = build_active_exclusions("", include_yaml=False, include_all=False)
         assert is_dynamically_excluded("tools/templates/pipeline.html.j2", lean_excl) is True
         assert is_dynamically_excluded("README.md", lean_excl) is True
-        assert is_dynamically_excluded("docs/guides/01_bare_metal_and_dood.md", lean_excl) is True
+        assert is_dynamically_excluded("docs/guides/infra/bare_metal_and_dood.md", lean_excl) is True
         assert is_dynamically_excluded("docs/v1.21/yaml/specs/global_arc/GLOBAL_ARC_01.yaml", lean_excl) is True
         assert is_dynamically_excluded("config/contracts/contract_build_daas_index_res12.yaml", lean_excl) is True
         assert is_dynamically_excluded("core/engine.py", lean_excl) is False
