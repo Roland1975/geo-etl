@@ -52,7 +52,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             r"max_walk_euclid_m|max_bike_euclid_m|max_auto_euclid_m|chunk_flush_min_rows|"
             r"street_lexical_rules_cfg_csv))$"
         )
-        cfg_aliases = {"config", "CONFIG", "cfg", "active_cfg", "base_config", "inputs_dict"}
+        cfg_aliases = {"config", "CONFIG", "cfg", "cfg_obj", "active_cfg", "base_config", "inputs_dict"}
         cfg_prefixes = ("global.", "engine.", "dag.", "dags.", "infra_dag.", "overture_dag.", "fractal_limits.", "perimeters_toi.", "batch.")
         violations: List[str] = []
         scan_files = [Path("main.py")]
@@ -61,9 +61,10 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                 scan_files.extend(sorted(d.rglob("*.py")))
         bad_cfg = self.tmp_path / "bad_cfg_guard.py"
         bad_cfg.write_text(
-            "def f(self, config, d, ok, sid):\n"
+            "def f(self, config, d, ok, sid, cfg_obj):\n"
             "    if ok and 'global.active_countries' in self.config: return True\n"
             "    if 'global.output_base_dir' not in config: return False\n"
+            "    if 'global.output_base_dir' in cfg_obj: return False\n"
             "    if 'infra_build_transit_probes.enabled' in self.config: return False\n"
             "    if 'infra_build_transit_probes.probes_memory_limit_gb' in config: return False\n"
             "    if f'{sid}.prune_obsolete_cache' in self.config: return False\n"
@@ -73,7 +74,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             encoding="utf-8",
         )
         targeted_strict_keys: Dict[str, Set[str]] = {
-            "tools/mixins/datalake_cockpit/mixin_cockpit_store_scanner.py": {"global.overture_base_dir", "global.overture_manifest_path", "global.infra_manifest_path", "global.valhalla_cache_dir"},
+            "tools/mixins/datalake_cockpit/mixin_cockpit_store_scanner.py": {"global.overture_base_dir", "global.overture_manifest_path", "global.infra_manifest_path", "global.valhalla_cache_dir", "infra_build_routing_pillars.macro_rare_radii_m"},
             "tools/mixins/datalake_cockpit/mixin_cockpit_runs_indexer.py": {"global.metrics_dir"},
             "tools/mixins/datalake_cockpit/mixin_cockpit_e2e_indexer.py": {"global.metrics_dir"},
             "tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py": {
@@ -124,7 +125,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                             )
                         if key_str and (mandatory_key_re.match(key_str) or key_str in targeted_strict_keys.get(rel, set())):
                             bucket.append(f"{rel}:{node.lineno}: AST forbidden silent membership guard -> {ast.unparse(node)}")
-        assert len(neg_cfg_violations) == 9, f"[GLOBAL-ARC-25] Negative AST membership guard failed: {neg_cfg_violations}"
+        assert len(neg_cfg_violations) == 10, f"[GLOBAL-ARC-25] Negative AST membership guard failed: {neg_cfg_violations}"
 
         op_re = re.compile(r"['\"](?:SNCB|STIB|TEC|De Lijn|CFL|RGTR|NS|SNCF|RATP|DB|DELIJN|NMBS|MIVB)['\"]")
         for op_dir in (Path("tools/mixins/build_transit_baseline"), Path("tools/mixins/prepare_infra_sources")):
@@ -135,10 +136,7 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
                         violations.append(f"{py_file.as_posix()}:{idx}: hardcoded GTFS operator literal -> {line.strip()}")
 
         if violations:
-            pytest.fail(
-                "[GLOBAL-ARC-25] Permissive .get() or silent fallback detected in production modules:\n"
-                + "\n".join(violations)
-            )
+            pytest.fail("[GLOBAL-ARC-25] Permissive .get() or silent fallback detected in production modules:\n" + "\n".join(violations))
 
         # Runtime Fail-Fast checks on ring resolver, dag_run_paths, ssot_footprint_resolver & discover_sources
         assert parse_toi_ring_slug("brussels_ring1_res6") == ("brussels", 1)
@@ -172,23 +170,23 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
         assert "1.62" not in Path("config/sources_catalog.yaml").read_text(encoding="utf-8")
 
         # Runtime Fail-Fast checks on Cockpit scanners, Preflight & Stage 55 transit probes
-        with pytest.raises(KeyError):
-            CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {})
-        with pytest.raises(KeyError):
-            CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {"global.overture_base_dir": "data/in/overture"})
-        with pytest.raises(KeyError):
-            CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {})
-        with pytest.raises(KeyError):
-            CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {"global.infra_manifest_path": "data/infra/manifests/infra_manifest.json"})
-        with pytest.raises(KeyError):
-            CockpitRunsIndexerMixin.scan_runs_index(self.tmp_path, {"global.output_base_dir": "data/runs"})
-        with pytest.raises(KeyError):
-            CockpitE2eIndexerMixin.load_e2e_metrics_sources(self.tmp_path, {})
-        with pytest.raises(KeyError):
-            verify_active_footprint_preflight({}, toi_slug="brussels", root_dir=None)
+        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {})
+        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {"global.overture_base_dir": "data/in/overture"})
+        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {})
+        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {"global.infra_manifest_path": "data/infra/manifests/infra_manifest.json"})
+        csv_ws = self.tmp_path / "cockpit_csv_ws"
+        (csv_ws / "config/csv").mkdir(parents=True, exist_ok=True)
+        cfg_no_radii = {k: v for k, v in self.config.items() if k != "infra_build_routing_pillars.macro_rare_radii_m"}
+        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_infra_store(csv_ws, cfg_no_radii)
+        cfg_bad_radii = {**self.config, "infra_build_routing_pillars.macro_rare_radii_m": [0, 0, 0]}
+        with patch("tools.mixins.datalake_cockpit.mixin_cockpit_store_scanner.logger.warning") as mock_warn:
+            CockpitStoreScannerMixin.scan_infra_store(csv_ws, cfg_bad_radii)
+            assert any("[TOOL-DEVEX-12]" in str(c.args[0]) for c in mock_warn.call_args_list)
+        with pytest.raises(KeyError): CockpitRunsIndexerMixin.scan_runs_index(self.tmp_path, {"global.output_base_dir": "data/runs"})
+        with pytest.raises(KeyError): CockpitE2eIndexerMixin.load_e2e_metrics_sources(self.tmp_path, {})
+        with pytest.raises(KeyError): verify_active_footprint_preflight({}, toi_slug="brussels", root_dir=None)
         cfg_no_pmem = {k: v for k, v in self.config.items() if k != "infra_build_transit_probes.probes_memory_limit_gb"}
-        with pytest.raises(KeyError):
-            InfraBuildTransitProbesProcessor(self.db, config=cfg_no_pmem)
+        with pytest.raises(KeyError): InfraBuildTransitProbesProcessor(self.db, config=cfg_no_pmem)
         cfg_no_pprune = {k: v for k, v in self.config.items() if k != "infra_build_transit_probes.prune_obsolete_cache"}
         assert "infra_build_isochrones_res9.prune_obsolete_cache" in cfg_no_pprune
         proc_s55 = InfraBuildTransitProbesProcessor(self.db, config=cfg_no_pprune)

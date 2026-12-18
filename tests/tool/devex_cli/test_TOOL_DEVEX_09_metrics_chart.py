@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from unittest.mock import patch
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -14,6 +15,7 @@ from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_
 from core.utils.utils_dag_routing import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.base_tool import BaseCLITool
 from tools.metrics_forecast import MetricsForecastTool, main as metrics_main
 from tools.mixins.metrics_forecast import MetricsPlotterMixin
 
@@ -156,12 +158,23 @@ class TestToolDevex09MetricsChart(DevexCliSuiteMixin, BaseGeoETLTest):
             tool.resolve_border_convergence_series(border_runs_spec="k1:ONLY_NO_REF")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"):
             tool.resolve_border_convergence_series(border_runs_spec="invalid_token")
+        # Strict global.output_base_dir resolution when runs_base_dir=None (Fail-Fast KeyError / ValueError)
+        b_auto = tool.resolve_border_convergence_series(border_runs_spec=spec_runs, runs_base_dir=None, sample_size=10)
+        assert len(b_auto) == 3 and b_auto[0]["run_id"] == toi_specs[0][0]
+        tool_no_out = MetricsForecastTool(root_dir=Path("."), config={k: v for k, v in cfg.items() if k != "global.output_base_dir"})
+        with pytest.raises(KeyError): tool_no_out.resolve_border_convergence_series(border_runs_spec=spec_runs, runs_base_dir=None)
+        tool_empty_out = MetricsForecastTool(root_dir=Path("."), config={**cfg, "global.output_base_dir": "  "})
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"): tool_empty_out.resolve_border_convergence_series(border_runs_spec=spec_runs, runs_base_dir=None)
 
-        # 6. Graceful empty series rendering (0 exceptions, 4 valid SVGs)
+        # 6. Graceful empty series rendering (0 exceptions, 4 valid SVGs) & BaseCLITool.atomic_write_text delegation
         empty_summary = tool.compute_unit_cost_summary([], [])
         empty_series = tool.build_chart_series([], [], empty_summary, {"tiles_count": 10, "scope_label": "explicit_tiles(10)"}, border_data=None)
         empty_html = self.tmp_path / "empty_charts.html"
-        tool.render_metrics_charts_html(empty_series, empty_html)
+        with patch.object(BaseCLITool, "atomic_write_text", wraps=BaseCLITool.atomic_write_text) as spy_atomic:
+            tool.render_metrics_charts_html(empty_series, empty_html)
+            assert spy_atomic.call_count == 1 and spy_atomic.call_args.kwargs["rule_tag"] == "[TOOL-DEVEX-09]"
+        with patch("tools.base_tool.os.replace", side_effect=OSError("disk_full")), pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-09\] \[GLOBAL-ARC-27\]"):
+            tool.render_metrics_charts_html(empty_series, self.tmp_path / "fail_charts.html")
         empty_txt = empty_html.read_text(encoding="utf-8")
         assert empty_txt.count('viewBox="0 0 640 300"') == 3 and empty_txt.count('viewBox="0 0 640 370"') == 1
         assert empty_txt.count("No data available for") == 4

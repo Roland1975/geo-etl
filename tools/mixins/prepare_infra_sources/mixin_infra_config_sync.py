@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Mapping, Set, Tuple
 
+from tools.base_tool import BaseCLITool
+
 logger = logging.getLogger(__name__)
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -18,14 +20,7 @@ class InfraConfigSyncMixin:
 
     @staticmethod
     def _write_text_atomic(target: Path, content: str) -> None:
-        tmp_path = target.parent / f".{target.name}.tmp.{os.getpid()}"
-        try:
-            tmp_path.write_text(content, encoding="utf-8", newline="\n")
-            os.replace(tmp_path, target)
-        except OSError as exc:
-            tmp_path.unlink(missing_ok=True)
-            logger.error(f"[GLOBAL-ARC-32] [GLOBAL-ARC-27] Atomic config write failed for '{target.as_posix()}': {exc}")
-            raise OSError(f"[GLOBAL-ARC-32] [GLOBAL-ARC-27] Atomic config write failed for '{target.as_posix()}': {exc}") from exc
+        BaseCLITool.atomic_write_text(target, content.replace("\r\n", "\n").replace("\r", "\n"), rule_tag="[GLOBAL-ARC-32]")
 
     @staticmethod
     def _prepare_ini_sync_text(ini_path: Path, updates: Mapping[str, str]) -> str:

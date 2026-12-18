@@ -68,17 +68,17 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
         assert res_d0["strict_dead"] >= 1 and res_d0["tests_only"] == 1 and res_d0["tests_only_contract"] == 0 and "strict_dead=" in res_d0["report"] and "tests_only=" in res_d0["report"]
         assert res_dex["exclude_tests_only"] is True and len(res_dex["dead_py_strict"]) == 1 and len(res_dex["dead_py_tests_only"]) == 1 and all("tests_only_helper" not in x for x in res_dex["dead_py"])
         cqrs = self.tmp_path / "mini_cqrs"
-        (cqrs / "core").mkdir(parents=True, exist_ok=True); (cqrs / "tests").mkdir(parents=True, exist_ok=True)
+        for sub in ("core", "tests", "tools/mixins/build_transit_baseline"): (cqrs / sub).mkdir(parents=True, exist_ok=True)
         (cqrs / "core/logic_wide_query.py").write_text("def query_by_isochrone():\n    return 1\ndef query_by_polygon():\n    return 2\n", encoding="utf-8")
-        (cqrs / "tests/test_cqrs.py").write_text("from core.logic_wide_query import query_by_isochrone, query_by_polygon\nquery_by_isochrone(); query_by_polygon()\n", encoding="utf-8")
+        (cqrs / "tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py").write_text("def inspect_cache_revisions():\n    return []\n", encoding="utf-8")
+        (cqrs / "tests/test_cqrs.py").write_text("from core.logic_wide_query import query_by_isochrone, query_by_polygon\nfrom tools.mixins.build_transit_baseline.mixin_infra_cache_admin import inspect_cache_revisions\nquery_by_isochrone(); query_by_polygon(); inspect_cache_revisions()\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             res_cq2 = AuditDeadRefsTool(root_dir=cqrs, config=self.config).execute(scope="py", fail_on_dead=True, exclude_tests_only=False)
             res_cq0 = AuditDeadRefsTool(root_dir=cqrs, config=self.config).execute(scope="py", fail_on_dead=True, exclude_tests_only=True)
-        assert res_cq2["exit_code"] == 2 and res_cq2["strict_dead"] == 0 and res_cq2["tests_only"] == 2 and res_cq2["tests_only_contract"] == 2
-        assert all(x.endswith(" (tests-only:contract)") for x in res_cq2["dead_py"]) and "contract=2, review=0" in res_cq2["report"]
-        assert res_cq0["exit_code"] == 0 and res_cq0["dead_py"] == [] and res_cq0["strict_dead"] == 0 and res_cq0["tests_only"] == 2 and res_cq0["tests_only_contract"] == 2
-        assert any("orphan_helper" in x for x in res_d0["dead_py"])
-        assert any("tests_only_helper (tests-only)" in x for x in res_d0["dead_py"])
+        assert res_cq2["exit_code"] == 2 and res_cq2["strict_dead"] == 0 and res_cq2["tests_only"] == 3 and res_cq2["tests_only_contract"] == 3
+        assert all(x.endswith(" (tests-only:contract)") for x in res_cq2["dead_py"]) and "contract=3, review=0" in res_cq2["report"] and any("inspect_cache_revisions (tests-only:contract)" in x for x in res_cq2["dead_py"])
+        assert res_cq0["exit_code"] == 0 and res_cq0["dead_py"] == [] and res_cq0["strict_dead"] == 0 and res_cq0["tests_only"] == 3 and res_cq0["tests_only_contract"] == 3
+        assert any("orphan_helper" in x for x in res_d0["dead_py"]) and any("tests_only_helper (tests-only)" in x for x in res_d0["dead_py"])
         assert all(nm not in " ".join(res_d0["dead_py"]) for nm in ("used_helper", "execute", "main", "get_custom_contract"))
         assert any("orphan_ini_key" in x for x in res_d0["dead_ini"]) and all("used_key" not in x for x in res_d0["dead_ini"])
         assert any("missing_ep.py" in x for x in res_d0["dead_csv"]) and any("unknown_stg_xyz" in x for x in res_d0["dead_csv"])

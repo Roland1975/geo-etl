@@ -2,12 +2,12 @@
 
 import html
 import json
-import os
 from pathlib import Path
 import statistics
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core.utils.utils_config import load_toi_typology_catalog, parse_toi_ring_slug
+from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.metrics_forecast.mixin_metrics_forecaster import MetricsForecasterMixin
 
@@ -21,10 +21,7 @@ class MetricsPlotterMixin:
     """[TOOL-DEVEX-09] [GLOBAL-ARC-46] Builds series and standalone dark-mode HTML5/SVG scaling dashboards."""
 
     def build_chart_series(self: Any, run_rows: Sequence[Mapping[str, Any]], stage_rows: Sequence[Mapping[str, Any]], summary: Mapping[str, Any], target_info: Mapping[str, Any], border_data: Optional[Sequence[Mapping[str, Any]]] = None) -> Dict[str, Any]:
-        iso_ok = sorted(
-            [r for r in run_rows if str(r["dag_name"]).strip().lower() == "iso" and str(r["status"]).strip().upper() == "SUCCESS" and int(r["res6_tiles_count"]) > 0],
-            key=lambda r: (int(r["res6_tiles_count"]), str(r["ts_utc"]), str(r["run_id"])),
-        )
+        iso_ok = sorted([r for r in run_rows if str(r["dag_name"]).strip().lower() == "iso" and str(r["status"]).strip().upper() == "SUCCESS" and int(r["res6_tiles_count"]) > 0], key=lambda r: (int(r["res6_tiles_count"]), str(r["ts_utc"]), str(r["run_id"])))
         spatial_pts: List[Dict[str, Any]] = [{"run_id": str(r["run_id"]), "active_toi": str(r["active_toi"]).strip(), "res6_tiles_count": int(r["res6_tiles_count"]), "wall_duration_s": float(r["wall_duration_s"]), "cpu_time_s": float(r["cpu_time_s"]), "max_rss_mb": float(r["max_rss_mb"]), "valhalla_max_rss_mb": float(r["valhalla_max_rss_mb"]), "disk_output_mb": float(r["disk_output_mb"])} for r in iso_ok]
         slope, target_tiles = float(summary["metrics"]["cost_iso_s_per_res6"]["median"]), int(target_info["tiles_count"])
         max_x = max([int(p["res6_tiles_count"]) for p in spatial_pts] + [target_tiles, 1])
@@ -37,18 +34,14 @@ class MetricsPlotterMixin:
         by_toi: Dict[str, List[Mapping[str, Any]]] = {}
         for r in iso_ok:
             toi = str(r["active_toi"]).strip()
-            if toi:
-                by_toi.setdefault(toi, []).append(r)
+            if toi: by_toi.setdefault(toi, []).append(r)
         profiles: List[Dict[str, Any]] = []
         for toi, grp in by_toi.items():
             typology = str(catalog[toi]["typology"]) if toi in catalog else "unclassified"
             if typology == "unclassified":
-                try:
-                    parsed = parse_toi_ring_slug(toi, cfg_obj if isinstance(cfg_obj, Mapping) else None)
-                except ValueError:
-                    parsed = None
-                if parsed is not None and parsed[0] in catalog:
-                    typology = str(catalog[parsed[0]]["typology"])
+                try: parsed = parse_toi_ring_slug(toi, cfg_obj if isinstance(cfg_obj, Mapping) else None)
+                except ValueError: parsed = None
+                if parsed is not None and parsed[0] in catalog: typology = str(catalog[parsed[0]]["typology"])
             profiles.append({"active_toi": toi, "typology": typology, "runs": len(grp), "cost_iso_s_per_res6": round(statistics.median(float(r["cost_iso_s_per_res6"]) for r in grp), 4), "density_res12_per_res6": round(statistics.median(float(r["res12_cells_count"]) / float(r["res6_tiles_count"]) for r in grp), 2), "ram_mb_per_res6": round(statistics.median(float(r["max_rss_mb"]) / float(r["res6_tiles_count"]) for r in grp), 2), "disk_mb_per_res6": round(statistics.median(float(r["disk_output_mb"]) / float(r["res6_tiles_count"]) for r in grp), 3)})
         profiles.sort(key=lambda d: (str(d["typology"]), str(d["active_toi"])))
         return {"meta": {"target_info": dict(target_info), "counts_by_dag": dict(summary["counts_by_dag"]), "metrics": dict(summary["metrics"]), "stage_buckets": dict(summary["stage_buckets"])}, "spatial_linearity": {"kind": "spatial_linearity", "points": spatial_pts, "slope_s_per_res6": slope, "target_tiles": target_tiles, "projection_line": [{"x": 0, "y": 0.0}, {"x": max_x, "y": round(slope * float(max_x), 2)}]}, "cost_bucket_scenarios": {"kind": "cost_bucket_scenarios", "scenarios": scenarios, "stage_buckets": dict(summary["stage_buckets"]), "stage_rows_count": len(stage_rows)}, "border_convergence": {"kind": "border_convergence", "points": border_pts}, "topological_profiles": {"kind": "topological_profiles", "profiles": profiles}}
@@ -148,9 +141,14 @@ class MetricsPlotterMixin:
                 parsed[k_val] = run_ref
             if 0 not in parsed:
                 raise ValueError("[TOOL-DEVEX-09] Missing required 'ref' (k=0) run in --border-runs.")
-            cfg_obj = getattr(self, "config", None)
-            base_runs = Path(runs_base_dir) if runs_base_dir is not None else (Path(str(cfg_obj["global.output_base_dir"]).strip().strip('"').strip("'")) if isinstance(cfg_obj, Mapping) and "global.output_base_dir" in cfg_obj else Path("data/runs"))
-            inspector = InspectCapsuleTool(root_dir=getattr(self, "root_dir", Path(".")), config=cfg_obj)
+            if runs_base_dir is not None:
+                base_runs = Path(runs_base_dir)
+            else:
+                raw_out = str(self.config["global.output_base_dir"]).strip().strip('"').strip("'")
+                if not raw_out:
+                    raise ValueError("[TOOL-DEVEX-09] [GLOBAL-ARC-25] Empty mandatory key 'global.output_base_dir'.")
+                base_runs = Path(raw_out)
+            inspector = InspectCapsuleTool(root_dir=getattr(self, "root_dir", Path(".")), config=self.config)
             prev_dir = inspector.resolve_run_dir(parsed[0], runs_base_dir=base_runs)
             pinned_ids: Optional[List[int]] = None
             out_rows: List[Dict[str, Any]] = [{"k": 0, "run_id": prev_dir.name, "exact_match_pct": 100.0, "max_abs_diff": 0.0, "worst_col": "-"}]
@@ -197,12 +195,5 @@ class MetricsPlotterMixin:
             f'<div class="kpis"><span class="kpi">Target: {html.escape(str(tgt["scope_label"]))} ({int(tgt["tiles_count"])} Res6)</span><span class="kpi">Runs: {int(cnts["total"])} (iso={int(cnts["iso"])}, infra={int(cnts["infra"])}, overture={int(cnts["overture"])})</span><span class="kpi">ISO Median: {float(meta["metrics"]["cost_iso_s_per_res6"]["median"]):.2f} s/Res6</span><span class="kpi">ETL Peak RAM: {float(meta["metrics"]["max_rss_mb"]["max"]):.1f} MB</span></div></header><main class="grid">{panels}</main>{matrix_html}</body></html>\n'
         )
         out_p = Path(out_path)
-        out_p.parent.mkdir(parents=True, exist_ok=True)
-        tmp_p = out_p.parent / f".{out_p.name}.tmp.{os.getpid()}"
-        try:
-            tmp_p.write_text(doc, encoding="utf-8")
-            os.replace(tmp_p, out_p)
-        except OSError as exc:
-            tmp_p.unlink(missing_ok=True)
-            raise RuntimeError(f"[TOOL-DEVEX-09] [GLOBAL-ARC-27] Failed writing charts HTML {out_p}: {exc}") from exc
+        BaseCLITool.atomic_write_text(out_p, doc, rule_tag="[TOOL-DEVEX-09]")
         return out_p

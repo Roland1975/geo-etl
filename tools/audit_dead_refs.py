@@ -21,6 +21,7 @@ _TESTS_ONLY_CONTRACT_DEFS = frozenset({
     ("core/parquet_contracts.py", "get_semantic_filter_mappings"),
     ("core/utils/execution/exec_progress_tracker.py", "format_progress"),
     ("executors/mixins/base_executor/mixin_active_schemas.py", "get_active_schemas"),
+    ("tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py", "inspect_cache_revisions"),
 })
 _INI_SKIP_SECTIONS = frozenset({"engine.profiles", "perimeters_toi", "perimeters_toi.typologies", "fractal_limits"})
 _INI_SKIP_KEYS = frozenset({"enabled", "executor", "depends_on", "execution_order", "export_ascii_reports"})

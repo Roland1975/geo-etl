@@ -1,10 +1,11 @@
 # tools/mixins/datalake_cockpit/mixin_cockpit_layout_assets.py
 
 import html
-import os
 from pathlib import Path
 import re
 from typing import Any, Dict, Mapping, Optional, Tuple
+
+from tools.base_tool import BaseCLITool
 
 _URL_SCHEME_RE = re.compile(r"(?:https?|file)://", re.IGNORECASE)
 _SLUG_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -17,20 +18,8 @@ class CockpitLayoutAssetsMixin:
 
     @staticmethod
     def write_text_atomic(path: Path, content: str) -> Path:
-        sanitized = _URL_SCHEME_RE.sub("", content)
-        tmp_path = path.with_name(f"{path.name}.tmp.{os.getpid()}")
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path.write_text(sanitized, encoding="utf-8")
-            os.replace(tmp_path, path)
-            return path
-        except OSError as exc:
-            try:
-                if tmp_path.exists():
-                    tmp_path.unlink()
-            except OSError:
-                pass
-            raise RuntimeError(f"[TOOL-DEVEX-12] [GLOBAL-ARC-27] Failed atomic write to '{path.as_posix()}': {exc}") from exc
+        BaseCLITool.atomic_write_text(path, _URL_SCHEME_RE.sub("", content), rule_tag="[TOOL-DEVEX-12]")
+        return path
 
     @staticmethod
     def detail_page_relpath(kind: str, item_id: str) -> str:

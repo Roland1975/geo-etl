@@ -151,9 +151,9 @@ class CockpitStoreScannerMixin:
         exp_orig = str(ov_ds_rec.get("overture_origins_hash") or "").strip().lower() if isinstance(ov_ds_rec, Mapping) else hashes["overture_origins_hash"]
         exp_tgt = str(ov_ds_rec.get("overture_targets_hash") or "").strip().lower() if isinstance(ov_ds_rec, Mapping) else hashes["overture_targets_hash"]
         exp_rcfg = ""
-        if "infra_build_routing_pillars.macro_rare_radii_m" in config and (root_dir / "config/csv").is_dir():
+        if (root_dir / "config/csv").is_dir():
             try: exp_rcfg = str(compute_infra_routing_cfg_hash(config) or "").strip().lower()
-            except (FileNotFoundError, KeyError, ValueError): exp_rcfg = ""
+            except (FileNotFoundError, ValueError) as exc: logger.warning("[TOOL-DEVEX-12] Ignoring unavailable routing_cfg_hash: %s", exc)
         exp_rcfg = exp_rcfg or hashes["routing_cfg_hash"] or str(cm_doc.get("routing_cfg_hash") or active_pm_doc.get("routing_cfg_hash") or "").strip().lower()
         check_pairs = [(hk, hv) for hk, hv in (("overture_origins_hash", exp_orig), ("overture_targets_hash", exp_tgt), ("routing_cfg_hash", exp_rcfg)) if hv]
 
