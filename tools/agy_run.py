@@ -13,13 +13,10 @@ from tools.mixins.batch_scheduler.mixin_agy_settings import DEFAULT_IDLE_TIMEOUT
 from tools.mixins.batch_scheduler.mixin_agy_usage_hygiene import AgyUsageHygieneMixin
 from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import AGY_BRAIN_DIR_ENV, BatchKvTelemetryMixin
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import DEFAULT_MAX_STARTUP_RETRIES, DEFAULT_STARTUP_STALL_TIMEOUT, DEFAULT_UNSTALL_SCHEDULE, PTY_STARTUP_STALL_MARKER, BatchPtyHealingMixin
-MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS = 3, 16384
-_VER_DIR_RE, _MODEL_ACTIVITY_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
-_INCOMPLETE_ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|[\]P][^\x07\x1b]*\x1b?)?$")
-_MODE_RO_RE = _MODE_RO_ANY_RE
-clean_ansi, extract_clean_turn_lines = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines
+MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS, _MODE_RO_RE = 3, 16384, _MODE_RO_ANY_RE
+_VER_DIR_RE, _MODEL_ACTIVITY_RE, _INCOMPLETE_ANSI_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel"), re.compile(r"\x1b(?:\[[0-?]*[ -/]*|[\]P][^\x07\x1b]*\x1b?)?$")
+clean_ansi, extract_clean_turn_lines, resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines, AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
 prepare_isolated_prompt_initio, has_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.prepare_isolated_prompt_initio, AgyPromptContractMixin.has_custom_mission_brief, AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
-resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
 def install_sighup_shield() -> None:
     if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
 install_sighup_shield()
@@ -41,10 +38,9 @@ def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> No
     try: sys.stdout.write(text); sys.stdout.flush()
     except OSError: return
 def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float = DEFAULT_IDLE_TIMEOUT, max_timeout: float = DEFAULT_MAX_TIMEOUT, log_handle: Optional[IO[str]] = None, raw_handle: Optional[IO[str]] = None, wait_model_turn: bool = False, wait_full_silence: bool = False, wait_usage_quota: bool = False, prompt_norm: str = "", settle_silence: float = 1.5, startup_watchdog: bool = False, unstall_schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE, startup_stall_timeout: float = DEFAULT_STARTUP_STALL_TIMEOUT) -> str:
-    chunks: List[str] = []; seen_lines: Set[str] = set(); fired_unstalls: Set[int] = set()
-    utf8_dec = codecs.getincrementaldecoder("utf-8")("replace")
-    pending_ansi, tail_buf, stream_buf, startup_buf = "", "", "", ""
-    start_ts, last_data_ts, last_bg_active_ts = time.monotonic(), time.monotonic(), 0.0
+    chunks: List[str] = []; seen_lines: Set[str] = set(); fired_unstalls: Set[int] = set(); utf8_dec = codecs.getincrementaldecoder("utf-8")("replace")
+    pending_ansi = tail_buf = stream_buf = startup_buf = ""
+    start_ts = last_data_ts = time.monotonic(); last_bg_active_ts = 0.0
     activity_seen, watchdog_armed, post_activity_idx, quiet_target, bg_wakeup_grace = not wait_model_turn, startup_watchdog, 0, min(settle_silence, idle_timeout * 0.5), min(8.0, idle_timeout * 0.5)
     poll_step = min(0.1, max(0.01, min(quiet_target, startup_stall_timeout * 0.25 if watchdog_armed else quiet_target) * 0.5))
     while True:
@@ -62,12 +58,9 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
             if not data: break
             last_data_ts, raw_str = time.monotonic(), utf8_dec.decode(data)
             if raw_handle is not None and raw_str: raw_handle.write(raw_str); raw_handle.flush()
-            combined_raw = pending_ansi + raw_str
-            m_inc = _INCOMPLETE_ANSI_RE.search(combined_raw)
-            if m_inc and (len(combined_raw) - m_inc.start()) <= 512: pending_ansi, combined_raw = combined_raw[m_inc.start() :], combined_raw[: m_inc.start()]
-            else: pending_ansi = ""
-            cleaned = clean_ansi(combined_raw)
-            if cleaned:
+            combined_raw = pending_ansi + raw_str; m_inc = _INCOMPLETE_ANSI_RE.search(combined_raw)
+            pending_ansi, combined_raw = (combined_raw[m_inc.start() :], combined_raw[: m_inc.start()]) if (m_inc and (len(combined_raw) - m_inc.start()) <= 512) else ("", combined_raw)
+            if cleaned := clean_ansi(combined_raw):
                 chunks.append(cleaned); tail_buf = (tail_buf + cleaned)[-TAIL_WINDOW_CHARS:]
                 if watchdog_armed:
                     startup_buf = (startup_buf + cleaned)[-TAIL_WINDOW_CHARS:]
@@ -76,22 +69,16 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
                 elif activity_seen: stream_buf += cleaned
             if log_handle is not None and activity_seen and "\n" in stream_buf:
                 live_ready, stream_buf = stream_buf.rsplit("\n", 1)
-                new_lns = extract_clean_turn_lines(live_ready + "\n", False, seen_lines, prompt_norm)
-                if new_lns: _emit_dual(log_handle, "\n".join(new_lns) + "\n")
+                if new_lns := extract_clean_turn_lines(live_ready + "\n", False, seen_lines, prompt_norm): _emit_dual(log_handle, "\n".join(new_lns) + "\n")
         else:
             now = time.monotonic()
-            if wait_model_turn and AgyPtyFilterMixin.has_active_background_or_child_task(tail_buf, root_pid=proc.pid):
-                last_data_ts = last_bg_active_ts = now; continue
+            if wait_model_turn and AgyPtyFilterMixin.has_active_background_or_child_task(tail_buf, root_pid=proc.pid): last_data_ts = last_bg_active_ts = now; continue
             if not activity_seen and (now - start_ts) >= 3.0: activity_seen, post_activity_idx, tail_buf, stream_buf = True, len(chunks), "", ""
-            tail = tail_buf.strip() if activity_seen else ""
-            prompt_ready = AgyPtyFilterMixin.is_turn_or_prompt_ready(tail, now - start_ts, wait_usage_quota, wait_full_silence, root_pid=None, skip_proc_check=wait_model_turn)
+            prompt_ready = AgyPtyFilterMixin.is_turn_or_prompt_ready(tail_buf.strip() if activity_seen else "", now - start_ts, wait_usage_quota, wait_full_silence, root_pid=None, skip_proc_check=wait_model_turn)
             bg_settled = last_bg_active_ts <= 0.0 or (now - last_bg_active_ts) >= max(quiet_target, bg_wakeup_grace)
             if (not watchdog_armed and activity_seen and prompt_ready and (now - last_data_ts) >= quiet_target and bg_settled) or proc.poll() is not None: break
-    if rem_raw := (utf8_dec.decode(b"", final=True) + pending_ansi):
-        if rem_clean := clean_ansi(rem_raw): chunks.append(rem_clean)
-    if log_handle is not None:
-        final_lns = extract_clean_turn_lines("".join(chunks[post_activity_idx:]), True, seen_lines, prompt_norm)
-        if final_lns: _emit_dual(log_handle, "\n".join(final_lns) + "\n")
+    if (rem_raw := utf8_dec.decode(b"", final=True) + pending_ansi) and (rem_clean := clean_ansi(rem_raw)): chunks.append(rem_clean)
+    if log_handle is not None and (final_lns := extract_clean_turn_lines("".join(chunks[post_activity_idx:]), True, seen_lines, prompt_norm)): _emit_dual(log_handle, "\n".join(final_lns) + "\n")
     return "".join(chunks)
 def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float, max_timeout: float, raw_handle: Optional[IO[str]] = None, agy_bin: Optional[str] = None) -> str:
     if proc.poll() is not None: return "N/A"
@@ -110,19 +97,17 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     c_inv_m, c_inv_e, c_run_m, c_run_e = resolve_phase_models(model=model, inv_model=inv_model, run_model=run_model, effort=effort)
     resolved_model, resolved_effort = (c_inv_m, c_inv_e) if mode == "inv" else (c_run_m, c_run_e)
     version = detect_latest_version(root_dir / "docs"); ssot_rel = "docs/ssot" if version == "ssot" else f"docs/v{version}"; tpl_prompt = root_dir / f"{ssot_rel}/prompt_initio.txt"
-    prompt_path, log_path = (prompt_file if prompt_file.is_absolute() else root_dir / prompt_file), (log_file if log_file.is_absolute() else root_dir / log_file)
-    raw_log_path, report_path = (raw_log_file if raw_log_file.is_absolute() else root_dir / raw_log_file), ((report_file if report_file.is_absolute() else root_dir / report_file) if report_file is not None else (prompt_path.parent / "final_report.md"))
-    root_abs, log_abs, raw_abs, prompt_abs, report_abs = Path(os.path.abspath(root_dir)), Path(os.path.abspath(log_path)), Path(os.path.abspath(raw_log_path)), Path(os.path.abspath(prompt_path)), Path(os.path.abspath(report_path))
+    prompt_path, log_path, raw_log_path = [p if p.is_absolute() else root_dir / p for p in (prompt_file, log_file, raw_log_file)]
+    report_path = (report_file if report_file.is_absolute() else root_dir / report_file) if report_file is not None else (prompt_path.parent / "final_report.md")
+    root_abs, log_abs, raw_abs, prompt_abs, report_abs = [Path(os.path.abspath(p)) for p in (root_dir, log_path, raw_log_path, prompt_path, report_path)]
     tmp_abs = (root_abs / "tmp").resolve()
     for art_p in (prompt_abs, log_abs, raw_abs, report_abs):
         if art_p.resolve().is_relative_to(tmp_abs): raise ValueError(f"[TOOL-DEVEX-04] Refusing to write AGY session artifact under tmp/: '{art_p.as_posix()}'; use a batch capsule directory.")
     if mode == "inv": prepare_isolated_prompt_initio(tpl_prompt, prompt_path)
     elif prompt_path.resolve() == tpl_prompt.resolve() or _IMMUTABLE_TEMPLATE_RE.search(prompt_path.resolve().as_posix()): raise ValueError(f"[TOOL-DEVEX-04] Refusing to bind immutable template '{prompt_path.as_posix()}' in 'run' mode; use an isolated batch capsule path.")
     session_start_epoch = time.time(); sync_repo_tree(root_dir=root_dir, version=version)
-    log_path.parent.mkdir(parents=True, exist_ok=True); raw_log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_path.write_text("", encoding="utf-8"); raw_log_path.write_text("", encoding="utf-8")
-    log_rel, raw_rel = (log_abs.relative_to(root_abs).as_posix() if log_abs.is_relative_to(root_abs) else log_path.as_posix()), (raw_abs.relative_to(root_abs).as_posix() if raw_abs.is_relative_to(root_abs) else raw_log_path.as_posix())
-    prompt_rel, report_rel = (prompt_abs.relative_to(root_abs).as_posix() if prompt_abs.is_relative_to(root_abs) else prompt_path.as_posix()), (report_abs.relative_to(root_abs).as_posix() if report_abs.is_relative_to(root_abs) else report_path.as_posix())
+    for p_out in (log_path, raw_log_path): p_out.parent.mkdir(parents=True, exist_ok=True); p_out.write_text("", encoding="utf-8")
+    log_rel, raw_rel, prompt_rel, report_rel = [ap.relative_to(root_abs).as_posix() if ap.is_relative_to(root_abs) else rp.as_posix() for ap, rp in ((log_abs, log_path), (raw_abs, raw_log_path), (prompt_abs, prompt_path), (report_abs, report_path))]
     build_id = resolve_current_build_id(root_dir, batch_dir=prompt_abs.parent.parent if (prompt_abs.parent.parent / "batch_plan.yaml").is_file() else None)
     prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts", prompt_file_rel=prompt_rel, report_file_rel=report_rel, build_id=build_id)
     safe_prompt, start_wall, aborted_by_sigterm = BatchPtyHealingMixin.sanitize_pty_prompt_payload(prompt_text), time.monotonic(), False
@@ -153,10 +138,11 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                     d_txt, p_txt = (d_src.read_text(encoding="utf-8", errors="replace") if d_src is not None else ""), (prompt_path.read_text(encoding="utf-8", errors="replace") if prompt_path.is_file() else "")
                     is_ro_plan = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))
                     is_ro = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_RE.search(d_txt) or _MODE_RO_RE.search(p_txt))
-                    ro_plan_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} avec bloc AUTO_PLAN_MANIFEST_START..END ou === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git : finalise {report_rel} avec le manifeste AUTO_PLAN_MANIFEST_START..END obligatoire et affiche directement dans ta réponse finale du chat === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
-                    ro_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git et n'exécute pas de make check-q post-mutation : finalise {report_rel} et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
-                    wc_msg = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport {report_rel}, valide python tools/sync_headers.py && make tree && make budget && make check-q (4/4 OK) et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
-                    cont_msg = (ro_plan_msg if is_ro_plan else (ro_msg if is_ro else wc_msg)) if mode == "run" else ((ro_plan_msg if _MODE_RO_PLAN_RE.search(d_txt) else ro_msg) if (not _MODE_WRITE_RE.search(d_txt) and _MODE_RO_ANY_RE.search(d_txt)) else f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais {ssot_rel}/prompt_initio.txt) et affiche [TÉLÉMÉTRIE FIN].")
+                    c_pfx = f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}]"
+                    ro_plan_msg = f"{c_pfx} L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} avec bloc AUTO_PLAN_MANIFEST_START..END ou === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git : finalise {report_rel} avec le manifeste AUTO_PLAN_MANIFEST_START..END obligatoire et affiche directement dans ta réponse finale du chat === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
+                    ro_msg = f"{c_pfx} L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git et n'exécute pas de make check-q post-mutation : finalise {report_rel} et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
+                    wc_msg = f"{c_pfx} L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport {report_rel}, valide python tools/sync_headers.py && make tree && make budget && make check-q (4/4 OK) et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
+                    cont_msg = (ro_plan_msg if is_ro_plan else (ro_msg if is_ro else wc_msg)) if mode == "run" else ((ro_plan_msg if _MODE_RO_PLAN_RE.search(d_txt) else ro_msg) if (not _MODE_WRITE_RE.search(d_txt) and _MODE_RO_ANY_RE.search(d_txt)) else f"{c_pfx} Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais {ssot_rel}/prompt_initio.txt) et affiche [TÉLÉMÉTRIE FIN].")
                     _emit_dual(log_f, f"\n--- [AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] ---\n{cont_msg}\n", raw_f)
                     _write_all(master_fd, f"\x1b[200~{BatchPtyHealingMixin.sanitize_pty_prompt_payload(cont_msg)}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
                     try: _read_until_prompt_ready(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
@@ -178,10 +164,9 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                 except OSError as close_err: sys.stderr.write(f"[TOOL-DEVEX-04] PTY master close notice: {close_err}\n")
                 if proc.poll() is None or terminated:
                     for sig, kill_fn, wait_s in ((signal.SIGTERM, proc.terminate, 1.5), (signal.SIGKILL, proc.kill, 1.0)):
-                        try: os.killpg(proc.pid, sig)
-                        except OSError:
-                            try: kill_fn()
-                            except OSError: pass
+                        for act in (lambda s=sig: os.killpg(proc.pid, s), kill_fn):
+                            try: act(); break
+                            except OSError: continue
                         try: proc.wait(timeout=wait_s); break
                         except subprocess.TimeoutExpired: continue
             finally:
@@ -202,11 +187,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     for flag, hlp, kw in (("--effort", "Reasoning effort override.", {"choices": list(VALID_EFFORT_LEVELS)}), ("--timeout", f"Global safety timeout in seconds (default: {DEFAULT_MAX_TIMEOUT}s from config/ini/global_dags.ini).", {"type": float}), ("--idle-timeout", f"Inactivity timeout in seconds (default: {DEFAULT_IDLE_TIMEOUT}s from config/ini/global_dags.ini).", {"type": float})):
         parser.add_argument(flag, default=None, help=hlp, **kw)  # type: ignore[arg-type]
     return parser
-
 def main(argv: Optional[List[str]] = None) -> int:
     install_sighup_shield(); args = build_arg_parser().parse_args(argv)
     run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file), raw_log_file=Path(args.raw_log_file), inv_model=args.inv_model, run_model=args.run_model, prompt_file=Path(args.prompt_file), report_file=Path(args.report_file) if args.report_file else None)
     return 0
-
 __all__ = ["DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_RUN_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_IMMUTABLE_TEMPLATE_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "has_custom_mission_brief", "install_sighup_shield", "main", "prepare_isolated_prompt_initio", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "resolve_phase_models", "run_pty_session"]
 if __name__ == "__main__": sys.exit(main())
