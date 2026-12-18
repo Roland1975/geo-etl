@@ -43,35 +43,28 @@ def load_valhalla_routing_profiles_csv(config: Dict[str, Any], scope: str = "leg
     for idx, raw_row in enumerate(reader, start=1):
         for col in _PROFILE_COLS:
             val = raw_row[col]
-            if val is None or not val.strip() or val.strip().upper() == "NULL":
-                raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Empty/NULL '{col}' at row {idx} of {csv_path}")
+            if val is None or not val.strip() or val.strip().upper() == "NULL": raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Empty/NULL '{col}' at row {idx} of {csv_path}")
         tier_id = raw_row["tier_id"].strip()
-        if not tier_id or tier_id in seen_tiers:
-            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Duplicate or empty tier_id '{tier_id}' at row {idx} of {csv_path}")
+        if not tier_id or tier_id in seen_tiers: raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Duplicate or empty tier_id '{tier_id}' at row {idx} of {csv_path}")
         seen_tiers.add(tier_id)
         c_scope = raw_row["cache_scope"].strip().lower()
-        if c_scope not in _VALID_CACHE_SCOPES:
-            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid cache_scope '{c_scope}' for tier '{tier_id}' at row {idx}")
+        if c_scope not in _VALID_CACHE_SCOPES: raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid cache_scope '{c_scope}' for tier '{tier_id}' at row {idx}")
         for bcol in ("enabled", "is_matrix_routable", "is_isochrone_enabled"):
-            if raw_row[bcol].strip() not in ("true", "false"):
-                raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid {bcol}='{raw_row[bcol]}' at row {idx}")
+            if raw_row[bcol].strip() not in ("true", "false"): raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid {bcol}='{raw_row[bcol]}' at row {idx}")
         if raw_row["enabled"].strip() != "true": continue
         mode, costing = raw_row["mode"].strip().lower(), raw_row["valhalla_costing"].strip()
         o_res, t_res, dt_type = int(raw_row["origin_res"].strip()), int(raw_row["target_res"].strip()), int(raw_row["date_time_type"].strip())
-        if o_res not in allowed_o_res:
-            raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported origin_res={o_res} for tier '{tier_id}' (allowed={sorted(allowed_o_res)}).")
+        if o_res not in allowed_o_res: raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported origin_res={o_res} for tier '{tier_id}' (allowed={sorted(allowed_o_res)}).")
         if c_scope == "legacy_v2":
             if t_res != exp_t_res: raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported legacy_v2 target_res={t_res} for tier '{tier_id}' (expected={exp_t_res}).")
         else:
             if t_res not in allowed_t_res: raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Unsupported v3 target_res={t_res} for tier '{tier_id}' (allowed={sorted(allowed_t_res)}).")
             if (c_scope == "profile") != (dt_type == 1): raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-27] Inconsistent cache_scope='{c_scope}' vs date_time_type={dt_type} for tier '{tier_id}'.")
         contours = sorted({int(c.strip()) for c in raw_row["isochrone_contours_min_pipe"].split("|") if c.strip()})
-        if not (1 <= len(contours) <= max_contours):
-            raise ValueError(f"[REG-VAL-10] [REG-VAL-12] [GLOBAL-ARC-27] Profile '{tier_id}' has {len(contours)} contours (max={max_contours}).")
+        if not (1 <= len(contours) <= max_contours): raise ValueError(f"[REG-VAL-10] [REG-VAL-12] [GLOBAL-ARC-27] Profile '{tier_id}' has {len(contours)} contours (max={max_contours}).")
         opt_key = raw_row["costing_opt_key"].strip()
         if "." not in opt_key: raise ValueError(f"[REG-VAL-12] [GLOBAL-ARC-25] Invalid costing_opt_key='{opt_key}' at row {idx}")
-        sec, param = opt_key.split(".", 1)
-        f_val = float(raw_row["costing_opt_value"].strip())
+        sec, param = opt_key.split(".", 1); f_val = float(raw_row["costing_opt_value"].strip())
         opt_val: Any = int(f_val) if f_val.is_integer() else f_val
         if (scope == "v3" and c_scope not in ("shared", "profile")) or (scope not in ("all", "v3") and c_scope != scope): continue
         profiles.append({
@@ -86,8 +79,7 @@ def load_valhalla_routing_profiles_csv(config: Dict[str, Any], scope: str = "leg
 
 
 def resolve_isochrones_res9_mask_info(
-    conn: duckdb.DuckDBPyConnection, config: Dict[str, Any], active_modes: Sequence[str],
-    origins_tbl: str, r9_col: str, r8_col: str,
+    conn: duckdb.DuckDBPyConnection, config: Dict[str, Any], active_modes: Sequence[str], origins_tbl: str, r9_col: str, r8_col: str,
     scope: str = "legacy_v2", return_tier_map: bool = False, res_cols: Optional[Dict[int, str]] = None,
 ) -> Tuple[Optional[str], Dict[Any, Any]]:
     """[GLOBAL-ARC-14], [REG-VAL-10] & [REG-VAL-12] Resolves H3 Res 6 partitioned Res 9 or Pyramid v3 isochrones expr & origin coverage."""
@@ -112,8 +104,7 @@ def resolve_isochrones_res9_mask_info(
                 d_p = Path(v3_paths[d_key])
                 p_expr, _ = resolve_partition_parquet_expr(d_p, required_tiles=req_tiles or None, pinned_scope=pin_scope or None)
                 if p_expr is None:
-                    tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 v3 {sc_k} isochrone partitions for tiles {req_tiles[:5]} in {d_p.as_posix()}; run 'make infra'."
-                    logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+                    tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 v3 {sc_k} isochrone partitions for tiles {req_tiles[:5]} in {d_p.as_posix()}; run 'make infra'."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
                 sub_exprs.append(p_expr)
         iso_v3_expr = sub_exprs[0] if len(sub_exprs) == 1 else "(" + " UNION ALL ".join(f"SELECT * FROM {e}" for e in sub_exprs) + ")"
         tbl_cols = {str(r[0]) for r in conn.execute(f"DESCRIBE {origins_tbl}").fetchall()}
@@ -122,25 +113,21 @@ def resolve_isochrones_res9_mask_info(
         req_pairs = sorted({(str(p["mode"]), int(p["origin_res"])) for p in profs})
         miss_pairs = [pr for pr in req_pairs if pr not in pres_pairs]
         if miss_pairs:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing required v3 isochrone (mode, origin_res) pair(s) {miss_pairs}; run 'make infra'."
-            logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing required v3 isochrone (mode, origin_res) pair(s) {miss_pairs}; run 'make infra'."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
         min_cov = float(config["global.valhalla_isochrone_min_coverage_ratio"])
         cov_pairs: Set[Tuple[str, int]] = set()
         for m_name, o_res in req_pairs:
             o_expr = f"o.{res_cols[o_res]}" if (res_cols and o_res in res_cols) else (("o.h3_res10" if "h3_res10" in tbl_cols else ("h3_to_parent_macro(o.origin_res11, 10)" if "origin_res11" in tbl_cols else ("h3_to_parent_macro(o.h3_res12, 10)" if "h3_res12" in tbl_cols else ""))) if o_res == 10 else (f"o.{r9_col}" if o_res == 9 else (f"o.{r8_col}" if o_res == 8 else ("o.h3_res7" if "h3_res7" in tbl_cols else f"h3_to_parent_macro(o.{r9_col}, 7)"))))
             if not o_expr:
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Cannot resolve origin_res={o_res} column in {origins_tbl} (cols={sorted(tbl_cols)})."
-                logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Cannot resolve origin_res={o_res} column in {origins_tbl} (cols={sorted(tbl_cols)})."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
             c_row = conn.execute(f"SELECT COUNT(DISTINCT {o_expr}), COUNT(DISTINCT i.origin_h3) FROM {origins_tbl} o LEFT JOIN (SELECT DISTINCT origin_h3 FROM {iso_v3_expr} WHERE mode = '{m_name}' AND origin_res = {o_res}) i ON {o_expr} = i.origin_h3 WHERE {o_expr} > 0{cov_tf.format(expr=o_expr) if cov_tf else ''}").fetchone()
             tot_o, cov_o = (int(c_row[0]) if (c_row and c_row[0]) else 0), (int(c_row[1]) if (c_row and c_row[1]) else 0)
             if tot_o == 0: continue
             if (cov_o / tot_o) >= min_cov: cov_pairs.add((m_name, o_res))
             else:
-                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Isochrone v3 coverage for (mode='{m_name}', origin_res={o_res}) is {cov_o}/{tot_o} (< {min_cov:.0%}); run 'make infra'."
-                logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Isochrone v3 coverage for (mode='{m_name}', origin_res={o_res}) is {cov_o}/{tot_o} (< {min_cov:.0%}); run 'make infra'."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
         if not cov_pairs:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty v3 offline isochrones coverage for active modes {list(active_modes)}."
-            logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty v3 offline isochrones coverage for active modes {list(active_modes)}."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
         tier_map: Dict[Tuple[str, int], Tuple[int, int]] = {(str(p["mode"]), int(c)): (int(p["origin_res"]), int(p["target_res"])) for p in profs if (str(p["mode"]), int(p["origin_res"])) in cov_pairs for c in p["contours"]}
         return (iso_v3_expr, tier_map) if return_tier_map else (iso_v3_expr, {m: max(o_r for m2, o_r in cov_pairs if m2 == m) for m in sorted({m2 for m2, _ in cov_pairs})})
     cache_info = resolve_valhalla_cache_paths(config)
@@ -177,16 +164,14 @@ def resolve_isochrones_res9_mask_info(
         pin_scope = parse_pinned_res6_scope(config["global.pinned_res6_scope"]) if "global.pinned_res6_scope" in config else []
         iso_expr, matched = resolve_partition_parquet_expr(iso_dir, required_tiles=req_tiles if req_tiles else None, pinned_scope=pin_scope or None)
         if iso_expr is None:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 isochrone partitions for touched tiles {req_tiles[:5]} in {iso_dir.as_posix()}; run 'make infra'."
-            logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing H3 Res 6 isochrone partitions for touched tiles {req_tiles[:5]} in {iso_dir.as_posix()}; run 'make infra'."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
         src_label = f"{iso_dir.as_posix()} ({len(matched)} partitions)"
     min_cov_ratio = float(config["global.valhalla_isochrone_min_coverage_ratio"])
     iso_res_rows = conn.execute(f"SELECT mode::VARCHAR, MIN(origin_res)::INTEGER FROM {iso_expr} WHERE mode IN ({modes_in}) GROUP BY 1").fetchall()
     iso_modes = {str(r[0]): int(r[1]) for r in iso_res_rows if r[0] is not None and r[1] is not None}
     missing_modes = [m for m in active_modes if m not in iso_modes]
     if missing_modes:
-        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing required isochrone mode(s) {missing_modes} in {src_label}; run 'make infra' or disable isochrones in INI."
-        logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Missing required isochrone mode(s) {missing_modes} in {src_label}; run 'make infra' or disable isochrones in INI."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
     mode_res_map: Dict[str, int] = {}
     for m_name in active_modes:
         o_res = iso_modes[m_name]
@@ -200,11 +185,9 @@ def resolve_isochrones_res9_mask_info(
         if tot_o == 0: continue
         if (cov_o / tot_o) >= min_cov_ratio: mode_res_map[m_name] = o_res
         else:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Isochrone coverage for mode='{m_name}' is {cov_o}/{tot_o} (< {min_cov_ratio:.0%}); run 'make infra' or disable isochrones in INI."
-            logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Isochrone coverage for mode='{m_name}' is {cov_o}/{tot_o} (< {min_cov_ratio:.0%}); run 'make infra' or disable isochrones in INI."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
     if not mode_res_map:
-        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones coverage for active modes {list(active_modes)} at {src_label}."
-        logger.error(tagged_msg); raise RuntimeError(tagged_msg)
+        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones coverage for active modes {list(active_modes)} at {src_label}."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
     return iso_expr, mode_res_map
 
 
@@ -275,9 +258,7 @@ def apply_sparse_isochrone_prefilter(
     return n_after, n_pruned, pruned_pct
 
 
-def build_sparse_delta_items_from_view(
-    conn: duckdb.DuckDBPyConnection, view_name: str, origin_col: str,
-) -> List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]]:
+def build_sparse_delta_items_from_view(conn: duckdb.DuckDBPyConnection, view_name: str, origin_col: str) -> List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]]:
     """[REG-VAL-09] & [REG-VAL-11] Materializes LPT-sorted (block_res8, mode, srcs, tgts) items from a candidate view."""
     srcs_map: Dict[Tuple[int, str], List[Any]] = {}
     cur_s = conn.execute(f"SELECT block_res8, mode, {origin_col}, FIRST(s_lon), FIRST(s_lat), LIST(target_res11) FROM {view_name} GROUP BY 1, 2, 3 ORDER BY block_res8 ASC, mode ASC, {origin_col} ASC")

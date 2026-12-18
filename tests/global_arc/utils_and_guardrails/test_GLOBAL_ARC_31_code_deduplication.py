@@ -2,10 +2,13 @@
 
 import ast
 import hashlib
+import os
 from pathlib import Path
 import h3
 
 from core.base_processor import BaseProcessor
+from core.mixins.exp_validate_sandbox_and_publish.mixin_exp_sandbox_docker import ExpSandboxDockerMixin
+from core.mixins.infra_build_valhalla_graph.mixin_infra_valhalla_docker import InfraValhallaDockerMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_spatial import register_core_spatial_udfs
 from executors.base_executor import BaseExecutor
@@ -54,6 +57,7 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
             assert "def _create_empty_relation_on" not in clean_code
             assert "def _describe_raw" not in clean_code
             assert "def _expand_nms_rings" not in clean_code
+            assert "def _resolve_cfg_path" not in clean_code
             assert "DESCRIBE SELECT *" not in clean_code
             tree = ast.parse(logic_file.read_text(encoding="utf-8"), filename=logic_file.as_posix())
             bases = {b.id for n in ast.walk(tree) if isinstance(n, ast.ClassDef) for b in n.bases if isinstance(b, ast.Name)}
@@ -106,6 +110,10 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
         for mig_mixin in sorted(Path("tools/mixins/migrate_infra_layout").glob("mixin_*.py")):
             assert "._atomic_write_json(" not in read_code_without_comments(mig_mixin)
 
+        for docker_mixin in (Path("core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py"), Path("core/mixins/infra_build_valhalla_graph/mixin_infra_valhalla_docker.py")):
+            dm_code = read_code_without_comments(docker_mixin)
+            assert "BaseProcessor.resolve_dood_host_path(" in dm_code and 'os.environ.get("HOST_PWD"' not in dm_code
+
         proc = BaseProcessor(self.db, config=self.config)
         self.given_table("raw_wkb_sample", {"id": "VARCHAR", "geometry": "BLOB"}, [])
         desc, geom_wgs, geom_m, h3_r9 = proc.describe_raw_geom_expr("raw_wkb_sample")
@@ -151,3 +159,25 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
         txt_target = self.tmp_path / "sub" / "note.txt"
         BaseCLITool.atomic_write_text(txt_target, "ok\n")
         assert txt_target.read_text(encoding="utf-8") == "ok\n"
+
+        root_d = self.tmp_path / "cfg_root"
+        assert BaseProcessor.resolve_cfg_path("config/a.csv", root_d) == root_d / "config/a.csv"
+        assert BaseProcessor.resolve_cfg_path(" '/abs/b.csv' ", root_d) == Path("/abs/b.csv")
+        assert proc._resolve_cfg_path('"rel/c.yaml"', root_d) == root_d / "rel/c.yaml"
+        in_cwd = Path.cwd().resolve() / "config" / "ini" / "global_dags.ini"
+        out_cwd = self.tmp_path.resolve() / "outside.dat"
+        prev_host_pwd = os.environ.get("HOST_PWD")
+        try:
+            os.environ.pop("HOST_PWD", None)
+            assert BaseProcessor.resolve_dood_host_path(in_cwd) == in_cwd.as_posix()
+            assert ExpSandboxDockerMixin.resolve_dood_host_path(in_cwd) == in_cwd.as_posix()
+            assert InfraValhallaDockerMixin.resolve_dood_host_path(in_cwd) == in_cwd.as_posix()
+            os.environ["HOST_PWD"] = "/host/workspace"
+            expected_host = "/host/workspace/config/ini/global_dags.ini"
+            assert BaseProcessor.resolve_dood_host_path(in_cwd) == expected_host
+            assert ExpSandboxDockerMixin.resolve_dood_host_path(in_cwd) == expected_host
+            assert InfraValhallaDockerMixin.resolve_dood_host_path(in_cwd) == expected_host
+            assert BaseProcessor.resolve_dood_host_path(out_cwd) == out_cwd.as_posix()
+        finally:
+            if prev_host_pwd is None: os.environ.pop("HOST_PWD", None)
+            else: os.environ["HOST_PWD"] = prev_host_pwd

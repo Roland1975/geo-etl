@@ -42,10 +42,6 @@ class ExpAssemblePortalKitsAndMapProcessor(
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
 
-    def _resolve_cfg_path(self, raw_rel: str, root_dir: Path) -> Path:
-        p = Path(str(raw_rel).strip().strip('"').strip("'"))
-        return p if p.is_absolute() else (root_dir / p)
-
     def _load_yaml_template(self, yaml_path: Path) -> Dict[str, Any]:
         if not yaml_path.is_file():
             tagged_msg = f"[REG-EXP-03] [GLOBAL-ARC-25] Missing YAML template file: {yaml_path.as_posix()}"
@@ -73,17 +69,10 @@ class ExpAssemblePortalKitsAndMapProcessor(
         return loaded
 
     def process_portal_kits_and_map(
-        self,
-        canonical_root: Path,
-        rollups_root: Path,
-        release_dir: Path,
-        reports_out_dir: Optional[Path] = None,
-        run_reports_dir: Optional[Path] = None,
-        lineage_meta: Optional[Mapping[str, Any]] = None,
-        overture_divisions_dir: Optional[Path] = None,
-        root_dir: Optional[Path] = None,
-        run_dir: Optional[Path] = None,
-        prune_shared_staging_data: bool = False,
+        self, canonical_root: Path, rollups_root: Path, release_dir: Path,
+        reports_out_dir: Optional[Path] = None, run_reports_dir: Optional[Path] = None,
+        lineage_meta: Optional[Mapping[str, Any]] = None, overture_divisions_dir: Optional[Path] = None,
+        root_dir: Optional[Path] = None, run_dir: Optional[Path] = None, prune_shared_staging_data: bool = False,
     ) -> Dict[str, Any]:
         """Assembles 4 autonomous sealed portal kits ({portal}/data/), pricing matrices, dual notebooks, Enterprise DDL, interactive SVG map and manifests."""
         base_root = Path(root_dir) if root_dir is not None else Path(".")
@@ -117,15 +106,15 @@ class ExpAssemblePortalKitsAndMapProcessor(
             raise ValueError(tagged_msg)
 
         for cfg_key in ("exp_assemble_portal_kits_and_map.commercial_territories_cfg_csv", "exp_assemble_portal_kits_and_map.commercial_portal_routing_cfg_csv", "exp_assemble_portal_kits_and_map.commercial_columns_cfg_csv", "exp_assemble_portal_kits_and_map.gtfs_sources_cfg_csv"):
-            cfg_p = self._resolve_cfg_path(str(self.config[cfg_key]), base_root)
+            cfg_p = self.resolve_cfg_path(str(self.config[cfg_key]), base_root)
             if not cfg_p.is_file():
                 tagged_msg = f"[REG-EXP-03] [GLOBAL-ARC-25] Missing configured SSOT CSV '{cfg_key}': {cfg_p.as_posix()}"
                 logger.error(tagged_msg)
                 raise FileNotFoundError(tagged_msg)
 
-        pb_templates = self._load_yaml_template(self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.playbooks_and_legal_templates_yaml"]), base_root))
-        sql_templates = self._load_yaml_template(self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.sql_and_notebook_templates_yaml"]), base_root))
-        biz_sql_yaml_path = self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.datarade_business_sql_templates_yaml"]), base_root)
+        pb_templates = self._load_yaml_template(self.resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.playbooks_and_legal_templates_yaml"]), base_root))
+        sql_templates = self._load_yaml_template(self.resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.sql_and_notebook_templates_yaml"]), base_root))
+        biz_sql_yaml_path = self.resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.datarade_business_sql_templates_yaml"]), base_root)
         biz_sql_templates = self._load_yaml_template(biz_sql_yaml_path)
         self.validate_business_sql_templates(biz_sql_templates)
 
@@ -138,7 +127,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
         enabled_portals = {str(r["target_portal"]) for r in catalog["routes"].values() if bool(r["enabled"])}
         active_portals = tuple(p for p in PORTAL_ORDER if p in enabled_portals)
         portal_scopes = {portal: self.resolve_portal_scope(portal, catalog) for portal in active_portals}
-        gtfs_csv = self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.gtfs_sources_cfg_csv"]), base_root)
+        gtfs_csv = self.resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.gtfs_sources_cfg_csv"]), base_root)
         gtfs_rows = load_ssot_csv_rows(gtfs_csv.parent)[gtfs_csv.name]
         gtfs_count = sum(1 for r in gtfs_rows if str(r["enabled"]).strip().lower() == "true")
         lineage = dict(lineage_meta) if lineage_meta is not None else {}
@@ -174,35 +163,23 @@ class ExpAssemblePortalKitsAndMapProcessor(
                 portal_data_counts[portal] = len(self.materialize_portal_data_tree(Path(canonical_root), Path(rollups_root), rel_root / portal, scope))
         dict_paths, changelog_paths = self.build_data_dictionary_and_changelog(
             release_dir=rel_root, portal_scopes=portal_scopes, columns_cfg=catalog["columns"], lineage_meta=lineage,
-            templates=pb_templates, catalog_version=catalog_version, release_mode=release_mode,
-            s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_rows=gtfs_rows,
-        )
+            templates=pb_templates, catalog_version=catalog_version, release_mode=release_mode, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_rows=gtfs_rows)
         docs_res = self.render_portal_playbooks_and_listings(
             release_dir=rel_root, catalog=catalog, territory_metrics=territory_metrics, templates=pb_templates,
-            catalog_version=catalog_version, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_count=gtfs_count,
-        )
+            catalog_version=catalog_version, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_count=gtfs_count)
         legal_res = self.render_legal_and_manifests(
             release_dir=rel_root, portal_scopes=portal_scopes, catalog=catalog, lineage_meta=lineage, templates=pb_templates,
-            catalog_version=catalog_version, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_rows=gtfs_rows,
-        )
+            catalog_version=catalog_version, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_rows=gtfs_rows)
         sql_files = self.render_portal_sql_scripts(
-            release_dir=rel_root, portal_scopes=portal_scopes, templates=sql_templates,
-            catalog_version=catalog_version, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region,
-        )
-        nb_res = self.render_portal_notebooks(
-            release_dir=rel_root, portal_scopes=portal_scopes, templates=sql_templates, catalog_version=catalog_version,
-        )
+            release_dir=rel_root, portal_scopes=portal_scopes, templates=sql_templates, catalog_version=catalog_version, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region)
+        nb_res = self.render_portal_notebooks(release_dir=rel_root, portal_scopes=portal_scopes, templates=sql_templates, catalog_version=catalog_version)
         eff_run_dir = Path(run_dir) if run_dir is not None else rel_root.parent
         master_pricing_matrix = self.render_master_pricing_matrix(
-            run_dir=eff_run_dir, release_dir=rel_root, portal_scopes=portal_scopes, catalog=catalog,
-            territory_metrics=territory_metrics, templates=pb_templates, catalog_version=catalog_version,
-            release_mode=release_mode, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_count=gtfs_count,
-        )
+            run_dir=eff_run_dir, release_dir=rel_root, portal_scopes=portal_scopes, catalog=catalog, territory_metrics=territory_metrics,
+            templates=pb_templates, catalog_version=catalog_version, release_mode=release_mode, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_count=gtfs_count)
         portal_pricing_matrices = self.render_portal_pricing_matrices(
-            release_dir=rel_root, portal_scopes=portal_scopes, catalog=catalog, territory_metrics=territory_metrics,
-            templates=pb_templates, catalog_version=catalog_version, release_mode=release_mode,
-            s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_count=gtfs_count,
-        )
+            release_dir=rel_root, portal_scopes=portal_scopes, catalog=catalog, territory_metrics=territory_metrics, templates=pb_templates,
+            catalog_version=catalog_version, release_mode=release_mode, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_count=gtfs_count)
 
         map_geom = self._extract_res6_tile_matrix_and_contours(
             canonical_root=Path(canonical_root), territories_cfg=catalog["territories"],

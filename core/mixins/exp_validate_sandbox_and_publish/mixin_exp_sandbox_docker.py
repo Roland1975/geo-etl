@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Mapping, Tuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from core.base_processor import BaseProcessor
 from core.utils.dag.exports_preflight_guard import COMMERCIAL_BASELINE_TOI, _TEST_ONLY_DATASETS
 from core.utils.execution.exec_perf_logger import heartbeat_monitor
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
@@ -23,14 +24,7 @@ class ExpSandboxDockerMixin:
     @staticmethod
     def resolve_dood_host_path(path: Path) -> str:
         """Resolves a container path under cwd into its host filesystem path via HOST_PWD for DooD mounts."""
-        resolved = Path(path).resolve()
-        host_pwd_raw = os.environ.get("HOST_PWD", "").strip()
-        if host_pwd_raw:
-            try:
-                return (Path(host_pwd_raw) / resolved.relative_to(Path.cwd().resolve())).as_posix()
-            except ValueError:
-                return resolved.as_posix()
-        return resolved.as_posix()
+        return BaseProcessor.resolve_dood_host_path(path)
 
     @staticmethod
     def run_sandbox_docker(

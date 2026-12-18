@@ -1,6 +1,7 @@
 # core/base_processor.py
 
 import logging
+import os
 from pathlib import Path
 import shutil
 from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
@@ -158,6 +159,26 @@ class BaseProcessor(SchemaIntrospectionMixin):
             f"CREATE OR REPLACE TEMP VIEW tmp_nms_k3_pairs AS SELECT * FROM tmp_ring3_expansion_pairs WHERE ring_dist BETWEEN 1 AND {nms_k}"
         )
         return n_pairs
+
+    @staticmethod
+    def resolve_cfg_path(raw_rel: str, root_dir: Path) -> Path:
+        """[GLOBAL-ARC-31] Resolves a raw config path string relative to root_dir unless absolute."""
+        p = Path(str(raw_rel).strip().strip('"').strip("'"))
+        return p if p.is_absolute() else (root_dir / p)
+
+    _resolve_cfg_path = resolve_cfg_path
+
+    @staticmethod
+    def resolve_dood_host_path(path: Path) -> str:
+        """[GLOBAL-ARC-31] Resolves a container path under cwd into its host path via HOST_PWD for DooD mounts."""
+        resolved = Path(path).resolve()
+        host_pwd_raw = os.environ.get("HOST_PWD", "").strip()
+        if host_pwd_raw:
+            try:
+                return (Path(host_pwd_raw) / resolved.relative_to(Path.cwd().resolve())).as_posix()
+            except ValueError:
+                return resolved.as_posix()
+        return resolved.as_posix()
 
     @staticmethod
     def parse_pipe_to_sql_in_list(pipe_str: str, lowercase: bool = False, skip_none: bool = True) -> str:

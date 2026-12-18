@@ -23,10 +23,6 @@ class ExpBuildRollupsAndGisProcessor(ExpRollupsAuditMixin, ExpGisExportersMixin,
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
 
-    def _resolve_cfg_path(self, raw_rel: str, root_dir: Path) -> Path:
-        p = Path(str(raw_rel).strip().strip('"').strip("'"))
-        return p if p.is_absolute() else (root_dir / p)
-
     def process_rollups_and_gis(
         self,
         canonical_root: Path,
@@ -53,7 +49,7 @@ class ExpBuildRollupsAndGisProcessor(ExpRollupsAuditMixin, ExpGisExportersMixin,
             "exp_build_rollups_and_gis.commercial_territories_cfg_csv",
             "exp_build_rollups_and_gis.commercial_columns_cfg_csv",
         ):
-            cfg_p = self._resolve_cfg_path(str(self.config[cfg_key]), base_root)
+            cfg_p = self.resolve_cfg_path(str(self.config[cfg_key]), base_root)
             if not cfg_p.is_file():
                 tagged_msg = f"[REG-EXP-02] [GLOBAL-ARC-25] Missing configured SSOT CSV '{cfg_key}': {cfg_p.as_posix()}"
                 logger.error(tagged_msg)

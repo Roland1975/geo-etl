@@ -1,21 +1,13 @@
 # core/utils/time_capsule/capsule_lineage.py
 
 from datetime import datetime, timezone
-import hashlib
-import json
-import logging
-import os
+import hashlib, json, logging, os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence
-
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from core.utils.config.exports_catalog_loader import (
-    COMMERCIAL_COLUMNS_CSV,
-    COMMERCIAL_PORTAL_ROUTING_CSV,
-    COMMERCIAL_TERRITORIES_CSV,
-)
+from core.utils.config.exports_catalog_loader import COMMERCIAL_COLUMNS_CSV, COMMERCIAL_PORTAL_ROUTING_CSV, COMMERCIAL_TERRITORIES_CSV
 from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
 from core.utils.dag.dag_registry import get_dag_spec
 from core.utils.dag.exports_preflight_guard import resolve_parent_iso_run_dir
@@ -30,17 +22,10 @@ from core.utils.time_capsule.capsule_traceability import resolve_run_traceabilit
 logger = logging.getLogger(__name__)
 
 
-def compute_valhalla_graph_hash(
-    tiles_hash: str, osm_pbf_hash: str, gtfs_bundle_hash: str, compiled_h3_res6_tiles: Sequence[str],
-) -> str:
+def compute_valhalla_graph_hash(tiles_hash: str, osm_pbf_hash: str, gtfs_bundle_hash: str, compiled_h3_res6_tiles: Sequence[str]) -> str:
     """[GLOBAL-ARC-4] [REG-VAL-11] Computes deterministic 16-hex SHA-256 fingerprint of the compiled Valhalla graph."""
     payload = json.dumps(
-        {
-            "compiled_h3_res6_tiles": sorted({str(t).strip().lower() for t in compiled_h3_res6_tiles if str(t).strip()}),
-            "gtfs_bundle_hash": str(gtfs_bundle_hash).strip(),
-            "osm_pbf_hash": str(osm_pbf_hash).strip(),
-            "tiles_hash": str(tiles_hash).strip(),
-        },
+        {"compiled_h3_res6_tiles": sorted({str(t).strip().lower() for t in compiled_h3_res6_tiles if str(t).strip()}), "gtfs_bundle_hash": str(gtfs_bundle_hash).strip(), "osm_pbf_hash": str(osm_pbf_hash).strip(), "tiles_hash": str(tiles_hash).strip()},
         sort_keys=True, separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()[:16]
@@ -94,10 +79,7 @@ def build_lineage_manifest(
     elif "global.overture_source_dataset" in config:
         overture_dataset = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
 
-    active_toi = (
-        str(config["global.active_toi"]).strip().strip('"').strip("'") if "global.active_toi" in config
-        else (str(config["global.toi_name"]).strip().strip('"').strip("'") if "global.toi_name" in config else "")
-    )
+    active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'") if "global.active_toi" in config else (str(config["global.toi_name"]).strip().strip('"').strip("'") if "global.toi_name" in config else "")
 
     prep_manifest: Optional[Dict[str, Any]] = None
     try: prep_manifest = load_infra_prepared_manifest(config)
@@ -116,10 +98,7 @@ def build_lineage_manifest(
 
     tiles_hash = str(cache_info["tiles_hash"]).strip() if cache_info is not None else ""
     gtfs_bundle_hash = str(cache_info["gtfs_bundle_hash"]).strip() if cache_info is not None else ""
-    profile = (
-        str(cache_info["profile_id"]).strip() if cache_info is not None
-        else (str(config["global.active_gtfs_profile"]).strip().strip('"').strip("'") if "global.active_gtfs_profile" in config else "")
-    )
+    profile = str(cache_info["profile_id"]).strip() if cache_info is not None else (str(config["global.active_gtfs_profile"]).strip().strip('"').strip("'") if "global.active_gtfs_profile" in config else "")
     osm_bundle_id = str(cache_info["osm_bundle_id"]).strip() if cache_info is not None else ""
     fp_manifest = cache_info["manifest"] if cache_info is not None and isinstance(cache_info["manifest"], dict) else None
 
@@ -145,16 +124,11 @@ def build_lineage_manifest(
     if cache_info is not None:
         try: v3_info = resolve_valhalla_v3_cache_paths(dict(config))
         except (FileNotFoundError, KeyError, ValueError): v3_info = None
-        v3_dirs: Dict[str, Path] = (
-            {
-                "edges_res11_cache": Path(v3_info["edges_res11_dir"]),
-                "macro_edges_res9_cache": Path(v3_info["macro_edges_res9_dir"]),
-                "shared_isochrones": Path(v3_info["shared_isochrones_dir"]),
-                "transit_isochrones": Path(v3_info["transit_isochrones_dir"]),
-                "transit_probes_res9_cache": Path(v3_info["transit_probes_res9_dir"]),
-            }
-            if v3_info is not None else {}
-        )
+        v3_dirs: Dict[str, Path] = {
+            "edges_res11_cache": Path(v3_info["edges_res11_dir"]), "macro_edges_res9_cache": Path(v3_info["macro_edges_res9_dir"]),
+            "shared_isochrones": Path(v3_info["shared_isochrones_dir"]), "transit_isochrones": Path(v3_info["transit_isochrones_dir"]),
+            "transit_probes_res9_cache": Path(v3_info["transit_probes_res9_dir"]),
+        } if v3_info is not None else {}
         has_v3 = v3_info is not None and (
             Path(v3_info["manifest_path"]).is_file()
             or Path(v3_info["profile_manifest_path"]).is_file()
@@ -193,10 +167,8 @@ def build_lineage_manifest(
                     logger.warning("[GLOBAL-ARC-4] [REG-VAL-11] Ignoring unreadable profile manifest %s: %s", prof_manifest_p, exc)
             compiled_h3_res6_tiles = sorted(valid_tiles) if valid_tiles else sorted(disk_parts.keys())
             cache_hash_dirs = {
-                "edges_res11_cache": Path(cache_info["edges_res11_dir"]),
-                "macro_edges_res9_cache": Path(cache_info["macro_edges_res9_dir"]),
-                "transit_probes_res9_cache": Path(cache_info["transit_probes_res9_dir"]),
-                "valhalla_isochrones_res9": Path(cache_info["isochrones_res9_dir"]),
+                "edges_res11_cache": Path(cache_info["edges_res11_dir"]), "macro_edges_res9_cache": Path(cache_info["macro_edges_res9_dir"]),
+                "transit_probes_res9_cache": Path(cache_info["transit_probes_res9_dir"]), "valhalla_isochrones_res9": Path(cache_info["isochrones_res9_dir"]),
             }
 
     valhalla_graph_hash = compute_valhalla_graph_hash(tiles_hash, osm_pbf_hash, gtfs_bundle_hash, compiled_h3_res6_tiles) if tiles_hash else ""
@@ -228,11 +200,7 @@ def build_lineage_manifest(
         "pinned_baseline_run": pinned_baseline_run, "pinned_graph_hash": pinned_graph_hash, "pinned_res6_scope": pinned_res6_scope,
     }
     if active_dag == "exports":
-        raw_parent = (
-            str(config["exp_build_canonical_packs.parent_iso_run"]).strip().strip('"').strip("'")
-            if "exp_build_canonical_packs.parent_iso_run" in config and str(config["exp_build_canonical_packs.parent_iso_run"]).strip()
-            else (str(config["global.parent_iso_run"]).strip().strip('"').strip("'") if "global.parent_iso_run" in config and str(config["global.parent_iso_run"]).strip() else "")
-        )
+        raw_parent = str(config["exp_build_canonical_packs.parent_iso_run"]).strip().strip('"').strip("'") if "exp_build_canonical_packs.parent_iso_run" in config and str(config["exp_build_canonical_packs.parent_iso_run"]).strip() else (str(config["global.parent_iso_run"]).strip().strip('"').strip("'") if "global.parent_iso_run" in config and str(config["global.parent_iso_run"]).strip() else "")
         parent_iso_run_id, parent_dir = "", None
         if raw_parent:
             try:
@@ -250,11 +218,7 @@ def build_lineage_manifest(
                     if isinstance(p_lin.get("res6_scope"), list) and p_lin["res6_scope"]: manifest["res6_scope"] = [str(t).strip().lower() for t in p_lin["res6_scope"] if str(t).strip()]
             except (OSError, ValueError) as exc:
                 logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Ignoring unreadable parent ISO lineage '%s': %s", parent_dir.as_posix(), exc)
-        catalog_version = (
-            str(config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'")
-            if "exp_build_canonical_packs.catalog_version" in config and str(config["exp_build_canonical_packs.catalog_version"]).strip()
-            else (str(config["global.catalog_version"]).strip().strip('"').strip("'") if "global.catalog_version" in config and str(config["global.catalog_version"]).strip() else "")
-        )
+        catalog_version = str(config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'") if "exp_build_canonical_packs.catalog_version" in config and str(config["exp_build_canonical_packs.catalog_version"]).strip() else (str(config["global.catalog_version"]).strip().strip('"').strip("'") if "global.catalog_version" in config and str(config["global.catalog_version"]).strip() else "")
         terr_p = Path(str(config["exp_build_canonical_packs.commercial_territories_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_territories_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_territories_cfg_csv"]).strip() else Path(COMMERCIAL_TERRITORIES_CSV)
         routes_p = Path(str(config["exp_build_canonical_packs.commercial_portal_routing_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_portal_routing_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_portal_routing_cfg_csv"]).strip() else Path(COMMERCIAL_PORTAL_ROUTING_CSV)
         cols_p = Path(str(config["exp_build_canonical_packs.commercial_columns_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_columns_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_columns_cfg_csv"]).strip() else Path(COMMERCIAL_COLUMNS_CSV)
@@ -266,29 +230,20 @@ def build_lineage_manifest(
             commercial_catalog_sha256 = hashlib.sha256(cat_payload).hexdigest()
         else:
             logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Incomplete commercial CSV set for commercial_catalog_sha256 (%s, %s, %s).", terr_p.as_posix(), routes_p.as_posix(), cols_p.as_posix())
-        sandbox_digest = (
-            str(config["exp_validate_sandbox_and_publish.sandbox_image_digest"]).strip().strip('"').strip("'")
-            if "exp_validate_sandbox_and_publish.sandbox_image_digest" in config and str(config["exp_validate_sandbox_and_publish.sandbox_image_digest"]).strip()
-            else (str(config["global.sandbox_image_digest"]).strip().strip('"').strip("'") if "global.sandbox_image_digest" in config and str(config["global.sandbox_image_digest"]).strip() else os.environ.get("GEO_SANDBOX_IMAGE_DIGEST", "").strip())
-        )
+        sandbox_digest = str(config["exp_validate_sandbox_and_publish.sandbox_image_digest"]).strip().strip('"').strip("'") if "exp_validate_sandbox_and_publish.sandbox_image_digest" in config and str(config["exp_validate_sandbox_and_publish.sandbox_image_digest"]).strip() else (str(config["global.sandbox_image_digest"]).strip().strip('"').strip("'") if "global.sandbox_image_digest" in config and str(config["global.sandbox_image_digest"]).strip() else os.environ.get("GEO_SANDBOX_IMAGE_DIGEST", "").strip())
         manifest.update({"parent_iso_run_id": parent_iso_run_id, "catalog_version": catalog_version, "territories_cfg_sha256": terr_sha, "commercial_catalog_sha256": commercial_catalog_sha256, "sandbox_image_digest": sandbox_digest})
     return manifest
 
 
-def write_capsule_lineage_manifest(
-    run_dir: Path, config: Mapping[str, Any], dag_name: Optional[str] = None, build_id: Optional[str] = None,
-) -> Path:
+def write_capsule_lineage_manifest(run_dir: Path, config: Mapping[str, Any], dag_name: Optional[str] = None, build_id: Optional[str] = None) -> Path:
     """[GLOBAL-ARC-4] [GLOBAL-ARC-27] Atomically persists <run_dir>/lineage_manifest.json (lineage_v1) via os.replace()."""
-    run_path = Path(run_dir)
-    run_path.mkdir(parents=True, exist_ok=True)
+    run_path = Path(run_dir); run_path.mkdir(parents=True, exist_ok=True)
     target_path = run_path / "lineage_manifest.json"
     payload = json.dumps(build_lineage_manifest(run_path, config, dag_name=dag_name, build_id=build_id), indent=2, sort_keys=True) + "\n"
     tmp_path = target_path.parent / f".{target_path.name}.tmp.{os.getpid()}"
     try:
-        tmp_path.write_text(payload, encoding="utf-8")
-        os.replace(tmp_path, target_path)
+        tmp_path.write_text(payload, encoding="utf-8"); os.replace(tmp_path, target_path)
     except Exception as exc:
-        tmp_path.unlink(missing_ok=True)
-        logger.error(f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Failed writing lineage manifest {target_path}: {exc}")
+        tmp_path.unlink(missing_ok=True); logger.error(f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Failed writing lineage manifest {target_path}: {exc}")
         raise RuntimeError(f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Failed writing lineage manifest {target_path}: {exc}") from exc
     return target_path

@@ -24,33 +24,22 @@ _ARROW_SQL_MAP: Dict[str, str] = {"int64": "BIGINT", "int32": "INTEGER", "float"
 _QA_FLT = "FILTER (WHERE qa_status_code IN ('OK', 'ENCLAVE_BARRIER'))"
 
 ROLLUP_RES9_AGG_SPEC: Tuple[Tuple[str, str, str, str], ...] = (
-    ("h3_res9", "BIGINT", "GROUP BY h3_res9 (H3 Res 9 parent key)", "CDLA_2_0"),
-    ("h3_res9_hex", "VARCHAR", "LOWER(printf('%x', h3_res9))", "CDLA_2_0"),
-    ("lat", "FLOAT", "H3 cell centroid latitude (OGC:CRS84, h3_res9)", "CDLA_2_0"),
-    ("lon", "FLOAT", "H3 cell centroid longitude (OGC:CRS84, h3_res9)", "CDLA_2_0"),
-    ("country_iso2_dominant", "VARCHAR", "MODE(country_iso2) OVER active cells (tiebreak ASC)", "CDLA_2_0"),
-    ("is_border_hex", "BOOLEAN", "COALESCE(corridor_countries_cnt, 1) >= 2", "CDLA_2_0"),
+    ("h3_res9", "BIGINT", "GROUP BY h3_res9 (H3 Res 9 parent key)", "CDLA_2_0"), ("h3_res9_hex", "VARCHAR", "LOWER(printf('%x', h3_res9))", "CDLA_2_0"),
+    ("lat", "FLOAT", "H3 cell centroid latitude (OGC:CRS84, h3_res9)", "CDLA_2_0"), ("lon", "FLOAT", "H3 cell centroid longitude (OGC:CRS84, h3_res9)", "CDLA_2_0"),
+    ("country_iso2_dominant", "VARCHAR", "MODE(country_iso2) OVER active cells (tiebreak ASC)", "CDLA_2_0"), ("is_border_hex", "BOOLEAN", "COALESCE(corridor_countries_cnt, 1) >= 2", "CDLA_2_0"),
     ("active_cells_res12_cnt", "INTEGER", f"COUNT(*) {_QA_FLT}", "CDLA_2_0"),
     ("excluded_orphan_cells_cnt", "INTEGER", "COUNT(*) FILTER (WHERE qa_status_code LIKE 'QA_ROUTING_ORPHAN_%' OR qa_status_code = 'QA_MISSING_ADMIN')", "CDLA_2_0"),
     ("enclave_barrier_cells_cnt", "INTEGER", "COUNT(*) FILTER (WHERE qa_status_code = 'ENCLAVE_BARRIER')", "ODBL_1_0"),
     ("cell_coverage_ratio", "FLOAT", "LEAST(1.0, GREATEST(0.0, active_cells_res12_cnt / GREATEST(corridor_cells_cnt, 1)))", "CDLA_2_0"),
     ("is_partial_border_hex", "BOOLEAN", "cell_coverage_ratio < 1.0 AND (is_border_hex OR cell_coverage_ratio < threshold)", "CDLA_2_0"),
-    ("n_buildings_sum", "INTEGER", f"COALESCE(SUM(n_buildings) {_QA_FLT}, 0)", "CDLA_2_0"),
-    ("n_addresses_sum", "INTEGER", f"COALESCE(SUM(n_addresses) {_QA_FLT}, 0)", "CDLA_2_0"),
-    ("n_bosa_units_sum", "INTEGER", f"COALESCE(SUM(n_bosa_units) {_QA_FLT}, 0)", "CDLA_2_0"),
-    ("local_poi_cnt_sum", "INTEGER", f"COALESCE(SUM(local_poi_cnt) {_QA_FLT}, 0)", "CDLA_2_0"),
-    ("local_transit_stop_cnt_sum", "INTEGER", f"COALESCE(SUM(local_transit_stop_cnt) {_QA_FLT}, 0)", "GTFS"),
-    ("data_confidence_score_avg", "FLOAT", f"AVG(data_confidence_score) {_QA_FLT}", "CDLA_2_0"),
-    ("built_coverage_2d_avg", "FLOAT", f"AVG(built_coverage_2d) {_QA_FLT}", "CDLA_2_0"),
-    ("floor_area_ratio_3d_avg", "FLOAT", f"AVG(floor_area_ratio_3d) {_QA_FLT}", "CDLA_2_0"),
-    ("calm_street_ratio_avg", "FLOAT", f"AVG(calm_street_ratio) {_QA_FLT}", "CDLA_2_0"),
-    ("true_canopy_ratio_avg", "FLOAT", f"AVG(true_canopy_ratio) {_QA_FLT}", "CDLA_2_0"),
-    ("brand_affluence_score_avg", "FLOAT", f"AVG(brand_affluence_score) {_QA_FLT}", "CDLA_2_0"),
-    ("gravity_n3_urban_core_score_avg", "FLOAT", f"AVG(gravity_n3_urban_core_score) {_QA_FLT}", "CDLA_2_0"),
-    ("tt1_rail_station_walk_s_med", "INTEGER", f"ROUND(MEDIAN(tt1_rail_station_walk_s) {_QA_FLT})", "ODBL_1_0"),
-    ("tt1_rail_station_transit_s_med", "INTEGER", f"ROUND(MEDIAN(tt1_rail_station_transit_s) {_QA_FLT})", "GTFS"),
-    ("tt1_n3_urban_core_transit_s_med", "INTEGER", f"ROUND(MEDIAN(tt1_n3_urban_core_transit_s) {_QA_FLT})", "GTFS"),
-    ("tt1_n3_urban_core_auto_s_med", "INTEGER", f"ROUND(MEDIAN(tt1_n3_urban_core_auto_s) {_QA_FLT})", "ODBL_1_0"),
+    ("n_buildings_sum", "INTEGER", f"COALESCE(SUM(n_buildings) {_QA_FLT}, 0)", "CDLA_2_0"), ("n_addresses_sum", "INTEGER", f"COALESCE(SUM(n_addresses) {_QA_FLT}, 0)", "CDLA_2_0"),
+    ("n_bosa_units_sum", "INTEGER", f"COALESCE(SUM(n_bosa_units) {_QA_FLT}, 0)", "CDLA_2_0"), ("local_poi_cnt_sum", "INTEGER", f"COALESCE(SUM(local_poi_cnt) {_QA_FLT}, 0)", "CDLA_2_0"),
+    ("local_transit_stop_cnt_sum", "INTEGER", f"COALESCE(SUM(local_transit_stop_cnt) {_QA_FLT}, 0)", "GTFS"), ("data_confidence_score_avg", "FLOAT", f"AVG(data_confidence_score) {_QA_FLT}", "CDLA_2_0"),
+    ("built_coverage_2d_avg", "FLOAT", f"AVG(built_coverage_2d) {_QA_FLT}", "CDLA_2_0"), ("floor_area_ratio_3d_avg", "FLOAT", f"AVG(floor_area_ratio_3d) {_QA_FLT}", "CDLA_2_0"),
+    ("calm_street_ratio_avg", "FLOAT", f"AVG(calm_street_ratio) {_QA_FLT}", "CDLA_2_0"), ("true_canopy_ratio_avg", "FLOAT", f"AVG(true_canopy_ratio) {_QA_FLT}", "CDLA_2_0"),
+    ("brand_affluence_score_avg", "FLOAT", f"AVG(brand_affluence_score) {_QA_FLT}", "CDLA_2_0"), ("gravity_n3_urban_core_score_avg", "FLOAT", f"AVG(gravity_n3_urban_core_score) {_QA_FLT}", "CDLA_2_0"),
+    ("tt1_rail_station_walk_s_med", "INTEGER", f"ROUND(MEDIAN(tt1_rail_station_walk_s) {_QA_FLT})", "ODBL_1_0"), ("tt1_rail_station_transit_s_med", "INTEGER", f"ROUND(MEDIAN(tt1_rail_station_transit_s) {_QA_FLT})", "GTFS"),
+    ("tt1_n3_urban_core_transit_s_med", "INTEGER", f"ROUND(MEDIAN(tt1_n3_urban_core_transit_s) {_QA_FLT})", "GTFS"), ("tt1_n3_urban_core_auto_s_med", "INTEGER", f"ROUND(MEDIAN(tt1_n3_urban_core_auto_s) {_QA_FLT})", "ODBL_1_0"),
     ("dist_park_perim_m_med", "INTEGER", f"ROUND(MEDIAN(dist_park_perim_m) {_QA_FLT})", "CDLA_2_0"),
     ("xborder_local_share_pct", "FLOAT", f"100.0 * AVG(CASE WHEN COALESCE(is_xborder_local, FALSE) THEN 1.0 ELSE 0.0 END) {_QA_FLT}", "GTFS"),
     ("xborder_rail_hub_share_pct", "FLOAT", f"100.0 * AVG(CASE WHEN COALESCE(is_xborder_rail_hub, FALSE) THEN 1.0 ELSE 0.0 END) {_QA_FLT}", "GTFS"),
@@ -58,38 +47,22 @@ ROLLUP_RES9_AGG_SPEC: Tuple[Tuple[str, str, str, str], ...] = (
 )
 
 _PORTAL_DARK_CSS = (
-    ":root{--bg:#0B1120;--panel:#0F172A;--border:#1E293B;--border-hi:#334155;--txt:#F8FAFC;--txt-2:#E2E8F0;--muted:#94A3B8;--cyan:#22D3EE;--amber:#F59E0B;--magenta:#EC4899;}\n"
-    "*{box-sizing:border-box;margin:0;padding:0;}body{background:var(--bg);color:var(--txt);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.55;min-height:100vh;}\n"
-    "a{color:var(--cyan);text-decoration:none;}a:hover{text-decoration:underline;}.wrap{max-width:1280px;margin:0 auto;padding:24px 28px 48px;}\n"
-    ".topbar{background:var(--panel);border-bottom:1px solid var(--border);padding:14px 28px;}.breadcrumb{max-width:1280px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;color:var(--muted);}\n"
-    ".crumb-sep{color:var(--border-hi);}.crumb-current{color:var(--txt);font-weight:600;}h1{font-size:26px;font-weight:700;margin:12px 0 8px;color:var(--txt);}\n"
-    "h2{font-size:18px;font-weight:600;margin:24px 0 12px;color:var(--txt-2);border-bottom:1px solid var(--border);padding-bottom:6px;}p.lead{color:var(--muted);margin-bottom:16px;font-size:14px;}\n"
-    ".kpi-grid,.card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin:14px 0 20px;}\n"
-    ".card,.kpi{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;}.card:hover{border-color:var(--border-hi);}\n"
-    ".kpi-val{font-size:22px;font-weight:700;color:var(--cyan);}.kpi-lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;}\n"
-    ".badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--border-hi);}\n"
-    ".badge-public{color:var(--cyan);border-color:var(--cyan);}.badge-private{color:var(--amber);border-color:var(--amber);}.badge-free_sample{color:var(--magenta);border-color:var(--magenta);}\n"
-    ".caveat{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--amber);padding:12px 14px;border-radius:6px;color:var(--txt-2);font-size:13px;margin:12px 0;}\n"
-    ".link-row{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 16px;}.pill{background:var(--panel);border:1px solid var(--border-hi);border-radius:6px;padding:6px 12px;font-size:13px;}\n"
-    "table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden;margin:12px 0 22px;font-size:13px;}\n"
-    "th{background:var(--panel);color:var(--muted);text-align:left;padding:10px 12px;border-bottom:1px solid var(--border-hi);font-weight:600;}\n"
-    "td{background:var(--panel);color:var(--txt-2);padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top;}tbody tr:hover td{background:#1E293B;}\n"
-    "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--cyan);}code.agg{color:var(--amber);}\n"
-    ".sql-card{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:8px;padding:14px 16px;margin:12px 0;}\n"
-    ".sql-card-hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:6px;}.sql-card h3{font-size:15px;font-weight:600;color:var(--txt);margin:0;}\n"
-    ".copy-sql-btn{background:var(--bg);color:var(--cyan);border:1px solid var(--cyan);border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;}.copy-sql-btn:hover{background:#164E63;color:var(--txt);}\n"
-    ".tbl-link{color:var(--cyan);text-decoration:underline;text-underline-offset:2px;}.tbl-link:hover,.tbl-link:hover code{color:var(--amber);}\n"
-    ".sql-meta{font-size:12px;color:var(--muted);margin-bottom:6px;}.sql-dv{font-size:13px;color:var(--txt-2);margin-bottom:6px;}.sql-dv strong{color:var(--amber);}\n"
-    ".sql-qa{font-size:12px;color:var(--muted);margin-bottom:8px;}.sql-qa strong{color:var(--cyan);}\n"
-    ".angle-list{list-style:none;display:flex;flex-direction:column;gap:6px;margin:0 0 10px;padding:0;}\n"
-    ".angle-list li{display:flex;align-items:baseline;gap:8px;font-size:12.5px;line-height:1.45;}\n"
-    ".angle-pill{background:var(--bg);border:1px solid var(--cyan);border-radius:999px;padding:1px 9px;font-size:11px;font-weight:600;color:var(--cyan);white-space:nowrap;flex-shrink:0;}\n"
-    ".angle-desc{color:var(--txt-2);}\n"
-    ".rel-sql-list{list-style:none;display:flex;flex-direction:column;gap:8px;margin:10px 0 20px;padding:0;}.rel-sql-list li{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:6px;padding:8px 12px;font-size:13px;color:var(--txt-2);}\n"
-    "pre.sql-block{background:var(--bg);border:1px solid var(--border-hi);border-radius:6px;padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;color:var(--txt-2);}pre.sql-block code{color:var(--txt-2);font-size:12px;}\n"
-    ".tbl-wrap,.sql-preview-wrap{overflow-x:auto;width:100%;margin:10px 0;}.sql-preview-tbl{width:100%;margin:0;font-size:11px;overflow:visible;}.sql-preview-tbl th,.sql-preview-tbl td{padding:4px 6px;white-space:nowrap;}\n"
-    ".sql-map{margin:12px 0 4px;background:var(--bg);border:1px solid var(--border-hi);border-radius:8px;padding:8px;}.sql-map img{display:block;width:100%;max-width:1200px;height:auto;border-radius:4px;margin:0 auto;}.sql-map figcaption{font-size:11px;color:var(--muted);text-align:center;margin-top:6px;}\n"
-    ".sql-alt{margin-top:14px;padding-top:12px;border-top:1px dashed var(--border-hi);}.sql-alt h4{font-size:14px;font-weight:600;color:var(--amber);margin:0;}\n"
+    ":root{--bg:#0B1120;--panel:#0F172A;--border:#1E293B;--border-hi:#334155;--txt:#F8FAFC;--txt-2:#E2E8F0;--muted:#94A3B8;--cyan:#22D3EE;--amber:#F59E0B;--magenta:#EC4899;}\n*{box-sizing:border-box;margin:0;padding:0;}body{background:var(--bg);color:var(--txt);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.55;min-height:100vh;}\n"
+    "a{color:var(--cyan);text-decoration:none;}a:hover{text-decoration:underline;}.wrap{max-width:1280px;margin:0 auto;padding:24px 28px 48px;}\n.topbar{background:var(--panel);border-bottom:1px solid var(--border);padding:14px 28px;}.breadcrumb{max-width:1280px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;color:var(--muted);}\n"
+    ".crumb-sep{color:var(--border-hi);}.crumb-current{color:var(--txt);font-weight:600;}h1{font-size:26px;font-weight:700;margin:12px 0 8px;color:var(--txt);}\nh2{font-size:18px;font-weight:600;margin:24px 0 12px;color:var(--txt-2);border-bottom:1px solid var(--border);padding-bottom:6px;}p.lead{color:var(--muted);margin-bottom:16px;font-size:14px;}\n"
+    ".kpi-grid,.card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin:14px 0 20px;}\n.card,.kpi{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;}.card:hover{border-color:var(--border-hi);}\n"
+    ".kpi-val{font-size:22px;font-weight:700;color:var(--cyan);}.kpi-lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;}\n.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--border-hi);}\n"
+    ".badge-public{color:var(--cyan);border-color:var(--cyan);}.badge-private{color:var(--amber);border-color:var(--amber);}.badge-free_sample{color:var(--magenta);border-color:var(--magenta);}\n.caveat{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--amber);padding:12px 14px;border-radius:6px;color:var(--txt-2);font-size:13px;margin:12px 0;}\n"
+    ".link-row{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 16px;}.pill{background:var(--panel);border:1px solid var(--border-hi);border-radius:6px;padding:6px 12px;font-size:13px;}\ntable{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden;margin:12px 0 22px;font-size:13px;}\n"
+    "th{background:var(--panel);color:var(--muted);text-align:left;padding:10px 12px;border-bottom:1px solid var(--border-hi);font-weight:600;}\ntd{background:var(--panel);color:var(--txt-2);padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top;}tbody tr:hover td{background:#1E293B;}\n"
+    "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--cyan);}code.agg{color:var(--amber);}\n.sql-card{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:8px;padding:14px 16px;margin:12px 0;}\n"
+    ".sql-card-hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:6px;}.sql-card h3{font-size:15px;font-weight:600;color:var(--txt);margin:0;}\n.copy-sql-btn{background:var(--bg);color:var(--cyan);border:1px solid var(--cyan);border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0;}.copy-sql-btn:hover{background:#164E63;color:var(--txt);}\n"
+    ".tbl-link{color:var(--cyan);text-decoration:underline;text-underline-offset:2px;}.tbl-link:hover,.tbl-link:hover code{color:var(--amber);}\n.sql-meta{font-size:12px;color:var(--muted);margin-bottom:6px;}.sql-dv{font-size:13px;color:var(--txt-2);margin-bottom:6px;}.sql-dv strong{color:var(--amber);}\n"
+    ".sql-qa{font-size:12px;color:var(--muted);margin-bottom:8px;}.sql-qa strong{color:var(--cyan);}\n.angle-list{list-style:none;display:flex;flex-direction:column;gap:6px;margin:0 0 10px;padding:0;}\n"
+    ".angle-list li{display:flex;align-items:baseline;gap:8px;font-size:12.5px;line-height:1.45;}\n.angle-pill{background:var(--bg);border:1px solid var(--cyan);border-radius:999px;padding:1px 9px;font-size:11px;font-weight:600;color:var(--cyan);white-space:nowrap;flex-shrink:0;}\n"
+    ".angle-desc{color:var(--txt-2);}\n.rel-sql-list{list-style:none;display:flex;flex-direction:column;gap:8px;margin:10px 0 20px;padding:0;}.rel-sql-list li{background:var(--panel);border:1px solid var(--border);border-left:3px solid var(--cyan);border-radius:6px;padding:8px 12px;font-size:13px;color:var(--txt-2);}\n"
+    "pre.sql-block{background:var(--bg);border:1px solid var(--border-hi);border-radius:6px;padding:12px 14px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;color:var(--txt-2);}pre.sql-block code{color:var(--txt-2);font-size:12px;}\n.tbl-wrap,.sql-preview-wrap{overflow-x:auto;width:100%;margin:10px 0;}.sql-preview-tbl{width:100%;margin:0;font-size:11px;overflow:visible;}.sql-preview-tbl th,.sql-preview-tbl td{padding:4px 6px;white-space:nowrap;}\n"
+    ".sql-map{margin:12px 0 4px;background:var(--bg);border:1px solid var(--border-hi);border-radius:8px;padding:8px;}.sql-map img{display:block;width:100%;max-width:1200px;height:auto;border-radius:4px;margin:0 auto;}.sql-map figcaption{font-size:11px;color:var(--muted);text-align:center;margin-top:6px;}\n.sql-alt{margin-top:14px;padding-top:12px;border-top:1px dashed var(--border-hi);}.sql-alt h4{font-size:14px;font-weight:600;color:var(--amber);margin:0;}\n"
     "footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);}\n"
 )
 _COPY_SQL_JS = (

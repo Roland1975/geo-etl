@@ -24,10 +24,6 @@ class ExpBuildCanonicalPacksProcessor(ExpPacksAuditMixin, ExpPacksWriterMixin, B
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(conn, config=config, load_spatial=True)
 
-    def _resolve_cfg_path(self, raw_rel: str, root_dir: Path) -> Path:
-        p = Path(str(raw_rel).strip().strip('"').strip("'"))
-        return p if p.is_absolute() else (root_dir / p)
-
     def process_canonical_packs(
         self,
         source_tables: Mapping[str, Any],
@@ -54,14 +50,14 @@ class ExpBuildCanonicalPacksProcessor(ExpPacksAuditMixin, ExpPacksWriterMixin, B
             "exp_build_canonical_packs.gtfs_sources_cfg_csv",
             "exp_build_canonical_packs.routing_tuples_cfg_csv",
         ):
-            cfg_p = self._resolve_cfg_path(str(self.config[cfg_key]), base_root)
+            cfg_p = self.resolve_cfg_path(str(self.config[cfg_key]), base_root)
             if not cfg_p.is_file():
                 tagged_msg = f"[REG-EXP-01] [GLOBAL-ARC-25] Missing configured SSOT CSV '{cfg_key}': {cfg_p.as_posix()}"
                 logger.error(tagged_msg)
                 raise FileNotFoundError(tagged_msg)
 
         catalog = validate_commercial_exports_catalog(root_dir=base_root)
-        gtfs_csv = self._resolve_cfg_path(str(self.config["exp_build_canonical_packs.gtfs_sources_cfg_csv"]), base_root)
+        gtfs_csv = self.resolve_cfg_path(str(self.config["exp_build_canonical_packs.gtfs_sources_cfg_csv"]), base_root)
         gtfs_rows = load_ssot_csv_rows(gtfs_csv.parent)[gtfs_csv.name]
         self.load_cfg_csv_to_temp_table("exp_build_canonical_packs.routing_tuples_cfg_csv", "tmp_cfg_routing_tuples_exp")
 

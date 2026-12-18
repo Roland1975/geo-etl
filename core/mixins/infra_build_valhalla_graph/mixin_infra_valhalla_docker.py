@@ -8,6 +8,7 @@ import subprocess
 import time
 from typing import Any, Dict, List, Tuple
 
+from core.base_processor import BaseProcessor
 from core.utils.execution.exec_perf_logger import heartbeat_monitor
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
@@ -19,16 +20,7 @@ class InfraValhallaDockerMixin:
 
     @staticmethod
     def resolve_dood_host_path(path: Path) -> str:
-        resolved = path.resolve()
-        host_pwd_raw = os.environ.get("HOST_PWD", "").strip()
-        if host_pwd_raw:
-            cwd = Path.cwd().resolve()
-            try:
-                rel = resolved.relative_to(cwd)
-                return (Path(host_pwd_raw) / rel).as_posix()
-            except ValueError:
-                return resolved.as_posix()
-        return resolved.as_posix()
+        return BaseProcessor.resolve_dood_host_path(path)
 
     @staticmethod
     def run_valhalla_docker_substep(
