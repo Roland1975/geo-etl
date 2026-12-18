@@ -111,7 +111,7 @@ class LineHeaderAuditorMixin:
             + (sorted((root_dir / "override").glob("*.ini")) if (root_dir / "override").exists() else [])
             + (sorted((root_dir / "tools/templates").glob("*.j2")) if (root_dir / "tools/templates").exists() else [])
             + (sorted((root_dir / "tools").glob("*.sh")) if (root_dir / "tools").exists() else [])
-            + (sorted((root_dir / "docs/guides").glob("*.md")) if (root_dir / "docs/guides").exists() else [])
+            + (sorted((root_dir / "docs/guides").rglob("*.md")) if (root_dir / "docs/guides").exists() else [])
             + (sorted((root_dir / "docs/missions").glob("*.md")) if (root_dir / "docs/missions").exists() else [])
             + [
                 root_dir / r
@@ -167,7 +167,7 @@ class LineHeaderAuditorMixin:
                 or (rel.startswith("override/") and rel.endswith(".ini") and rel.count("/") == 1)
                 or (rel.startswith("tools/templates/") and rel.endswith(".j2") and rel.count("/") == 2)
                 or (rel.startswith("tools/") and rel.endswith(".sh") and rel.count("/") == 1)
-                or (rel.startswith("docs/guides/") and rel.endswith(".md") and rel.count("/") == 2)
+                or (rel.startswith("docs/guides/") and rel.endswith(".md"))
                 or (rel.startswith("docs/missions/") and rel.endswith(".md") and rel.count("/") == 2)
                 or rel in root_governed
                 or (

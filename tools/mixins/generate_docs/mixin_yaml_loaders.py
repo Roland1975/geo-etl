@@ -87,7 +87,7 @@ class YamlLoadersMixin:
                 f"[GLOBAL-ARC-4] [GLOBAL-ARC-27] Mandatory Markdown source '{readme_src.as_posix()}' not found."
             )
         guides_dir = root_dir / "docs" / "guides"
-        guide_files = sorted(guides_dir.glob("*.md")) if guides_dir.is_dir() else []
+        guide_files = sorted(p for p in guides_dir.rglob("*.md") if p.is_file()) if guides_dir.is_dir() else []
         return [readme_src, *guide_files]
 
     @classmethod
@@ -114,9 +114,12 @@ class YamlLoadersMixin:
 
         md_out_dir = run_dir / "md"
         md_out_dir.mkdir(parents=True, exist_ok=True)
+        guides_dir = root_dir / "docs" / "guides"
         md_sources = cls._collect_md_sources(root_dir)
         for md_src in md_sources:
-            dst_md = md_out_dir / md_src.name
+            rel_md = md_src.relative_to(guides_dir) if md_src.is_relative_to(guides_dir) else Path(md_src.name)
+            dst_md = md_out_dir / rel_md
+            dst_md.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(md_src, dst_md)
             if not dst_md.is_file():
                 raise FileNotFoundError(

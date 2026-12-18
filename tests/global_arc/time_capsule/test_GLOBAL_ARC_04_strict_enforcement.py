@@ -15,6 +15,7 @@ from main import freeze_run_artifacts, get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
 from tools.batch_scheduler import BatchSchedulerTool
+from tools.generate_docs import generate_capsule_docs
 from tools.inspect_capsule import InspectCapsuleTool, _CAPSULE_REQUIRED_ARTIFACTS
 from tools.overture_admin import OvertureAdminTool
 
@@ -65,7 +66,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert "CONSOLIDATED TIME CAPSULE CSV CONFIGS" in audit_txt
         assert "global.override.transit_route" in audit_txt
 
-        guide_files = sorted(Path("docs/guides").glob("*.md"))
+        guide_files = sorted(Path("docs/guides").rglob("*.md"))
         assert 7 <= len(guide_files) <= 28, f"Expected between 7 and 28 guides, found {len(guide_files)}"
         numbered_guides = [g for g in guide_files if g.name[:2].isdigit()]
         assert [int(g.name[:2]) for g in numbered_guides] == list(range(1, len(numbered_guides) + 1))
@@ -75,8 +76,9 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         for expected_md in self.EXPECTED_MD_FILES:
             assert (run_dir / "md" / expected_md).is_file(), f"Missing {expected_md} in Time Capsule md/"
         for g in guide_files:
-            assert re.match(r"^(?:(?:0[1-9]|1[0-9]|2[0-6])_[a-z0-9_]+|[A-Z][A-Z0-9_]+)\.md$", g.name), f"Invalid guide name: {g.name}"
-            assert (run_dir / "md" / g.name).is_file(), f"Missing frozen Markdown for {g.name}"
+            rel_g = g.relative_to(Path("docs/guides")).as_posix()
+            assert re.match(r"^(?:(?:0[1-9]|1[0-9]|2[0-6])_[a-z0-9_]+|[A-Z][A-Z0-9_]+|[a-z][a-z0-9_]+)\.md$", g.name), f"Invalid guide name: {g.name}"
+            assert (run_dir / "md" / rel_g).is_file(), f"Missing frozen Markdown for {rel_g}"
         assert "01_bare_metal_and_dood.md" in (run_dir / "md" / "README.md").read_text(encoding="utf-8")
 
         assert not any(a.startswith("html/") for a in _CAPSULE_REQUIRED_ARTIFACTS) and "md/README.md" in _CAPSULE_REQUIRED_ARTIFACTS
@@ -184,4 +186,23 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert not (real_infra_dir / "html").exists()
         frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
         assert "`25` Stages" in frozen_readme
-        assert len(guide_files) == 28 and all(f"docs/guides/{g.name}" in frozen_readme for g in guide_files)
+        assert len(guide_files) == 28 and all(f"docs/guides/{g.relative_to(Path('docs/guides')).as_posix()}" in frozen_readme for g in guide_files)
+        nested_root = self.tmp_path / "nested_guides_repo"
+        (nested_root / "docs/guides/infra").mkdir(parents=True)
+        (nested_root / "README.md").write_text("# Nested README\n", encoding="utf-8")
+        (nested_root / "docs/guides/infra/sample_nested.md").write_text("<!-- docs/guides/infra/sample_nested.md -->\n", encoding="utf-8")
+        (nested_root / "config").symlink_to(Path("config").resolve())
+        (nested_root / "docs/ssot").symlink_to(Path("docs/ssot").resolve())
+        nested_run = self.make_run_dir("ISO_NESTED").resolve()
+        nested_cfg = dict(infra_cfg, **{"global.ingest_overture_transit_cfg_csv": ssot_csv.as_posix()})
+        orig_cwd = Path.cwd()
+        try:
+            os.chdir(nested_root)
+            with patch("main.build_consolidated_yaml", side_effect=[mock_pipeline, mock_specs]), patch("main.ParquetContractValidator._load_yaml", return_value=mock_contracts):
+                freeze_run_artifacts(nested_run, nested_cfg, latest_ver)
+        finally:
+            os.chdir(orig_cwd)
+        assert (nested_run / "md/infra/sample_nested.md").is_file() and not (nested_run / "md/sample_nested.md").exists()
+        (nested_run / "md/infra/sample_nested.md").unlink()
+        generate_capsule_docs(nested_run, root_dir=nested_root, refresh_yaml=False)
+        assert (nested_run / "md/infra/sample_nested.md").is_file() and not (nested_run / "md/sample_nested.md").exists()

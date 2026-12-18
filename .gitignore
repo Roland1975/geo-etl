@@ -53,6 +53,8 @@ docs/*/*
 !docs/*/prompt_initio.txt
 # 6. On force la conservation des guides techniques fractals et chartes d'architecture
 !docs/guides/*.md
+!docs/guides/*/
+!docs/guides/*/*.md
 !docs/architecture/*.md
 # 8. On force la conservation des templates de prompts CLI non-interactifs
 !docs/prompts/inv.txt

@@ -11,7 +11,7 @@ class TimeCapsuleSuiteMixin(BaseGeoETLTest):
 
     EXPECTED_MD_FILES = (
         "README.md",
-        *tuple(g.name for g in sorted(Path("docs/guides").glob("*.md"))),
+        *tuple(g.relative_to(Path("docs/guides")).as_posix() for g in sorted(Path("docs/guides").rglob("*.md"))),
     )
 
     def make_run_dir(self, name: str = "ISO_TEST") -> Path:

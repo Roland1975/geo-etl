@@ -379,7 +379,7 @@ steps:
         tag: "[TOOL-DEVEX-09]"
         description: "Prior cold-cache E2E (s/tuile H3 Res 6) du DAG ISO 0-100 utilisé par metrics-forecast si absent du registre."
     data_flow:
-      read: "Static codebase, SSOT YAML contracts (docs/ssot/yaml/{pipeline,specs}/), Markdown documentation (README.md, docs/guides/*.md), and fragmented raw configuration files (config/ini/*.ini)."
+      read: "Static codebase, SSOT YAML contracts (docs/ssot/yaml/{pipeline,specs}/), Markdown documentation (README.md, docs/guides/**/*.md), and fragmented raw configuration files (config/ini/*.ini)."
       write: "Secured DAG-partitioned run directory (data/runs/<dag>/<PREFIX>_<datetime>_.../, e.g. data/runs/iso/ISO_<datetime>_<release>_<dataset>_<toi>/, data/runs/infra/INFRA_.../, data/runs/overture/OVERTURE_.../, data/runs/exports/EXP_.../) resolved via get_dag_run_dir() (core/utils/dag/dag_run_paths.py) with consolidated Time Capsule (settings.ini, dag_routing_audit.txt, lineage_manifest.json, csv/, yaml/, md/)."
     tasks:
       - id: "1"
@@ -398,7 +398,7 @@ steps:
       - id: "3"
         name: "Time Capsule Tollgate [GLOBAL-ARC-4] & Non-Blocking Telemetry Daemon [GLOBAL-ARC-46]"
         details:
-          - "Create DAG-partitioned run capsule under data/runs/<dag>/<RUN_ID>/ via get_dag_run_dir() (core/utils/dag/dag_run_paths.py), resolve SSOT docs/ssot/ via resolve_ssot_dir() and inject dynamic build_id (b<RANK>-lot<N>.<M>) into yaml/pipeline.yaml and lineage_manifest.json (lineage_v1, 20 keys + parent ISO inheritance on exports), freeze execution parameters, generate dag_routing_audit.txt and reproduce_e2e.sh (overture/infra/iso/exports via ReproduceExportsMixin), archive Markdown sources into md/, and strictly assert the physical generation of 3 YAML SSOT contracts, csv/*_cfg.csv, md/ (README.md + docs/guides/*.md), and lineage_manifest.json (zero html/ directory or HTML documentation rendering; data/pins/ protected in CleanWhitelistMixin)."
+          - "Create DAG-partitioned run capsule under data/runs/<dag>/<RUN_ID>/ via get_dag_run_dir() (core/utils/dag/dag_run_paths.py), resolve SSOT docs/ssot/ via resolve_ssot_dir() and inject dynamic build_id (b<RANK>-lot<N>.<M>) into yaml/pipeline.yaml and lineage_manifest.json (lineage_v1, 20 keys + parent ISO inheritance on exports), freeze execution parameters, generate dag_routing_audit.txt and reproduce_e2e.sh (overture/infra/iso/exports via ReproduceExportsMixin), archive Markdown sources into md/, and strictly assert the physical generation of 3 YAML SSOT contracts, csv/*_cfg.csv, md/ (README.md + docs/guides/**/*.md preserving relative paths under md/), and lineage_manifest.json (zero html/ directory or HTML documentation rendering; data/pins/ protected in CleanWhitelistMixin)."
           - "Initialize a single background telemetry daemon thread strictly restricted to MainProcess polling /var/run/docker.sock (stream=false&one-shot=true) and writing atomic snapshots to /dev/shm [GLOBAL-ARC-46]."
           - "Persist non-blocking multi-DAG analytical metrics atomically into config['global.metrics_dir'] (run_metrics.parquet & stage_metrics.parquet in ZSTD Z-Order under flock) via record_run_metrics() in main.py finally block [GLOBAL-ARC-46] [GLOBAL-ARC-50]."
       - id: "4"

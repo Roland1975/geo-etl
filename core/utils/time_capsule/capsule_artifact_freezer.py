@@ -136,13 +136,15 @@ def freeze_run_artifacts(
     md_sources: List[Path] = [readme_src]
     guides_dir = Path("docs/guides")
     if guides_dir.is_dir():
-        md_sources.extend(sorted(guides_dir.glob("*.md")))
+        md_sources.extend(sorted(p for p in guides_dir.rglob("*.md") if p.is_file()))
     for md_src in md_sources:
-        dst_md = md_run_dir / md_src.name
+        rel_md = Path("README.md") if md_src == readme_src else md_src.relative_to(guides_dir)
+        dst_md = md_run_dir / rel_md
+        dst_md.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(md_src, dst_md)
         if not dst_md.is_file():
             raise FileNotFoundError(
-                f"[GLOBAL-ARC-4] Time Capsule Error: Mandatory Markdown source '{md_src.name}' was not frozen."
+                f"[GLOBAL-ARC-4] Time Capsule Error: Mandatory Markdown source '{rel_md.as_posix()}' was not frozen."
             )
 
     lineage_path = write_capsule_lineage_manifest(

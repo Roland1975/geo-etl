@@ -8,6 +8,7 @@ from config.settings import CONFIG
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import assert_mixins_dag_id_alignment
+from tools.mixins.audit_workspace.mixin_line_header_auditor import LineHeaderAuditorMixin
 from tools.sync_headers import validate_file_header
 
 
@@ -101,7 +102,7 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
             + sorted(Path("config").rglob("*.yaml")) + sorted(Path("config/ini").glob("*.ini"))
             + sorted(Path("config/csv").glob("*.csv"))
             + sorted(Path("override").glob("*.ini")) + sorted(Path("tools/templates").glob("*.j2"))
-            + sorted(Path("tools").glob("*.sh")) + sorted(Path("docs/guides").glob("*.md"))
+            + sorted(Path("tools").glob("*.sh")) + sorted(Path("docs/guides").rglob("*.md"))
             + sorted(Path("docs/missions").glob("*.md"))
             + [Path(r) for r in ("Dockerfile", "Makefile", "docker-compose.yml", "requirements.txt", "README.md", "meta_prompt.yaml") if Path(r).exists()]
             + sorted(Path(f"docs/{latest_ver}/yaml").rglob("*.yaml"))
@@ -112,6 +113,18 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
                     validate_file_header(fpath.as_posix(), fpath.read_text(encoding="utf-8"))
                 except ValueError as e:
                     violations.append(str(e))
+
+        sim_g = self.tmp_path / "sim_nested_guides"
+        nested_md = sim_g / "docs/guides/infra/nested_guide.md"
+        nested_md.parent.mkdir(parents=True)
+        nested_md.write_text("<!-- wrong/path.md -->\n# Nested\n", encoding="utf-8")
+        _, _, bad_full = LineHeaderAuditorMixin.collect_line_and_header_issues(sim_g, [], max_prod, max_sql, max_test, max_tools, max_conftest, max_yaml_spec)
+        _, bad_tgt = LineHeaderAuditorMixin.collect_targeted_line_and_header_issues(sim_g, [nested_md], {})
+        assert any("docs/guides/infra/nested_guide.md" in e for e in bad_full) and any("docs/guides/infra/nested_guide.md" in e for e in bad_tgt)
+        nested_md.write_text("<!-- docs/guides/infra/nested_guide.md -->\n# Nested\n", encoding="utf-8")
+        _, _, ok_full = LineHeaderAuditorMixin.collect_line_and_header_issues(sim_g, [], max_prod, max_sql, max_test, max_tools, max_conftest, max_yaml_spec)
+        _, ok_tgt = LineHeaderAuditorMixin.collect_targeted_line_and_header_issues(sim_g, [nested_md], {})
+        assert ok_full == [] and ok_tgt == []
 
         if violations:
             pytest.fail("[GLOBAL-ARC-31] Guardrail violation:\n  - " + "\n  - ".join(violations))
