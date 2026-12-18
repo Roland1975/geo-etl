@@ -17,6 +17,7 @@ specifications:
       cœur certain (t_hat_s <= c_sec - delta_max) / anneau frontière streamé en O(1) RAM par lots disjoints origin_h3
       (tier_origin_batch_size=100000 échelle résolution {10:1,9:1,8:6,7:10}, pushdown i.origin_h3 BETWEEN o_lo AND o_hi,
       DROP tmp_wide12_tier_edges inter-lots, ParquetWriter ZSTD multi-lots + finalize_tier_border_parquets trié origin_h3 ASC,
+      tables pré-filtrées tmp_wide12_tgt_single_r{10,9,8}, réutilisation par (tranche, o_res) de tmp_wide12_win_sc + élagage pré-jointure WHERE,
       fenêtre border_window_size=500000 distincte de z_order_window_size=25000, Fail-Fast >= 1, persist_intermediate_borders=False) /
       extérieur certain avec correction radiale signée bornée (Res >= radial_offset_min_origin_res=8, delta_max <=
       radial_offset_max_delta_sec=90.0 s, clamp symétrique dt ∈ [-d_max, +d_max], -Delta_p . u_hat / v_eff, clamp r_res/1.5*r_res,

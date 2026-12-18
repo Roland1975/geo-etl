@@ -59,7 +59,7 @@ LEFT JOIN sector_brackets sb ON g.o_idx = sb.o_idx AND g.sector = sb.sector AND 
 WITH single_part AS (
     SELECT e.o_idx, s.slug_idx::INTEGER AS slug_idx, {single_cnt_proj}
     FROM tmp_wide12_tier_edges e
-    JOIN tmp_wide12_tgt_single_agg s ON s.target_res = {target_res} AND e.target_h3 = s.target_h3
+    JOIN tmp_wide12_tgt_single_r{target_res} s ON e.target_h3 = s.target_h3
     GROUP BY 1, 2
 ),
 multi_min AS (

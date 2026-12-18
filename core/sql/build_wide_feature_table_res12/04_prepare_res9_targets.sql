@@ -81,6 +81,10 @@ CREATE OR REPLACE TEMP TABLE tmp_wide12_tgt_single_agg AS
 SELECT target_res::SMALLINT AS target_res, target_h3::BIGINT AS target_h3, slug_idx::SMALLINT AS slug_idx, SUM(entity_weight)::INTEGER AS cnt_weight
 FROM tmp_wide12_res9_base WHERE n_tgt = 1 GROUP BY 1, 2, 3 ORDER BY target_res ASC, target_h3 ASC, slug_idx ASC;
 
+CREATE OR REPLACE TEMP TABLE tmp_wide12_tgt_single_r10 AS SELECT target_h3, slug_idx, cnt_weight FROM tmp_wide12_tgt_single_agg WHERE target_res = 10;
+CREATE OR REPLACE TEMP TABLE tmp_wide12_tgt_single_r9 AS SELECT target_h3, slug_idx, cnt_weight FROM tmp_wide12_tgt_single_agg WHERE target_res = 9;
+CREATE OR REPLACE TEMP TABLE tmp_wide12_tgt_single_r8 AS SELECT target_h3, slug_idx, cnt_weight FROM tmp_wide12_tgt_single_agg WHERE target_res = 8;
+
 CREATE OR REPLACE TEMP TABLE tmp_wide12_tgt_multi_ent AS
 SELECT target_res::SMALLINT AS target_res, target_h3::BIGINT AS target_h3, slug_idx::SMALLINT AS slug_idx, entity_idx::INTEGER AS entity_idx, entity_weight::INTEGER AS entity_weight
 FROM tmp_wide12_res9_base WHERE n_tgt > 1 ORDER BY target_res ASC, target_h3 ASC, slug_idx ASC, entity_idx ASC;

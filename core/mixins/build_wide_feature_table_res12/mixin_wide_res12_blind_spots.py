@@ -10,7 +10,7 @@ import pyarrow as pa
 
 _ISO_CNT_RE = re.compile(r"^(.+)_(\d+)m_(pedestrian|bicycle|transit|auto)_count$")
 _ISO_BOOL_RE = re.compile(r"^is_(.+)_(\d+)m_(pedestrian|bicycle|transit|auto)$")
-_BATCH_SIZE, _MIN_STARVATION_ZONE_CELLS = 50, 100
+_FAM_BATCH_SIZE, _AGG_BATCH_SIZE, _MIN_STARVATION_ZONE_CELLS = 200, 100, 100
 _MOTORWAY_STRUCTURAL_SLUGS = ("highway_motorway_onramp", "highway_motorway_axis")
 _STRUCTURAL_MW_WARN_PCT, _UNKNOWN_WARN_PCT = 5.0, 1.0
 
@@ -47,13 +47,11 @@ class WideRes12BlindSpotsMixin:
         transit_orphans, ped_orphans, pop_cnt = 0, 0, 0
         orphan_samples: List[Dict[str, Any]] = []
         if has_mag and magnet_index_expr is not None and has_tgts and (transit_cols or ped_cols):
-            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_bs_pop AS SELECT c.h3_res12::BIGINT AS h3_res12, c.total_local_buildings_count::INTEGER AS n_bld, c.total_local_bosa_units_count::INTEGER AS n_bosa, ST_XMin(m.geometry)::DOUBLE AS ox, ST_YMin(m.geometry)::DOUBLE AS oy, FALSE AS has_t, FALSE AS has_p FROM {count_expr} c JOIN {magnet_index_expr} m ON c.h3_res12 = m.h3_res12 WHERE (c.total_local_buildings_count > 0 OR c.total_local_bosa_units_count > 0) AND m.geometry IS NOT NULL")
+            has_t_e = f"COALESCE(list_contains([{', '.join(f'b.{c}' for c in transit_cols)}], TRUE), FALSE)" if transit_cols else "FALSE"
+            has_p_e = f"COALESCE(list_contains([{', '.join(f'b.{c}' for c in ped_cols)}], TRUE), FALSE)" if ped_cols else "FALSE"
+            self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_bs_pop AS SELECT c.h3_res12::BIGINT AS h3_res12, c.total_local_buildings_count::INTEGER AS n_bld, c.total_local_bosa_units_count::INTEGER AS n_bosa, ST_XMin(m.geometry)::DOUBLE AS ox, ST_YMin(m.geometry)::DOUBLE AS oy, ({has_t_e})::BOOLEAN AS has_t, ({has_p_e})::BOOLEAN AS has_p FROM {count_expr} c JOIN {magnet_index_expr} m ON c.h3_res12 = m.h3_res12 LEFT JOIN {bool_expr} b ON c.h3_res12 = b.h3_res12 WHERE (c.total_local_buildings_count > 0 OR c.total_local_bosa_units_count > 0) AND m.geometry IS NOT NULL")
             pop_cnt = int((self.conn.execute("SELECT COUNT(*) FROM tmp_bs_pop").fetchone() or (0,))[0])
             if pop_cnt > 0:
-                for flag_col, cols_list in (("has_t", transit_cols), ("has_p", ped_cols)):
-                    for i in range(0, len(cols_list), _BATCH_SIZE):
-                        cond = " OR ".join(f"COALESCE({c}, FALSE)" for c in cols_list[i : i + _BATCH_SIZE])
-                        self.conn.execute(f"UPDATE tmp_bs_pop SET {flag_col} = TRUE WHERE NOT {flag_col} AND h3_res12 IN (SELECT h3_res12 FROM {bool_expr} WHERE {cond})")
                 self.load_cfg_csv_to_temp_table("prep_targets_0d_point.routing_tuples_cfg_csv", "tmp_cfg_routing_bs_52")
                 self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_bs_tgrid AS SELECT DISTINCT f.tuple_slug, f.tx, f.ty, f.elig_ped, f.elig_tc, (FLOOR(f.tx / 1000.0)::BIGINT + dx.dx) AS gx, (FLOOR(f.ty / 1000.0)::BIGINT + dy.dy) AS gy FROM (SELECT t.tuple_slug, t.tx, t.ty, (COALESCE(NULLIF(TRIM(rt.walk_s_m), ''), NULLIF(TRIM(t.walk_s_m), ''), '0:0') != '0:0') AS elig_ped, (COALESCE(NULLIF(TRIM(rt.tc_s_m), ''), NULLIF(TRIM(t.tc_s_m), ''), '0:0') != '0:0') AS elig_tc FROM tmp_bs_targets t LEFT JOIN tmp_cfg_routing_bs_52 rt ON t.tuple_slug = rt.tuple_slug WHERE COALESCE(NULLIF(TRIM(rt.walk_s_m), ''), NULLIF(TRIM(t.walk_s_m), ''), '0:0') != '0:0' OR COALESCE(NULLIF(TRIM(rt.tc_s_m), ''), NULLIF(TRIM(t.tc_s_m), ''), '0:0') != '0:0') f CROSS JOIN (VALUES (-1),(0),(1)) dx(dx) CROSS JOIN (VALUES (-1),(0),(1)) dy(dy)")
                 for kind, flag_col, elig_col, active in (("transit", "has_t", "elig_tc", bool(transit_cols)), ("pedestrian", "has_p", "elig_ped", bool(ped_cols))):
@@ -127,8 +125,8 @@ class WideRes12BlindSpotsMixin:
 
         fam_cols = list(col_to_fam.keys())
         zone_cells: Dict[Tuple[str, str], int] = {}; zone_fam_vals: Dict[Tuple[str, str, str], List[float]] = {}
-        for i in range(0, len(fam_cols), _BATCH_SIZE):
-            batch = fam_cols[i : i + _BATCH_SIZE]
+        for i in range(0, len(fam_cols), _FAM_BATCH_SIZE):
+            batch = fam_cols[i : i + _FAM_BATCH_SIZE]
             aggs = ", ".join(f"AVG(CASE WHEN b.{c} THEN 100.0 ELSE 0.0 END)::DOUBLE" for c in batch)
             for row in self.conn.execute(f"SELECT t.country_iso2, t.language_zone, COUNT(*)::BIGINT, {aggs} FROM {bool_expr} b JOIN tmp_bs_terr t ON b.h3_res12 = t.h3_res12 GROUP BY 1, 2").fetchall():
                 zk = (str(row[0]), str(row[1]))
@@ -173,47 +171,61 @@ class WideRes12BlindSpotsMixin:
                 b_col = f"has_{col[:-12]}"
                 parity_checks.append((f"parity:{col}", f"(c.{col} > 0 AND NOT b.{b_col}) OR (c.{col} = 0 AND b.{b_col})"))
 
-        mono_checks: List[Tuple[str, str, str]] = []; plateau_pairs: List[Tuple[str, str, int, int, str, str]] = []
+        count_mono: List[Tuple[str, str]] = []; bool_mono: List[Tuple[str, str]] = []; plateau_pairs: List[Tuple[str, str, int, int, str, str]] = []
         for (sl, mode), c_list in sorted(contours_by_sm.items()):
             sc = sorted(set(c_list))
             pair_set: List[Tuple[int, int]] = [(sc[i], sc[i + 1]) for i in range(len(sc) - 1)]
             if len(sc) >= 2:
                 pair_set.extend(p for p in ((sc[0], sc[-1]), (15, 60)) if p[0] in sc and p[1] in sc and p not in pair_set)
             for t1, t2 in zip(sc, sc[1:]):
-                mono_checks.append(("count_mono", f"{sl}:{t1}m->{t2}m:{mode}", f"c.{sl}_{t1}m_{mode}_count > c.{sl}_{t2}m_{mode}_count"))
+                count_mono.append((f"{sl}:{t1}m->{t2}m:{mode}", f"{sl}_{t1}m_{mode}_count > {sl}_{t2}m_{mode}_count"))
                 if f"is_{sl}_{t1}m_{mode}" in bool_set and f"is_{sl}_{t2}m_{mode}" in bool_set:
-                    mono_checks.append(("bool_mono", f"{sl}:{t1}m->{t2}m:{mode}", f"b.is_{sl}_{t1}m_{mode} AND NOT b.is_{sl}_{t2}m_{mode}"))
+                    bool_mono.append((f"{sl}:{t1}m->{t2}m:{mode}", f"is_{sl}_{t1}m_{mode} AND NOT is_{sl}_{t2}m_{mode}"))
             plateau_pairs.extend((sl, mode, t_lo, t_hi, f"{sl}_{t_lo}m_{mode}_count", f"{sl}_{t_hi}m_{mode}_count") for t_lo, t_hi in pair_set)
 
-        all_m3: List[Tuple[str, str, str]] = mono_checks + [("parity", lbl, expr) for lbl, expr in parity_checks]
         cnt_mono_v, bool_mono_v, parity_v = 0, 0, 0
         m3_top: List[Dict[str, Any]] = []
-        for i in range(0, len(all_m3), _BATCH_SIZE):
-            m_chunk = all_m3[i : i + _BATCH_SIZE]
-            m_row = self.conn.execute(f"SELECT {', '.join(f'COUNT(*) FILTER (WHERE {expr})::BIGINT' for _, _, expr in m_chunk)} FROM {bool_expr} b JOIN {count_expr} c ON b.h3_res12 = c.h3_res12").fetchone()
-            if m_row:
-                for idx_c, (kind, lbl, _) in enumerate(m_chunk):
-                    v = int(m_row[idx_c] or 0)
-                    if v > 0:
-                        cnt_mono_v, bool_mono_v, parity_v = cnt_mono_v + (v if kind == "count_mono" else 0), bool_mono_v + (v if kind == "bool_mono" else 0), parity_v + (v if kind == "parity" else 0)
-                        m3_top.append({"kind": kind, "pair": lbl, "violations": v})
+        for i in range(0, len(bool_mono), _AGG_BATCH_SIZE):
+            chunk = bool_mono[i : i + _AGG_BATCH_SIZE]
+            b_row = self.conn.execute(f"SELECT {', '.join(f'COALESCE(SUM(({expr})::INTEGER), 0)::BIGINT' for _, expr in chunk)} FROM {bool_expr}").fetchone()
+            for idx_c, (lbl, _) in enumerate(chunk):
+                v = int(b_row[idx_c] or 0) if b_row else 0
+                if v > 0:
+                    bool_mono_v += v; m3_top.append({"kind": "bool_mono", "pair": lbl, "violations": v})
+        cnt_specs: List[Tuple[str, Any, str]] = [("cm", lbl, expr) for lbl, expr in count_mono]
+        for idx_p, (_, _, _, _, c_lo, c_hi) in enumerate(plateau_pairs):
+            cnt_specs.append(("peq", idx_p, f"{c_hi} > 0 AND {c_hi} = {c_lo}"))
+            cnt_specs.append(("pact", idx_p, f"{c_hi} > 0"))
+        p_eq, p_act = [0] * len(plateau_pairs), [0] * len(plateau_pairs)
+        for i in range(0, len(cnt_specs), _AGG_BATCH_SIZE):
+            chunk_c = cnt_specs[i : i + _AGG_BATCH_SIZE]
+            c_row = self.conn.execute(f"SELECT {', '.join(f'COALESCE(SUM(({expr})::INTEGER), 0)::BIGINT' for _, _, expr in chunk_c)} FROM {count_expr}").fetchone()
+            for idx_c, (tag, key, _) in enumerate(chunk_c):
+                v = int(c_row[idx_c] or 0) if c_row else 0
+                if tag == "cm" and v > 0:
+                    cnt_mono_v += v; m3_top.append({"kind": "count_mono", "pair": str(key), "violations": v})
+                elif tag == "peq":
+                    p_eq[int(key)] = v
+                elif tag == "pact":
+                    p_act[int(key)] = v
+        for i in range(0, len(parity_checks), _AGG_BATCH_SIZE):
+            chunk_p = parity_checks[i : i + _AGG_BATCH_SIZE]
+            m_row = self.conn.execute(f"SELECT {', '.join(f'COALESCE(SUM(({expr})::INTEGER), 0)::BIGINT' for _, expr in chunk_p)} FROM {bool_expr} b JOIN {count_expr} c ON b.h3_res12 = c.h3_res12").fetchone()
+            for idx_c, (lbl, _) in enumerate(chunk_p):
+                v = int(m_row[idx_c] or 0) if m_row else 0
+                if v > 0:
+                    parity_v += v; m3_top.append({"kind": "parity", "pair": lbl, "violations": v})
         m3_top.sort(key=lambda d: -int(d["violations"]))
-
         plateau_alerts: List[Dict[str, Any]] = []
-        half_b = max(1, _BATCH_SIZE // 2)
-        for i in range(0, len(plateau_pairs), half_b):
-            p_chunk = plateau_pairs[i : i + half_b]
-            sel = ", ".join(f"COUNT(*) FILTER (WHERE {c_hi} > 0 AND {c_hi} = {c_lo})::BIGINT, COUNT(*) FILTER (WHERE {c_hi} > 0)::BIGINT" for _, _, _, _, c_lo, c_hi in p_chunk)
-            p_row = self.conn.execute(f"SELECT {sel} FROM {count_expr}").fetchone()
-            if p_row:
-                for idx_c, (sl, mode, t_lo, t_hi, _, _) in enumerate(p_chunk):
-                    eq_c, act_c = int(p_row[2 * idx_c] or 0), int(p_row[2 * idx_c + 1] or 0)
-                    if act_c > 0 and round(eq_c * 100.0 / float(act_c), 2) >= 98.0:
-                        plateau_alerts.append({"tuple_slug": sl, "mode": mode, "pair": f"{t_lo}m->{t_hi}m", "active_rows": act_c, "plateau_pct": round(eq_c * 100.0 / float(act_c), 2)})
+        for idx_p, (sl, mode, t_lo, t_hi, _, _) in enumerate(plateau_pairs):
+            eq_c, act_c = p_eq[idx_p], p_act[idx_p]
+            if act_c > 0 and round(eq_c * 100.0 / float(act_c), 2) >= 98.0:
+                plateau_alerts.append({"tuple_slug": sl, "mode": mode, "pair": f"{t_lo}m->{t_hi}m", "active_rows": act_c, "plateau_pct": round(eq_c * 100.0 / float(act_c), 2)})
         plateau_alerts.sort(key=lambda d: (-float(d["plateau_pct"]), -int(d["active_rows"]), str(d["tuple_slug"])))
+        pairs_checked = len(count_mono) + len(bool_mono) + len(parity_checks)
         return {
             "territory_starvation": {"status": "WARN" if (starv_alerts or unknown_warn) else "OK", "zones_count": len(zones), "evaluated_zones_count": len(eval_zones), "zones": [f"{c}/{l}" for c, l in zones], "low_n_zones": low_n_zones, "min_zone_cells": _MIN_STARVATION_ZONE_CELLS, "unknown_cells": unknown_cells, "unknown_pct": unknown_pct, "unknown_warn": unknown_warn, "comparison_mode": "median" if len(eval_zones) >= 3 else "max_min", "heatmap_rows": heatmap_rows, "alerts": starv_alerts[:25]},
-            "monotonicity_and_parity": {"status": "WARN" if (cnt_mono_v + bool_mono_v + parity_v) > 0 else "OK", "count_mono_viol": cnt_mono_v, "bool_mono_viol": bool_mono_v, "bool_count_mismatch": parity_v, "pairs_checked": len(all_m3), "top_violations": m3_top[:25]},
+            "monotonicity_and_parity": {"status": "WARN" if (cnt_mono_v + bool_mono_v + parity_v) > 0 else "OK", "count_mono_viol": cnt_mono_v, "bool_mono_viol": bool_mono_v, "bool_count_mismatch": parity_v, "pairs_checked": pairs_checked, "top_violations": m3_top[:25]},
             "dead_horizon_plateaus": {"status": "WARN" if plateau_alerts else "OK", "pairs_checked": len(plateau_pairs), "alerts_count": len(plateau_alerts), "alerts": plateau_alerts[:40]},
         }
 

@@ -112,9 +112,13 @@ class TestRegWide01RadialOffsetBoundsAndStreaming(WideTablesSuiteMixin, BaseGeoE
         d_vec = query_tier_border_window_deltas(self.db, 0, 2, 2, 9, 9, tier_meta, 2, orig_vec=o_vec)
         d_sql = query_tier_border_window_deltas(self.db, 0, 2, 2, 9, 9, tier_meta, 2, orig_vec=None)
         assert np.array_equal(d_vec[15], d_sql[15]) and d_vec[15].tolist() == [[2, 1], [0, 0], [1, 1]]
+        self.given_table("tmp_wide12_tgt_single_r9", {"target_h3": "BIGINT", "slug_idx": "SMALLINT", "cnt_weight": "INTEGER"}, [{"target_h3": t_id, "slug_idx": 0, "cnt_weight": 1} for t_id in (10, 11, 12, 13)])
+        self.given_table("tmp_wide12_win_sc", {"r12_idx": "INTEGER", "origin_h3": "BIGINT", "is_oneway": "BOOLEAN", "dx_e": "DOUBLE", "dy_e": "DOUBLE", "dn_e": "DOUBLE"}, [{"r12_idx": 0, "origin_h3": o_lo_id, "is_oneway": False, "dx_e": 170.0, "dy_e": 0.0, "dn_e": 170.0}, {"r12_idx": 1, "origin_h3": o_lo_id, "is_oneway": False, "dx_e": -170.0, "dy_e": 0.0, "dn_e": 170.0}, {"r12_idx": 2, "origin_h3": o_hi_id, "is_oneway": False, "dx_e": 170.0, "dy_e": 0.0, "dn_e": 170.0}])
+        for ws in (2, 3):
+            assert np.array_equal(query_tier_border_window_deltas(self.db, 0, 2, ws, 9, 9, tier_meta, 2, orig_vec=o_vec, precomputed_win_table="tmp_wide12_win_sc", tgt_single_table="tmp_wide12_tgt_single_r9")[15], d_vec[15])
         d_skip = query_tier_border_window_deltas(self.db, 0, 2, 2, 9, 9, tier_meta, 2, orig_vec=np.array([o_far_id] * 3, dtype=np.int64))
         assert d_skip[15].tolist() == [[0, 0], [0, 0], [0, 0]]
-        for t_tmp in ("tmp_wide12_cell_coords", "tmp_wide12_spine", "tmp_wide12_tgt_single_agg", "tmp_wide12_tgt_multi_ent", "tmp_wide12_tier_edges"):
+        for t_tmp in ("tmp_wide12_cell_coords", "tmp_wide12_spine", "tmp_wide12_tgt_single_agg", "tmp_wide12_tgt_single_r9", "tmp_wide12_win_sc", "tmp_wide12_tgt_multi_ent", "tmp_wide12_tier_edges"):
             self.db.execute(f"DROP TABLE IF EXISTS {t_tmp}")
 
         # 4. End-to-End Stage 52 WideFeatureTableRes12Processor: ZSTD borders for Res>=8, 0 for auto_r7, 0 residual tmp tables, cleanup
@@ -193,7 +197,7 @@ class TestRegWide01RadialOffsetBoundsAndStreaming(WideTablesSuiteMixin, BaseGeoE
             assert len(b_files) >= 1 and not any(f.name.endswith("_t8.parquet") for f in b_files)
             assert all(pq.read_metadata(f.as_posix()).row_group(0).column(0).compression.upper() == "ZSTD" for f in b_files)
             live_tbls = {str(r[0]) for r in self.db.execute("SELECT table_name FROM duckdb_tables()").fetchall()}
-            assert not any(t.startswith("tmp_wide12_border_") or t == "tmp_wide12_tier_edges" for t in live_tbls)
+            assert not any(t.startswith(("tmp_wide12_border_", "tmp_wide12_tgt_single_r")) or t in ("tmp_wide12_tier_edges", "tmp_wide12_win_sc") for t in live_tbls)
             assert "monotonicity_violations=0" in (rep_dir / "reports" / "01_report_wide_res12_monotonicity_and_coverage.txt").read_text(encoding="utf-8")
             cnt_rows = self.db.execute("SELECT h3_res12, poi_pharmacy_and_drug_store__pharmacy_15m_pedestrian_count FROM out_a6_cnt ORDER BY h3_res12").fetchall()
             bool_rows = self.db.execute("SELECT h3_res12, is_poi_pharmacy_and_drug_store__pharmacy_15m_pedestrian FROM out_a6_bool ORDER BY h3_res12").fetchall()

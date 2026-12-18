@@ -52,6 +52,7 @@ def export_tier_border_parquets(
     delta_max_s: float,
     rg_size: int,
     stream_state: Optional[Dict[str, Any]] = None,
+    tgt_single_table: Optional[str] = None,
 ) -> Dict[str, Any]:
     """[REG-WIDE-01] [GLOBAL-ARC-43] Streams sorted ZSTD single/multi border-band Parquets per tier (mono-batch or multi-batch)."""
     d_max = float(delta_max_s)
@@ -60,11 +61,15 @@ def export_tier_border_parquets(
     band_e = " OR ".join(f"(e.t_hat_s > {c * 60.0 - d_max} AND e.t_hat_s <= {c * 60.0 + d_max})" for c in c_mins)
     band_m = " OR ".join(f"(MIN(e.t_hat_s) > {c * 60.0 - d_max} AND MIN(e.t_hat_s) <= {c * 60.0 + d_max})" for c in c_mins)
     eff_rg = max(1, min(int(rg_size), 50_000))
+    single_semi = (
+        f"SEMI JOIN {tgt_single_table} t ON t.target_h3 = e.target_h3"
+        if tgt_single_table else
+        f"SEMI JOIN tmp_wide12_tgt_single_agg t ON t.target_res = {target_res} AND t.target_h3 = e.target_h3"
+    )
     single_sql = (
         f"SELECT e.origin_h3::BIGINT AS origin_h3, e.target_h3::BIGINT AS target_h3, "
         f"e.t_hat_s::DOUBLE AS t_hat_s, e.ux::DOUBLE AS ux, e.uy::DOUBLE AS uy "
-        f"FROM tmp_wide12_tier_edges e SEMI JOIN tmp_wide12_tgt_single_agg t "
-        f"ON t.target_res = {target_res} AND t.target_h3 = e.target_h3 "
+        f"FROM tmp_wide12_tier_edges e {single_semi} "
         f"WHERE e.origin_h3 > 0 AND ({band_e}) ORDER BY e.origin_h3 ASC, e.target_h3 ASC"
     )
     multi_sql = (
@@ -166,6 +171,8 @@ def query_tier_border_window_deltas(
     meta: Dict[str, Any],
     num_slugs: int,
     orig_vec: Optional[np.ndarray] = None,
+    precomputed_win_table: Optional[str] = None,
+    tgt_single_table: Optional[str] = None,
 ) -> Dict[int, np.ndarray]:
     """[REG-WIDE-01] Streams border-band Parquet deltas per Z-Order window with origin_h3 pushdown and symmetric [-d_max, +d_max] clamp."""
     if int(win_size) < 1:
@@ -187,8 +194,11 @@ def query_tier_border_window_deltas(
     t_corr_s = f"GREATEST(0.0, b.t_hat_s + LEAST({d_max}, GREATEST(-{d_max}, {raw_dt_s})))"
     raw_dt_m = f"(-((w.dx_e * bm.ux + w.dy_e * bm.uy) / {v_eff}) + ({ow_sql}))"
     t_corr_m = f"GREATEST(0.0, bm.t_hat_s + LEAST({d_max}, GREATEST(-{d_max}, {raw_dt_m})))"
-    s_proj = ", ".join(f"COALESCE(SUM(t.cnt_weight) FILTER (WHERE e.t_hat_s > {c * 60.0 - d_max} AND e.t_hat_s <= {c * 60.0 + d_max} AND e.t_corr_s <= {c * 60.0}), 0)::INTEGER AS c_{c}" for c in c_mins)
-    m_proj = ", ".join(f"COALESCE(SUM(entity_weight) FILTER (WHERE min_t_hat_s > {c * 60.0 - d_max} AND min_t_hat_s <= {c * 60.0 + d_max} AND min_t_corr <= {c * 60.0}), 0)::INTEGER AS c_{c}" for c in c_mins)
+    e_keep = " OR ".join(f"(e.t_hat_s > {c * 60.0 - d_max} AND e.t_hat_s <= {c * 60.0 + d_max} AND e.t_corr_s <= {c * 60.0})" for c in c_mins)
+    m_keep = " OR ".join(f"(min_t_hat_s > {c * 60.0 - d_max} AND min_t_hat_s <= {c * 60.0 + d_max} AND min_t_corr <= {c * 60.0})" for c in c_mins)
+    s_proj = f"COALESCE(SUM(t.cnt_weight), 0)::INTEGER AS c_{c_mins[0]}" if len(c_mins) == 1 else ", ".join(f"COALESCE(SUM(t.cnt_weight) FILTER (WHERE e.t_hat_s > {c * 60.0 - d_max} AND e.t_hat_s <= {c * 60.0 + d_max} AND e.t_corr_s <= {c * 60.0}), 0)::INTEGER AS c_{c}" for c in c_mins)
+    m_proj = f"COALESCE(SUM(entity_weight), 0)::INTEGER AS c_{c_mins[0]}" if len(c_mins) == 1 else ", ".join(f"COALESCE(SUM(entity_weight) FILTER (WHERE min_t_hat_s > {c * 60.0 - d_max} AND min_t_hat_s <= {c * 60.0 + d_max} AND min_t_corr <= {c * 60.0}), 0)::INTEGER AS c_{c}" for c in c_mins)
+    tgt_s_join = f"JOIN {tgt_single_table} t ON t.target_h3 = e.target_h3" if tgt_single_table else f"JOIN tmp_wide12_tgt_single_agg t ON t.target_res = {t_res} AND t.target_h3 = e.target_h3"
     for w_start in range(start_idx, end_idx + 1, win_size):
         w_end = min(end_idx, w_start + win_size - 1)
         if orig_vec is not None:
@@ -209,19 +219,24 @@ def query_tier_border_window_deltas(
         run_m = has_m and multi_path is not None and o_hi >= m_min_o and o_lo <= m_max_o
         if not (run_s or run_m):
             continue
-        win_cte = (
-            f"WITH win_s AS (SELECT s.r12_idx, s.h3_res{o_res} AS origin_h3, s.is_oneway, "
-            f"(s.x_3035 - oc.cx) AS dpx, (s.y_3035 - oc.cy) AS dpy, SQRT(POW(s.x_3035 - oc.cx, 2) + POW(s.y_3035 - oc.cy, 2)) AS dp_n "
-            f"FROM tmp_wide12_spine s JOIN tmp_wide12_cell_coords oc ON s.h3_res{o_res} = oc.h3_cell WHERE s.r12_idx BETWEEN {w_start} AND {w_end}), "
-            f"win_sc AS (SELECT r12_idx, origin_h3, is_oneway, dpx * {sc_sql} AS dx_e, dpy * {sc_sql} AS dy_e, dp_n * {sc_sql} AS dn_e FROM win_s) "
-        )
+        if precomputed_win_table is not None:
+            win_cte = ""
+            win_src = precomputed_win_table if (w_start == start_idx and w_end == end_idx) else f"(SELECT * FROM {precomputed_win_table} WHERE r12_idx BETWEEN {w_start} AND {w_end})"
+        else:
+            win_cte = (
+                f"WITH win_s AS (SELECT s.r12_idx, s.h3_res{o_res} AS origin_h3, s.is_oneway, "
+                f"(s.x_3035 - oc.cx) AS dpx, (s.y_3035 - oc.cy) AS dpy, SQRT(POW(s.x_3035 - oc.cx, 2) + POW(s.y_3035 - oc.cy, 2)) AS dp_n "
+                f"FROM tmp_wide12_spine s JOIN tmp_wide12_cell_coords oc ON s.h3_res{o_res} = oc.h3_cell WHERE s.r12_idx BETWEEN {w_start} AND {w_end}), "
+                f"win_sc AS (SELECT r12_idx, origin_h3, is_oneway, dpx * {sc_sql} AS dx_e, dpy * {sc_sql} AS dy_e, dp_n * {sc_sql} AS dn_e FROM win_s) "
+            )
+            win_src = "win_sc"
         if run_s:
             res_s = conn.execute(
                 f"{win_cte}SELECT (e.r12_idx - {start_idx})::INTEGER AS r12_idx, t.slug_idx::INTEGER AS slug_idx, {s_proj} "
                 f"FROM (SELECT w.r12_idx, b.target_h3, b.t_hat_s, {t_corr_s} AS t_corr_s "
-                f"FROM win_sc w JOIN read_parquet('{Path(single_path).as_posix()}') b "
+                f"FROM {win_src} w JOIN read_parquet('{Path(single_path).as_posix()}') b "
                 f"ON b.origin_h3 = w.origin_h3 WHERE b.origin_h3 BETWEEN {o_lo} AND {o_hi}) e "
-                f"JOIN tmp_wide12_tgt_single_agg t ON t.target_res = {t_res} AND t.target_h3 = e.target_h3 GROUP BY 1, 2"
+                f"{tgt_s_join} WHERE ({e_keep}) GROUP BY 1, 2"
             ).fetchnumpy()
             if len(res_s["r12_idx"]) > 0:
                 r_i, s_i = res_s["r12_idx"], res_s["slug_idx"]
@@ -232,8 +247,8 @@ def query_tier_border_window_deltas(
                 f"{win_cte}SELECT (r12_idx - {start_idx})::INTEGER AS r12_idx, slug_idx::INTEGER AS slug_idx, {m_proj} "
                 f"FROM (SELECT w.r12_idx, bm.slug_idx, bm.entity_idx, MAX(bm.entity_weight)::INTEGER AS entity_weight, "
                 f"MAX(bm.min_t_hat_s)::DOUBLE AS min_t_hat_s, MIN({t_corr_m})::DOUBLE AS min_t_corr "
-                f"FROM win_sc w JOIN read_parquet('{Path(multi_path).as_posix()}') bm "
-                f"ON bm.origin_h3 = w.origin_h3 WHERE bm.origin_h3 BETWEEN {o_lo} AND {o_hi} GROUP BY 1, 2, 3) sub GROUP BY 1, 2"
+                f"FROM {win_src} w JOIN read_parquet('{Path(multi_path).as_posix()}') bm "
+                f"ON bm.origin_h3 = w.origin_h3 WHERE bm.origin_h3 BETWEEN {o_lo} AND {o_hi} GROUP BY 1, 2, 3) sub WHERE ({m_keep}) GROUP BY 1, 2"
             ).fetchnumpy()
             if len(res_m["r12_idx"]) > 0:
                 r_i, s_i = res_m["r12_idx"], res_m["slug_idx"]

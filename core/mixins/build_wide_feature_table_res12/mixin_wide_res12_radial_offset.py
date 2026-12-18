@@ -97,32 +97,23 @@ class WideRes12RadialOffsetMixin:
             res: self.conn.execute(f"SELECT DISTINCT h3_res{res}::BIGINT AS c FROM tmp_wide12_spine ORDER BY 1 ASC").fetchnumpy()["c"]
             for res in (10, 9, 8, 7)
         }
-        walk_mps = float(self.config["backprop_tt_edges_res12.offset_walk_speed_mps"])
-        bike_mps = float(self.config["backprop_tt_edges_res12.offset_bike_speed_mps"])
-        auto_mps = float(self.config["backprop_tt_edges_res12.offset_auto_speed_mps"])
-        ow_factor = float(self.config["backprop_tt_edges_res12.oneway_detour_factor"])
-        min_o_res = int(self.config["build_wide_feature_table_res12.radial_offset_min_origin_res"])
-        max_d_sec = float(self.config["build_wide_feature_table_res12.radial_offset_max_delta_sec"])
-        tier_batch_size = int(self.config["build_wide_feature_table_res12.tier_origin_batch_size"])
+        walk_mps, bike_mps, auto_mps = float(self.config["backprop_tt_edges_res12.offset_walk_speed_mps"]), float(self.config["backprop_tt_edges_res12.offset_bike_speed_mps"]), float(self.config["backprop_tt_edges_res12.offset_auto_speed_mps"])
+        ow_factor, min_o_res, max_d_sec = float(self.config["backprop_tt_edges_res12.oneway_detour_factor"]), int(self.config["build_wide_feature_table_res12.radial_offset_min_origin_res"]), float(self.config["build_wide_feature_table_res12.radial_offset_max_delta_sec"])
+        tier_batch_size, rg_size = int(self.config["build_wide_feature_table_res12.tier_origin_batch_size"]), int(self.config["global.parquet_row_group_size"])
         if tier_batch_size < 1:
             logger.error(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid tier_origin_batch_size={tier_batch_size} (must be >= 1).")
             raise ValueError(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid tier_origin_batch_size={tier_batch_size} (must be >= 1).")
-        rg_size = int(self.config["global.parquet_row_group_size"])
         v_eff_map: Dict[str, float] = {
             "pedestrian": walk_mps / _MODE_CIRCUITY["pedestrian"], "bicycle": bike_mps / _MODE_CIRCUITY["bicycle"],
             "transit": walk_mps / _MODE_CIRCUITY["transit"], "auto": auto_mps / _MODE_CIRCUITY["auto"],
         }
         if self._persist_borders_dir is not None:
-            borders_dir = self._persist_borders_dir
-            borders_dir.mkdir(parents=True, exist_ok=True)
+            borders_dir = self._persist_borders_dir; borders_dir.mkdir(parents=True, exist_ok=True)
         else:
             _, borders_dir = self.create_temp_workspace("wide12_borders")
-        self.borders_dir = borders_dir
-        iso_tpl = _WIDE12_ISO_SQL.read_text(encoding="utf-8")
-        iso_mats: Dict[Tuple[str, int], Tuple[np.ndarray, int]] = {}
-        uncov_by_tier: Dict[Tuple[str, int], np.ndarray] = {}
-        border_tier_meta: Dict[Tuple[str, int, int], Dict[str, Any]] = {}
-        tier_counter = 0
+        self.borders_dir, iso_tpl = borders_dir, _WIDE12_ISO_SQL.read_text(encoding="utf-8")
+        iso_mats: Dict[Tuple[str, int], Tuple[np.ndarray, int]] = {}; uncov_by_tier: Dict[Tuple[str, int], np.ndarray] = {}
+        border_tier_meta: Dict[Tuple[str, int, int], Dict[str, Any]] = {}; tier_counter = 0
 
         for m_name in active_modes:
             if m_name not in mode_tiers:
@@ -202,7 +193,7 @@ class WideRes12RadialOffsetMixin:
                             if delta_max > 0.0:
                                 export_tier_border_parquets(
                                     self.conn, borders_dir, tier_counter, t_res, c_mins, delta_max, rg_size,
-                                    stream_state=border_state,
+                                    stream_state=border_state, tgt_single_table=f"tmp_wide12_tgt_single_r{t_res}",
                                 )
                         finally:
                             self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_tier_edges;")
@@ -228,17 +219,48 @@ class WideRes12RadialOffsetMixin:
         border_tier_meta: Dict[Tuple[str, int, int], Dict[str, Any]],
         orig_vecs_by_res: Optional[Dict[int, np.ndarray]] = None,
     ) -> Dict[Tuple[str, int], np.ndarray]:
-        """1. Streams signed radial offset border deltas in O(1) RAM Z-Order windows across active tiers."""
+        """1. Streams signed radial offset border deltas in O(1) RAM Z-Order windows with per-o_res tmp_wide12_win_sc reuse."""
         chunk_len = max(0, end_idx - start_idx + 1)
         deltas: Dict[Tuple[str, int], np.ndarray] = {}
         if chunk_len == 0 or num_slugs == 0 or not border_tier_meta:
             return deltas
         win_size = int(self.config["build_wide_feature_table_res12.border_window_size"])
+        if win_size < 1:
+            logger.error(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid border_window_size={win_size} (must be >= 1).")
+            raise ValueError(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid border_window_size={win_size} (must be >= 1).")
+        by_o_res: Dict[int, List[Tuple[str, int, Dict[str, Any]]]] = {}
         for (m_name, o_res, t_res), meta in border_tier_meta.items():
+            if float(meta["delta_max_s"]) > 0.0 and meta["c_mins"] and (bool(meta["has_border_single"]) or bool(meta["has_border_multi"])):
+                by_o_res.setdefault(int(o_res), []).append((m_name, int(t_res), meta))
+        for o_res in sorted(by_o_res.keys(), reverse=True):
+            tiers = by_o_res[o_res]
             o_vec = orig_vecs_by_res[o_res] if (orig_vecs_by_res is not None and o_res in orig_vecs_by_res) else None
-            t_deltas = query_tier_border_window_deltas(self.conn, start_idx, end_idx, win_size, o_res, t_res, meta, num_slugs, orig_vec=o_vec)
-            for c_min, d_mat in t_deltas.items():
-                deltas[(m_name, c_min)] = d_mat
+            if o_vec is not None:
+                pos = o_vec[o_vec > 0]
+                if len(pos) == 0:
+                    continue
+                o_lo, o_hi = int(pos.min()), int(pos.max())
+                if not any(
+                    (bool(m["has_border_single"]) and m["single_path"] is not None and o_hi >= int(m["single_min_o"]) and o_lo <= int(m["single_max_o"]))
+                    or (bool(m["has_border_multi"]) and m["multi_path"] is not None and o_hi >= int(m["multi_min_o"]) and o_lo <= int(m["multi_max_o"]))
+                    for _, _, m in tiers
+                ):
+                    continue
+            r_res = _H3_CIRCUMRADIUS_M[o_res]
+            sc_sql = f"(CASE WHEN dp_n > {r_res} AND dp_n <= {1.5 * r_res} THEN {r_res} / dp_n WHEN dp_n > {1.5 * r_res} THEN 0.0 ELSE 1.0 END)"
+            self.conn.execute(
+                f"CREATE OR REPLACE TEMP TABLE tmp_wide12_win_sc AS WITH win_s AS (SELECT s.r12_idx, s.h3_res{o_res} AS origin_h3, s.is_oneway, "
+                f"(s.x_3035 - oc.cx) AS dpx, (s.y_3035 - oc.cy) AS dpy, SQRT(POW(s.x_3035 - oc.cx, 2) + POW(s.y_3035 - oc.cy, 2)) AS dp_n "
+                f"FROM tmp_wide12_spine s JOIN tmp_wide12_cell_coords oc ON s.h3_res{o_res} = oc.h3_cell WHERE s.r12_idx BETWEEN {start_idx} AND {end_idx}) "
+                f"SELECT r12_idx, origin_h3, is_oneway, dpx * {sc_sql} AS dx_e, dpy * {sc_sql} AS dy_e, dp_n * {sc_sql} AS dn_e FROM win_s"
+            )
+            try:
+                for m_name, t_res, meta in tiers:
+                    t_deltas = query_tier_border_window_deltas(self.conn, start_idx, end_idx, win_size, o_res, t_res, meta, num_slugs, orig_vec=o_vec, precomputed_win_table="tmp_wide12_win_sc", tgt_single_table=f"tmp_wide12_tgt_single_r{t_res}")
+                    for c_min, d_mat in t_deltas.items():
+                        deltas[(m_name, c_min)] = d_mat
+            finally:
+                self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_win_sc;")
         return deltas
 
     @staticmethod
