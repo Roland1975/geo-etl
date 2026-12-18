@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 class BaseCLITool:
     """
     [GLOBAL-ARC-27], [GLOBAL-ARC-31], [TOOL-DEVEX-01], [TOOL-DEVEX-02], [TOOL-DEVEX-03], [TOOL-DEVEX-04], [TOOL-DEVEX-05],
-    [TOOL-DEVEX-06], [TOOL-DEVEX-07], [TOOL-DEVEX-08], [TOOL-DEVEX-09], [TOOL-DEVEX-10], [TOOL-DEVEX-11], [TOOL-DEVEX-12] & [TOOL-DEVEX-13]
+    [TOOL-DEVEX-06], [TOOL-DEVEX-07], [TOOL-DEVEX-08], [TOOL-DEVEX-09], [TOOL-DEVEX-10], [TOOL-DEVEX-11], [TOOL-DEVEX-12],
+    [TOOL-DEVEX-13], [TOOL-DEVEX-14], [TOOL-DEVEX-15] & [TOOL-DEVEX-16]
     Base OOP CLI Tool centralizing root directory resolution, StrictConfig binding, doc version discovery, and atomic IO/SHA-256 helpers.
     """
     def __init__(

@@ -10,6 +10,7 @@ from typing import Dict
 import pytest
 
 from tests.base_test import BaseGeoETLTest
+from tools.make_help import MakeHelpTool
 from tools.manage_pins import ManagePinsTool, main as manage_pins_main
 from tools.mixins.manage_pins import (
     PIN_HISTORY_END,
@@ -144,3 +145,11 @@ class TestToolDevex14PinBackfill(BaseGeoETLTest):
 
         mk_res = subprocess.run(["make", "-n", "pins-backfill", "dag=iso", "dry_run=1", "json=1"], capture_output=True, text=True, check=False)
         assert mk_res.returncode == 0 and "manage_pins.py backfill" in mk_res.stdout and "--dry-run" in mk_res.stdout and "--json" in mk_res.stdout
+        repo_root = Path(__file__).resolve().parents[3]
+        mk0_lines = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8").splitlines()
+        phony_00 = [t for ln in mk0_lines if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
+        assert "pins-backfill" in phony_00 and len(phony_00) == 39
+        mh = MakeHelpTool(root_dir=repo_root)
+        assert mh.validate_makefile_docs() == []
+        help_ex = mh.render_help(show_examples=True)
+        assert "make pins-backfill" in help_ex and "$ make pins-backfill" in help_ex

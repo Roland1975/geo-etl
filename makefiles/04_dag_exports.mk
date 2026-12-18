@@ -46,7 +46,7 @@ exp-docs:
 # Purpose: Build the ephemeral offline geo-sandbox validation image (Dockerfile.sandbox, profile sandbox)
 # Examples:
 #   make sandbox-build
-#   make sandbox-build && make sandbox-validate run=pin:exports_v1
+#   make sandbox-build && make sandbox-validate run=pin:commercial_v1_0
 sandbox-build:
 	@echo "=================================================="
 	@echo "🐳 [REG-EXP-04] BUILDING EPHEMERAL GEO-SANDBOX IMAGE..."
@@ -56,10 +56,10 @@ sandbox-build:
 # Purpose: Run the offline per-portal 5-gate geo-sandbox validator via DooD on an EXPORTS run, pin:alias, or release_dir
 # Examples:
 #   make sandbox-validate run=EXP_20261213T100000_2026-11-18.0_benelux_fr_de_v1.0
-#   make sandbox-validate run=pin:commercial_v1_0 portals=snowflake,carto gates=1a,2,5 sample_only=1
-#   make sandbox-validate release_dir=data/runs/exports/EXP_20261213T100000_2026-11-18.0_benelux_fr_de_v1.0/release_v1.0 portals=all gates=all sample_only=1
+#   make sandbox-validate run=pin:commercial_v1_0 portals=datarade gates=1a,4,5 sample_only=1
+#   make sandbox-validate release_dir=data/runs/exports/EXP_20261213T100000_2026-11-18.0_benelux_fr_de_v1.0/release_v1.0 portals=datarade gates=all sample_only=1
 sandbox-validate:
-	@if [ -z "$(run)$(release_dir)" ]; then echo "❌ Usage: make sandbox-validate run=<EXP_*|pin:alias> | release_dir=<path> [portals=all] [gates=all] [sample_only=1] [out_dir=...] [timeout=180]"; exit 1; fi
+	@if [ -z "$(run)$(release_dir)" ]; then echo "❌ Usage: make sandbox-validate run=<EXP_*|pin:alias> | release_dir=<path> [portals=datarade] [gates=all] [sample_only=1] [out_dir=...] [timeout=180]"; exit 1; fi
 	@$(EXEC_PY) core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_commands.py \
 		--run "$(run)" \
 		--release-dir "$(release_dir)" \

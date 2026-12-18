@@ -8,6 +8,8 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+
 from tools.base_tool import BaseCLITool
 from tools.mixins.sandbox_validator import (
     ALL_SANDBOX_GATES,
@@ -23,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class SandboxValidatorTool(SandboxBusinessSqlMixin, SandboxFlatPortalMixin, SandboxPortalOrchestratorMixin, SandboxGisAssetsMixin, SandboxLakehouseSqlMixin, BaseCLITool):
-    """[REG-EXP-04] [GLOBAL-ARC-10] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Ephemeral offline per-portal 5-gate Fail-Fast commercial release validator."""
+    """[REG-EXP-04] [TOOL-DEVEX-15] [GLOBAL-ARC-10] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Ephemeral offline per-portal 5-gate Fail-Fast commercial release validator."""
 
     @staticmethod
     def _resolve_gates(gates_arg: Optional[str], skip_spark: bool) -> List[str]:
@@ -175,7 +177,7 @@ class SandboxValidatorTool(SandboxBusinessSqlMixin, SandboxFlatPortalMixin, Sand
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="[REG-EXP-04] Offline per-portal 5-gate Fail-Fast geo-sandbox release validator.")
+    parser = argparse.ArgumentParser(description="[REG-EXP-04] [TOOL-DEVEX-15] Offline per-portal 5-gate Fail-Fast geo-sandbox release validator.")
     parser.add_argument("--release-dir", required=True, help="Path to release_vX.Y directory to validate (read-only).")
     parser.add_argument("--out-dir", required=True, help="Writable output directory for per-portal Delta/Iceberg/PNG/report artifacts.")
     parser.add_argument("--report-path", default=None, help="Optional explicit path for sandbox_validation_report.json.")

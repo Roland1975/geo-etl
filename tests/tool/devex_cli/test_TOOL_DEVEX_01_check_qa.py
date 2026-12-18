@@ -186,16 +186,17 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
 
         # 6. Host/container portability without PYTHONPATH, export boolean eval & audit_fractal space-split --files
         no_pypath_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        for cli_rel in ("tools/prepare_infra_sources.py", "tools/migrate_infra_layout.py", "tools/toi_country_selector.py", "tools/migrate_runs_layout.py"):
+        for cli_rel in ("tools/prepare_infra_sources.py", "tools/migrate_infra_layout.py", "tools/toi_country_selector.py", "tools/migrate_runs_layout.py", "tools/sandbox_validator.py"):
             res_help = real_run([sys.executable, cli_rel, "--help"], cwd=str(repo_root), env=no_pypath_env, capture_output=True, text=True)
             assert res_help.returncode == 0, f"{cli_rel} --help failed without PYTHONPATH: {res_help.stderr}"
+        assert [p.name for p in sorted((repo_root / "tools").glob("*.py")) if p.name not in ("__init__.py", "base_tool.py") and "sys.path" not in p.read_text(encoding="utf-8")] == []
         exp_dry = real_run(["make", "-n", "export", "tree=true", "yaml=NO", "all=NO"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "--tree-only" in exp_dry and "--out \"tmp/repo_tree.txt\"" in exp_dry and "--include-yaml" not in exp_dry and "--all" not in exp_dry
         frac_res = real_run([sys.executable, "tools/audit_fractal.py", "--files", "tools/check_qa.py tools/sql_probe.py", "--tool", "10"], cwd=str(repo_root), env=no_pypath_env, capture_output=True, text=True)
         assert frac_res.returncode == 1 and "tools/check_qa.py" in frac_res.stdout and "tools/sql_probe.py" in frac_res.stdout
 
         # 7. DevEx CLI guards: anchored make_help, BaseCLITool doc, qa_viewer h3, export_validate tag & active_toi Fail-Fast
-        assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == [] and "[TOOL-DEVEX-09]" in (BaseCLITool.__doc__ or "") and "[TOOL-DEVEX-10]" in (BaseCLITool.__doc__ or "")
+        assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == [] and all(f"[TOOL-DEVEX-{i:02d}]" in (BaseCLITool.__doc__ or "") for i in range(1, 17))
         fk_mk = self.tmp_path / "fake_mk"; (fk_mk / "makefiles").mkdir(parents=True)
         for rel_mk in ("00_helpers.mk", "01_dag_overture.mk", "02_dag_infra.mk", "05_batch.mk"): (fk_mk / "makefiles" / rel_mk).write_text("", encoding="utf-8")
         (fk_mk / "makefiles/03_dag_iso.mk").write_text(".PHONY: activate\n# Purpose: Legacy\n# Examples:\n#   make activate\n#   make activate stages=0\nactivate:\n\t@true\n", encoding="utf-8")

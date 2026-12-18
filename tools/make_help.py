@@ -25,7 +25,7 @@ DEPRECATED_WRAPPERS: Tuple[str, ...] = (
 )
 UNDERSCORE_ALIASES: Tuple[str, ...] = ("audit_fractal", "export_validate", "export_validation")
 EXCLUDED_DEPRECATED_AND_ALIASES: Tuple[str, ...] = (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES, "activate", "etl-activate")
-TARGET_DEF_RE = re.compile(r"^([a-zA-Z0-9_-]+)\s*:(?!=)")
+TARGET_DEF_RE = re.compile(r"^([a-zA-Z0-9_-]+(?:\s+[a-zA-Z0-9_-]+)*)\s*:(?!=)")
 FRENCH_ACCENT_RE = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")
 FRENCH_TYPO_RE = re.compile(r"Usage\s+:|\b(?:Filtrage|mot-clé)\b")
 
@@ -56,24 +56,28 @@ class MakeHelpTool(BaseCLITool):
             entries: List[Dict[str, Any]] = []
             for idx, ln in enumerate(lines):
                 m = TARGET_DEF_RE.match(ln)
-                if not m or m.group(1) not in phony_set:
+                if not m:
                     continue
-                target = m.group(1)
-                defined.add(target)
-                block: List[str] = []
-                j = idx - 1
-                while j >= 0 and lines[j].lstrip().startswith("#"):
-                    block.append(lines[j].strip())
-                    j -= 1
-                purpose, examples, in_examples = "", [], False
-                for comment in reversed(block):
-                    if comment.startswith("# Purpose:"):
-                        purpose, in_examples = comment.split("# Purpose:", 1)[1].strip(), False
-                    elif comment.startswith("# Examples:"):
-                        in_examples = True
-                    elif in_examples and comment.startswith("#") and comment[1:].strip():
-                        examples.append(comment[1:].strip())
-                entries.append({"target": target, "purpose": purpose, "examples": examples, "file": rel_path})
+                for target in m.group(1).split():
+                    if target not in phony_set:
+                        if target not in EXCLUDED_DEPRECATED_AND_ALIASES:
+                            issues.append(f"[TOOL-DEVEX-01] Non-.PHONY target not in EXCLUDED_DEPRECATED_AND_ALIASES ({rel_path}): {target}")
+                        continue
+                    defined.add(target)
+                    block: List[str] = []
+                    j = idx - 1
+                    while j >= 0 and lines[j].lstrip().startswith("#"):
+                        block.append(lines[j].strip())
+                        j -= 1
+                    purpose, examples, in_examples = "", [], False
+                    for comment in reversed(block):
+                        if comment.startswith("# Purpose:"):
+                            purpose, in_examples = comment.split("# Purpose:", 1)[1].strip(), False
+                        elif comment.startswith("# Examples:"):
+                            in_examples = True
+                        elif in_examples and comment.startswith("#") and comment[1:].strip():
+                            examples.append(comment[1:].strip())
+                    entries.append({"target": target, "purpose": purpose, "examples": examples, "file": rel_path})
             issues.extend(f"[TOOL-DEVEX-01] .PHONY target missing recipe in {rel_path}: {t}" for t in phony if t not in defined)
             sections.append((section_title, entries))
         return sections, issues

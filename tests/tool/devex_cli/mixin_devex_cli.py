@@ -73,7 +73,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
 
     def assert_makefiles_english_doc_contract(self, repo_root: Path) -> None:
         expected_counts = {
-            "makefiles/00_helpers.mk": 38,
+            "makefiles/00_helpers.mk": 39,
             "makefiles/01_dag_overture.mk": 10,
             "makefiles/02_dag_infra.mk": 18,
             "makefiles/03_dag_iso.mk": 6,
@@ -112,7 +112,10 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
                 ex_lines = [b[1:].strip() for b in block[ex_idx + 1:] if b.startswith("#")]
                 valid_ex = [ex for ex in ex_lines if ex == f"make {t}" or ex.startswith(f"make {t} ")]
                 assert len(valid_ex) >= 2, f"{rel_path}:{t} needs >=2 'make {t}' examples, got {valid_ex}"
-        assert total_phony == 88
+        assert total_phony == 89
+        mk4_txt = (repo_root / "makefiles/04_dag_exports.mk").read_text(encoding="utf-8")
+        assert "portals=datarade" in mk4_txt and "[portals=datarade]" in mk4_txt and "portals=snowflake" not in mk4_txt and "portals=all" not in mk4_txt
+        assert "[TOOL-DEVEX-15]" in (repo_root / "tools/sandbox_validator.py").read_text(encoding="utf-8")
 
         for scan_rel in ("Makefile", *expected_counts.keys()):
             for lineno, ln in enumerate((repo_root / scan_rel).read_text(encoding="utf-8").splitlines(), start=1):
@@ -134,12 +137,14 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             assert res.returncode == 0, f"tools/make_help.py {flag} failed without PYTHONPATH: {res.stdout}{res.stderr}"
         assert issubclass(MakeHelpTool, BaseCLITool)
 
-        # Negative tests (anti-tautology): missing # Purpose:, <2 examples, French accent / typography
-        for case_name, mk0_body in (
-            ("missing_purpose", ".PHONY: alpha\n# Examples:\n#   make alpha\n#   make alpha x=1\nalpha:\n\t@echo ok\n"),
-            ("too_few_examples", ".PHONY: alpha\n# Purpose: Alpha task\n# Examples:\n#   make alpha\nalpha:\n\t@echo ok\n"),
-            ("french_typo", ".PHONY: alpha\n# Purpose: Alpha task\n# Examples:\n#   make alpha\n#   make alpha x=1\nalpha:\n\t@echo \"Usage : Filtrage été\"\n"),
-            ("excluded_alias", ".PHONY: etl-activate\n# Purpose: Alias\n# Examples:\n#   make etl-activate\n#   make etl-activate stages=0\netl-activate:\n\t@echo ok\n"),
+        # Negative tests (anti-tautology): missing # Purpose:, <2 examples, French accent/typo, excluded alias & unlisted non-.PHONY targets
+        for case_name, mk0_body, expected_tok in (
+            ("missing_purpose", ".PHONY: alpha\n# Examples:\n#   make alpha\n#   make alpha x=1\nalpha:\n\t@echo ok\n", ""),
+            ("too_few_examples", ".PHONY: alpha\n# Purpose: Alpha task\n# Examples:\n#   make alpha\nalpha:\n\t@echo ok\n", ""),
+            ("french_typo", ".PHONY: alpha\n# Purpose: Alpha task\n# Examples:\n#   make alpha\n#   make alpha x=1\nalpha:\n\t@echo \"Usage : Filtrage été\"\n", ""),
+            ("excluded_alias", ".PHONY: etl-activate\n# Purpose: Alias\n# Examples:\n#   make etl-activate\n#   make etl-activate stages=0\netl-activate:\n\t@echo ok\n", ""),
+            ("unlisted_non_phony", ".PHONY: alpha\n# Purpose: Alpha task\n# Examples:\n#   make alpha\n#   make alpha x=1\nalpha:\n\t@echo ok\nstray-target:\n\t@echo bad\n", "stray-target"),
+            ("unlisted_multi_target", ".PHONY: alpha\n# Purpose: Alpha task\n# Examples:\n#   make alpha\n#   make alpha x=1\nalpha:\n\t@echo ok\nexport_validate stray-multi:\n\t@echo bad\n", "stray-multi"),
         ):
             bad_ws = self.tmp_path / f"bad_mk_{case_name}"
             (bad_ws / "makefiles").mkdir(parents=True, exist_ok=True)
@@ -147,4 +152,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             (bad_ws / "makefiles/00_helpers.mk").write_text(f"# makefiles/00_helpers.mk\n{mk0_body}", encoding="utf-8")
             for rel, _title in MAKEFILE_SECTIONS[1:]:
                 (bad_ws / rel).write_text(f"# {rel}\n.PHONY:\n", encoding="utf-8")
-            assert MakeHelpTool(root_dir=bad_ws).execute(check=True) == 1, f"Expected check failure for {case_name}"
+            mh_bad = MakeHelpTool(root_dir=bad_ws)
+            assert mh_bad.execute(check=True) == 1, f"Expected check failure for {case_name}"
+            if expected_tok:
+                assert any(expected_tok in issue for issue in mh_bad.validate_makefile_docs()), f"Missing {expected_tok} in issues for {case_name}"
