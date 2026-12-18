@@ -114,6 +114,7 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert len(all_dag_ids) == 29 and all_dag_ids.issubset(_STAGE_COST_BUCKETS.keys())
         assert _STAGE_COST_BUCKETS["overture_build_road_network"] == "overture" and _STAGE_COST_BUCKETS["overture_build_habitable_origins"] == "overture"
         assert _STAGE_COST_BUCKETS["infra_build_transit_isochrones"] == "cache_res6" and _STAGE_COST_BUCKETS["infra_build_transit_probes"] == "cache_res6"
+        assert all(_STAGE_COST_BUCKETS[s] == "exports" for s in ("exp_build_canonical_packs", "exp_build_rollups_and_gis", "exp_assemble_portal_kits_and_map", "exp_validate_sandbox_and_publish"))
         ov_run, ov_stgs = extract_run_metrics_rows(ov_dir, config=cfg)
         assert ov_run["cost_overture_s"] == pytest.approx(70.0) and all(s["cost_bucket"] == "overture" for s in ov_stgs)
         s45_dir = self.tmp_path / "INFRA_20261207T190000_2026-12-04_benelux_fr_de__gtfs_peak_brussels"

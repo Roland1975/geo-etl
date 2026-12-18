@@ -8,28 +8,12 @@ import pyarrow.parquet as pq
 from core.utils.utils_stats import format_ascii_table
 from tools.mixins.metrics_forecast.mixin_metrics_cold_warm import MetricsColdWarmMixin
 
-VALID_DAG_FILTERS: Tuple[str, ...] = ("iso", "infra", "overture")
-CANONICAL_COST_BUCKETS: Tuple[str, ...] = (
-    "gtfs_compile",
-    "valhalla_build",
-    "cache_res6",
-    "overture",
-    "iso",
-    "other",
-)
+VALID_DAG_FILTERS: Tuple[str, ...] = ("iso", "infra", "overture", "exports")
+CANONICAL_COST_BUCKETS: Tuple[str, ...] = ("gtfs_compile", "valhalla_build", "cache_res6", "overture", "iso", "exports", "other")
 DIRECT_METRICS: Tuple[str, ...] = (
-    "cost_gtfs_compile_s",
-    "cost_valhalla_build_s",
-    "cost_valhalla_build_s_per_gb_pbf",
-    "cost_valhalla_build_s_per_res6",
-    "cost_cache_res6_s_per_tile",
-    "cost_overture_s",
-    "cost_iso_s_per_res6",
-    "cost_iso_s_per_10k_res12",
-    "max_rss_mb",
-    "valhalla_max_rss_mb",
-    "temp_spill_peak_mb",
-    "osm_pbf_size_mb",
+    "cost_gtfs_compile_s", "cost_valhalla_build_s", "cost_valhalla_build_s_per_gb_pbf", "cost_valhalla_build_s_per_res6",
+    "cost_cache_res6_s_per_tile", "cost_overture_s", "cost_iso_s_per_res6", "cost_iso_s_per_10k_res12",
+    "max_rss_mb", "valhalla_max_rss_mb", "temp_spill_peak_mb", "osm_pbf_size_mb",
 )
 SUMMARY_DISPLAY_ROWS: Tuple[Tuple[str, str], ...] = (
     ("cost_gtfs_compile_s", "GTFS Compile (s)"),
@@ -95,7 +79,7 @@ class MetricsAggregatorMixin:
         series["iso_disk_mb_per_res6"] = []
         series["infra_disk_mb_per_res6"] = []
         series["res12_per_res6_density"] = []
-        counts_by_dag: Dict[str, int] = {"total": len(run_rows), "iso": 0, "infra": 0, "overture": 0}
+        counts_by_dag: Dict[str, int] = {"total": len(run_rows), "iso": 0, "infra": 0, "overture": 0, "exports": 0}
 
         for row in run_rows:
             dag_key = str(row["dag_name"]).strip().lower()
@@ -169,7 +153,7 @@ class MetricsAggregatorMixin:
         stage_buckets = summary["stage_buckets"]
         lines: List[str] = [
             "=== [TOOL-DEVEX-09] MULTI-DAG METRICS REGISTRY SUMMARY ===",
-            f"Runs: total={counts['total']} (iso={counts['iso']}, infra={counts['infra']}, overture={counts['overture']})",
+            f"Runs: total={counts['total']} (iso={counts['iso']}, infra={counts['infra']}, overture={counts['overture']}, exports={counts['exports']})",
         ]
         if backfill_info is not None:
             lines.append(

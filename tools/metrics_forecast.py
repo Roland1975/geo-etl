@@ -119,10 +119,11 @@ class MetricsForecastTool(MetricsMatrixMixin, MetricsPlotterMixin, MetricsForeca
             self.config, profile_override=profile_override, toi_override=toi_override, tiles_override=tiles_override
         )
         priors = self.load_forecast_priors(self.config)
+        max_timeout_sec = float(self.config["batch.max_timeout_sec"])
         matrix = self.build_four_scenarios_matrix(
-            int(target_info["tiles_count"]), summary, scenario_filter=scenario, cache_mode=cache_mode, priors=priors
+            int(target_info["tiles_count"]), summary, scenario_filter=scenario, cache_mode=cache_mode, priors=priors, max_timeout_sec=max_timeout_sec
         )
-        report = self.render_metrics_forecast(target_info, matrix, summary, cache_mode=cache_mode)
+        report = self.render_metrics_forecast(target_info, matrix, summary, cache_mode=cache_mode, max_timeout_sec=max_timeout_sec)
         print(report)
         return {
             "mode": "forecast", "cache_mode": cache_mode, "priors": priors, "metrics_dir": m_dir,
@@ -140,7 +141,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     group.add_argument("--chart", action="store_true", help="Generate standalone dark-mode HTML5/SVG metrics dashboard.")
     group.add_argument("--matrix", action="store_true", help="Reconcile and export the 3x4 Crescendo matrix Parquet and Markdown report.")
     parser.add_argument("--backfill", action="store_true", help="Backfill run capsules into metrics Parquets before reading.")
-    parser.add_argument("--dag", type=str, default=None, help="Filter summary by DAG (iso|infra|overture).")
+    parser.add_argument("--dag", type=str, default=None, help="Filter summary by DAG (iso|infra|overture|exports).")
     parser.add_argument("--profile", type=str, default=None, help="Profile ID for summary filtering or forecast tile scope.")
     parser.add_argument("--toi", type=str, default=None, help="TOI slug for forecast H3 Res 6 tile resolution.")
     parser.add_argument("--tiles", type=int, default=None, help="Explicit positive count of H3 Res 6 tiles for forecast.")

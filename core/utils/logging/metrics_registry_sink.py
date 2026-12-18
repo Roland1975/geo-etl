@@ -32,7 +32,7 @@ _STAGE_METRICS_SCHEMA = pa.schema(
 _STAGE_COST_BUCKETS: Dict[str, str] = {
     "infra_prep_gtfs": "gtfs_compile", "infra_build_transit_baseline": "gtfs_compile",
     "infra_build_valhalla_graph": "valhalla_build", "infra_swap_and_healthcheck": "valhalla_build",
-    "infra_build_isochrones_res9": "cache_res6", "infra_build_transit_isochrones": "cache_res6", "infra_build_routing_pillars": "cache_res6", "infra_build_transit_probes": "cache_res6", "infra_audit_drop": "other", "exp_build_canonical_packs": "other", "exp_build_rollups_and_gis": "other", "exp_assemble_portal_kits_and_map": "other", "exp_validate_sandbox_and_publish": "other",
+    "infra_build_isochrones_res9": "cache_res6", "infra_build_transit_isochrones": "cache_res6", "infra_build_routing_pillars": "cache_res6", "infra_build_transit_probes": "cache_res6", "infra_audit_drop": "other", "exp_build_canonical_packs": "exports", "exp_build_rollups_and_gis": "exports", "exp_assemble_portal_kits_and_map": "exports", "exp_validate_sandbox_and_publish": "exports",
     "overture_fetch_raw": "overture", "overture_validate_contracts": "overture", "overture_diff_and_audit": "overture", "overture_build_division_store": "overture", "overture_profile_territory_rules": "overture", "overture_build_road_network": "overture", "overture_build_morphology_store": "overture", "overture_build_habitable_origins": "overture", "overture_build_routing_targets": "overture",
     **{sid: "iso" for sid in ("ingest_overture_transit", "build_division_store", "build_entity_store", "build_entity_clipped_store", "filter_entity_store", "enrich_gtfs_layer_res12", "build_road_magnets_res12", "snap_facade_entities_res12", "compute_local_nuisances_res12", "build_daas_index_res12", "prep_origins_res11", "build_pyramid_poles_nms", "prep_targets_0d_point", "prep_targets_1d_line", "prep_targets_2d_single_street", "prep_targets_2d_multi_street", "route_valhalla_sparse_res11", "probe_regional_macro_routes", "backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12")},
 }
@@ -64,7 +64,7 @@ def extract_run_metrics_rows(run_dir: Path, config: Optional[Mapping[str, Any]] 
     m_get = lambda k: str(manifest[k]).strip() if k in manifest and manifest[k] else ""
     i_get = lambda *ks: next((ini_vals[k] for k in ks if k in ini_vals and ini_vals[k]), "")
     inferred_dag = infer_run_dag(config, run_id) if (config is not None and "dags.registry" in config) else None
-    dag_name = m_get("dag_name") or inferred_dag or ("infra" if run_id.startswith("INFRA_") else ("overture" if run_id.startswith("OVERTURE_") else "iso"))
+    dag_name = m_get("dag_name") or inferred_dag or ("infra" if run_id.startswith("INFRA_") else ("overture" if run_id.startswith("OVERTURE_") else ("exports" if run_id.startswith("EXP_") else "iso")))
     ts_utc = m_get("created_at_utc")
     if not ts_utc and (m_ts := _RUN_TS_RE.search(run_id)):
         ts_utc = datetime.strptime(m_ts.group(1), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc).isoformat()

@@ -2,8 +2,11 @@
 
 import contextlib, io, logging, shutil, subprocess, sys
 from pathlib import Path
+from unittest.mock import patch
 import pyarrow as pa, pyarrow.parquet as pq, pytest, yaml
 
+from core.base_processor import BaseProcessor
+from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
 from core.telemetry_docker import record_heartbeat_parquet
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
@@ -14,7 +17,7 @@ from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.audit_fractal import main as audit_fractal_main, run_fractal_audit
 from tools.inspect_capsule import InspectCapsuleTool, _ALERT_LINE_RE
-from tools.sql_probe import SqlProbeTool
+from tools.sql_probe import SqlProbeTool, _DEFAULT_EXPLAIN_SAMPLE_BLOCKS
 
 
 class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLTest):
@@ -53,33 +56,20 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
                 (stg_dir / "audit_samples_prep_targets_0d_point.txt").write_text("Record 1: POI name = '[ERROR] Fake Sample Should Be Ignored'\n", encoding="utf-8")
 
             tool = InspectCapsuleTool(root_dir=self.tmp_path, config=self.config)
-            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
-                tool.resolve_run_dir("ISO_NONEXISTENT", runs_base_dir=runs_root)
-            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
-                tool.execute(run_override=run_new.name, stage_filter="unknown_stage", runs_base_dir=runs_root)
-            with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\]"):
-                tool.execute(run_override=run_new.name, dag_name="invalid_dag", runs_base_dir=runs_root)
-
-            buf_compact = io.StringIO()
-            with contextlib.redirect_stdout(buf_compact):
-                res_ok = tool.execute(run_override=run_new.name, compare_override=run_ref.name, runs_base_dir=runs_root, include_logs=True)
-            out_compact = buf_compact.getvalue()
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"): tool.resolve_run_dir("ISO_NONEXISTENT", runs_base_dir=runs_root)
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"): tool.execute(run_override=run_new.name, stage_filter="unknown_stage", runs_base_dir=runs_root)
+            with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\]"): tool.execute(run_override=run_new.name, dag_name="invalid_dag", runs_base_dir=runs_root)
+            buf_compact, buf_def, buf_full, buf_stg = io.StringIO(), io.StringIO(), io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(buf_compact): res_ok = tool.execute(run_override=run_new.name, compare_override=run_ref.name, runs_base_dir=runs_root, include_logs=True)
+            with contextlib.redirect_stdout(buf_def): res_def = tool.execute(run_override=run_new.name, runs_base_dir=runs_root)
+            with contextlib.redirect_stdout(buf_full): tool.execute(run_override=run_new.name, runs_base_dir=runs_root, full=True)
+            with contextlib.redirect_stdout(buf_stg): tool.execute(run_override=run_new.name, stage_filter="prep_targets_0d_point", runs_base_dir=runs_root)
+            out_compact, out_def, out_full, out_stg = buf_compact.getvalue(), buf_def.getvalue(), buf_full.getvalue(), buf_stg.getvalue()
             assert res_ok["exit_code"] == 0 and len(res_ok["r1_stages"]) == 1 and len(res_ok["r2_substeps"]) == 1
             assert "R2_SubSteps: 1 rows omitted (use stage=<id> or full=1)" in out_compact and "31.1 Build Targets 0D" not in out_compact
-            buf_def = io.StringIO()
-            with contextlib.redirect_stdout(buf_def):
-                res_def = tool.execute(run_override=run_new.name, runs_base_dir=runs_root)
-            out_def = buf_def.getvalue()
             assert len(res_def["r1_stages"][0]) == 26 and len(R1_COMPACT_HEADERS) + 2 <= 16 and len(out_def.encode("utf-8")) < 6000
-            assert all(k in out_def for k in ("3C_RAM_MB", "Tmp_MB", "ETL_Anon", "Rows", "Size_MB", "R4_Parquets:"))
-            assert all(k not in out_def for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
+            assert all(k in out_def for k in ("3C_RAM_MB", "Tmp_MB", "ETL_Anon", "Rows", "Size_MB", "R4_Parquets:")) and all(k not in out_def for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
             assert all(len(ln) < 180 for ln in out_def.splitlines() if ln.startswith(("+", "|")))
-            buf_full, buf_stg = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(buf_full):
-                tool.execute(run_override=run_new.name, runs_base_dir=runs_root, full=True)
-            with contextlib.redirect_stdout(buf_stg):
-                tool.execute(run_override=run_new.name, stage_filter="prep_targets_0d_point", runs_base_dir=runs_root)
-            out_full, out_stg = buf_full.getvalue(), buf_stg.getvalue()
             assert "31.1 Build Targets 0D" in out_full and "rows omitted" not in out_full and all(k in out_full for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
             assert "31.1 Build Targets 0D" in out_stg and "rows omitted" not in out_stg and all(k in out_stg for k in ("ETL_Cache", "V1_PIDs", "Stage_Dir"))
             dry_full = subprocess.run(["make", "-n", "capsule-inspect", "full=1"], cwd=str(Path(__file__).resolve().parents[3]), capture_output=True, text=True, check=True)
@@ -129,25 +119,36 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
 
         sql_probe = SqlProbeTool(root_dir=Path("."), config=self.config)
         assert sql_probe.audit_static_sql_joins() == []
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
-            sql_probe.probe_sql_explain(stage_id="unknown_stage")
-        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
-            sql_probe.probe_sql_explain(sql_path=self.tmp_path / "missing.sql")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"): sql_probe.probe_sql_explain(stage_id="unknown_stage")
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"): sql_probe.probe_sql_explain(sql_path=self.tmp_path / "missing.sql")
         bad_sql = self.tmp_path / "02_ov_targets_2d_and_nms_masses.sql"
         bad_sql.write_text("SELECT * FROM a CROSS JOIN b;", encoding="utf-8")
         bad_violations = sql_probe.audit_static_sql_joins([bad_sql])
         assert len(bad_violations) == 2 and all("[GLOBAL-ARC-51]" in v for v in bad_violations)
-        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"):
-            sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override="ISO_DOES_NOT_EXIST")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"):
-            sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", sample_blocks=-1)
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"): sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override="ISO_DOES_NOT_EXIST")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"): sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", sample_blocks=-1)
         for stg in ("backprop_tt_edges_res12", "prep_targets_0d_point"):
-            summaries, plan_violations = sql_probe.probe_sql_explain(
-                stage_id=stg, run_override=str(run_new), sample_blocks=2
-            )
+            summaries, plan_violations = sql_probe.probe_sql_explain(stage_id=stg, run_override=str(run_new), sample_blocks=2)
             assert len(summaries) >= 1 and plan_violations == []
         an_sum, an_viol = sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override=str(run_new), analyze=True)
         assert len(an_sum) >= 1 and an_viol == [] and all("ops=[]" not in s for s in an_sum)
+        tt_dir = run_new / get_stage_dir_name(self.config, "backprop_tt_edges_res12")
+        tt_dir.mkdir(parents=True, exist_ok=True)
+        tt_pq = self.given_parquet("tbl_tte_prb", ParquetContractValidator.get_tt_edges_res12_contract(), [{"origin_res12": 631060208100000100, "origin_res11": 626625352842559487, "origin_res8": 613114553960407039, "target_entity_id": "'t1'", "tuple_slug": "'walk_10m'", "mode_name": "'pedestrian'", "tt_sec": 120, "dist_m": 150.0, "is_exact": True}, {"origin_res12": 631060208100000500, "origin_res11": 626625352842559487, "origin_res8": 613114553960407039, "target_entity_id": "'t2'", "tuple_slug": "'walk_10m'", "mode_name": "'pedestrian'", "tt_sec": 180, "dist_m": 220.0, "is_exact": True}], filename="tte_prb.parquet")
+        (tt_dir / "res12_tt_edges.parquet").write_bytes(tt_pq.read_bytes())
+        h_conn = get_duckdb_connection(self.config, context_id="sql_probe_bounds_test")
+        try:
+            h_proc = BaseProcessor(h_conn, config=self.config, load_spatial=True)
+            h_params = sql_probe._hydrate_stage_context(h_conn, h_proc, "compute_tt_matrix_res12", run_new, sample_blocks=5)
+            assert h_params["tt_edges_expr"] == "v_sampled_tt_edges" and h_params["r12_lo"] == 631060208100000100 and h_params["r12_hi"] == 631060208100000500
+            h_proc.cleanup()
+        finally:
+            h_conn.close()
+        with patch.object(sql_probe, "_hydrate_stage_context", wraps=sql_probe._hydrate_stage_context) as spy_hyd:
+            m_sum, m_viol = sql_probe.probe_sql_explain(stage_id="compute_tt_matrix_res12", run_override=str(run_new), sample_blocks=0, analyze=False)
+            assert len(m_sum) >= 1 and m_viol == [] and spy_hyd.call_args.kwargs["sample_blocks"] == _DEFAULT_EXPLAIN_SAMPLE_BLOCKS
+            sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override=str(run_new), sample_blocks=0, analyze=True)
+            assert spy_hyd.call_args.kwargs["sample_blocks"] == 0
 
         all_rows = run_fractal_audit(root_dir=Path("."), include_all=True)
         assert len(all_rows) >= 400 and all(r[6] == "OK" and "/" in r[7] for r in all_rows)
