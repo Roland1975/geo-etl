@@ -16,12 +16,11 @@ combined_edges AS (
 )
 SELECT origin_res12, target_res12, mode, MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m FROM combined_edges GROUP BY 1, 2, 3;
 CREATE OR REPLACE TEMP TABLE tmp_tt_entity_ranked AS
-WITH active_mode_cats AS (
+WITH transit_cats AS (SELECT DISTINCT TRIM(target_group_or_slug)::VARCHAR AS cat_key FROM tmp_cfg_wide_daas_kpis_38 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) = 'transit' AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub')),
+active_mode_cats AS (
     SELECT DISTINCT TRIM(routing_mode)::VARCHAR AS mode, TRIM(target_group_or_slug)::VARCHAR AS cat_key FROM tmp_cfg_wide_daas_kpis_38
     WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) IN ('pedestrian', 'bicycle', 'transit', 'auto') AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub', 'ALL_LOCAL', 'food_walk', 'campus')
-    UNION
-    SELECT 'pedestrian'::VARCHAR AS mode, TRIM(target_group_or_slug)::VARCHAR AS cat_key FROM tmp_cfg_wide_daas_kpis_38
-    WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) = 'transit' AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub')
+    UNION SELECT 'pedestrian'::VARCHAR AS mode, cat_key FROM transit_cats
     UNION ALL SELECT 'pedestrian'::VARCHAR, 'edu_higher_university'::VARCHAR
     UNION ALL SELECT 'pedestrian'::VARCHAR, 'hospital'::VARCHAR
 ),
@@ -49,9 +48,9 @@ transit_fallback AS (
             sw.min_bus_walk_s + {transit_wait_penalty_sec} + CAST(ROUND(eb.network_dist_m / {transit_bus_speed_mps}) AS INTEGER)
         ), eb.travel_time_sec))::SMALLINT AS travel_time_sec,
         eb.network_dist_m, eb.euclid_dist_m, eb.entity_label
-    FROM entity_best_base eb LEFT JOIN stop_walk sw ON eb.origin_res12 = sw.origin_res12
+    FROM entity_best_base eb SEMI JOIN transit_cats tc ON eb.cat_key = tc.cat_key
+    LEFT JOIN stop_walk sw ON eb.origin_res12 = sw.origin_res12
     WHERE eb.mode = 'pedestrian'
-      AND eb.cat_key IN (SELECT DISTINCT TRIM(target_group_or_slug) FROM tmp_cfg_wide_daas_kpis_38 WHERE LOWER(TRIM(enabled)) = 'true' AND TRIM(routing_mode) = 'transit' AND TRIM(target_group_or_slug) NOT IN ('NONE', 'central_hub'))
 ),
 entity_best_all AS (
     SELECT origin_res12, mode, cat_key, entity_idx, MIN(travel_time_sec)::SMALLINT AS travel_time_sec, MIN(network_dist_m)::INTEGER AS network_dist_m,
@@ -71,10 +70,16 @@ FROM entity_best_all eba LEFT JOIN max_rk_by_mode_cat mr ON eba.mode = mr.mode A
 QUALIFY rk <= COALESCE(mr.max_rk, 1);
 
 CREATE OR REPLACE TEMP TABLE tmp_tt_gravity_circuity AS
-WITH walk_pairs AS (
+WITH ped_edges AS MATERIALIZED (SELECT origin_res12, target_res12, travel_time_sec, network_dist_m FROM tmp_tt_all_edges WHERE mode = 'pedestrian'),
+win_magnets AS MATERIALIZED (
+    SELECT m.h3_res12, m.x_3812, m.y_3812 FROM tmp_tt_road_magnets m
+    SEMI JOIN {origin_map_expr} om ON m.h3_res12 = om.h3_res12 AND om.h3_res12 IS NOT NULL AND om.h3_res12 > 0 AND om.h3_res12 BETWEEN {r12_lo} AND {r12_hi}
+    WHERE m.h3_res12 BETWEEN {r12_lo} AND {r12_hi}
+),
+walk_pairs AS (
     SELECT e.origin_res12, e.network_dist_m, SQRT((m.x_3812 - t.x_3812)*(m.x_3812 - t.x_3812) + (m.y_3812 - t.y_3812)*(m.y_3812 - t.y_3812)) AS euclid_m
-    FROM tmp_tt_all_edges e JOIN tmp_tt_road_magnets m ON e.origin_res12 = m.h3_res12 AND m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} JOIN tmp_tt_tgt_coords t ON e.target_res12 = t.target_res12
-    WHERE e.mode = 'pedestrian' AND e.network_dist_m > {circ_min_net_m}
+    FROM ped_edges e JOIN win_magnets m ON e.origin_res12 = m.h3_res12 JOIN tmp_tt_tgt_coords t ON e.target_res12 = t.target_res12
+    WHERE e.network_dist_m > {circ_min_net_m}
 ),
 circ AS (
     SELECT origin_res12, MEDIAN(LEAST({circ_max_cap}, GREATEST(1.0, network_dist_m / NULLIF(euclid_m, 0.0))))::DOUBLE AS circuity_walk
@@ -82,13 +87,12 @@ circ AS (
 ),
 food_entities AS (
     SELECT e.origin_res12, f.entity_idx, MIN(e.travel_time_sec) AS tt_sec, MAX(f.entity_weight) AS entity_weight
-    FROM tmp_tt_all_edges e JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12
-    WHERE e.mode = 'pedestrian' AND f.is_food_slug AND e.travel_time_sec <= {max_food_tt_s} GROUP BY 1, 2
+    FROM ped_edges e JOIN tmp_tt_entity_targets f ON e.target_res12 = f.target_res12
+    WHERE f.is_food_slug AND e.travel_time_sec <= {max_food_tt_s} GROUP BY 1, 2
 ),
 grav AS (SELECT origin_res12, SUM(entity_weight * EXP(-{hansen_beta} * tt_sec) ORDER BY entity_idx ASC)::DOUBLE AS gravity_food_walk FROM food_entities GROUP BY 1)
 SELECT m.h3_res12 AS origin_res12,
     ROUND(COALESCE(c.circuity_walk, {default_circ_walk}), 3)::DOUBLE AS circuity_walk,
     ROUND(COALESCE(g.gravity_food_walk, 0.0), 3)::DOUBLE AS gravity_food_walk
-FROM tmp_tt_road_magnets m LEFT JOIN circ c ON m.h3_res12 = c.origin_res12 LEFT JOIN grav g ON m.h3_res12 = g.origin_res12
-WHERE m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} AND m.h3_res12 IN (SELECT h3_res12 FROM {origin_map_expr} WHERE h3_res12 IS NOT NULL AND h3_res12 > 0 AND h3_res12 BETWEEN {r12_lo} AND {r12_hi});
+FROM win_magnets m LEFT JOIN circ c ON m.h3_res12 = c.origin_res12 LEFT JOIN grav g ON m.h3_res12 = g.origin_res12;
 DROP TABLE IF EXISTS tmp_tt_all_edges;

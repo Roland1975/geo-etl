@@ -84,8 +84,8 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         rep_37 = (deps_38["backprop_tt_edges_res12"] / "reports/01_report_backprop_res12_and_modes.txt").read_text(encoding="utf-8")
         assert "PROBE_RES12_ORIGIN_COVERAGE_AND_TT_ORDER" in rep_37 and "duplicate_edges=0" in rep_37
         bp_pq, bp_aud = (deps_38["backprop_tt_edges_res12"] / "res12_tt_edges.parquet").as_posix(), (deps_38["backprop_tt_edges_res12"] / "reports/audit_backprop_res12.parquet").as_posix()
-        aud_q = self.db.execute(f"SELECT mode, min_tt_s, p10_tt_s, p25_tt_s, p50_tt_s, p75_tt_s, p90_tt_s, max_tt_s FROM read_parquet('{bp_aud}') ORDER BY 1").fetchall()
-        ref_q = self.db.execute(f"SELECT mode, MIN(travel_time_sec)::INTEGER, ROUND(QUANTILE_CONT(travel_time_sec, 0.10), 1)::DOUBLE, ROUND(QUANTILE_CONT(travel_time_sec, 0.25), 1)::DOUBLE, ROUND(MEDIAN(travel_time_sec), 1)::DOUBLE, ROUND(QUANTILE_CONT(travel_time_sec, 0.75), 1)::DOUBLE, ROUND(QUANTILE_CONT(travel_time_sec, 0.90), 1)::DOUBLE, MAX(travel_time_sec)::INTEGER FROM read_parquet('{bp_pq}') GROUP BY 1 ORDER BY 1").fetchall()
+        aud_q = self.db.execute(f"SELECT mode, uniq_origins_res12, uniq_targets_res12, min_tt_s, p10_tt_s, p25_tt_s, p50_tt_s, p75_tt_s, p90_tt_s, max_tt_s FROM read_parquet('{bp_aud}') ORDER BY 1").fetchall()
+        ref_q = self.db.execute(f"SELECT mode, COUNT(DISTINCT origin_res12)::BIGINT, COUNT(DISTINCT target_res12)::BIGINT, MIN(travel_time_sec)::INTEGER, ROUND(QUANTILE_CONT(travel_time_sec, 0.10), 1)::DOUBLE, ROUND(QUANTILE_CONT(travel_time_sec, 0.25), 1)::DOUBLE, ROUND(MEDIAN(travel_time_sec), 1)::DOUBLE, ROUND(QUANTILE_CONT(travel_time_sec, 0.75), 1)::DOUBLE, ROUND(QUANTILE_CONT(travel_time_sec, 0.90), 1)::DOUBLE, MAX(travel_time_sec)::INTEGER FROM read_parquet('{bp_pq}') GROUP BY 1 ORDER BY 1").fetchall()
         assert aud_q == ref_q and BackpropRes12AuditMixin._compute_exact_hist_quantiles([(10, 2), (20, 3), (50, 5)]) == (10, 10.0, 20.0, 35.0, 50.0, 50.0, 50)
         assert ParquetContractValidator.validate_file(self.db, tt_pq, ParquetContractValidator.get_tt_matrix_res12_contract(), require_misc=False)
         row = self.db.execute(f"SELECT COUNT(*), MIN(tt1_park_walk_s) <= MIN(tt2_park_walk_s), MIN(delta_tt3_tt1_park_walk_s) >= 0, MIN(tt1_park_transit_s) <= MIN(tt1_park_walk_s), MIN(tt1_tram_stop_walk_s) >= 0, MIN(disp_ratio_hospital_auto) >= 1.0, MIN(modal_tc_vs_auto_sncb_rail) > 0, MIN(barrier_ratio_park_walk) >= 1.0, MIN(barrier_ratio_campus_walk) >= 1.0, MIN(barrier_ratio_n1_retail_walk) >= 1.0, MIN(gravity_scale_ratio_n1_n2) >= 0.0, MAX(gravity_food_walk) > 0, MIN(tc_vs_car_ratio) FROM read_parquet('{tt_pq.as_posix()}')").fetchone()
@@ -119,7 +119,10 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert "oneway_offset_penalty_factor" not in sql_30 and "e.mode IN ('auto', 'bicycle')" not in sql_37 and sql_37.count("WHEN e.mode = 'auto'") == 2
         assert "{o11_lo}" in sql_37 and "{o11_hi}" in sql_37 and "ORDER BY a.origin_res12 ASC" in sql_37 and "d0_targets" in sql_37 and "s.travel_time_sec >= 0" in sql_37 and "m.travel_time_sec >= 0" in sql_37
         assert "s.travel_time_sec >= 0" in sql_37_1 and "me.travel_time_sec >= 0" in sql_38_2
-        assert "COUNT(DISTINCT (origin_res12" not in mixin_37 and "QUANTILE_CONT" not in mixin_37 and "LAG(origin_res12)" in mixin_37
+        assert "COUNT(DISTINCT (origin_res12" not in mixin_37 and "QUANTILE_CONT" not in mixin_37 and "LAG(origin_res12)" in mixin_37 and "_audit_presorted_chunks" in mixin_37
+        mixin_38 = Path("core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py").read_text(encoding="utf-8")
+        stream_src = mixin_38.split("def _stream_windowed_pivot_disk", 1)[1].split("def _run_windowed_tt_matrix_pivot", 1)[0]
+        assert "read_parquet" not in stream_src and "range(0, len(active_kpis), 10)" in mixin_38
         assert "h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)" in sql_25 and "rural_max_origins_res8" in sql_25 and "is_rural_block" in sql_25
         assert sql_38.count("cat_key IN ('edu_higher_university', 'hospital') AND rk = 1") == 2 and sql_38.count("cat_key IN ('major_park', 'nms_n2_leisure_green_culture') AND rk = 1") == 2
         assert "COALESCE(p.n3_uc_tc1, {fb_modal_num})" in sql_38 and "COALESCE(p.ho_tc1, {fb_modal_num})" in sql_38 and "{fb_mw_au1}" in sql_38 and "{fb_disp_num}" in sql_38 and "{fb_modal_den}" in sql_38
@@ -182,3 +185,25 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         assert ParquetContractValidator.validate_file(self.db, tt_v3_pq, ParquetContractValidator.get_tt_matrix_res12_contract(), require_misc=False)
         assert len(self.db.execute(f"DESCRIBE SELECT * FROM read_parquet('{tt_v3_pq.as_posix()}')").fetchall()) == 75
         assert self.db.execute(f"SELECT COUNT(*), MIN(tc_vs_car_ratio), MAX(tc_vs_car_ratio) FROM read_parquet('{tt_v3_pq.as_posix()}')").fetchone() == (2, 2.5, 2.5)
+
+        # Stage 37 1-pass presorted audit: intra-chunk + boundary duplicate detection (duplicate_edges=2, FAIL) & exact parity
+        dup_dir, dup_out = self.tmp_path / "bp_dup_chunks", self.tmp_path / "bp_dup_out"
+        dup_dir.mkdir(parents=True, exist_ok=True)
+        e_ctr = ParquetContractValidator.get_tt_edges_res12_contract()
+        c0 = self.given_parquet("bp_dup_c0", e_ctr, [
+            {"origin_res12": f"{c12_a}::BIGINT", "target_res12": f"{c12_a}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "10::SMALLINT", "network_dist_m": "10"},
+            {"origin_res12": f"{c12_a}::BIGINT", "target_res12": f"{c12_a}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "10::SMALLINT", "network_dist_m": "10"},
+            {"origin_res12": f"{c12_a}::BIGINT", "target_res12": f"{c12_b}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "30::SMALLINT", "network_dist_m": "30"},
+        ], filename="chunk_00000.parquet")
+        c1 = self.given_parquet("bp_dup_c1", e_ctr, [
+            {"origin_res12": f"{c12_a}::BIGINT", "target_res12": f"{c12_b}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "30::SMALLINT", "network_dist_m": "30"},
+            {"origin_res12": f"{c12_b}::BIGINT", "target_res12": f"{c12_b}::BIGINT", "mode": "'pedestrian'", "travel_time_sec": "50::SMALLINT", "network_dist_m": "50"},
+        ], filename="chunk_00001.parquet")
+        (dup_dir / "chunk_00000.parquet").write_bytes(c0.read_bytes())
+        (dup_dir / "chunk_00001.parquet").write_bytes(c1.read_bytes())
+        bp_dup = BackpropTtEdgesRes12Processor(self.db, config=self.config)
+        bp_dup.presorted_chunks_dir = dup_dir
+        dup_pq, dup_txt = bp_dup.generate_backprop_res12_audit_report(dup_out, "tmp_unused_tbl", origin_map_expr=None)
+        dup_rep = dup_txt.read_text(encoding="utf-8")
+        assert "duplicate_edges=2 / total_edges=5" in dup_rep and "| FAIL" in dup_rep
+        assert self.db.execute(f"SELECT mode, edges_res12, uniq_targets_res12, min_tt_s, p50_tt_s, max_tt_s FROM read_parquet('{dup_pq.as_posix()}')").fetchall() == [("pedestrian", 5, 2, 10, 30.0, 50)]

@@ -169,7 +169,7 @@ class TestRegVal05CircuityWalkDeterminism(BaseValhallaTest):
 
         s1_txt = (sql_dir / "01_targets_and_parents.sql").read_text(encoding="utf-8")
         s2_txt = (sql_dir / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
-        assert "src_prio" in s1_txt and re.search(r"SUM\([^\n]*ORDER\s+BY\s+entity_idx\s+ASC\)::DOUBLE\s+AS\s+gravity_food_walk", s2_txt, flags=re.IGNORECASE) is not None
+        assert "src_prio" in s1_txt and "transit_cats AS (" in s2_txt and "ped_edges AS MATERIALIZED (" in s2_txt and "win_magnets AS MATERIALIZED (" in s2_txt and re.search(r"SUM\([^\n]*ORDER\s+BY\s+entity_idx\s+ASC\)::DOUBLE\s+AS\s+gravity_food_walk", s2_txt, flags=re.IGNORECASE) is not None
 
         prod_cfg = load_config("ini", override_dir_name=None)
         assert int(prod_cfg["backprop_tt_edges_res12.z_order_window_size"]) == 200000 and int(prod_cfg["compute_tt_matrix_res12.z_order_window_size"]) == 250000

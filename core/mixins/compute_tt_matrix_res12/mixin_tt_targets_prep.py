@@ -46,6 +46,17 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         rg_size = int(self.config["global.parquet_row_group_size"])
         enclave_perim_max_m = float(self.config["compute_tt_matrix_res12.barrier_enclave_perim_max_m"])
         enclave_tt_min_s = int(self.config["compute_tt_matrix_res12.barrier_enclave_tt_min_s"])
+        bf_row = self.conn.execute(
+            "SELECT floor_or_cap_val::DOUBLE FROM tmp_cfg_wide_daas_kpis_38 "
+            "WHERE TRIM(kpi_col_name) = 'barrier_ratio_park_walk'"
+        ).fetchone()
+        if bf_row is None or bf_row[0] is None or float(bf_row[0]) <= 0.0:
+            raise ValueError("[REG-VAL-05] [GLOBAL-ARC-25] Invalid or missing barrier_ratio_park_walk floor_or_cap_val.")
+        barrier_floor_m = float(bf_row[0])
+        br_expr = (
+            f"ROUND(GREATEST(1.0, COALESCE(p.d1_park_walk_m, m.dist_park_perim_m) / "
+            f"GREATEST({barrier_floor_m}, m.dist_park_perim_m, COALESCE(p.eu_park_m, {barrier_floor_m}))), 2)::DOUBLE"
+        )
         final_select_tmpl = final_stmts[0].split(" AS\n", 1)[1]
         self.conn.execute(
             "CREATE OR REPLACE TEMP TABLE tmp_tt_pivot_top5_acc ("
@@ -68,13 +79,14 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
                     total_rows += w_rows
                     self.conn.execute(
                         f"INSERT INTO tmp_tt_pivot_top5_acc "
-                        f"SELECT t.h3_res12::BIGINT, p.nearest_park_label::VARCHAR, p.d1_park_walk_m::INTEGER "
-                        f"FROM read_parquet('{chunk_pq.as_posix()}') t "
-                        f"LEFT JOIN tmp_tt_road_magnets m ON t.h3_res12 = m.h3_res12 "
-                        f"LEFT JOIN tmp_tt_pivot_aux p ON t.h3_res12 = p.h3_res12 "
+                        f"SELECT m.h3_res12::BIGINT, p.nearest_park_label::VARCHAR, p.d1_park_walk_m::INTEGER "
+                        f"FROM tmp_tt_road_magnets m "
+                        f"SEMI JOIN tmp_tt_active_r12 a ON m.h3_res12 = a.h3_res12 AND a.h3_res12 BETWEEN {r12_lo} AND {r12_hi} "
+                        f"LEFT JOIN tmp_tt_pivot_aux p ON m.h3_res12 = p.h3_res12 "
+                        f"WHERE m.h3_res12 BETWEEN {r12_lo} AND {r12_hi} "
                         f"ORDER BY CASE WHEN COALESCE(m.dist_park_perim_m, 9999.0) <= {enclave_perim_max_m} "
-                        f"AND COALESCE(t.tt1_park_walk_s, 0) >= {enclave_tt_min_s} THEN 0 ELSE 1 END ASC, "
-                        f"t.barrier_ratio_park_walk DESC, COALESCE(t.tt1_park_walk_s, 0) DESC, t.h3_res12 ASC LIMIT 5"
+                        f"AND COALESCE(p.pk_tt1::SMALLINT, 0) >= {enclave_tt_min_s} THEN 0 ELSE 1 END ASC, "
+                        f"{br_expr} DESC, COALESCE(p.pk_tt1::SMALLINT, 0) DESC, m.h3_res12 ASC LIMIT 5"
                     )
                 else:
                     chunk_pq.unlink(missing_ok=True)
@@ -166,7 +178,7 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         output_table_name: str,
     ) -> Tuple[Path, Path]:
         """
-        1. Computes 1-column sequential distribution metrics across all active numeric KPIs in wide_daas_kpis_cfg.csv.
+        1. Computes 10-column batched distribution metrics across all active numeric KPIs in wide_daas_kpis_cfg.csv.
         2. Materializes audit_tt_matrix_kpis.parquet and writes 01_report_centrality_kpis_and_barrier_anomalies.txt.
         """
         reports_dir = out_dir / "reports"
@@ -175,7 +187,7 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
         report_txt = reports_dir / "01_report_centrality_kpis_and_barrier_anomalies.txt"
 
         cfg_rows = self.get_wide_daas_kpis_cfg()
-        kpi_stats_rows: List[Tuple[Any, ...]] = []
+        active_kpis: List[Tuple[int, str, str, str, str, str, str]] = []
         for idx, (col_name, row_cfg) in enumerate(cfg_rows.items()):
             if str(row_cfg["enabled"]).strip().lower() != "true":
                 continue
@@ -193,23 +205,34 @@ class TtMatrixTargetsPrepMixin(SchemaIntrospectionMixin):
                 uncap_cond = f"{col_name} IS NOT NULL AND CAST({col_name} AS DOUBLE) < {f_cap}"
             else:
                 uncap_cond = f"{col_name} IS NOT NULL"
-            q_col = (
-                f"WITH agg AS ("
-                f"SELECT ROUND(COUNT(*) FILTER (WHERE {col_name} IS NULL) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS null_pct, "
-                f"ROUND(COUNT(*) FILTER (WHERE {uncap_cond}) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS uncapped_pct, "
-                f"ROUND(COALESCE(MIN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS min_val, "
-                f"QUANTILE_CONT(CAST({col_name} AS DOUBLE), [0.10, 0.25, 0.50, 0.75, 0.90]) AS qs, "
-                f"ROUND(COALESCE(MAX(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS max_val, "
-                f"ROUND(COALESCE(AVG(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS mean_val "
-                f"FROM {output_table_name}"
-                f") SELECT null_pct, uncapped_pct, min_val, "
-                f"ROUND(COALESCE(qs[1], 0.0), 2)::DOUBLE, ROUND(COALESCE(qs[2], 0.0), 2)::DOUBLE, "
-                f"ROUND(COALESCE(qs[3], 0.0), 2)::DOUBLE, ROUND(COALESCE(qs[4], 0.0), 2)::DOUBLE, "
-                f"ROUND(COALESCE(qs[5], 0.0), 2)::DOUBLE, max_val, mean_val FROM agg"
-            )
-            m_row = self.conn.execute(q_col).fetchone()
+            active_kpis.append((idx, col_name, lvl_id, stratum, rule_enum, r_mode, uncap_cond))
+
+        kpi_stats_rows: List[Tuple[Any, ...]] = []
+        for b_start in range(0, len(active_kpis), 10):
+            batch = active_kpis[b_start : b_start + 10]
+            agg_parts: List[str] = []
+            sel_parts: List[str] = []
+            for j, (_, col_name, _, _, _, _, uncap_cond) in enumerate(batch):
+                agg_parts.append(
+                    f"ROUND(COUNT(*) FILTER (WHERE {col_name} IS NULL) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS n_{j}, "
+                    f"ROUND(COUNT(*) FILTER (WHERE {uncap_cond}) * 100.0 / NULLIF(COUNT(*), 0), 2)::DOUBLE AS u_{j}, "
+                    f"ROUND(COALESCE(MIN(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS mn_{j}, "
+                    f"QUANTILE_CONT(CAST({col_name} AS DOUBLE), [0.10, 0.25, 0.50, 0.75, 0.90]) AS qs_{j}, "
+                    f"ROUND(COALESCE(MAX(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS mx_{j}, "
+                    f"ROUND(COALESCE(AVG(CAST({col_name} AS DOUBLE)), 0.0), 2)::DOUBLE AS av_{j}"
+                )
+                sel_parts.append(
+                    f"n_{j}, u_{j}, mn_{j}, "
+                    f"ROUND(COALESCE(qs_{j}[1], 0.0), 2)::DOUBLE, ROUND(COALESCE(qs_{j}[2], 0.0), 2)::DOUBLE, "
+                    f"ROUND(COALESCE(qs_{j}[3], 0.0), 2)::DOUBLE, ROUND(COALESCE(qs_{j}[4], 0.0), 2)::DOUBLE, "
+                    f"ROUND(COALESCE(qs_{j}[5], 0.0), 2)::DOUBLE, mx_{j}, av_{j}"
+                )
+            m_row = self.conn.execute(
+                f"WITH agg AS (SELECT {', '.join(agg_parts)} FROM {output_table_name}) SELECT {', '.join(sel_parts)} FROM agg"
+            ).fetchone()
             if m_row is not None:
-                kpi_stats_rows.append((idx, col_name, lvl_id, stratum, rule_enum, r_mode, *m_row))
+                for j, (idx, col_name, lvl_id, stratum, rule_enum, r_mode, _) in enumerate(batch):
+                    kpi_stats_rows.append((idx, col_name, lvl_id, stratum, rule_enum, r_mode, *m_row[j * 10 : (j + 1) * 10]))
 
         s4 = (_TT_SQL_DIR / "04_block_batches.sql").read_text(encoding="utf-8")
         try:
