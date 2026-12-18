@@ -67,11 +67,12 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
         )
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_road_magnets AS "
+            f"SELECT magnet_id, h3_res12, h3_res11, h3_res9, h3_res8, div_hash_id, segment_id, street_fr, street_nl, "
+            f"pt_0d_3812, ST_X(pt_0d_3812)::DOUBLE AS x_3812, ST_Y(pt_0d_3812)::DOUBLE AS y_3812, is_in_toi FROM ("
             f"SELECT magnet_id::VARCHAR AS magnet_id, h3_res12::BIGINT AS h3_res12, h3_res11::BIGINT AS h3_res11, "
             f"h3_res9::BIGINT AS h3_res9, h3_res8::BIGINT AS h3_res8, COALESCE(div_hash_id, 0)::BIGINT AS div_hash_id, "
             f"segment_id::VARCHAR AS segment_id, street_fr::VARCHAR AS street_fr, street_nl::VARCHAR AS street_nl, "
-            f"ST_Centroid(geometry) AS pt_0d_3812, ST_X(ST_Centroid(geometry))::DOUBLE AS x_3812, "
-            f"ST_Y(ST_Centroid(geometry))::DOUBLE AS y_3812, {in_toi_expr} FROM {road_magnets_expr}{halo_where}"
+            f"ST_Centroid(geometry) AS pt_0d_3812, {in_toi_expr} FROM {road_magnets_expr}{halo_where})"
         )
         res_m = self.conn.execute("SELECT COUNT(*) FROM tmp_road_magnets").fetchone()
         n_mags = int(res_m[0]) if res_m else 0
@@ -81,14 +82,14 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
         env_row = self.conn.execute(
             self.render_sql(
                 "SELECT ST_XMin(eh), ST_YMin(eh), ST_XMax(eh), ST_YMax(eh), "
-                "ST_XMin(et), ST_YMin(et), ST_XMax(et), ST_YMax(et) FROM ("
-                "SELECT ST_Transform(ST_MakeEnvelope(MIN(x_3812), MIN(y_3812), MAX(x_3812), MAX(y_3812)), "
-                "'{metric_crs}', 'OGC:CRS84', true) AS eh, "
-                "ST_Transform(ST_MakeEnvelope(COALESCE(MIN(x_3812) FILTER (WHERE is_in_toi), MIN(x_3812)), "
-                "COALESCE(MIN(y_3812) FILTER (WHERE is_in_toi), MIN(y_3812)), "
-                "COALESCE(MAX(x_3812) FILTER (WHERE is_in_toi), MAX(x_3812)), "
-                "COALESCE(MAX(y_3812) FILTER (WHERE is_in_toi), MAX(y_3812))), "
-                "'{metric_crs}', 'OGC:CRS84', true) AS et FROM tmp_road_magnets)"
+                "ST_XMin(et), ST_YMin(et), ST_XMax(et), ST_YMax(et), tx0, ty0, tx1, ty1 FROM ("
+                "SELECT ST_Transform(ST_MakeEnvelope(hx0, hy0, hx1, hy1), '{metric_crs}', 'OGC:CRS84', true) AS eh, "
+                "ST_Transform(ST_MakeEnvelope(tx0, ty0, tx1, ty1), '{metric_crs}', 'OGC:CRS84', true) AS et, tx0, ty0, tx1, ty1 FROM ("
+                "SELECT MIN(x_3812) AS hx0, MIN(y_3812) AS hy0, MAX(x_3812) AS hx1, MAX(y_3812) AS hy1, "
+                "COALESCE(MIN(x_3812) FILTER (WHERE is_in_toi), MIN(x_3812)) AS tx0, "
+                "COALESCE(MIN(y_3812) FILTER (WHERE is_in_toi), MIN(y_3812)) AS ty0, "
+                "COALESCE(MAX(x_3812) FILTER (WHERE is_in_toi), MAX(x_3812)) AS tx1, "
+                "COALESCE(MAX(y_3812) FILTER (WHERE is_in_toi), MAX(y_3812)) AS ty1 FROM tmp_road_magnets))"
             )
         ).fetchone()
         halo_k = int(cfgs["halo_ring_k"])
@@ -103,11 +104,19 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
         max_lon_t = float(env_row[6]) + pad_deg if env_row and env_row[6] is not None else max_lon_h
         max_lat_t = float(env_row[7]) + pad_deg if env_row and env_row[7] is not None else max_lat_h
         env_wkt_t = f"ST_MakeEnvelope({min_lon_t}, {min_lat_t}, {max_lon_t}, {max_lat_t})"
+        halo_pad_m = (float(halo_k) + 2.0) * 1100.0
+        has_m_env = env_row is not None and all(env_row[i] is not None for i in (8, 9, 10, 11))
+        pt_m_flt = (
+            f"WHERE ST_X(pm) BETWEEN {float(env_row[8]) - halo_pad_m} AND {float(env_row[10]) + halo_pad_m} "
+            f"AND ST_Y(pm) BETWEEN {float(env_row[9]) - halo_pad_m} AND {float(env_row[11]) + halo_pad_m}"
+            if has_m_env and env_row is not None
+            else "WHERE 1=1"
+        )
 
         self.conn.execute(
             f"CREATE OR REPLACE TEMP TABLE tmp_gtfs_halo_r8 AS "
             f"SELECT DISTINCT unnest(h3_grid_disk_udf(h3_res8, {halo_k}))::BIGINT AS r8 "
-            f"FROM tmp_road_magnets WHERE is_in_toi AND h3_res8 > 0"
+            f"FROM (SELECT DISTINCT h3_res8 FROM tmp_road_magnets WHERE is_in_toi AND h3_res8 > 0)"
         )
 
         stop_cols = self.get_relation_columns(transit_stop_expr) if transit_stop_expr else []
@@ -126,10 +135,12 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
             self.conn.execute(
                 self.render_sql(
                     "CREATE OR REPLACE TEMP TABLE tmp_gtfs_stops_r9 AS "
-                    "SELECT * FROM (SELECT id::VARCHAR AS id, "
+                    "SELECT id, h3_cell, has_name, ST_Transform(geometry, 'OGC:CRS84', '{metric_crs}', true) AS geometry, misc FROM ("
+                    "SELECT id::VARCHAR AS id, "
                     "COALESCE(h3_latlng_to_cell_udf(ST_Y(ST_Centroid(geometry)), ST_X(ST_Centroid(geometry)), 9), 0)::BIGINT AS h3_cell, "
-                    "(NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '') IS NOT NULL)::BOOLEAN AS has_name, "
-                    "ST_Transform(geometry, 'OGC:CRS84', '{metric_crs}', true) AS geometry, misc "
+                    "(NULLIF(TRIM(CAST(misc.name AS VARCHAR)), '') IS NOT NULL)::BOOLEAN AS has_name, geometry, "
+                    "{'operator': CAST(misc.operator AS VARCHAR), 'name': CAST(misc.name AS VARCHAR), "
+                    "'route_type': CAST(misc.route_type AS VARCHAR)} AS misc "
                     f"FROM {transit_stop_expr} WHERE geometry IS NOT NULL AND {s_bbox}){stop_halo_flt}"
                 )
             )
@@ -148,23 +159,28 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
         if transit_route_expr and rt_cols:
             r_bbox = (
                 f"(bbox.xmin IS NULL OR (bbox.xmax >= {min_lon_t} AND bbox.xmin <= {max_lon_t} "
-                f"AND bbox.ymax >= {min_lat_t} AND bbox.ymin <= {max_lat_t}))"
+                f"AND bbox.ymax >= {min_lat_t} AND bbox.ymin <= {max_lat_t})) AND ST_Intersects(geometry, {env_wkt_t})"
                 if "bbox" in rt_cols
                 else f"ST_Intersects(geometry, {env_wkt_t})"
+            )
+            rt_tax_flt = (
+                f"(({cfgs['route_enabled_sql']} AND ({cfgs['route_type_case_sql']}) IN ('route_tram', 'route_bus')) "
+                f"OR LOWER({cfgs['route_type_case_sql']}) IN ({cfgs['rl_vals']}, {cfgs['tr_vals']}, {cfgs['bu_vals']}))"
             )
             self.conn.execute(
                 self.render_sql(
                     "CREATE OR REPLACE TEMP TABLE tmp_gtfs_raw_rt AS "
-                    "SELECT id::VARCHAR AS id, misc, ST_Transform(geometry, 'OGC:CRS84', '{metric_crs}', true) AS geom_m "
-                    f"FROM {transit_route_expr} WHERE geometry IS NOT NULL AND {r_bbox}"
+                    "SELECT id::VARCHAR AS id, {'route_type': CAST(misc.route_type AS VARCHAR)} AS misc, "
+                    "ST_Transform(geometry, 'OGC:CRS84', '{metric_crs}', true) AS geom_m "
+                    f"FROM {transit_route_expr} WHERE geometry IS NOT NULL AND {r_bbox} AND {rt_tax_flt}"
                 )
             )
             self.conn.execute(
                 self.render_sql(
                     "CREATE OR REPLACE TEMP TABLE tmp_gtfs_rt_r9_pairs AS "
-                    "WITH pts AS (SELECT id, unnest(ST_SegmentizeDumpPoints_UDF(ST_AsWKB(geom_m), "
-                    f"{step_m})) AS pt_wkb FROM tmp_gtfs_raw_rt WHERE geom_m IS NOT NULL), "
-                    "wgs AS (SELECT id, ST_Transform(ST_GeomFromWKB(pt_wkb), '{metric_crs}', 'OGC:CRS84', true) AS p FROM pts), "
+                    "WITH pts AS (SELECT id, ST_GeomFromWKB(unnest(ST_SegmentizeDumpPoints_UDF(ST_AsWKB(geom_m), "
+                    f"{step_m}))) AS pm FROM tmp_gtfs_raw_rt WHERE geom_m IS NOT NULL), "
+                    f"wgs AS (SELECT id, ST_Transform(pm, '{{metric_crs}}', 'OGC:CRS84', true) AS p FROM pts {pt_m_flt}), "
                     "cells AS (SELECT DISTINCT id, h3_latlng_to_cell_udf(ST_Y(p), ST_X(p), 9)::BIGINT AS h3_r9 FROM wgs) "
                     "SELECT c.id, c.h3_r9, h3_to_parent_macro(c.h3_r9, 8)::BIGINT AS r8 "
                     "FROM cells c JOIN tmp_gtfs_halo_r8 h ON h3_to_parent_macro(c.h3_r9, 8) = h.r8 WHERE c.h3_r9 > 0"
@@ -187,9 +203,10 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
                 f"FROM tmp_gtfs_rt_r8_clipped"
             )
             self.conn.execute(
-                "CREATE OR REPLACE TEMP TABLE tmp_gtfs_routes_r9 AS "
-                "SELECT p.id, p.h3_r9 AS h3_cell, c.geom_r8 AS geometry, c.misc "
-                "FROM tmp_gtfs_rt_r9_pairs p JOIN tmp_gtfs_rt_r8_clipped c ON p.id = c.id AND p.r8 = c.r8"
+                f"CREATE OR REPLACE TEMP TABLE tmp_gtfs_routes_r9 AS "
+                f"SELECT p.id, p.h3_r9 AS h3_cell, c.geom_r8 AS geometry, c.misc "
+                f"FROM tmp_gtfs_rt_r9_pairs p JOIN tmp_gtfs_rt_r8_clipped c ON p.id = c.id AND p.r8 = c.r8 "
+                f"WHERE {cfgs['route_enabled_sql']} AND ({cfgs['route_type_case_sql']}) IN ('route_tram', 'route_bus')"
             )
         else:
             self.conn.execute(
@@ -199,8 +216,12 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
             self.conn.execute(
                 "CREATE OR REPLACE TEMP TABLE tmp_gtfs_routes_r9 AS "
                 "SELECT ''::VARCHAR AS id, 0::BIGINT AS h3_cell, NULL::GEOMETRY AS geometry, "
-                "{'operator': NULL::VARCHAR, 'route_type': NULL::VARCHAR} AS misc WHERE 1=0"
+                "{'route_type': NULL::VARCHAR} AS misc WHERE 1=0"
             )
+        self.conn.execute(
+            "DROP TABLE IF EXISTS tmp_gtfs_raw_rt; DROP TABLE IF EXISTS tmp_gtfs_rt_r9_pairs; "
+            "DROP TABLE IF EXISTS tmp_gtfs_rt_r8_clipped; DROP TABLE IF EXISTS tmp_gtfs_halo_r8;"
+        )
         return n_mags
 
     def process_enrich_gtfs_layer(
@@ -255,10 +276,8 @@ class EnrichGtfsLayerRes12Processor(EnrichGtfsAuditMixin, BaseProcessor):
             )
             self.conn.execute(
                 "DROP TABLE IF EXISTS tmp_nuis_routes; DROP TABLE IF EXISTS tmp_gtfs_routes_r9; "
-                "DROP TABLE IF EXISTS tmp_gtfs_stops_r9; DROP TABLE IF EXISTS tmp_gtfs_rt_r8_clipped; "
-                "DROP TABLE IF EXISTS tmp_gtfs_rt_r9_pairs; DROP TABLE IF EXISTS tmp_gtfs_raw_rt; "
-                "DROP TABLE IF EXISTS tmp_gtfs_halo_r8; DROP TABLE IF EXISTS tmp_gtfs_mag_ring9; "
-                "DROP TABLE IF EXISTS tmp_gtfs_magnet_routes; DROP TABLE IF EXISTS tmp_gtfs_stop_links;"
+                "DROP TABLE IF EXISTS tmp_gtfs_stops_r9; DROP TABLE IF EXISTS tmp_gtfs_magnet_routes; "
+                "DROP TABLE IF EXISTS tmp_gtfs_stop_links;"
             )
         log_perf("15.1 Lean GTFS Snapping & Transit Nuisances Res 12", t0, "enrich_gtfs_layer_res12", conn=self.conn)
 

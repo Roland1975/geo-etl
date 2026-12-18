@@ -1,22 +1,22 @@
 -- core/sql/enrich_gtfs_layer_res12/01_gtfs_snapping_and_nuisances.sql
 -- [REG-SUPER-01], [GLOBAL-ARC-10], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] GTFS corridor/stop snapping and 3 transit linear nuisances on h3_res8 halo.
 
-CREATE OR REPLACE TEMP TABLE tmp_gtfs_mag_ring9 AS
-WITH mag_base AS MATERIALIZED (SELECT magnet_id, h3_res12, h3_res11, h3_res9, h3_res8, div_hash_id, segment_id, street_fr, street_nl, pt_0d_3812, x_3812, y_3812, is_in_toi FROM tmp_road_magnets),
-r9_rings AS (SELECT h3_res9, unnest(h3_grid_disk_udf(h3_res9, 1))::BIGINT AS ring_r9 FROM (SELECT DISTINCT h3_res9 FROM mag_base WHERE h3_res9 > 0))
-SELECT m.*, r.ring_r9 FROM mag_base m JOIN r9_rings r ON m.h3_res9 = r.h3_res9;
-
 CREATE OR REPLACE TEMP TABLE tmp_gtfs_magnet_routes AS
 WITH route_segs AS (
     SELECT {route_id_expr}::VARCHAR AS route_id, {route_type_case_sql} AS r_mode, h3_cell AS h3_r9, geometry,
         ST_XMin(geometry) AS xmin, ST_XMax(geometry) AS xmax, ST_YMin(geometry) AS ymin, ST_YMax(geometry) AS ymax
-    FROM {flt_route_expr} WHERE {route_enabled_sql} AND geometry IS NOT NULL AND h3_cell > 0
+    FROM {flt_route_expr}
+    WHERE {route_enabled_sql} AND geometry IS NOT NULL AND h3_cell > 0 AND ({route_type_case_sql}) IN ('route_tram', 'route_bus')
+),
+route_r9_rings AS (
+    SELECT h3_r9, unnest(h3_grid_disk_udf(h3_r9, 1))::BIGINT AS ring_r9
+    FROM (SELECT DISTINCT h3_r9 FROM route_segs)
 )
 SELECT m.h3_res12, COUNT(DISTINCT r.route_id)::SMALLINT AS n_routes,
     COALESCE(BOOL_OR(r.r_mode = 'route_tram'), FALSE)::BOOLEAN AS has_tram,
     COALESCE(BOOL_OR(r.r_mode = 'route_bus'), FALSE)::BOOLEAN AS has_bus
-FROM tmp_gtfs_mag_ring9 m JOIN route_segs r ON m.ring_r9 = r.h3_r9
-WHERE m.is_in_toi AND r.r_mode IN ('route_tram', 'route_bus')
+FROM route_segs r JOIN route_r9_rings rr ON r.h3_r9 = rr.h3_r9 JOIN tmp_road_magnets m ON m.h3_res9 = rr.ring_r9
+WHERE m.is_in_toi AND m.h3_res9 > 0
   AND m.x_3812 BETWEEN r.xmin - {route_bbox_pad_m} AND r.xmax + {route_bbox_pad_m}
   AND m.y_3812 BETWEEN r.ymin - {route_bbox_pad_m} AND r.ymax + {route_bbox_pad_m}
   AND ST_DWithin(m.pt_0d_3812, r.geometry, {route_snap_max_dist_m})
@@ -29,11 +29,15 @@ WITH raw_stops_0 AS (
         CAST(misc.name AS VARCHAR) AS name_fr, CAST(misc.name AS VARCHAR) AS name_nl, h3_cell AS h3_r9, ST_Centroid(geometry) AS pt_3812
     FROM {flt_stop_expr} WHERE {stop_enabled_sql} AND geometry IS NOT NULL AND h3_cell > 0
 ),
-raw_stops AS (SELECT *, ST_X(pt_3812) AS sx, ST_Y(pt_3812) AS sy FROM raw_stops_0),
+raw_stops AS MATERIALIZED (SELECT *, ST_X(pt_3812) AS sx, ST_Y(pt_3812) AS sy FROM raw_stops_0),
+stop_r9_rings AS (
+    SELECT h3_r9, unnest(h3_grid_disk_udf(h3_r9, 1))::BIGINT AS ring_r9
+    FROM (SELECT DISTINCT h3_r9 FROM raw_stops)
+),
 stop_cands AS (
     SELECT s.entity_id, m.street_fr, m.street_nl, m.segment_id, m.magnet_id, m.h3_res12, m.h3_res11, m.h3_res9, ROUND(ST_Distance(s.pt_3812, m.pt_0d_3812), 2)::DOUBLE AS dist_m
-    FROM raw_stops s JOIN tmp_gtfs_mag_ring9 m ON s.h3_r9 = m.ring_r9
-    WHERE s.sx BETWEEN m.x_3812 - {stop_snap_max_dist_m} AND m.x_3812 + {stop_snap_max_dist_m}
+    FROM raw_stops s JOIN stop_r9_rings sr ON s.h3_r9 = sr.h3_r9 JOIN tmp_road_magnets m ON m.h3_res9 = sr.ring_r9
+    WHERE m.h3_res9 > 0 AND s.sx BETWEEN m.x_3812 - {stop_snap_max_dist_m} AND m.x_3812 + {stop_snap_max_dist_m}
       AND s.sy BETWEEN m.y_3812 - {stop_snap_max_dist_m} AND m.y_3812 + {stop_snap_max_dist_m} AND ST_DWithin(s.pt_3812, m.pt_0d_3812, {stop_snap_max_dist_m})
     QUALIFY row_number() OVER (PARTITION BY s.entity_id ORDER BY ST_Distance(s.pt_3812, m.pt_0d_3812) ASC, m.h3_res12 ASC, m.segment_id ASC) = 1
 )
@@ -58,17 +62,17 @@ FROM tmp_gtfs_stop_links u LEFT JOIN tmp_road_magnets m ON u.h3_res12 = m.h3_res
 ORDER BY COALESCE(u.h3_res12, 0) ASC, entity_role ASC, u.entity_id ASC;
 
 CREATE OR REPLACE TABLE {out_nuisances_table} AS
-WITH r8_grid AS (SELECT DISTINCT h3_res8, unnest(h3_grid_disk_udf(h3_res8, {halo_ring_k}))::BIGINT AS nbr_r8 FROM tmp_road_magnets WHERE is_in_toi AND h3_res8 > 0),
+WITH r8_grid AS (SELECT h3_res8, unnest(h3_grid_disk_udf(h3_res8, {halo_ring_k}))::BIGINT AS nbr_r8 FROM (SELECT DISTINCT h3_res8 FROM tmp_road_magnets WHERE is_in_toi AND h3_res8 > 0)),
 layer_raw AS (
     SELECT 1::SMALLINT AS lid, r8, {fb_rl}::DOUBLE AS fb, geometry AS g FROM tmp_nuis_routes WHERE route_type IN ({rl_vals}) AND geometry IS NOT NULL
     UNION ALL SELECT 2::SMALLINT, r8, {fb_tr}::DOUBLE, geometry FROM tmp_nuis_routes WHERE route_type IN ({tr_vals}) AND geometry IS NOT NULL
     UNION ALL SELECT 3::SMALLINT, r8, {fb_bu}::DOUBLE, geometry FROM tmp_nuis_routes WHERE route_type IN ({bu_vals}) AND geometry IS NOT NULL
 ),
-layer_r8 AS (
+layer_r8 AS MATERIALIZED (
     SELECT lid, r8, fb, g, ST_XMin(g) AS xmin, ST_XMax(g) AS xmax, ST_YMin(g) AS ymin, ST_YMax(g) AS ymax
     FROM (SELECT lid, r8, fb, ST_Union_Agg(g) AS g FROM layer_raw GROUP BY 1, 2, 3) WHERE g IS NOT NULL AND NOT ST_IsEmpty(g)
 ),
-k0 AS (SELECT m.h3_res12, l.lid, LEAST(l.fb, ST_Distance(m.pt_0d_3812, l.g)) AS d0 FROM tmp_road_magnets m JOIN layer_r8 l ON m.h3_res8 = l.r8 WHERE m.is_in_toi),
+k0 AS MATERIALIZED (SELECT m.h3_res12, l.lid, LEAST(l.fb, ST_Distance(m.pt_0d_3812, l.g)) AS d0 FROM tmp_road_magnets m JOIN layer_r8 l ON m.h3_res8 = l.r8 WHERE m.is_in_toi),
 halo_d AS (
     SELECT m.h3_res12, l.lid, MIN(ST_Distance(m.pt_0d_3812, l.g)) AS dh
     FROM tmp_road_magnets m JOIN r8_grid g ON m.h3_res8 = g.h3_res8 AND g.nbr_r8 != m.h3_res8 JOIN layer_r8 l ON g.nbr_r8 = l.r8

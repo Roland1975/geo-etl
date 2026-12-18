@@ -1,5 +1,6 @@
 # tests/reg/super_entity/test_REG_SUPER_01_enrich_gtfs_layer.py
 
+from pathlib import Path
 from typing import Any, Dict, List
 import h3
 
@@ -38,9 +39,16 @@ class TestRegSuper01EnrichGtfsLayer(BaseGeoETLTest):
         gtfs_hash, _ = compute_gtfs_bundle_fingerprint(cfg)
         validator = ParquetContractValidator(metric_crs="EPSG:3035")
 
-        # 1. Seed 2 magnets inside Brussels + 1 in halo k=1 + 1 outside (Antwerp) to test TOI vs halo k=1 parity
+        # 1. Seed magnets inside Brussels (+ 1 near Res 9 border for ring-1 test) + 1 in halo k=1 + 1 outside (Antwerp)
         lat1, lon1 = 50.84660, 4.35280
         lat2, lon2 = 50.84660, 4.35480
+        r9_b = h3.latlng_to_cell(50.84150, 4.35900, 9)
+        c_lat, c_lon = h3.cell_to_latlng(r9_b)
+        v0, v1 = h3.cell_to_boundary(r9_b)[:2]
+        e_lat, e_lon = 0.5 * (v0[0] + v1[0]), 0.5 * (v0[1] + v1[1])
+        lat_ed, lon_ed = 0.94 * e_lat + 0.06 * c_lat, 0.94 * e_lon + 0.06 * c_lon
+        lat_sr, lon_sr = 1.06 * e_lat - 0.06 * c_lat, 1.06 * e_lon - 0.06 * c_lon
+        assert h3.latlng_to_cell(lat_ed, lon_ed, 9) != h3.latlng_to_cell(lat_sr, lon_sr, 9)
         toi_r6 = set(compute_toi_required_h3_res6(cfg, toi_slug="brussels"))
         halo_only = sorted({h for t in toi_r6 for h in h3.grid_disk(t, 1)} - toi_r6)[0]
         lat_h1, lon_h1 = h3.cell_to_latlng(halo_only)
@@ -49,6 +57,7 @@ class TestRegSuper01EnrichGtfsLayer(BaseGeoETLTest):
         for mid, seg, st_fr, lat, lon, dh in (
             ("mag_bru_1", "seg_1", "Rue Haute", lat1, lon1, 101),
             ("mag_bru_2", "seg_2", "Rue Basse", lat2, lon2, 102),
+            ("mag_bru_edge", "seg_ed", "Rue Bord", lat_ed, lon_ed, 103),
             ("mag_halo1", "seg_h1", "Rue Halo", lat_h1, lon_h1, 205),
             ("mag_ant_out", "seg_out", "Meir", lat_out, lon_out, 999),
         ):
@@ -97,6 +106,13 @@ class TestRegSuper01EnrichGtfsLayer(BaseGeoETLTest):
                 "misc": "{'operator': 'DE_LIJN', 'name': 'Halo Stop', 'stop_code': 'H1', 'route_type': 'stop_bus', 'route_types': ['stop_bus']}",
             },
             {
+                "id": "'STIB_RING1'", "geometry": f"ST_Multi(ST_Point({lon_sr}, {lat_sr}))",
+                "theme": "'transit'", "type": "'stop'", "version": "1",
+                "bbox": f"{{'xmin': {lon_sr}, 'ymin': {lat_sr}, 'xmax': {lon_sr}, 'ymax': {lat_sr}}}",
+                "update_time": "'2026-12-05'",
+                "misc": "{'operator': 'STIB', 'name': 'Ring1 Border', 'stop_code': 'R1', 'route_type': 'stop_bus', 'route_types': ['stop_bus']}",
+            },
+            {
                 "id": "'DL_OUT'", "geometry": f"ST_Multi(ST_Point({lon_out}, {lat_out}))",
                 "theme": "'transit'", "type": "'stop'", "version": "1",
                 "bbox": f"{{'xmin': {lon_out}, 'ymin': {lat_out}, 'xmax': {lon_out}, 'ymax': {lat_out}}}",
@@ -133,6 +149,13 @@ class TestRegSuper01EnrichGtfsLayer(BaseGeoETLTest):
                 "update_time": "'2026-12-05'",
                 "misc": "{'operator': 'SNCB', 'route_short_name': 'IC', 'route_long_name': 'Rail IC', 'route_type': '101'}",
             },
+            {
+                "id": "'STIB_M1'", "geometry": f"ST_Multi(ST_GeomFromText('LINESTRING({lon1 - 0.015} {lat1 + 0.00001}, {lon1 + 0.015} {lat1 + 0.00001})'))",
+                "theme": "'transit'", "type": "'route'", "version": "1",
+                "bbox": f"{{'xmin': {lon1 - 0.015}, 'ymin': {lat1 + 0.00001}, 'xmax': {lon1 + 0.015}, 'ymax': {lat1 + 0.00001}}}",
+                "update_time": "'2026-12-05'",
+                "misc": "{'operator': 'STIB', 'route_short_name': 'M1', 'route_long_name': 'Metro 1', 'route_type': '1'}",
+            },
         ]
         self.given_parquet(
             "mock_s15_routes", rt_c, rt_rows,
@@ -155,25 +178,34 @@ class TestRegSuper01EnrichGtfsLayer(BaseGeoETLTest):
         meta_res = AuditParquetMetaTool(config=cfg).execute(target_path=stage_dir.as_posix(), fail_on_error=True)
         assert meta_res["exit_code"] == 0 and meta_res["total_files"] == 2 and not meta_res["violations"]
 
-        # 6. Verify halo k=1 stop snapping (TOI + halo1_only, Antwerp excluded) & default operator fallback
+        # 6. Verify halo k=1 & cross-cell ring-1 stop snapping + default operator fallback + structural guards
         feats = {r[0]: r for r in self.db.execute(f"SELECT entity_id, entity_role, primary_cat, secondary_cat, tuple_slug, magnet_id, h3_res12, div_hash_id, dist_facade_m FROM read_parquet('{pq_feat.as_posix()}')").fetchall()}
-        assert set(feats.keys()) == {"STIB_NEAR", "STIB_FAR", "DL_HALO1"}
+        assert set(feats.keys()) == {"STIB_NEAR", "STIB_FAR", "STIB_RING1", "DL_HALO1"}
         assert feats["STIB_NEAR"][1] == "TRANSIT_STOP" and feats["STIB_NEAR"][4] == "stop_stib__stop_tram"
         assert feats["STIB_NEAR"][5] == "mag_bru_1" and feats["STIB_NEAR"][6] > 0 and feats["STIB_NEAR"][7] == 101 and feats["STIB_NEAR"][8] < 20.0
         assert feats["STIB_FAR"][2] == "UNKNOWN" and feats["STIB_FAR"][3] == "stop_bus" and feats["STIB_FAR"][5] is None and feats["STIB_FAR"][6] == 0
+        assert feats["STIB_RING1"][5] == "mag_bru_edge" and feats["STIB_RING1"][6] > 0 and feats["STIB_RING1"][7] == 103 and feats["STIB_RING1"][8] < 45.0
         assert feats["DL_HALO1"][5] == "mag_halo1" and feats["DL_HALO1"][6] > 0 and feats["DL_HALO1"][7] == 205 and feats["DL_HALO1"][8] < 20.0
 
-        # 7. Verify surface corridor (tram included, rail excluded) & strict is_in_toi restriction on nuisances (mag_halo1 & mag_ant_out excluded)
+        # 7. Verify surface corridor (tram included, rail/metro excluded) & strict is_in_toi restriction on nuisances
         nuis = {r[0]: r for r in self.db.execute(f"SELECT magnet_id, n_stops, n_routes, has_tram, has_bus, dist_rail_track_m, dist_tram_track_m, dist_bus_route_m FROM read_parquet('{pq_nuis.as_posix()}')").fetchall()}
-        assert set(nuis.keys()) == {"mag_bru_1", "mag_bru_2"}
+        assert set(nuis.keys()) == {"mag_bru_1", "mag_bru_2", "mag_bru_edge"}
         assert nuis["mag_bru_1"][1] == 1 and nuis["mag_bru_1"][2] == 1 and nuis["mag_bru_1"][3] is True and nuis["mag_bru_1"][4] is False
         assert nuis["mag_bru_1"][5] < 15.0 and nuis["mag_bru_1"][6] < 15.0 and 200.0 < nuis["mag_bru_1"][7] < 400.0
         assert nuis["mag_bru_2"][1] == 0 and nuis["mag_bru_2"][2] == 1 and nuis["mag_bru_2"][3] is True and nuis["mag_bru_2"][5] < 15.0
+        assert nuis["mag_bru_edge"][1] == 1 and nuis["mag_bru_edge"][2] == 0
 
-        # 8. Verify unit-mode without TOI filter (toi_res6_ints=None) processes all 4 magnets & fallback caps when routes=None
+        # 8. Verify unit-mode without TOI filter, zero temp-table leak, and ring-1 inversion / h3_res8 dedup guards
         proc = EnrichGtfsLayerRes12Processor(self.db, config=cfg)
         proc.process_enrich_gtfs_layer("mock_s15_ov_mags", None, None, "t_unit_feat", "t_unit_nuis", toi_res6_ints=None)
         self.assert_count("t_unit_feat", 0)
-        self.assert_count("t_unit_nuis", 4)
+        self.assert_count("t_unit_nuis", 5)
         caps = self.db.execute("SELECT DISTINCT dist_rail_track_m, dist_tram_track_m, dist_bus_route_m FROM t_unit_nuis").fetchall()
         assert caps == [(2000.0, 1500.0, 1000.0)]
+        live_tbls = {r[0] for r in self.db.execute("SELECT table_name FROM duckdb_tables()").fetchall()}
+        assert "tmp_gtfs_mag_ring9" not in live_tbls and "tmp_gtfs_halo_r8" not in live_tbls
+        sql_txt = Path("core/sql/enrich_gtfs_layer_res12/01_gtfs_snapping_and_nuisances.sql").read_text(encoding="utf-8")
+        py_txt = Path("core/logic_enrich_gtfs_layer_res12.py").read_text(encoding="utf-8")
+        assert "tmp_gtfs_mag_ring9" not in sql_txt and "tmp_gtfs_mag_ring9" not in py_txt
+        assert "route_r9_rings" in sql_txt and "stop_r9_rings" in sql_txt
+        assert "SELECT DISTINCT h3_res8 FROM tmp_road_magnets" in sql_txt and "SELECT DISTINCT h3_res8 FROM tmp_road_magnets" in py_txt
