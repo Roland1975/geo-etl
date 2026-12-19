@@ -75,10 +75,16 @@ RUN set -eux \
     && chmod 0755 /usr/local/bin/agy \
     && rm -rf /tmp/agy_cli.tar.gz /tmp/agy_extract
 
-# 4c. AWS CLI v2 Installation (post-agy layer for fast rebuilds)
-RUN curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip \
+# 4c. [TOOL-DEVEX-07] Pinned AWS CLI v2 Installation (post-agy layer for fast rebuilds)
+ARG AWSCLI_VERSION=2.44.5
+ARG AWSCLI_ZIP_URL=https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWSCLI_VERSION}.zip
+ARG AWSCLI_SHA256=3a82acac31f98f4d89e09ac9d2ced10ec21a1092608d433f5b4949bac2688aa5
+RUN set -eux \
+    && curl -fsSL "${AWSCLI_ZIP_URL}" -o /tmp/awscliv2.zip \
+    && echo "${AWSCLI_SHA256}  /tmp/awscliv2.zip" | sha256sum -c - \
     && unzip -q /tmp/awscliv2.zip -d /tmp \
     && /tmp/aws/install \
+    && /usr/local/bin/aws --version | grep -q "aws-cli/${AWSCLI_VERSION} " \
     && rm -rf /tmp/awscliv2.zip /tmp/aws
 
 RUN echo "source /opt/conda/etc/profile.d/conda.sh" >> /etc/bash.bashrc

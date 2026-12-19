@@ -10,7 +10,7 @@ EXCLUDED_DIRS = {
     "override", "logs", "previous", "_archive",
 }
 EXCLUDED_EXTS = {".pyc", ".pyo", ".parquet", ".log"}
-EXCLUDED_FILES = {"code_a_auditer.txt", "docs_overture.txt", ".env", ".gitignore", ".gitkeep"}
+EXCLUDED_FILES = {"code_a_auditer.txt", "docs_overture.txt", ".env", ".gitignore", ".dockerignore", ".gitkeep"}
 DEFAULT_STATIC_EXCLUSIONS: List[str] = [
     "tools/templates/*",
     "README.md",

@@ -73,9 +73,14 @@ ssh tuxedo2
 mkdir -p ~/Projets && cd ~/Projets
 git clone <YOUR_GIT_REPO_URL> geo-etl && cd geo-etl
 rm -rf data && ln -s /datadisk/geo-etl-data data
-mkdir -p data/in data/infra data/out data/runs tmp ~/.gemini
+mkdir -p data/in data/infra data/out data/runs tmp ~/.gemini ~/.aws
+chmod 700 ~/.aws
+# Once populated, harden AWS CLI files before mounting ~/.aws:/home/ubuntu/.aws:ro ([TOOL-DEVEX-07]):
+# chmod 600 ~/.aws/config ~/.aws/credentials
 echo "HOST_PWD=/home/roland/Projets/geo-etl" > .env
 ```
+- **AWS CLI v2 Pinning & Host `~/.aws` Permissions (`[TOOL-DEVEX-07]`)**: Pre-creating `~/.aws` (`chmod 700`) on `tuxedo2` prevents Docker from auto-creating a `root:root` directory when mounting `~/.aws:/home/ubuntu/.aws:ro` in `geo-etl`; keep `~/.aws/config` and `~/.aws/credentials` at `chmod 600`. `Dockerfile` section `4c` installs AWS CLI v2 `2.44.5` from its versioned archive with strict SHA-256 verification (`ARG AWSCLI_VERSION=2.44.5`, `ARG AWSCLI_SHA256`, `sha256sum -c -`).
+- **Docker Build Context Hygiene (`.dockerignore`, `[TOOL-DEVEX-07]`, `[REG-EXP-04]`)**: Root `.dockerignore` excludes `.git`, Python/mypy/pytest caches, `tmp`, `data`, `qgis_profile`, `override/*.ini`, `.env`/`.env.*`, `.aws`, and IAM key/CSV material (`*.pem`, `*.key`, `*accessKeys*.csv`, `*credentials*.csv`) across `geo-etl`, `qgis`, and offline `geo-sandbox` builds, while deliberately avoiding a bare `*.csv` rule so `config/csv/*.csv` and `requirements*.txt` remain available inside the build context.
 
 ---
 

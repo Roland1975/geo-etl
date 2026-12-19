@@ -14,6 +14,7 @@ from tools.make_help import MakeHelpTool
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 from tools.mixins.batch_scheduler import AgyUsageHygieneMixin, DEFAULT_CONVERSATIONS_KEEP_RECENT
 from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
+from tools.mixins.export_codebase.mixin_pattern_matcher import EXCLUDED_FILES
 
 
 class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
@@ -209,3 +210,36 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
         assert len(meta_txt.splitlines()) <= 220 and len(meta_txt.encode("utf-8")) <= 32000 and "make batch-agy-clean" in meta_txt
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
         assert len((repo_root / "tools/agy_run.py").read_text(encoding="utf-8").splitlines()) <= 250
+
+        # 9) Dockerfile 4c AWS CLI v2 SHA-256 pin, docker-compose EN/isolation & .dockerignore hygiene
+        assert "# 4c. [TOOL-DEVEX-07]" in df_txt
+        assert "ARG AWSCLI_VERSION=2.44.5" in df_txt
+        assert "ARG AWSCLI_ZIP_URL=https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWSCLI_VERSION}.zip" in df_txt
+        assert "ARG AWSCLI_SHA256=3a82acac31f98f4d89e09ac9d2ced10ec21a1092608d433f5b4949bac2688aa5" in df_txt
+        df_4c = df_txt[df_txt.index("# 4c. [TOOL-DEVEX-07]"):df_txt.index("RUN conda config --system --set changeps1 false")]
+        assert all(tok in df_4c for tok in ("set -eux", "sha256sum -c -", '/usr/local/bin/aws --version | grep -q "aws-cli/${AWSCLI_VERSION} "'))
+        assert "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" not in df_txt
+        assert df_txt.index("ARG AGY_VERSION=1.5.30") < df_txt.index("ARG AWSCLI_VERSION=2.44.5") < df_txt.index("RUN conda config --system --set changeps1 false") < df_txt.index("COPY . .")
+
+        dc_txt = (repo_root / "docker-compose.yml").read_text(encoding="utf-8")
+        dc_lines, dc_svcs = dc_txt.splitlines(), yaml.safe_load(dc_txt)["services"]
+        assert "peut lire" not in dc_txt and "sans pouvoir" not in dc_txt
+        aws_vol_idx = next(i for i, ln in enumerate(dc_lines) if "~/.aws:/home/ubuntu/.aws:ro" in ln)
+        assert "[TOOL-DEVEX-07]" in dc_lines[aws_vol_idx - 1]
+        assert dc_svcs["geo-etl"]["user"] == "1000:1000" and "HOME=/home/ubuntu" in dc_svcs["geo-etl"]["environment"]
+        assert "~/.aws:/home/ubuntu/.aws:ro" in dc_svcs["geo-etl"]["volumes"]
+        assert "HOME=/tmp" in dc_svcs["qgis"]["environment"] and not any(".aws" in v for v in dc_svcs["qgis"]["volumes"])
+        assert all(not any(".aws" in v for v in dc_svcs[s]["volumes"]) for s in ("valhalla", "valhalla-2", "geo-sandbox"))
+        assert dc_svcs["geo-sandbox"]["network_mode"] == "none" and "sandbox" in dc_svcs["geo-sandbox"]["profiles"]
+        assert "boto3" not in (repo_root / "requirements.txt").read_text(encoding="utf-8").lower()
+
+        di_path = repo_root / ".dockerignore"
+        assert di_path.is_file()
+        di_entries = {ln.strip().rstrip("/") for ln in di_path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.strip().startswith("#")}
+        req_di = {".git", ".mypy_cache", ".pytest_cache", "__pycache__", "tmp", "override/*.ini", "data", "qgis_profile", ".vscode", ".env", ".env.*", ".aws", "*.pem", "*.key", "*accessKeys*.csv", "*credentials*.csv"}
+        assert req_di.issubset(di_entries) and "*.csv" not in di_entries
+        assert all(keep not in di_entries for keep in ("requirements.txt", "requirements-sandbox.txt", "config", "config/csv", "config/csv/*.csv"))
+        assert ".dockerignore" in EXCLUDED_FILES
+        rt_path = repo_root / "tmp/repo_tree.txt"
+        if rt_path.is_file():
+            assert ".dockerignore [" not in rt_path.read_text(encoding="utf-8")
