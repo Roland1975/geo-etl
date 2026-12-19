@@ -2,8 +2,14 @@
 
 from pathlib import Path
 import shutil, yaml
+from unittest.mock import MagicMock, patch
+import pytest
 
+from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
+from core.logic_exp_build_canonical_packs import ExpBuildCanonicalPacksProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, BANNED_VIOLET_HEX_CODES, VIOLET_FREE_PALETTE
+from core.mixins.exp_build_canonical_packs.mixin_exp_packs_writer import CANONICAL_RES12_PACKS
+from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.exports_catalog_loader import ANNUAL_EUR_PRICE_RE, CARTO_TITLE_RE, COMMERCIAL_COLUMNS_CSV, COMMERCIAL_PORTAL_ROUTING_CSV, COMMERCIAL_TERRITORIES_CSV, DATABRICKS_FORBIDDEN_RAW_SKUS, DATABRICKS_TITLE_PREFIXES, VALID_COMMERCIAL_BLOCKS, VALID_COMMERCIAL_DTYPES, VALID_COMMERCIAL_LICENSES, VALID_COMMERCIAL_TIERS, VALID_COMMERCIAL_VERTICALS, VALID_TERRITORY_ISO2
 from core.utils.dag.dag_registry import get_dag_spec
 from core.utils.utils_config import load_commercial_columns_cfg, load_commercial_portal_routing_cfg, load_commercial_territories_cfg, validate_commercial_exports_catalog
@@ -164,3 +170,38 @@ class TestRegExp01CommercialExportsInvariants(ExportsSuiteMixin, BaseGeoETLTest)
             assert tok in agents_txt, f"Missing AGENTS.md autonomous governance token: {tok}"
         for gtok in ("PORTAL_OFFERS_AND_PRICING_MATRIX.md", "external_data_ref", "missing_autonomous_data_dir", "forbidden_shared_data_dir", "CERTIFIED_COMMERCIAL", "BLOCKED_TEST_ONLY", "verify_commercial_certification_guard"):
             assert gtok in guide_txt, f"Missing geo_sandbox_test_guide.md autonomous governance token: {gtok}"
+
+        # 10) [GLOBAL-ARC-23] [REG-EXP-01] [REG-EXP-03] Atomic ZSTD write cleanup, shared tmp_exp_chunk_keys & try/finally purges
+        p10 = ExpBuildCanonicalPacksProcessor(self.db, base_cfg)
+        self.given_table("tmp_atomic_spine", {"h3_res12": "BIGINT"}, [{"h3_res12": 10}, {"h3_res12": 20}])
+        atomic_dir = self.tmp_path / "atomic_fail/territory=t1"
+        with pytest.raises(RuntimeError, match=r"\[REG-EXP-01\] \[GLOBAL-ARC-43\]"):
+            p10._export_pack_zorder_chunked("pack_spine_res12", "v_missing_atomic", "tmp_atomic_spine", atomic_dir, {"h3_res12": "BIGINT"}, {"license": "CDLA_2_0"}, 100, 100.0)
+        assert list(atomic_dir.glob("*")) == []
+
+        spine_c = {"h3_res12": "BIGINT", "h3_res9": "BIGINT", "ox": "DOUBLE", "oy": "DOUBLE", "qa_status_code": "VARCHAR", "country_iso2": "VARCHAR"}
+        self.given_table("tmp_exp_spine_qa", spine_c, [{"h3_res12": h, "h3_res9": 1, "ox": 0.0, "oy": 0.0, "qa_status_code": "'OK'", "country_iso2": "'BE'"} for h in (10, 20, 30)])
+        poles_c = {"pole_id": "VARCHAR", "country_iso2": "VARCHAR", "municipality_name": "VARCHAR", "pole_stratum_slug": "VARCHAR", "pole_level_id": "INTEGER", "pole_elected_h3": "BIGINT", "pole_elected_h3_res": "INTEGER", "pole_selection_regime": "VARCHAR", "pole_gravity_loco_score": "DOUBLE", "pole_entity_ring3_cnt": "INTEGER", "pole_target_res11": "BIGINT", "pole_target_res9": "BIGINT", "pole_target_res8": "BIGINT", "pole_lat": "DOUBLE", "pole_lon": "DOUBLE", "px": "DOUBLE", "py": "DOUBLE"}
+        self.given_table("tmp_exp_poles_src", poles_c, [{"pole_id": "'p1'", "country_iso2": "'BE'", "municipality_name": "'Uccle'", "pole_stratum_slug": "'s'", "pole_level_id": 1, "pole_elected_h3": 1, "pole_elected_h3_res": 9, "pole_selection_regime": "'R'", "pole_gravity_loco_score": 1.0, "pole_entity_ring3_cnt": 1, "pole_target_res11": 1, "pole_target_res9": 1, "pole_target_res8": 1, "pole_lat": 50.8, "pole_lon": 4.3, "px": 0.0, "py": 0.0}])
+        for _pid, vname in CANONICAL_RES12_PACKS:
+            self.given_table(vname, {"h3_res12": "BIGINT"}, [{"h3_res12": 10}, {"h3_res12": 20}, {"h3_res12": 30}])
+        spy_conn = MagicMock(wraps=self.db)
+        p10.conn = spy_conn
+        with patch.object(ParquetContractValidator, "get_contract", return_value={"h3_res12": "BIGINT"}), patch.object(ParquetContractValidator, "validate_file"):
+            recs = p10.export_all_territory_packs(self.tmp_path / "chunk_rel", {"t1": {"enabled": True, "filter_predicate_sql": "TRUE", "include_unknown_admin": True, "max_sample_cells": 0}}, {}, "v1.0", max_rows_per_file=2, chunk_threshold_mb=0.0, poles_halo_km=1.0)
+        p10.conn = self.db
+        chunk_creates = sum(1 for c in spy_conn.execute.call_args_list if c.args and "ROW_NUMBER() OVER" in str(c.args[0]) and "tmp_exp_chunk_keys" in str(c.args[0]))
+        assert chunk_creates == 1 and len(recs) == len(CANONICAL_RES12_PACKS) * 2 + 1
+        assert (self.db.execute("SELECT COUNT(*) FROM duckdb_tables() WHERE temporary AND table_name = 'tmp_exp_chunk_keys'").fetchone() or (1,))[0] == 0
+
+        src_dummy = {k: "tmp_exp_spine_qa" for k in ("wide_feature_count_res12", "wide_feature_bool_res12", "super_magnet_index", "ov_division_lookup", "division_h3_res9_bridge", "ov_origin_res12_to_res11_map", "res12_tt_matrix", "magnet_pyramid_scores_res12", "elected_nms_poles_res11", "targets_0d_point_res11", "ov_targets_1d_line_res11", "ov_targets_2d_single_street", "ov_targets_2d_multi_street")}
+        with patch.object(p10, "_compile_gtfs_reach_sql_exprs", side_effect=RuntimeError("boom_s10")), pytest.raises(RuntimeError, match="boom_s10"):
+            p10.process_canonical_packs(src_dummy, self.tmp_path / "s10_fail", root_dir=root)
+        assert (self.db.execute("SELECT COUNT(*) FROM duckdb_tables() WHERE table_name IN ('tmp_exp_spine_qa', 'tmp_cfg_routing_tuples_exp')").fetchone() or (1,))[0] == 0
+
+        rel_s30 = self.tmp_path / "rel_s30_fail"
+        (rel_s30 / "data/canonical").mkdir(parents=True)
+        (rel_s30 / "data/canonical/sentinel.txt").write_text("x", encoding="utf-8")
+        with pytest.raises(FileNotFoundError):
+            ExpAssemblePortalKitsAndMapProcessor(self.db, base_cfg).process_portal_kits_and_map(rel_s30 / "missing_c", rel_s30 / "missing_r", rel_s30, root_dir=root, prune_shared_staging_data=True)
+        assert not (rel_s30 / "data").exists()

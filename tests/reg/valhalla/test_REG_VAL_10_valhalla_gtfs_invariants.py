@@ -2,9 +2,11 @@
 
 from contextlib import nullcontext
 from pathlib import Path
+import re, types
 from unittest.mock import MagicMock, patch
-import yaml
+import pytest, yaml
 
+from core.mixins.infra_build_valhalla_graph.mixin_infra_valhalla_docker import InfraValhallaDockerMixin
 from core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap import InfraAtomicSwapMixin
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
@@ -124,3 +126,23 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
         assert "--no-deps" in cmd_arg and "--force-recreate" in cmd_arg
         assert cmd_arg.index("--no-deps") < cmd_arg.index("--force-recreate")
         assert cmd_arg[-2:] == ["valhalla", "valhalla-2"]
+
+        # [REG-VAL-10] [GLOBAL-ARC-23] Hermetic DooD --name & guaranteed docker rm -f cleanup in run_valhalla_docker_substep
+        vmod = "core.mixins.infra_build_valhalla_graph.mixin_infra_valhalla_docker"
+        ok_p = types.SimpleNamespace(stdout=iter(["ok\n"]), wait=lambda: 0, poll=lambda: 0, kill=MagicMock())
+        with patch(f"{vmod}.heartbeat_monitor", return_value=nullcontext()), \
+                patch(f"{vmod}.subprocess.Popen", return_value=ok_p) as m_pop_ok, \
+                patch(f"{vmod}.subprocess.run", return_value=MagicMock(returncode=0)) as m_rm_ok:
+            InfraValhallaDockerMixin.run_valhalla_docker_substep("img:v1", "1000:1000", [("/h", "/c", "ro")], "echo ok", "20.1_test", self.tmp_path)
+        cmd_ok = m_pop_ok.call_args.args[0]
+        assert re.match(r"^valhalla_build_\d+_\d+$", cmd_ok[cmd_ok.index("--name") + 1]) and m_rm_ok.call_count == 0 and ok_p.kill.call_count == 0
+
+        err_stream = ((_ for _ in ()).throw(OSError("stream_fail")) for _ in [1])
+        err_p = types.SimpleNamespace(stdout=err_stream, wait=lambda: 0, poll=lambda: None, kill=MagicMock())
+        with patch(f"{vmod}.heartbeat_monitor", return_value=nullcontext()), \
+                patch(f"{vmod}.subprocess.Popen", return_value=err_p) as m_pop_err, \
+                patch(f"{vmod}.subprocess.run", return_value=MagicMock(returncode=0)) as m_rm_err, \
+                pytest.raises(OSError, match="stream_fail"):
+            InfraValhallaDockerMixin.run_valhalla_docker_substep("img:v1", "1000:1000", [("/h", "/c", "ro")], "echo boom", "20.2_test", self.tmp_path)
+        cname_err = m_pop_err.call_args.args[0][m_pop_err.call_args.args[0].index("--name") + 1]
+        assert err_p.kill.call_count == 1 and m_rm_err.call_args.args[0] == ["docker", "rm", "-f", cname_err]

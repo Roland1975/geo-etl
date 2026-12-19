@@ -156,7 +156,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
 
     def _stage40_fake_popen(self, val_out: Path, captured_cmds: List[List[str]], mock_state: Dict[str, Any], cmd: List[str], **_kw: Any) -> Any:
         captured_cmds.append(list(cmd))
-        if mock_state["popen_rc"] == 0:
+        if mock_state["popen_rc"] == 0 and not mock_state.get("popen_timeout") and not mock_state.get("stream_err"):
             for sub in ("datarade/assets", "datarade/reports", "datarade/docs/portal/assets", "_internal_qa/reports"):
                 (val_out / sub).mkdir(parents=True, exist_ok=True)
             (val_out / "datarade/assets/01_layers_res12.png").write_bytes(b"PNG_ASSET_datarade")
@@ -165,7 +165,9 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             (val_out / "_internal_qa/reports/commercial_lots_map.png").write_bytes(b"PNG_LOTS_ROOT")
             rep = {"status": mock_state["verdict"], "global_status": mock_state["verdict"], "exit_code": 0 if mock_state["verdict"] == "PASS" else 1, "gates": {"hygiene": {"status": "PASS", "elapsed_s": 0.1}, "flat_portal": {"status": "PASS", "elapsed_s": 0.1}, "1a": {"status": "PASS", "elapsed_s": 0.1}, "5": {"status": "PASS", "elapsed_s": 0.2}}}
             (val_out / "sandbox_validation_report.json").write_text(json.dumps(rep), encoding="utf-8")
-        return types.SimpleNamespace(stdout=iter(["[REG-EXP-04] PASS\n"]), wait=lambda: mock_state["popen_rc"])
+        stream_it = (ln if not mock_state.get("stream_err") else (_ for _ in ()).throw(mock_state["stream_err"]) for ln in ["[REG-EXP-04] PASS\n"])
+        wait_fn = lambda timeout=None: (_ for _ in ()).throw(subprocess.TimeoutExpired(cmd, timeout or 1)) if mock_state.get("popen_timeout") else mock_state["popen_rc"]
+        return types.SimpleNamespace(stdout=stream_it, wait=wait_fn, poll=lambda: (-9 if mock_state.get("killed") else None), kill=lambda: mock_state.__setitem__("killed", True))
 
     def build_stage40_sandbox_fixture(self) -> Tuple[Path, Path, Path, Path, Path, List[List[str]], Dict[str, Any], Any, Any]:
         ws = self.tmp_path / "ws"
@@ -187,7 +189,7 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             "files": [{"path": "datarade/manifests/release_manifest.json", "artifact_role": "portal_kit_doc", "size_bytes": pmf.stat().st_size, "sha256": "stale"}],
         }), encoding="utf-8")
         captured_cmds: List[List[str]] = []
-        mock_state: Dict[str, Any] = {"inspect_rc": 0, "digest": "sha256:abc123def456", "popen_rc": 0, "verdict": "PASS"}
-        fake_inspect = lambda _cmd, **_kw: types.SimpleNamespace(returncode=mock_state["inspect_rc"], stdout=mock_state["digest"], stderr="missing img")
+        mock_state: Dict[str, Any] = {"inspect_rc": 0, "digest": "sha256:abc123def456", "popen_rc": 0, "verdict": "PASS", "popen_timeout": False, "stream_err": None, "killed": False, "run_cmds": []}
+        fake_inspect = lambda _cmd, **_kw: (mock_state["run_cmds"].append(list(_cmd)), types.SimpleNamespace(returncode=0, stdout="", stderr="") if list(_cmd)[:3] == ["docker", "rm", "-f"] else types.SimpleNamespace(returncode=mock_state["inspect_rc"], stdout=mock_state["digest"], stderr="missing img"))[1]
         fake_popen = functools.partial(self._stage40_fake_popen, val_out, captured_cmds, mock_state)
         return ws, rel_dir, exp_run_dir, val_out, pmf, captured_cmds, mock_state, fake_inspect, fake_popen

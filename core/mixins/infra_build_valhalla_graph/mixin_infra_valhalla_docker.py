@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class InfraValhallaDockerMixin:
-    """[REG-VAL-10], [REG-VAL-11], [GLOBAL-ARC-27] & [GLOBAL-ARC-52] Isolated DooD Docker runner & manifest writer."""
+    """[REG-VAL-10], [REG-VAL-11], [GLOBAL-ARC-23], [GLOBAL-ARC-27] & [GLOBAL-ARC-52] Isolated DooD Docker runner & manifest writer."""
 
     @staticmethod
     def resolve_dood_host_path(path: Path) -> str:
@@ -31,31 +31,44 @@ class InfraValhallaDockerMixin:
         substep_label: str,
         run_dir: Path,
     ) -> float:
-        cmd: List[str] = ["docker", "run", "--rm", "--user", uid_gid, "--entrypoint", "bash"]
+        container_name = f"valhalla_build_{os.getpid()}_{int(time.time() * 1000)}"
+        cmd: List[str] = ["docker", "run", "--rm", "--name", container_name, "--user", uid_gid, "--entrypoint", "bash"]
         for host_src, container_dst, mode in mounts:
             cmd.extend(["-v", f"{host_src}:{container_dst}:{mode}"])
         cmd.extend([image, "-c", bash_cmd])
-        logger.info(f"[REG-VAL-10] [{substep_label}] Starting ephemeral Docker build container (uid={uid_gid})...")
+        logger.info(f"[REG-VAL-10] [{substep_label}] Starting ephemeral Docker build container (name={container_name}, uid={uid_gid})...")
         t0 = time.perf_counter()
-        with heartbeat_monitor(substep_label, "infra_build_valhalla_graph", run_dir=run_dir):
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
-            tail_lines: List[str] = []
-            if proc.stdout is not None:
-                for raw_line in proc.stdout:
-                    line = raw_line.rstrip()
-                    if line:
-                        logger.info(f"[{substep_label}] {line}")
-                        tail_lines.append(line)
-                        if len(tail_lines) > 25:
-                            tail_lines.pop(0)
-            rc = proc.wait()
+        tail_lines: List[str] = []
+        proc: Any = None
+        completed = False
+        try:
+            with heartbeat_monitor(substep_label, "infra_build_valhalla_graph", run_dir=run_dir):
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                if proc.stdout is not None:
+                    for raw_line in proc.stdout:
+                        line = raw_line.rstrip()
+                        if line:
+                            logger.info(f"[{substep_label}] {line}")
+                            tail_lines.append(line)
+                            if len(tail_lines) > 25:
+                                tail_lines.pop(0)
+                rc = proc.wait()
+                completed = True
+        finally:
+            if not completed:
+                if proc is not None and proc.poll() is None:
+                    proc.kill()
+                try:
+                    subprocess.run(["docker", "rm", "-f", container_name], capture_output=True, text=True, check=False, timeout=15)
+                except (OSError, subprocess.SubprocessError) as rm_exc:
+                    logger.warning("[REG-VAL-10] [GLOBAL-ARC-23] Failed docker rm -f %s: %s", container_name, rm_exc)
         elapsed = round(time.perf_counter() - t0, 2)
         if rc != 0:
             tail_preview = " | ".join(tail_lines[-5:])

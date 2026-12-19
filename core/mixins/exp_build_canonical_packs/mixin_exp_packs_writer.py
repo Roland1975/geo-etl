@@ -28,7 +28,7 @@ CANONICAL_RES12_PACKS: Tuple[Tuple[str, str], ...] = (
 
 
 class ExpPacksWriterMixin:
-    """[REG-EXP-01] [GLOBAL-ARC-10] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-50] Partitioned territory writer with Z-Order chunking & KV_METADATA."""
+    """[REG-EXP-01] [GLOBAL-ARC-10] [GLOBAL-ARC-23] [GLOBAL-ARC-36] [GLOBAL-ARC-43] [GLOBAL-ARC-50] Partitioned territory writer with Z-Order chunking & KV_METADATA."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
 
@@ -87,6 +87,7 @@ class ExpPacksWriterMixin:
         kv_meta: Dict[str, str],
         max_rows_per_file: int,
         chunk_threshold_mb: float,
+        chunk_keys_tbl: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """3. Exports one canonical H3 res12 pack in Z-Order ZSTD with KV_METADATA and deterministic chunk splitting (> chunk_threshold_mb)."""
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -108,35 +109,56 @@ class ExpPacksWriterMixin:
         need_chunk = row_count > max_rows_per_file and max_rows_per_file > 0 and chunk_threshold_mb <= 0.0
         if not need_chunk:
             part0 = out_dir / "part-00000.parquet"
-            self.conn.execute(
-                f"COPY (SELECT v.* FROM {view_name} v SEMI JOIN {terr_spine_tbl} t ON v.h3_res12 = t.h3_res12 ORDER BY v.h3_res12 ASC) "
-                f"TO '{part0.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size}, KV_METADATA {{{kv_sql}}})"
-            )
-            size0_mb = part0.stat().st_size / 1048576.0
-            if row_count > max_rows_per_file and max_rows_per_file > 0 and size0_mb > chunk_threshold_mb:
-                part0.unlink(missing_ok=True)
-                need_chunk = True
-            else:
-                emitted.append(part0)
+            tmp0 = out_dir / f".part-00000.tmp.{os.getpid()}.parquet"
+            try:
+                self.conn.execute(
+                    f"COPY (SELECT v.* FROM {view_name} v SEMI JOIN {terr_spine_tbl} t ON v.h3_res12 = t.h3_res12 ORDER BY v.h3_res12 ASC) "
+                    f"TO '{tmp0.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size}, KV_METADATA {{{kv_sql}}})"
+                )
+                size0_mb = tmp0.stat().st_size / 1048576.0
+                if row_count > max_rows_per_file and max_rows_per_file > 0 and size0_mb > chunk_threshold_mb:
+                    tmp0.unlink(missing_ok=True)
+                    need_chunk = True
+                else:
+                    os.replace(tmp0, part0)
+                    emitted.append(part0)
+            except Exception as exc:
+                tmp0.unlink(missing_ok=True)
+                tagged_msg = f"[REG-EXP-01] [GLOBAL-ARC-43] Failed atomic ZSTD write on {part0.as_posix()}: {exc}"
+                logger.error(tagged_msg)
+                raise RuntimeError(tagged_msg) from exc
 
         if need_chunk:
-            self.conn.execute(
-                f"CREATE OR REPLACE TEMP TABLE tmp_exp_chunk_keys AS "
-                f"SELECT h3_res12, ((ROW_NUMBER() OVER (ORDER BY h3_res12 ASC) - 1) // {max_rows_per_file})::INTEGER AS c_idx "
-                f"FROM {terr_spine_tbl}"
-            )
+            owned_chunk_tbl = chunk_keys_tbl is None
+            eff_chunk_tbl = "tmp_exp_chunk_keys" if owned_chunk_tbl else chunk_keys_tbl
+            exists = bool((self.conn.execute(f"SELECT COUNT(*) FROM duckdb_tables() WHERE temporary AND table_name = '{eff_chunk_tbl}'").fetchone() or (0,))[0])
+            if owned_chunk_tbl or not exists:
+                self.conn.execute(
+                    f"CREATE OR REPLACE TEMP TABLE {eff_chunk_tbl} AS "
+                    f"SELECT h3_res12, ((ROW_NUMBER() OVER (ORDER BY h3_res12 ASC) - 1) // {max_rows_per_file})::INTEGER AS c_idx "
+                    f"FROM {terr_spine_tbl}"
+                )
             n_chunks = (row_count + max_rows_per_file - 1) // max_rows_per_file
             try:
                 for ci in range(n_chunks):
                     part_p = out_dir / f"part-{ci:05d}.parquet"
-                    self.conn.execute(
-                        f"COPY (SELECT v.* FROM {view_name} v JOIN tmp_exp_chunk_keys k ON v.h3_res12 = k.h3_res12 "
-                        f"WHERE k.c_idx = {ci} ORDER BY v.h3_res12 ASC) "
-                        f"TO '{part_p.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size}, KV_METADATA {{{kv_sql}}})"
-                    )
-                    emitted.append(part_p)
+                    tmp_p = out_dir / f".part-{ci:05d}.tmp.{os.getpid()}.parquet"
+                    try:
+                        self.conn.execute(
+                            f"COPY (SELECT v.* FROM {view_name} v JOIN {eff_chunk_tbl} k ON v.h3_res12 = k.h3_res12 "
+                            f"WHERE k.c_idx = {ci} ORDER BY v.h3_res12 ASC) "
+                            f"TO '{tmp_p.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size}, KV_METADATA {{{kv_sql}}})"
+                        )
+                        os.replace(tmp_p, part_p)
+                        emitted.append(part_p)
+                    except Exception as exc:
+                        tmp_p.unlink(missing_ok=True)
+                        tagged_msg = f"[REG-EXP-01] [GLOBAL-ARC-43] Failed atomic ZSTD chunk write on {part_p.as_posix()}: {exc}"
+                        logger.error(tagged_msg)
+                        raise RuntimeError(tagged_msg) from exc
             finally:
-                self.conn.execute("DROP TABLE IF EXISTS tmp_exp_chunk_keys")
+                if owned_chunk_tbl:
+                    self.conn.execute(f"DROP TABLE IF EXISTS {eff_chunk_tbl}")
 
         records: List[Dict[str, Any]] = []
         for pq_path in emitted:
@@ -182,9 +204,11 @@ class ExpPacksWriterMixin:
                 continue
             terr_spine_tbl = "tmp_exp_terr_spine"
             terr_poles_tbl = "tmp_exp_terr_poles_ref"
+            terr_chunk_tbl = "tmp_exp_chunk_keys"
             terr_rows = self._build_territory_spine_table(slug, terr_cfg, terr_spine_tbl)
             logger.info("[REG-EXP-01] Exporting territory='%s' (%d H3 res12 cells)...", slug, terr_rows)
             try:
+                shared_chunk_tbl = terr_chunk_tbl if max_rows_per_file > 0 and terr_rows > max_rows_per_file else None
                 for pack_id, view_name in CANONICAL_RES12_PACKS:
                     kv_meta = {
                         "attribution": DEFAULT_ATTRIBUTION,
@@ -198,6 +222,7 @@ class ExpPacksWriterMixin:
                             pack_id=pack_id, view_name=view_name, terr_spine_tbl=terr_spine_tbl,
                             out_dir=pack_dir, contract=contracts[pack_id], kv_meta=kv_meta,
                             max_rows_per_file=max_rows_per_file, chunk_threshold_mb=chunk_threshold_mb,
+                            chunk_keys_tbl=shared_chunk_tbl,
                         )
                     )
                 self._build_territory_poles_ref(slug, terr_spine_tbl, terr_poles_tbl, poles_halo_km)
@@ -235,5 +260,5 @@ class ExpPacksWriterMixin:
                     "rows": int(ref_meta.num_rows), "size_mb": round(ref_pq.stat().st_size / 1048576.0, 4),
                 })
             finally:
-                self.conn.execute(f"DROP TABLE IF EXISTS {terr_spine_tbl}; DROP TABLE IF EXISTS {terr_poles_tbl};")
+                self.conn.execute(f"DROP TABLE IF EXISTS {terr_spine_tbl}; DROP TABLE IF EXISTS {terr_poles_tbl}; DROP TABLE IF EXISTS {terr_chunk_tbl};")
         return all_records

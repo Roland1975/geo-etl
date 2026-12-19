@@ -1,6 +1,6 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_15_exports_stage40_cli_and_meta.py
 
-import ast, contextlib, hashlib, io, json, os, subprocess
+import ast, contextlib, hashlib, io, json, os, re, subprocess
 from pathlib import Path
 from unittest.mock import patch
 import geopandas as gpd, pyarrow as pa, pyarrow.parquet as pq, pyproj, pytest
@@ -16,7 +16,7 @@ from tools.make_help import MakeHelpTool
 
 
 class TestToolDevex15ExportsStage40CliAndMeta(DevexCliSuiteMixin, BaseGeoETLTest):
-    """[TOOL-DEVEX-15] [TOOL-DEVEX-11] [REG-EXP-04] Stage 40 DooD Datarade mono-portal sync, artifact_role manifest refresh, CLI & flat WKB meta."""
+    """[TOOL-DEVEX-15] [TOOL-DEVEX-11] [REG-EXP-04] [GLOBAL-ARC-23] Stage 40 DooD Datarade mono-portal sync, artifact_role manifest refresh, CLI & flat WKB meta."""
 
     def test_TOOL_DEVEX_15_exports_stage40_cli_and_meta(self) -> None:
         repo_root, cfg = Path(__file__).resolve().parents[3], self.get_prod_config()
@@ -52,11 +52,26 @@ class TestToolDevex15ExportsStage40CliAndMeta(DevexCliSuiteMixin, BaseGeoETLTest
             sb_res = ExpSandboxDockerMixin.run_sandbox_docker("geo-etl-sandbox:latest", "1000:1000", "8g", 8, rel_dir, val_out, exp_run_dir, ws, gates="all", sample_only=True, notebook_timeout_sec=180, portals="datarade")
             assert sb_res["image_digest"] == "sha256:abc123def456" and sb_res["report"]["status"] == "PASS"
             cmd0 = captured_cmds[-1]
-            assert "--rm" in cmd0 and cmd0[cmd0.index("--network") + 1] == "none" and cmd0[cmd0.index("--user") + 1] == "1000:1000"
+            assert "--rm" in cmd0 and "--name" in cmd0 and re.match(r"^geo_sandbox_\d+_\d+$", cmd0[cmd0.index("--name") + 1])
+            assert not any(c[:3] == ["docker", "rm", "-f"] for c in mock_state["run_cmds"])
+            assert cmd0[cmd0.index("--network") + 1] == "none" and cmd0[cmd0.index("--user") + 1] == "1000:1000"
             assert cmd0[cmd0.index("--memory") + 1] == "8g" and cmd0[cmd0.index("--portals") + 1] == "datarade" and "--sample-only" in cmd0
             vol_args = [cmd0[i + 1] for i, tok in enumerate(cmd0) if tok == "-v"]
             assert any(v.endswith(":/app:ro") for v in vol_args) and any(v.endswith(":/app/data/runs:ro") for v in vol_args) and any(v.endswith(":/app/data/pins:ro") for v in vol_args) and any(v.endswith(":/sandbox_out:rw") for v in vol_args)
             assert all(":rw" not in v or v.endswith(":/sandbox_out:rw") for v in vol_args)
+
+            mock_state.update({"popen_timeout": True, "killed": False, "run_cmds": []})
+            with pytest.raises(RuntimeError, match=r"\[REG-EXP-04\] \[GLOBAL-ARC-27\]"):
+                ExpSandboxDockerMixin.run_sandbox_docker("geo-etl-sandbox:latest", "1000:1000", "8g", 8, rel_dir, val_out, exp_run_dir, ws)
+            t_cname = captured_cmds[-1][captured_cmds[-1].index("--name") + 1]
+            assert mock_state["killed"] is True and ["docker", "rm", "-f", t_cname] in mock_state["run_cmds"]
+
+            mock_state.update({"popen_timeout": False, "stream_err": OSError("pipe broken"), "killed": False, "run_cmds": []})
+            with pytest.raises(OSError, match="pipe broken"):
+                ExpSandboxDockerMixin.run_sandbox_docker("geo-etl-sandbox:latest", "1000:1000", "8g", 8, rel_dir, val_out, exp_run_dir, ws)
+            s_cname = captured_cmds[-1][captured_cmds[-1].index("--name") + 1]
+            assert mock_state["killed"] is True and ["docker", "rm", "-f", s_cname] in mock_state["run_cmds"]
+            mock_state.update({"stream_err": None, "killed": False, "run_cmds": []})
 
             mock_state["inspect_rc"] = 1
             with pytest.raises(RuntimeError, match=r"\[REG-EXP-04\] \[TOOL-DEVEX-15\]"):
