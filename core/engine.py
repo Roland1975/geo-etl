@@ -7,7 +7,7 @@ import re
 import shutil
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Mapping, Optional
 import uuid
 import duckdb
 
@@ -103,7 +103,14 @@ class TrackedDuckDBConnection:
         return self._conn.sql(*args, **kwargs)
 
 
-def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main", *, load_spatial: bool = True) -> duckdb.DuckDBPyConnection:
+def get_duckdb_connection(
+    config: Dict[str, Any],
+    context_id: str = "main",
+    *,
+    load_spatial: bool = True,
+    memory_limit_override: Optional[str] = None,
+    threads_override: Optional[int] = None,
+) -> duckdb.DuckDBPyConnection:
     """[GLOBAL-ARC-1], [GLOBAL-ARC-10], [GLOBAL-ARC-23] & [GLOBAL-ARC-42] Connection factory."""
     global _SPATIAL_INSTALLED
     try:
@@ -114,6 +121,23 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main", *, l
     if mode not in ("memory", "disk"):
         logger.error(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Invalid engine.mode='{mode}' (expected 'memory' or 'disk').")
         raise ValueError(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Invalid engine.mode='{mode}' (expected 'memory' or 'disk').")
+    norm_mem_override: Optional[str] = None
+    if memory_limit_override is not None:
+        if not isinstance(memory_limit_override, str) or not re.match(
+            r"^\s*[0-9]+(?:\.[0-9]+)?\s*(?:GB|G|MB|M)\s*$", memory_limit_override, re.IGNORECASE
+        ):
+            logger.error(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] Invalid memory_limit_override: {memory_limit_override!r}")
+            raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] Invalid memory_limit_override: {memory_limit_override!r}")
+        try:
+            _parse_memory_gb(memory_limit_override)
+        except ValueError as e:
+            logger.error(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] {e}")
+            raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] {e}") from e
+        norm_mem_override = memory_limit_override.strip()
+    if threads_override is not None:
+        if isinstance(threads_override, bool) or not isinstance(threads_override, int) or threads_override < 1:
+            logger.error(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] Invalid threads_override: {threads_override!r}")
+            raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] Invalid threads_override: {threads_override!r}")
     conn = duckdb.connect(":memory:")
     thread_temp_dir: Optional[Path] = None
     try:
@@ -123,17 +147,20 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main", *, l
             max_temp_dir_size = str(config["engine.max_temp_directory_size"]).strip()
             if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?\s*(?:B|K|KB|KiB|M|MB|MiB|G|GB|GiB|T|TB|TiB|%)", max_temp_dir_size, re.IGNORECASE):
                 raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-ARC-23] Invalid engine.max_temp_directory_size: '{max_temp_dir_size}'")
-            if "worker" in context_id.lower():
+            w_cnt = max(1, int(config["global.cpu_max_workers"]))
+            if norm_mem_override is not None:
+                mem_limit = norm_mem_override
+                threads_limit = min(threads_override, w_cnt) if threads_override is not None else (1 if "worker" in context_id.lower() else w_cnt)
+            elif "worker" in context_id.lower():
                 raw_pt = str(config["engine.max_memory_per_thread"])
                 g_gb = _parse_memory_gb(str(config["engine.max_memory_global"]))
                 pt_gb = _parse_memory_gb(raw_pt)
-                w_cnt = max(1, int(config["global.cpu_max_workers"]))
                 eff_gb = min(pt_gb, g_gb / w_cnt)
                 mem_limit = f"{max(256, int(eff_gb * 1024))}MB"
-                threads_limit = 1
+                threads_limit = min(threads_override, w_cnt) if threads_override is not None else 1
             else:
                 mem_limit = str(config["engine.max_memory_global"])
-                threads_limit = max(1, int(config["global.cpu_max_workers"]))
+                threads_limit = min(threads_override, w_cnt) if threads_override is not None else w_cnt
             tracker = ConnectionTracker()
             with tracker._conn_lock:
                 is_active = context_id in tracker.active_connections
@@ -174,6 +201,46 @@ def get_duckdb_connection(config: Dict[str, Any], context_id: str = "main", *, l
         logger.error(f"[GLOBAL-ARC-23] [GLOBAL-ARC-27] DuckDB initialization failed: {e}")
         raise RuntimeError(f"[GLOBAL-ARC-23] [GLOBAL-ARC-27] DuckDB initialization failed: {e}") from e
     return TrackedDuckDBConnection(conn, context_id, thread_temp_dir)  # type: ignore
+
+
+def enforce_valhalla_off_for_high_ram(
+    config: Dict[str, Any],
+    memory_limit_gb: float,
+    *,
+    threshold_gb: float = 64.0,
+    max_valhalla_rss_mb: float = 2048.0,
+    stats_fetcher: Optional[Callable[[str], Mapping[str, Any]]] = None,
+) -> float:
+    """[GLOBAL-ARC-23] [GLOBAL-ARC-42] [OPS-VALHALLA-MEM] Fail-Fast guard blocking high-RAM DuckDB stages when Dual-Valhalla holds RSS."""
+    try:
+        mode = str(config["engine.mode"]).lower()
+    except KeyError as e:
+        logger.error(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Missing engine.mode configuration: {e}")
+        raise KeyError(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Missing engine.mode configuration: {e}") from e
+    if mode not in ("memory", "disk"):
+        logger.error(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Invalid engine.mode='{mode}' (expected 'memory' or 'disk').")
+        raise ValueError(f"[GLOBAL-ARC-1] [GLOBAL-ARC-25] Invalid engine.mode='{mode}' (expected 'memory' or 'disk').")
+    if mode != "disk" or float(memory_limit_gb) < float(threshold_gb):
+        return 0.0
+    from core.utils.logging.docker_cgroup_stats import sample_valhalla_cgroup_rss
+
+    snap = sample_valhalla_cgroup_rss(("valhalla", "valhalla-2"), stats_fetcher=stats_fetcher)
+    containers = snap["containers"]
+    total_mb = sum(
+        max(float(containers[svc].get("ram_mb", 0.0)), float(containers[svc].get("ram_anon_mb", 0.0)))
+        for svc in ("valhalla", "valhalla-2")
+        if svc in containers
+    )
+    if total_mb > float(max_valhalla_rss_mb):
+        logger.error(
+            f"[GLOBAL-ARC-23] [OPS-VALHALLA-MEM] High-RAM DuckDB stage ({float(memory_limit_gb):.1f}GB >= {float(threshold_gb):.1f}GB) "
+            f"blocked while Dual-Valhalla holds {total_mb:.1f} MB RSS (> {float(max_valhalla_rss_mb):.1f} MB). Run `make valhalla-stop` first."
+        )
+        raise RuntimeError(
+            f"[GLOBAL-ARC-23] [OPS-VALHALLA-MEM] High-RAM DuckDB stage ({float(memory_limit_gb):.1f}GB >= {float(threshold_gb):.1f}GB) "
+            f"blocked while Dual-Valhalla holds {total_mb:.1f} MB RSS (> {float(max_valhalla_rss_mb):.1f} MB). Run `make valhalla-stop` first."
+        )
+    return round(total_mb, 1)
 
 
 def clean_temp_spill(config: Dict[str, Any]) -> None:

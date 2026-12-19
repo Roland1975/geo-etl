@@ -5,7 +5,8 @@ import logging
 import os
 from pathlib import Path
 import re
-from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
+import time
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 import h3.api.basic_int as h3_int
 import pyarrow as pa
@@ -23,7 +24,7 @@ _SPAWN_THREAD_CAP_ENV_VARS: Tuple[str, ...] = (
     "VECLIB_MAXIMUM_THREADS",
 )
 
-__all__ = ["preload_habitable_origins_by_res6", "spawn_thread_cap_env", "init_polyfill_worker_threads"]
+__all__ = ["preload_habitable_origins_by_res6", "spawn_thread_cap_env", "init_polyfill_worker_threads", "terminate_spawn_pool_workers"]
 
 
 def preload_habitable_origins_by_res6(
@@ -128,3 +129,34 @@ def init_polyfill_worker_threads() -> None:
     """[REG-VAL-12] [GLOBAL-ARC-48] Spawn ProcessPoolExecutor initializer pinning PyArrow CPU & I/O threads to 1."""
     pa.set_cpu_count(1)
     pa.set_io_thread_count(1)
+
+
+def terminate_spawn_pool_workers(pool: Any, grace_sec: float = 2.0) -> int:
+    """[GLOBAL-ARC-48] [GLOBAL-ARC-27] Terminates live spawn pool workers cleanly before shutdown(wait=False)."""
+    procs_map = getattr(pool, "_processes", None)
+    if not isinstance(procs_map, dict) or not procs_map:
+        return 0
+    procs = list(procs_map.values())
+    terminated = 0
+    for proc in procs:
+        try:
+            if proc is not None and proc.is_alive():
+                proc.terminate()
+                terminated += 1
+        except (OSError, ValueError, RuntimeError):
+            continue
+    deadline = time.monotonic() + max(0.0, float(grace_sec))
+    for proc in procs:
+        try:
+            if proc is not None and proc.is_alive():
+                proc.join(timeout=max(0.0, deadline - time.monotonic()))
+        except (OSError, ValueError, RuntimeError):
+            continue
+    for proc in procs:
+        try:
+            if proc is not None and proc.is_alive():
+                proc.kill()
+                proc.join(timeout=0.5)
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return terminated

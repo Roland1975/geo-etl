@@ -6,6 +6,12 @@ import math
 import multiprocessing
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from core.utils.utils_execution import (
+    init_polyfill_worker_threads,
+    spawn_thread_cap_env,
+    terminate_spawn_pool_workers,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -62,40 +68,47 @@ class BatchConcurrencyMixin:
         max_workers: Optional[int] = None,
         on_chunk_done: Optional[Callable[[Any], None]] = None,
     ) -> None:
-        workers = (
-            max_workers
-            if max_workers is not None
-            else int(self.config["global.cpu_max_workers"])
-        )
+        cpu_cap = max(1, int(self.config["global.cpu_max_workers"]))
+        if max_workers is not None:
+            if isinstance(max_workers, bool) or not isinstance(max_workers, int) or max_workers < 1:
+                logger.error(f"[GLOBAL-ARC-48] [GLOBAL-ARC-25] Invalid max_workers={max_workers!r} (expected int >= 1).")
+                raise ValueError(f"[GLOBAL-ARC-48] [GLOBAL-ARC-25] Invalid max_workers={max_workers!r} (expected int >= 1).")
+            workers = min(int(max_workers), cpu_cap)
+        else:
+            workers = cpu_cap
         mp_ctx = multiprocessing.get_context("spawn")
-        executor = concurrent.futures.ProcessPoolExecutor(
-            max_workers=workers, mp_context=mp_ctx
-        )
-        aborted = False
-        try:
-            futures_map = {
-                executor.submit(worker_fn, batch, chunk_id, *static_args): chunk_id
-                for chunk_id, batch in enumerate(batches)
-            }
-            for future in concurrent.futures.as_completed(futures_map):
-                try:
-                    res = future.result()
-                    if on_chunk_done is not None:
-                        on_chunk_done(res)
-                except Exception as e:
-                    aborted = True
-                    logger.error(
-                        f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}"
-                    )
-                    logger.warning(
-                        "🚨 [GLOBAL-ARC-27] Terminating pending processes to prevent cascade..."
-                    )
-                    for f in futures_map.keys():
-                        f.cancel()
-                    executor.shutdown(wait=False, cancel_futures=True)
-                    raise RuntimeError(
-                        f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}"
-                    ) from e
-        finally:
-            if not aborted:
-                executor.shutdown(wait=True)
+        with spawn_thread_cap_env():
+            executor = concurrent.futures.ProcessPoolExecutor(
+                max_workers=workers,
+                mp_context=mp_ctx,
+                initializer=init_polyfill_worker_threads,
+            )
+            aborted = False
+            try:
+                futures_map = {
+                    executor.submit(worker_fn, batch, chunk_id, *static_args): chunk_id
+                    for chunk_id, batch in enumerate(batches)
+                }
+                for future in concurrent.futures.as_completed(futures_map):
+                    try:
+                        res = future.result()
+                        if on_chunk_done is not None:
+                            on_chunk_done(res)
+                    except Exception as e:
+                        aborted = True
+                        logger.error(
+                            f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}"
+                        )
+                        logger.warning(
+                            "🚨 [GLOBAL-ARC-27] Terminating pending processes to prevent cascade..."
+                        )
+                        for f in futures_map.keys():
+                            f.cancel()
+                        terminate_spawn_pool_workers(executor)
+                        executor.shutdown(wait=False, cancel_futures=True)
+                        raise RuntimeError(
+                            f"[GLOBAL-ARC-27] Critical Error in Spawn Process Worker: {e}"
+                        ) from e
+            finally:
+                if not aborted:
+                    executor.shutdown(wait=True)

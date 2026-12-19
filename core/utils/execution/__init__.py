@@ -63,6 +63,7 @@ from core.utils.execution.exec_valhalla_habitable_index import (
     init_polyfill_worker_threads,
     preload_habitable_origins_by_res6,
     spawn_thread_cap_env,
+    terminate_spawn_pool_workers,
 )
 from core.utils.execution.exec_valhalla_isochrone_mask import (
     apply_sparse_isochrone_prefilter,
@@ -136,6 +137,7 @@ __all__ = [
     "preload_habitable_origins_by_res6",
     "spawn_thread_cap_env",
     "init_polyfill_worker_threads",
+    "terminate_spawn_pool_workers",
     "load_valhalla_routing_profiles_csv",
     "resolve_isochrones_res9_mask_info",
     "apply_sparse_isochrone_prefilter",

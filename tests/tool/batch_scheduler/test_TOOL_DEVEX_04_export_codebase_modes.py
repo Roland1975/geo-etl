@@ -125,7 +125,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         t_exact = next(ln for ln in t_plain if ln.startswith("tests/global_arc/anti_deadlock/test_GLOBAL_ARC_39_no_sql_in_pure_udfs.py "))
         t_ext = next(ln for ln in t_plain if ln.startswith("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py "))
         assert " - " not in t_exact and "- +and_header_validation" in t_ext
-        assert "def execute(7)" in tree_txt and "def get_duckdb_connection(3)" in tree_txt
+        assert "def execute(7)" in tree_txt and "def get_duckdb_connection(5)" in tree_txt
         gtfs_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/enrich_gtfs_layer_res12/01_gtfs_snapping_and_nuisances.sql "))
         bp_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql "))
         eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))

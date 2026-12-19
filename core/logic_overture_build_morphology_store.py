@@ -8,6 +8,7 @@ import duckdb
 
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.base_processor import BaseProcessor
+from core.engine import enforce_valhalla_off_for_high_ram
 from core.logic_overture_build_road_network import OvertureRoadNetworkProcessor
 from core.mixins.overture_build_morphology_store import OvertureMorphologyAuditMixin
 from core.utils.utils_execution import log_perf
@@ -31,6 +32,7 @@ class OvertureMorphologyStoreProcessor(OvertureMorphologyAuditMixin, BaseProcess
         super().__init__(conn, config=config, load_spatial=True)
         raw_mem = int(morphology_memory_limit_gb) if morphology_memory_limit_gb is not None else int(self.config[f"{_STAGE_ID}.morphology_memory_limit_gb"])
         self.morphology_memory_limit_gb: int = max(1, raw_mem)
+        enforce_valhalla_off_for_high_ram(self.config, self.morphology_memory_limit_gb)
         self.conn.execute(f"SET memory_limit = '{self.morphology_memory_limit_gb}GB'")
 
     def _reconstruct_road_magnets_from_phase1(self, topo_expr: str, mag_expr: str) -> int:

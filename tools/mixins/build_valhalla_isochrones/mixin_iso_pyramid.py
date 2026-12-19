@@ -51,7 +51,7 @@ class IsoPyramidMixin:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         rg_size, eff_lock = int(config["global.parquet_row_group_size"]), (lock_dir if lock_dir is not None else out_path.parent)
         tmp_out = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
-        conn = get_duckdb_connection(config, context_id="build_valhalla_isochrones")
+        conn = get_duckdb_connection(config, context_id="build_valhalla_isochrones", memory_limit_override="4GB", threads_override=2)
         try:
             if pyramid_schema:
                 empty_sql = "SELECT CAST(NULL AS BIGINT) AS origin_h3, CAST(NULL AS SMALLINT) AS origin_res, CAST(NULL AS BIGINT) AS target_h3, CAST(NULL AS SMALLINT) AS target_res, CAST(NULL AS VARCHAR) AS mode, CAST(NULL AS SMALLINT) AS min_contour_min WHERE FALSE"
@@ -81,7 +81,7 @@ class IsoPyramidMixin:
         rg_size, eff_lock = int(config["global.parquet_row_group_size"]), (lock_dir if lock_dir is not None else out_path.parent)
         chunk_files = sorted(chunks_dir.glob("*.parquet"))
         tmp_out = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
-        conn = get_duckdb_connection(config, context_id="build_valhalla_isochrones")
+        conn = get_duckdb_connection(config, context_id="build_valhalla_isochrones", memory_limit_override="4GB", threads_override=2)
         try:
             parts: List[str] = []
             if chunk_files:
@@ -186,7 +186,7 @@ class IsoPyramidMixin:
             for m_dir, m_nm in ((sh_dir, "pedestrian"), (tr_dir, "transit")):
                 pq_e, _ = resolve_partition_parquet_expr(m_dir)
                 if pq_e:
-                    conn = get_duckdb_connection(active_cfg, context_id="iso_pyr_ratio")
+                    conn = get_duckdb_connection(active_cfg, context_id="iso_pyr_ratio", memory_limit_override="4GB", threads_override=2)
                     try:
                         row = conn.execute(f"SELECT COUNT(DISTINCT origin_h3)::BIGINT, COUNT(*)::BIGINT, ROUND(COUNT(*)::DOUBLE / NULLIF(COUNT(DISTINCT origin_h3), 0), 2) FROM {pq_e} WHERE mode = '{m_nm}' AND origin_res = 9").fetchone()
                         if row and int(row[0] or 0) > 0: r9_stats[m_nm] = {"origin_res": 9, "origins": int(row[0]), "rows": int(row[1]), "avg_targets_per_origin": float(row[2] or 0.0)}

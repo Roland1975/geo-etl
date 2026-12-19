@@ -8,12 +8,15 @@ import zipfile
 import pytest
 import yaml
 
-from core.engine import get_duckdb_connection
+from core.engine import enforce_valhalla_off_for_high_ram, get_duckdb_connection
+from core.logic_overture_build_morphology_store import OvertureMorphologyStoreProcessor
 from core.mixins.infra_build_routing_pillars import InfraProbesAndManifestMixin
 from core.utils.utils_execution import call_valhalla_matrix_batch, get_thread_valhalla_session
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 from tools.build_transit_baseline import TransitBaselineTool
+from tools.mixins.build_valhalla_isochrones.mixin_iso_exporter import IsoExporterMixin
+from tools.mixins.build_valhalla_isochrones.mixin_iso_pyramid import IsoPyramidMixin
 
 
 class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
@@ -152,3 +155,55 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
         get_thread_valhalla_session(close_all=True)
         assert probe_res == (9001, 9002, 0, 0, 0)
         assert any("exhausted all 2 instance(s)" in str(c.args[0]) for c in mock_warn.call_args_list)
+
+        # [GLOBAL-ARC-42] [GLOBAL-ARC-23] Co-resident explicit overrides & Fail-Fast validation
+        with get_duckdb_connection(self.config, context_id="iso_reducer", memory_limit_override="4GB", threads_override=2) as conn_ov:
+            ov_t = conn_ov.execute("SELECT current_setting('threads')").fetchone()
+            ov_m = conn_ov.execute("SELECT current_setting('memory_limit')").fetchone()
+            assert ov_t is not None and int(ov_t[0]) == 2
+            assert ov_m is not None and any(tok in str(ov_m[0]) for tok in ("3.7 GiB", "4.0 GiB", "4096"))
+        with get_duckdb_connection(self.config, context_id="iso_clamp", memory_limit_override="2GB", threads_override=999) as conn_cl:
+            cl_t = conn_cl.execute("SELECT current_setting('threads')").fetchone()
+            assert cl_t is not None and int(cl_t[0]) == 28
+        mem_cfg = dict(self.config, **{"engine.mode": "memory"})
+        for bad_kw in ({"memory_limit_override": "0GB"}, {"memory_limit_override": "4"}, {"threads_override": 0}, {"threads_override": True}):
+            with pytest.raises(ValueError, match="GLOBAL-ARC-23"):
+                get_duckdb_connection(mem_cfg, context_id="bad_ov", **bad_kw)  # type: ignore[arg-type]
+
+        seen_ov_calls: List[Any] = []
+        orig_get_conn = get_duckdb_connection
+
+        def _spy_get_conn(cfg: Any, context_id: str = "main", **kw: Any) -> Any:
+            seen_ov_calls.append((context_id, kw.get("memory_limit_override"), kw.get("threads_override")))
+            return orig_get_conn(cfg, context_id=context_id, **kw)
+
+        chunks_dir = self.tmp_path / "iso_chunks"
+        chunks_dir.mkdir(parents=True, exist_ok=True)
+        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_pyramid.get_duckdb_connection", side_effect=_spy_get_conn), \
+                patch("tools.mixins.build_valhalla_isochrones.mixin_iso_exporter.get_duckdb_connection", side_effect=_spy_get_conn):
+            IsoPyramidMixin.write_sentinel_tile_atomic(mem_cfg, self.tmp_path / "sent.parquet")
+            IsoPyramidMixin.reduce_and_export_pyramid_atomic(mem_cfg, chunks_dir, self.tmp_path / "pyr.parquet", ())
+            IsoExporterMixin.reduce_and_export_isochrones_atomic(mem_cfg, chunks_dir, self.tmp_path / "exp.parquet", ())
+            IsoExporterMixin.compute_partitioned_mode_stats(mem_cfg, self.tmp_path)
+        assert len(seen_ov_calls) >= 3 and all(m == "4GB" and t == 2 for _, m, t in seen_ov_calls)
+
+        # [GLOBAL-ARC-23] [OPS-VALHALLA-MEM] High-RAM DuckDB guard & OvertureMorphologyStoreProcessor wiring
+        fetch_calls: List[str] = []
+
+        def _low_stats(svc: str) -> dict[str, Any]:
+            fetch_calls.append(svc)
+            return {"memory_stats": {"usage": 512 * 1048576, "stats": {"anon": 512 * 1048576, "inactive_file": 0}}, "pids_stats": {"current": 4}}
+
+        def _high_stats(svc: str) -> dict[str, Any]:
+            return {"memory_stats": {"usage": 2048 * 1048576, "stats": {"anon": 2048 * 1048576, "inactive_file": 0}}, "pids_stats": {"current": 12}}
+
+        assert enforce_valhalla_off_for_high_ram(mem_cfg, 84.0, stats_fetcher=_low_stats) == 0.0 and not fetch_calls
+        assert enforce_valhalla_off_for_high_ram(self.config, 32.0, stats_fetcher=_low_stats) == 0.0 and not fetch_calls
+        assert enforce_valhalla_off_for_high_ram(self.config, 84.0, stats_fetcher=_low_stats) == 1024.0 and len(fetch_calls) == 2
+        with pytest.raises(RuntimeError, match="OPS-VALHALLA-MEM.*make valhalla-stop"):
+            enforce_valhalla_off_for_high_ram(self.config, 84.0, stats_fetcher=_high_stats)
+        with patch("core.logic_overture_build_morphology_store.enforce_valhalla_off_for_high_ram", side_effect=RuntimeError("[GLOBAL-ARC-23] [OPS-VALHALLA-MEM] blocked")) as mock_guard:
+            with pytest.raises(RuntimeError, match="OPS-VALHALLA-MEM"):
+                OvertureMorphologyStoreProcessor(self.db, morphology_memory_limit_gb=84, config=self.config)
+            mock_guard.assert_called_once()
+            assert mock_guard.call_args.args[1] == 84

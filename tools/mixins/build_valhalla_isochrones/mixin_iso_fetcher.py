@@ -9,7 +9,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tu
 import requests, shapely.geometry
 
 from core.utils.execution.exec_batch_runner import get_thread_valhalla_session
-from core.utils.utils_execution import format_h3_res6_partition_filename, format_h3_res6_v3_partition_filename, init_polyfill_worker_threads, spawn_thread_cap_env
+from core.utils.utils_execution import format_h3_res6_partition_filename, format_h3_res6_v3_partition_filename, init_polyfill_worker_threads, spawn_thread_cap_env, terminate_spawn_pool_workers
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ class IsoFetcherMixin:
         for attempt in range(n_urls):
             base_url = str(api_urls[(req_idx + attempt) % n_urls]).rstrip("/")
             try:
-                resp = sess.post(f"{base_url}/isochrone", json=payload, timeout=timeout_sec)
+                resp = sess.post(f"{base_url}/isochrone", json=payload, timeout=(min(5, int(timeout_sec)), int(timeout_sec)))
             except requests.RequestException as exc:
                 last_err = f"{base_url} request error: {exc}"
                 continue
@@ -123,7 +123,7 @@ class IsoFetcherMixin:
         is_all_modes: bool, transit_dt: str, polyfill_worker_fn: Callable[..., int],
     ) -> Tuple[Dict[str, int], Dict[str, Dict[str, Any]]]:
         api_urls = [str(u).rstrip("/") for u in active_cfg["global.valhalla_isochrone_api_urls"]]
-        http_workers, polyfill_workers = int(active_cfg["global.valhalla_isochrone_http_workers"]), int(active_cfg["global.valhalla_isochrone_polyfill_workers"])
+        http_workers, polyfill_workers = int(active_cfg["global.valhalla_isochrone_http_workers"]), min(int(active_cfg["global.valhalla_isochrone_polyfill_workers"]), max(1, int(active_cfg["global.cpu_max_workers"])))
         timeout_sec, chunk_size = int(active_cfg["global.valhalla_isochrone_timeout_sec"]), max(1, int(active_cfg["global.valhalla_isochrone_chunk_size"]))
         tile_pipeline, rg_size = int(active_cfg["global.valhalla_isochrone_tile_pipeline"]), int(active_cfg["global.parquet_row_group_size"])
         if tile_pipeline < 1:
@@ -195,8 +195,8 @@ class IsoFetcherMixin:
                             updated_tiles[t_hex] = ({**base_m, "origins_r7": part_res["origins_r7"], "origins_r10": part_res["origins_r10"], "sentinel": part_res["rows"] == 0} if is_v3 else base_m)
             except Exception as exc:
                 aborted = True
-                for pf in list(fetch_futs) + list(poly_futs) + list(reduce_futs):
-                    pf.cancel()
+                for pf in (*fetch_futs, *poly_futs, *reduce_futs): pf.cancel()
+                terminate_spawn_pool_workers(polyfill_pool)
                 for p_obj in (reduce_pool, polyfill_pool, chunk_pool, http_pool):
                     p_obj.shutdown(wait=False, cancel_futures=True)
                 tagged_msg = f"[REG-VAL-12] [GLOBAL-ARC-27] Isochrone build pipeline failed: {exc}"

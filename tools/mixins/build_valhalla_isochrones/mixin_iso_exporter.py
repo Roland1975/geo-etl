@@ -35,7 +35,7 @@ class IsoExporterMixin:
         chunk_files = sorted(chunks_dir.glob("*.parquet"))
         tmp_out = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
         eff_lock_dir = lock_dir if lock_dir is not None else out_path.parent
-        conn = get_duckdb_connection(config, context_id="build_valhalla_isochrones")
+        conn = get_duckdb_connection(config, context_id="build_valhalla_isochrones", memory_limit_override="4GB", threads_override=2)
         try:
             parts: List[str] = []
             if chunk_files:
@@ -134,7 +134,7 @@ class IsoExporterMixin:
         pq_expr, matched = resolve_partition_parquet_expr(out_dir, required_tiles)
         if not pq_expr or not matched:
             return {}
-        conn = get_duckdb_connection(config, context_id="iso_partition_stats")
+        conn = get_duckdb_connection(config, context_id="iso_partition_stats", memory_limit_override="4GB", threads_override=2)
         try:
             rows = conn.execute(
                 f"SELECT mode, MIN(origin_res)::INTEGER, COUNT(DISTINCT origin_h3)::BIGINT, COUNT(*)::BIGINT, "
