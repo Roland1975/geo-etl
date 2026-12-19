@@ -1,6 +1,7 @@
 # tests/reg/valhalla/mixin_valhalla.py
 
 from pathlib import Path
+from typing import Any, Dict, Tuple
 import h3
 
 from core.parquet_contracts import ParquetContractValidator
@@ -136,3 +137,33 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         assert ParquetContractValidator.validate_file(self.db, pq_37, ParquetContractValidator.get_tt_edges_res12_contract(), require_misc=False)
         modes_37 = {r[0] for r in self.db.execute(f"SELECT DISTINCT mode FROM read_parquet('{pq_37.as_posix()}')").fetchall()}
         assert {"pedestrian", "transit", "auto"}.issubset(modes_37)
+
+    def setup_v3_layout_cfg_fixture(self) -> Tuple[Path, Path, Path, Path, Path, Dict[str, Any], Dict[str, Any]]:
+        """Create isolated PBF, routing/OSM/GTFS CSVs, and peak/offpeak configs for h3_res6_v3 tests."""
+        pbf_p = self.tmp_path / "osm" / "belgium.osm.pbf"
+        pbf_p.parent.mkdir(parents=True, exist_ok=True)
+        pbf_p.write_bytes(b"OSM_V3_PBF_PAYLOAD_" * 4000)
+        csv_dir = self.tmp_path / "cfg_csv"
+        csv_dir.mkdir(parents=True, exist_ok=True)
+        csv_prof = csv_dir / "valhalla_routing_profiles_cfg.csv"
+        csv_prof.write_text(Path("config/csv/valhalla_routing_profiles_cfg.csv").read_text(encoding="utf-8"), encoding="utf-8")
+        csv_osm = csv_dir / "osm_sources_cfg.csv"
+        csv_osm.write_text("osm_source_id,osm_bundle_id,country_iso2,pbf_filename,geofabrik_region,merge_order,enabled,contract_ref,code_entrypoint\nOSM_BE,be_national,BE,belgium.osm.pbf,europe/belgium,1,true,NONE,NONE\n", encoding="utf-8")
+        csv_gprof = csv_dir / "gtfs_profiles_cfg.csv"
+        csv_gprof.write_text(
+            "profile_id,country_iso2,transit_reference_date,transit_reference_time,prune_polygon_scope,gtfs_min_stops_per_trip,calendar_patch_start_date,calendar_patch_end_date,stop_times_window,osm_bundle_id,enabled,contract_ref,code_entrypoint\n"
+            "be_peak,BE,2026-12-10,08:00,BE_NATIONAL,2,20260101,20261231,ALL_DAY,be_national,true,NONE,NONE\n"
+            "be_offpeak,BE,2026-12-10,14:00,BE_NATIONAL,2,20260101,20261231,ALL_DAY,be_national,true,NONE,NONE\n",
+            encoding="utf-8",
+        )
+        cfg_peak: Dict[str, Any] = {
+            **self.config,
+            "global.valhalla_osm_pbf_path": pbf_p.as_posix(),
+            "global.valhalla_routing_profiles_cfg_csv": csv_prof.as_posix(),
+            "global.osm_sources_cfg_csv": csv_osm.as_posix(),
+            "global.gtfs_profiles_cfg_csv": csv_gprof.as_posix(),
+            "global.active_osm_bundle": "be_national",
+            "global.active_gtfs_profile": "be_peak",
+            "global.valhalla_cache_dir": (self.tmp_path / "vc_v3").as_posix(),
+        }
+        return pbf_p, csv_dir, csv_prof, csv_osm, csv_gprof, cfg_peak, dict(cfg_peak, **{"global.active_gtfs_profile": "be_offpeak"})

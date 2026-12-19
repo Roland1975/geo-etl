@@ -1,28 +1,18 @@
 # tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py
 
 from pathlib import Path
-import shutil
-import pytest
-import yaml
+import shutil, yaml
 
-from config.settings import load_config
 from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, BANNED_VIOLET_HEX_CODES, VIOLET_FREE_PALETTE
-from tools.mixins.sandbox_validator import EXPECTED_ASSET_SVGS
-from core.utils.config.exports_catalog_loader import (
-    ANNUAL_EUR_PRICE_RE, CARTO_TITLE_RE, COMMERCIAL_COLUMNS_CSV, COMMERCIAL_PORTAL_ROUTING_CSV,
-    COMMERCIAL_TERRITORIES_CSV, DATABRICKS_FORBIDDEN_RAW_SKUS, DATABRICKS_TITLE_PREFIXES,
-    VALID_COMMERCIAL_BLOCKS, VALID_COMMERCIAL_DTYPES, VALID_COMMERCIAL_LICENSES,
-    VALID_COMMERCIAL_TIERS, VALID_COMMERCIAL_VERTICALS, VALID_TERRITORY_ISO2,
-)
+from core.utils.config.exports_catalog_loader import ANNUAL_EUR_PRICE_RE, CARTO_TITLE_RE, COMMERCIAL_COLUMNS_CSV, COMMERCIAL_PORTAL_ROUTING_CSV, COMMERCIAL_TERRITORIES_CSV, DATABRICKS_FORBIDDEN_RAW_SKUS, DATABRICKS_TITLE_PREFIXES, VALID_COMMERCIAL_BLOCKS, VALID_COMMERCIAL_DTYPES, VALID_COMMERCIAL_LICENSES, VALID_COMMERCIAL_TIERS, VALID_COMMERCIAL_VERTICALS, VALID_TERRITORY_ISO2
 from core.utils.dag.dag_registry import get_dag_spec
-from core.utils.utils_config import (
-    load_commercial_columns_cfg, load_commercial_portal_routing_cfg,
-    load_commercial_territories_cfg, validate_commercial_exports_catalog,
-)
+from core.utils.utils_config import load_commercial_columns_cfg, load_commercial_portal_routing_cfg, load_commercial_territories_cfg, validate_commercial_exports_catalog
 from tests.base_test import BaseGeoETLTest
+from tests.reg.exports.mixin_exports import ExportsSuiteMixin
+from tools.mixins.sandbox_validator import EXPECTED_ASSET_SVGS
 
 
-class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
+class TestRegExp01CommercialExportsInvariants(ExportsSuiteMixin, BaseGeoETLTest):
     """[REG-EXP-01] Static & Fail-Fast invariants for commercial exports charter, AGENTS.md, 3 SSOT CSVs & loader."""
 
     def test_REG_EXP_01_commercial_exports_invariants(self) -> None:
@@ -102,43 +92,19 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             shutil.copy2(root / rel_csv, base_sim / rel_csv)
         assert validate_commercial_exports_catalog(base_sim)["territories_count"] == 10
 
-        # 1) Broken territory FK & non-sample sample_territory_slug
-        s1 = self.tmp_path / "sim_fk_terr"
-        shutil.copytree(base_sim, s1)
-        p_rt = s1 / COMMERCIAL_PORTAL_ROUTING_CSV
-        p_rt.write_text(p_rt.read_text(encoding="utf-8").replace("dr_be_public,be_national,", "dr_be_public,ghost_territory,", 1), encoding="utf-8")
-        with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
-            validate_commercial_exports_catalog(s1)
-
-        s1b = self.tmp_path / "sim_fk_sample"
-        shutil.copytree(base_sim, s1b)
-        p_rt = s1b / COMMERCIAL_PORTAL_ROUTING_CSV
-        p_rt.write_text(p_rt.read_text(encoding="utf-8").replace(",sample_brussels_uccle,true,", ",be_national,true,", 1), encoding="utf-8")
-        with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
-            validate_commercial_exports_catalog(s1b)
-
-        # 2) Forbidden NL/DE national pack & invalid country_iso2
-        for name, old, new in (
-            ("sim_nl_nat", "lu_national,Luxembourg National (All 12 Cantons),NATIONAL,FULL_NATIONAL,LU,", "nl_national,Netherlands National,NATIONAL,FULL_NATIONAL,NL,"),
-            ("sim_bad_iso2", "be_national,Belgium National (All 3 Regions),NATIONAL,FULL_NATIONAL,BE,", "be_national,Belgium National (All 3 Regions),NATIONAL,FULL_NATIONAL,BE|LU,"),
-        ):
-            sn = self.tmp_path / name
-            shutil.copytree(base_sim, sn)
-            pt = sn / COMMERCIAL_TERRITORIES_CSV
-            pt.write_text(pt.read_text(encoding="utf-8").replace(old, new, 1), encoding="utf-8")
-            with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
-                validate_commercial_exports_catalog(sn)
-
-        # 3) Banned CRS literal injected into commercial CSV
-        s3 = self.tmp_path / "sim_crs"
-        shutil.copytree(base_sim, s3)
-        pt = s3 / COMMERCIAL_TERRITORIES_CSV
-        pt.write_text(pt.read_text(encoding="utf-8") + f"# bad {banned_crs_a}\n", encoding="utf-8")
-        with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
-            validate_commercial_exports_catalog(s3)
+        # 1-3) Broken FK, non-sample slug, forbidden NL/DE pack, invalid country_iso2 & banned CRS literal
+        self.assert_catalog_mutation_fails(base_sim, COMMERCIAL_PORTAL_ROUTING_CSV, "sim_fk", (
+            ("dr_be_public,be_national,", "dr_be_public,ghost_territory,"),
+            (",sample_brussels_uccle,true,", ",be_national,true,"),
+        ))
+        self.assert_catalog_mutation_fails(base_sim, COMMERCIAL_TERRITORIES_CSV, "sim_terr", (
+            ("lu_national,Luxembourg National (All 12 Cantons),NATIONAL,FULL_NATIONAL,LU,", "nl_national,Netherlands National,NATIONAL,FULL_NATIONAL,NL,"),
+            ("be_national,Belgium National (All 3 Regions),NATIONAL,FULL_NATIONAL,BE,", "be_national,Belgium National (All 3 Regions),NATIONAL,FULL_NATIONAL,BE|LU,"),
+        ))
+        self.assert_catalog_mutation_fails(base_sim, COMMERCIAL_TERRITORIES_CSV, "sim_crs", (("", f"# bad {banned_crs_a}\n"),), append=True)
 
         # 4) Banned dtypes (UINT16, INT8, INT16, SMALLINT) & forbidden internal columns (div_hash_id, x_3812, sncb_rail)
-        for idx, (old, new) in enumerate((
+        self.assert_catalog_mutation_fails(base_sim, COMMERCIAL_COLUMNS_CSV, "sim_col", (
             (",INTEGER,MEDIAN,CDLA_2_0,", ",UINT16,MEDIAN,CDLA_2_0,"),
             (",INTEGER,MEDIAN,CDLA_2_0,", ",INT8,MEDIAN,CDLA_2_0,"),
             (",INTEGER,MEDIAN,CDLA_2_0,", ",INT16,MEDIAN,CDLA_2_0,"),
@@ -146,16 +112,10 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             ("postcode,B1_SPINE,", "div_hash_id,B1_SPINE,"),
             ("postcode,B1_SPINE,", "x_3812,B1_SPINE,"),
             ("tt1_rail_station_walk_s,B5_GTFS_PEAK_TT,", "tt1_sncb_rail_walk_s,B5_GTFS_PEAK_TT,"),
-        )):
-            sc = self.tmp_path / f"sim_col_{idx}"
-            shutil.copytree(base_sim, sc)
-            pc = sc / COMMERCIAL_COLUMNS_CSV
-            pc.write_text(pc.read_text(encoding="utf-8").replace(old, new, 1), encoding="utf-8")
-            with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
-                validate_commercial_exports_catalog(sc)
+        ))
 
         # 5) Mono-portal Datarade & annual pricing rule violations (reactivated snowflake, PUBLIC_LISTING, missing V5/sample, /purchase, non-annual, hierarchy, FREE_SAMPLE, EULA)
-        for idx, (old, new) in enumerate((
+        self.assert_catalog_mutation_fails(base_sim, COMMERCIAL_PORTAL_ROUTING_CSV, "sim_portal", (
             ("CUSTOM_EULA_SNOWFLAKE.md,sample_brussels_uccle,false,", "CUSTOM_EULA_SNOWFLAKE.md,sample_brussels_uccle,true,"),
             ("dr_be_v1_proptech,be_national,V1_PROPTECH_RESIDENTIAL,datarade,PRIVATE_OFFER,", "dr_be_v1_proptech,be_national,V1_PROPTECH_RESIDENTIAL,datarade,PUBLIC_LISTING,"),
             ("Starts at EUR 7800 / yr,false,parquet_res12|geoparquet_res9|gpkg_res9|csv_res9,DIRECT_B2B_EULA_TEMPLATE.md,sample_brussels_uccle,true,", "Starts at EUR 7800 / yr,false,parquet_res12|geoparquet_res9|gpkg_res9|csv_res9,DIRECT_B2B_EULA_TEMPLATE.md,sample_brussels_uccle,false,"),
@@ -167,13 +127,7 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             (",EUR 0 / yr,", ",Starts at EUR 0 / yr,"),
             ("DIRECT_B2B_EULA_TEMPLATE.md", "CUSTOM_EULA_SNOWFLAKE.md"),
             ("dr_be_v4_insurance,be_national,V4_INSURANCE_CLIMATE_ENV,datarade,PRIVATE_OFFER,", "dr_be_v4_insurance,be_national,V4_INSURANCE_CLIMATE_ENV,datarade,BYOC_TEMPLATE,"),
-        )):
-            sp = self.tmp_path / f"sim_portal_{idx}"
-            shutil.copytree(base_sim, sp)
-            pr = sp / COMMERCIAL_PORTAL_ROUTING_CSV
-            pr.write_text(pr.read_text(encoding="utf-8").replace(old, new, 1), encoding="utf-8")
-            with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
-                validate_commercial_exports_catalog(sp)
+        ))
 
         # 6) geo_sandbox_test_guide.md presence & normative tokens
         guide_p = root / "docs/guides/qa_and_exports/geo_sandbox_test_guide.md"
@@ -195,7 +149,7 @@ class TestRegExp01CommercialExportsInvariants(BaseGeoETLTest):
             assert not any(hx in body_up for hx in banned_v), f"Banned violet hex in {fp.as_posix()}"
 
         # 8) Symmetric EXP_* run_id_fields including global.overture_source_dataset
-        base_cfg = load_config(apply_override=False)
+        base_cfg = self.get_prod_config()
         exp_fields, iso_fields = get_dag_spec(base_cfg, "exports")["run_id_fields"], get_dag_spec(base_cfg, "iso")["run_id_fields"]
         assert exp_fields == ["global.overture_release", "global.overture_source_dataset", "global.active_toi", "exp_build_canonical_packs.catalog_version"]
         assert "global.overture_source_dataset" in iso_fields and "global.overture_source_dataset" in exp_fields

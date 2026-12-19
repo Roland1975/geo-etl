@@ -3,16 +3,13 @@
 
 from datetime import datetime
 from pathlib import Path
-import re
-import subprocess
+import re, subprocess
 from unittest.mock import MagicMock, patch
-import pyarrow.parquet as pq
-import pytest
-import yaml
+import pyarrow.parquet as pq, pytest, yaml
 
 from core.utils.utils_logging_cli import BRUSSELS_TZ
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
+from tests.tool.batch_scheduler.mixin_batch_scheduler import init_batch_sandbox_repo, render_canonical_om
 import tools.agy_run as agy_run_mod
 from tools.agy_run import build_consolidated_prompt
 from tools.batch_scheduler import BatchSchedulerTool
@@ -85,15 +82,6 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
             assert (tollgate in run_txt and "make tree" not in run_txt.replace(tollgate, "")) if run_name in ("run_write.txt", "run.txt") else ("make tree" not in run_txt)
 
         # 2. Dynamic routing & strict draft.md priority in build_consolidated_prompt() (isolated sim_root)
-        sim_root = self.tmp_path / "mode_routing_repo"
-        for sub in ("docs/ssot", "docs/prompts", "docs/missions", "data/batches", "data/runs"):
-            (sim_root / sub).mkdir(parents=True, exist_ok=True)
-        (sim_root / "meta_prompt.yaml").write_text((repo_root / "meta_prompt.yaml").read_text(encoding="utf-8"), encoding="utf-8")
-        (sim_root / "docs/ssot/prompt_initio.txt").write_text(
-            "# docs/ssot/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n",
-            encoding="utf-8",
-        )
-        p_dir = sim_root / "docs/prompts"
         tpl_payloads = {
             "inv.txt": "TPL=INV_LEGACY|B={BUILD_ID}|S={OM_SLUG}|L={LOG_FILE}|P={PROMPT_FILE}\n{AUTO_PLAN_BLOCK}\n{DRAFT_CONTENT}",
             "run.txt": "TPL=RUN_LEGACY|B={BUILD_ID}|S={OM_SLUG}|L={LOG_FILE}|P={PROMPT_FILE}|R={REPORT_FILE}\n{AUTO_PLAN_BLOCK}",
@@ -104,8 +92,12 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
             "inv_write.txt": "TPL=INV_WRITE|B={BUILD_ID}|S={OM_SLUG}|L={LOG_FILE}|P={PROMPT_FILE}\n{DRAFT_CONTENT}",
             "run_write.txt": "TPL=RUN_WRITE|B={BUILD_ID}|S={OM_SLUG}|L={LOG_FILE}|P={PROMPT_FILE}|R={REPORT_FILE}",
         }
-        for name, body in tpl_payloads.items():
-            (p_dir / name).write_text(body, encoding="utf-8")
+        sim_root = init_batch_sandbox_repo(
+            self.tmp_path / "mode_routing_repo",
+            subdirs=("docs/ssot", "docs/prompts", "docs/missions", "data/batches", "data/runs"),
+            copy_from_repo=(repo_root, ("meta_prompt.yaml",)), write_prompt_initio=True, prompts=tpl_payloads,
+        )
+        p_dir = sim_root / "docs/prompts"
 
         cap = sim_root / "data/batches/ISO_20261207_120000_lot90.0"
         cases = (
@@ -125,14 +117,8 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
             out_inv = build_consolidated_prompt("inv", "ssot", step_name, f"data/batches/{cap.name}/{step_name}/inv_thinking.log", draft_file=s_dir / "draft.md", prompts_dir=p_dir, prompt_file_rel=p_rel, build_id="b90-lot90.0")
             out_run = build_consolidated_prompt("run", "ssot", step_name, f"data/batches/{cap.name}/{step_name}/run_thinking.log", prompts_dir=p_dir, prompt_file_rel=p_rel, build_id="b90-lot90.0")
             assert exp_inv in out_inv and exp_run in out_run and "{AUTO_PLAN_BLOCK}" not in out_inv and "{AUTO_PLAN_BLOCK}" not in out_run
-            if exp_inv == "TPL=INV_PLAN":
-                assert AUTO_PLAN_START_MARKER in out_inv and AUTO_PLAN_END_MARKER in out_inv
-            else:
-                assert AUTO_PLAN_START_MARKER not in out_inv
-            if exp_run_ap:
-                assert AUTO_PLAN_START_MARKER in out_run and AUTO_PLAN_END_MARKER in out_run
-            else:
-                assert AUTO_PLAN_START_MARKER not in out_run
+            assert (AUTO_PLAN_START_MARKER in out_inv) is (exp_inv == "TPL=INV_PLAN") and (AUTO_PLAN_END_MARKER in out_inv) is (exp_inv == "TPL=INV_PLAN")
+            assert (AUTO_PLAN_START_MARKER in out_run) is exp_run_ap and (AUTO_PLAN_END_MARKER in out_run) is exp_run_ap
 
         # 3. BatchSchedulerTool.plan_batch() mode-specialized snapshot (before removing specialized prompts)
         (sim_root / "docs/missions/010_snap_ro.md").write_text(render_canonical_om("docs/missions/010_snap_ro.md", "010", mode="READ_ONLY", title="Snap RO"), encoding="utf-8")
@@ -181,14 +167,8 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         cli_rt = " ".join(str(v) for v in mp_doc["cli_investigation_routing"].values())
         assert all(tok in cli_rt for tok in ("om-read", "om-plan", "om-write", "om-lint"))
         tf_set = set(mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["transverse_files"])
-        for expected_tf in (
-            "docs/prompts/inv_read.txt", "docs/prompts/run_read.txt", "docs/prompts/inv_plan.txt",
-            "docs/prompts/run_plan.txt", "docs/prompts/inv_write.txt", "docs/prompts/run_write.txt",
-            "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt",
-            "tools/om_manager.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py",
-            "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py",
-        ):
-            assert expected_tf in tf_set, f"Missing '{expected_tf}' in spec_routing_index"
+        expected_tf_all = ("docs/prompts/inv_read.txt", "docs/prompts/run_read.txt", "docs/prompts/inv_plan.txt", "docs/prompts/run_plan.txt", "docs/prompts/inv_write.txt", "docs/prompts/run_write.txt", "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt", "tools/om_manager.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py")
+        assert all(tf in tf_set for tf in expected_tf_all), f"Missing transverse_files: {set(expected_tf_all) - tf_set}"
         assert len((repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").read_text(encoding="utf-8").splitlines()) <= 45
         assert len((repo_root / "tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py").read_text(encoding="utf-8").splitlines()) <= 208
         assert len((repo_root / "tools/batch_scheduler.py").read_text(encoding="utf-8").splitlines()) <= 210

@@ -2,62 +2,30 @@
 
 import csv, errno, json, os, re, shutil
 from pathlib import Path
-from typing import Any, Dict, List
 from unittest.mock import patch
-import h3, pyarrow.parquet as pq, pytest, yaml
+import pyarrow.parquet as pq, pytest, yaml
 from shapely.geometry import MultiPolygon, Point, Polygon, shape
 
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import ASSET_SVG_FILENAMES, PORTAL_LISTING_FILENAMES, PORTAL_ORDER, PORTAL_PLAYBOOK_FILENAMES
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_portal_sql_and_notebooks import CONCAVE_HULL_BUFFER_M
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.config.exports_catalog_loader import COMMERCIAL_COLUMNS_CSV, FORBIDDEN_INTERNAL_COL_PATTERNS, load_commercial_columns_cfg, load_commercial_territories_cfg
+from core.utils.config.exports_catalog_loader import COMMERCIAL_COLUMNS_CSV, FORBIDDEN_INTERNAL_COL_PATTERNS, load_commercial_columns_cfg
 from core.utils.config.ssot_footprint_preflight import load_ssot_csv_rows
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from executors.exec_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapExecutor
 from tests.base_test import BaseGeoETLTest
+from tests.reg.exports.mixin_exports import ExportsSuiteMixin
 
 _BANNED_CRS_STR = "EPSG" + ":4326"
 
 
-class TestRegExp03PortalKitsPlaybooksAndSvg(BaseGeoETLTest):
+class TestRegExp03PortalKitsPlaybooksAndSvg(ExportsSuiteMixin, BaseGeoETLTest):
     """[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-11] [TOOL-AUDIT-00] Stage 30 sealed 4-portal kits, dual notebooks, Enterprise DDL & SVG map."""
 
     def test_REG_EXP_03_portal_kits_playbooks_and_svg(self) -> None:
         v3 = ParquetContractValidator()
-        spine_c, r9_c, r8_c = v3.get_contract("pack_spine_res12"), v3.get_contract("rollup_res9"), v3.get_contract("rollup_res8")
-        pts = [(50.815, 4.355, "BE", "BE-BRU", "Uccle"), (49.683, 5.817, "BE", "BE-WAL", "Arlon"), (49.660, 5.915, "LU", "LU", "Steinfort"), (50.629, 3.057, "FR", "FR-HDF", "Lille"), (50.851, 5.691, "NL", "NL-LI", "Maastricht"), (50.775, 6.084, "DE", "DE-NW", "Aachen")]
-        synth_rows: List[Dict[str, Any]] = []
-        for lat, lon, c_iso, reg, muni in pts:
-            h12 = h3.str_to_int(h3.latlng_to_cell(lat, lon, 12))
-            h9, h8 = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 9)), h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 8))
-            synth_rows.append({"h3_res12": h12, "h3_res12_hex": f"'{h12:x}'", "h3_res9": h9, "h3_res8": h8, "lat": lat, "lon": lon, "country_iso2": f"'{c_iso}'", "region_scope": f"'{reg}'", "municipality_name": f"'{muni}'", "street_name": "'Rue Test'", "is_xborder_local": c_iso in ("BE", "LU"), "is_xborder_rail_hub": False, "data_confidence_score": 0.9, "qa_status_code": "'OK'"})
-
-        territories = load_commercial_territories_cfg(Path("."))
-        rel_dir = self.tmp_path / "release_v1.0"
-        canonical_root, rollups_root = rel_dir / "data" / "canonical", rel_dir / "data" / "rollups"
-        unk_h12 = h3.str_to_int(h3.latlng_to_cell(50.816, 4.356, 12))
-        unk_row = {**synth_rows[0], "h3_res12": unk_h12, "h3_res12_hex": f"'{unk_h12:x}'", "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(unk_h12), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(unk_h12), 8)), "country_iso2": "'UNKNOWN'", "qa_status_code": "'QA_MISSING_ADMIN'"}
-        slug_subs = {"benelux_fr_de_corridor": [*synth_rows, unk_row], "be_national": [r for r in synth_rows if r["country_iso2"] == "'BE'"], "lu_national": [r for r in synth_rows if r["country_iso2"] == "'LU'"], "sample_brussels_uccle": [synth_rows[0]], "lu_crossborder_basin": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")], "sample_arlon_lux_border": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")]}
-        for slug in territories:
-            sub = slug_subs[slug] if slug in slug_subs else ([synth_rows[3]] if "lille" in slug else ([synth_rows[4], synth_rows[5]] if "euregio" in slug else [synth_rows[0]]))
-            s_dir, r9_dir, r8_dir = canonical_root / "pack_spine_res12" / f"territory={slug}", rollups_root / "parquet" / "rollup_res9" / f"territory={slug}", rollups_root / "parquet" / "rollup_res8" / f"territory={slug}"
-            r9g_d, gpkg_d, csv_d = rollups_root / "geoparquet" / "rollup_geo_res9" / f"territory={slug}", rollups_root / "gpkg" / f"territory={slug}", rollups_root / "csv_gz" / f"territory={slug}"
-            for d in (s_dir, r9_dir, r8_dir, r9g_d, gpkg_d, csv_d):
-                d.mkdir(parents=True, exist_ok=True)
-            (s_dir / "part-00000.parquet").write_bytes(self.given_parquet(f"sp_{slug}", spine_c, sub, filename=f"sp_{slug}.parquet").read_bytes())
-            r9_rows = [{"h3_res9": r["h3_res9"], "h3_res9_hex": f"'{r['h3_res9']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
-            r8_rows = [{"h3_res8": r["h3_res8"], "h3_res8_hex": f"'{r['h3_res8']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
-            r9_bytes = self.given_parquet(f"r9_{slug}", r9_c, r9_rows, filename=f"r9_{slug}.parquet").read_bytes()
-            (r9_dir / "rollup_res9.parquet").write_bytes(r9_bytes)
-            (r9g_d / "rollup_geo_res9.geoparquet").write_bytes(r9_bytes)
-            (r8_dir / "rollup_res8.parquet").write_bytes(self.given_parquet(f"r8_{slug}", r8_c, r8_rows, filename=f"r8_{slug}.parquet").read_bytes())
-            for rk in ("res9", "res8"):
-                (gpkg_d / f"rollup_{rk}.gpkg").write_bytes(b"GPKG")
-                (csv_d / f"rollup_{rk}.csv.gz").write_bytes(b"CSVGZ")
-
-        ov_div_dir = self.tmp_path / "ov_div"; ov_div_dir.mkdir(parents=True, exist_ok=True)
-        (ov_div_dir / "country_envelopes.parquet").write_bytes(self.given_parquet("env_be", v3.get_contract("country_envelopes"), [{"country_iso2": "'BE'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.2 50.7,4.6 50.7,4.6 50.9,4.2 50.9,4.2 50.7)))')"}], filename="country_envelopes.parquet").read_bytes())
+        rel_dir, canonical_root, rollups_root, ov_div_dir, territories, synth_rows = self.build_stage30_portal_fixture()
         cfg_s30 = dict(self.config, **{"exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "COMMERCIAL", "exp_assemble_portal_kits_and_map.export_ascii_reports": True})
         stage_out, run_rep_dir = self.tmp_path / "stage30_out", self.tmp_path / "run_reports"
         lineage = {"parent_iso_run_id": "ISO_REF_BENELUX", "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor", "drop_date": "2026-12-09"}

@@ -1,11 +1,8 @@
 # tests/tool/devex_cli/mixin_devex_cli.py
 
-import os
+import functools, json, os, re, subprocess, sys, types
 from pathlib import Path
-import re
-import subprocess
-import sys
-from typing import Any, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from tests.base_test import BaseGeoETLTest
 from tools.base_tool import BaseCLITool
@@ -156,3 +153,41 @@ class DevexCliSuiteMixin(BaseGeoETLTest):
             assert mh_bad.execute(check=True) == 1, f"Expected check failure for {case_name}"
             if expected_tok:
                 assert any(expected_tok in issue for issue in mh_bad.validate_makefile_docs()), f"Missing {expected_tok} in issues for {case_name}"
+
+    def _stage40_fake_popen(self, val_out: Path, captured_cmds: List[List[str]], mock_state: Dict[str, Any], cmd: List[str], **_kw: Any) -> Any:
+        captured_cmds.append(list(cmd))
+        if mock_state["popen_rc"] == 0:
+            for sub in ("datarade/assets", "datarade/reports", "datarade/docs/portal/assets", "_internal_qa/reports"):
+                (val_out / sub).mkdir(parents=True, exist_ok=True)
+            (val_out / "datarade/assets/01_layers_res12.png").write_bytes(b"PNG_ASSET_datarade")
+            (val_out / "datarade/reports/coverage_map_datarade.png").write_bytes(b"PNG_MAP_datarade")
+            (val_out / "datarade/docs/portal/assets/dr_sample_brussels_free_sample_m1.png").write_bytes(b"PNG_MINIMAP_1200x560")
+            (val_out / "_internal_qa/reports/commercial_lots_map.png").write_bytes(b"PNG_LOTS_ROOT")
+            rep = {"status": mock_state["verdict"], "global_status": mock_state["verdict"], "exit_code": 0 if mock_state["verdict"] == "PASS" else 1, "gates": {"hygiene": {"status": "PASS", "elapsed_s": 0.1}, "flat_portal": {"status": "PASS", "elapsed_s": 0.1}, "1a": {"status": "PASS", "elapsed_s": 0.1}, "5": {"status": "PASS", "elapsed_s": 0.2}}}
+            (val_out / "sandbox_validation_report.json").write_text(json.dumps(rep), encoding="utf-8")
+        return types.SimpleNamespace(stdout=iter(["[REG-EXP-04] PASS\n"]), wait=lambda: mock_state["popen_rc"])
+
+    def build_stage40_sandbox_fixture(self) -> Tuple[Path, Path, Path, Path, Path, List[List[str]], Dict[str, Any], Any, Any]:
+        ws = self.tmp_path / "ws"
+        rel_dir = ws / "data/runs/exports/EXP_20261214T100000_2026-11-18.0_benelux_fr_de_v1.0/release_v1.0"
+        exp_run_dir, val_out = rel_dir.parent, rel_dir.parent / "40_exp_validate_sandbox_and_publish/validation_out"
+        (rel_dir / "manifests").mkdir(parents=True, exist_ok=True); (rel_dir / "datarade/manifests").mkdir(parents=True, exist_ok=True)
+        pmf = rel_dir / "datarade/manifests/release_manifest.json"
+        pmf.write_text(json.dumps({
+            "portal": "datarade", "files_count": 3, "kit_files_count": 1, "data_files_count": 2, "deliverable_files_count": 1, "qa_companion_txt_count": 1, "total_size_bytes": 45,
+            "files": [
+                {"path": "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet", "artifact_role": "deliverable", "size_bytes": 20, "sha256": "1" * 64},
+                {"path": "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.txt", "artifact_role": "qa_companion_txt", "size_bytes": 15, "sha256": "2" * 64},
+                {"path": "docs/CHANGELOG.md", "artifact_role": "portal_kit_doc", "size_bytes": 10, "sha256": "0" * 64},
+            ],
+        }), encoding="utf-8")
+        (rel_dir / "manifests/release_manifest.json").write_text(json.dumps({
+            "catalog_version": "v1.0", "crs": "OGC:CRS84", "files_count": 1, "total_size_bytes": pmf.stat().st_size,
+            "portals": {"datarade": {"files_count": 3, "kit_files_count": 1, "data_files_count": 2, "total_size_bytes": 45}},
+            "files": [{"path": "datarade/manifests/release_manifest.json", "artifact_role": "portal_kit_doc", "size_bytes": pmf.stat().st_size, "sha256": "stale"}],
+        }), encoding="utf-8")
+        captured_cmds: List[List[str]] = []
+        mock_state: Dict[str, Any] = {"inspect_rc": 0, "digest": "sha256:abc123def456", "popen_rc": 0, "verdict": "PASS"}
+        fake_inspect = lambda _cmd, **_kw: types.SimpleNamespace(returncode=mock_state["inspect_rc"], stdout=mock_state["digest"], stderr="missing img")
+        fake_popen = functools.partial(self._stage40_fake_popen, val_out, captured_cmds, mock_state)
+        return ws, rel_dir, exp_run_dir, val_out, pmf, captured_cmds, mock_state, fake_inspect, fake_popen

@@ -1,11 +1,9 @@
 # tests/tool/batch_scheduler/mixin_batch_scheduler.py
 """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Hermetic environment & AST guard helpers for batch_scheduler tests."""
 
-import ast
-import os
+import ast, json, os, re, subprocess
 from pathlib import Path
-import re
-from typing import Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 _SUBPROCESS_EXEC_FUNCS = frozenset({"run", "Popen", "check_output", "check_call", "call"})
 _SHELL_BATCH_MAKE_RE = re.compile(r"\bmake\b.*\b(?:batch|om)-")
@@ -128,3 +126,51 @@ def render_canonical_om(
         f"## Pistes d'Exploration\n- Inspect targeted fixture artifacts.\n\n"
         f"## Validation\n- `{val_cmd}`\n"
     )
+
+
+def write_exec_script(path: Path, body: str) -> Path:
+    path.write_text(body, encoding="utf-8"); os.chmod(path, 0o755); return path
+
+
+def read_self_heal_events(batch_dir: Path) -> List[Dict[str, Any]]:
+    return [json.loads(ln) for ln in (batch_dir / "self_heal_events.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+
+def make_heal_event(tier: int, reason: str, verdict: str, **overrides: Any) -> Dict[str, Any]:
+    ev: Dict[str, Any] = {"seq": "01", "phase": "qa", "mode": "WRITE_COMMIT", "tier": tier, "category": "recoverable_llm" if tier == 2 else "recoverable_deterministic", "reason": reason, "action": f"t{tier}", "attempt": 1, "max_attempts": 2 if tier == 2 else 1, "duration_s": 0.1, "verdict": verdict, "changes": []}
+    ev.update(overrides); return ev
+
+
+def run_isolated_make(
+    repo_root: Path, sim_root: Path, args: Sequence[str], *,
+    env_overrides: Optional[Mapping[str, str]] = None, drop_env: Sequence[str] = (), check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    iso_env = _isolated_batch_env(sim_root)
+    for key in drop_env: iso_env.pop(key, None)
+    if env_overrides: iso_env.update(env_overrides)
+    return subprocess.run(["make", *args], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=check)
+
+
+def init_batch_sandbox_repo(
+    sim_root: Path, *, subdirs: Sequence[str] = ("docs/missions", "docs/prompts", "docs/ssot", "tmp"),
+    prompts: Optional[Mapping[str, str]] = None, copy_from_repo: Optional[Tuple[Path, Sequence[str]]] = None,
+    missions: Sequence[Tuple[str, ...]] = (), meta_prompt: Optional[str] = "# meta_prompt.yaml\n",
+    write_prompt_initio: bool = False, init_git: bool = False, tracked_content: str = "# tracked.py\nX = 1\n",
+) -> Path:
+    for sub in subdirs: (sim_root / sub).mkdir(parents=True, exist_ok=True)
+    if copy_from_repo is not None:
+        src_root, rels = copy_from_repo
+        for rel in rels: (sim_root / rel).write_text((src_root / rel).read_text(encoding="utf-8"), encoding="utf-8")
+    elif meta_prompt is not None:
+        (sim_root / "meta_prompt.yaml").write_text(meta_prompt, encoding="utf-8")
+    if write_prompt_initio:
+        (sim_root / "docs/ssot/prompt_initio.txt").write_text("# docs/ssot/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
+    for fn, body in (prompts or {}).items(): (sim_root / "docs/prompts" / fn).write_text(body, encoding="utf-8")
+    for m_item in missions:
+        rel = f"docs/missions/{m_item[0]}_{m_item[1]}.md"
+        (sim_root / rel).write_text(render_canonical_om(rel, m_item[0], mode=m_item[2], title=m_item[3], note=m_item[4] if len(m_item) > 4 else "Ok"), encoding="utf-8")
+    if init_git:
+        (sim_root / "tracked.py").write_text(tracked_content, encoding="utf-8"); (sim_root / ".gitignore").write_text("data/\ntmp/\n", encoding="utf-8")
+        for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"], ["git", "add", "."], ["git", "commit", "-q", "-m", "init"]):
+            subprocess.run(gcmd, cwd=str(sim_root), check=True)
+    return sim_root

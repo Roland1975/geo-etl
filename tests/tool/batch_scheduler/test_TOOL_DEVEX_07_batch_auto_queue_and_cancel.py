@@ -3,13 +3,10 @@
 import os, subprocess, sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-import pyarrow as pa
-import pyarrow.parquet as pq
-import pytest
-import yaml
+import pyarrow as pa, pyarrow.parquet as pq, pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
+from tests.tool.batch_scheduler.mixin_batch_scheduler import init_batch_sandbox_repo, render_canonical_om, run_isolated_make, write_exec_script
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
 
 
@@ -17,16 +14,13 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates batch_queue.parquet, auto-queue, FIFO Fail-Fast supervisor, resume, cancel, stop & sliding-window status."""
 
     def test_TOOL_DEVEX_07_batch_auto_queue_worker_cancel_stop_and_status(self) -> None:
-        sim_root = self.tmp_path / "auto_queue_repo"
-        for sub in ("docs/v1.59", "docs/prompts", "docs/missions", "data/batches"):
-            (sim_root / sub).mkdir(parents=True, exist_ok=True)
-        (sim_root / "docs/prompts/inv.txt").write_text("INV {OM_SLUG}", encoding="utf-8")
-        (sim_root / "docs/prompts/run.txt").write_text("RUN {OM_SLUG}", encoding="utf-8")
-        (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
+        sim_root = init_batch_sandbox_repo(
+            self.tmp_path / "auto_queue_repo",
+            subdirs=("docs/v1.59", "docs/prompts", "docs/missions", "data/batches"),
+            prompts={"inv.txt": "INV {OM_SLUG}", "run.txt": "RUN {OM_SLUG}"},
+            missions=(("001", "first_mission", "WRITE_COMMIT", "First", "ORIGINAL"), ("002", "second_mission", "WRITE_COMMIT", "Second", "ORIGINAL")),
+        )
         m01 = sim_root / "docs/missions/001_first_mission.md"
-        m02 = sim_root / "docs/missions/002_second_mission.md"
-        m01.write_text(render_canonical_om("docs/missions/001_first_mission.md", "001", title="First", note="ORIGINAL"), encoding="utf-8")
-        m02.write_text(render_canonical_om("docs/missions/002_second_mission.md", "002", title="Second", note="ORIGINAL"), encoding="utf-8")
 
         # 1. Bootstrap legacy (9-col) & modern (11-col) lots, dead PID -> ABORTED
         leg_dir = sim_root / "data/batches/ISO_20261118_090000_lot1"
@@ -77,38 +71,28 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         assert tool.detect_next_lot_number() == 6
 
         # 4. Deterministic resolve-log (RUNNING beats newer-mtime QUEUED, explicit lotN/N/batch_id, rejects CANCELLED/unknown) + Multi-lot & default status
-        os.utime(lot3_dir / "batch_master.log", (1700000000, 1700000000))
-        os.utime(lot4_dir / "batch_master.log", (1900000000, 1900000000))
-        assert tool.resolve_batch_log_path() == lot3_dir / "batch_master.log"
-        assert tool.resolve_batch_log_path("lot4") == lot4_dir / "batch_master.log"
-        assert tool.resolve_batch_log_path("4") == lot4_dir / "batch_master.log"
-        assert tool.resolve_batch_log_path(lot4_dir.name) == lot4_dir / "batch_master.log"
-        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\].*CANCELLED"):
-            tool.resolve_batch_log_path("lot5")
-        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\].*not found"):
-            tool.resolve_batch_log_path("lot999")
+        os.utime(lot3_dir / "batch_master.log", (1700000000, 1700000000)); os.utime(lot4_dir / "batch_master.log", (1900000000, 1900000000))
+        assert tool.resolve_batch_log_path() == lot3_dir / "batch_master.log" and tool.resolve_batch_log_path("lot4") == tool.resolve_batch_log_path("4") == tool.resolve_batch_log_path(lot4_dir.name) == lot4_dir / "batch_master.log"
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\].*CANCELLED"): tool.resolve_batch_log_path("lot5")
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\].*not found"): tool.resolve_batch_log_path("lot999")
         with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
             assert batch_main(["resolve-log"]) == 0 and batch_main(["resolve-log", "--id", "lot4"]) == 0
         lot6_dir = tool.plan_batch("02", auto_start=False, materialize=True)
         st_txt = tool.render_batch_status(default_window=4)
-        assert "🟢 [BATCH STATUS]" in st_txt and "DURATION_M" in st_txt and "DURATION_S" not in st_txt
-        assert "lot2.0" in st_txt and "lot3.0" in st_txt and "lot4.0" in st_txt and "lot5.0" in st_txt and "lot1.0" not in st_txt
-        tool.mutate_queue_row(lot3_dir.name, updates={"status": "DONE", "pid": 0})
-        tool.mutate_queue_row(lot6_dir.name, updates={"status": "RUNNING", "pid": os.getpid()})
+        assert "🟢 [BATCH STATUS]" in st_txt and "DURATION_M" in st_txt and "DURATION_S" not in st_txt and all(t in st_txt for t in ("lot2.0", "lot3.0", "lot4.0", "lot5.0")) and "lot1.0" not in st_txt
+        tool.mutate_queue_row(lot3_dir.name, updates={"status": "DONE", "pid": 0}); tool.mutate_queue_row(lot6_dir.name, updates={"status": "RUNNING", "pid": os.getpid()})
         st_end = tool.render_batch_status(default_window=4)
-        assert "lot3.0" in st_end and "lot4.0" in st_end and "lot5.0" in st_end and "lot6.0" in st_end and "lot2.0" not in st_end
+        assert all(t in st_end for t in ("lot3.0", "lot4.0", "lot5.0", "lot6.0")) and "lot2.0" not in st_end
         st_filt = tool.render_batch_status(lot_query="lot3,6")
         assert "lot3.0" in st_filt and "lot6.0" in st_filt and "lot4.0" not in st_filt and st_filt.count("📋 [BATCH DETAIL] ") == 2
-        with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool):
-            assert batch_main(["status", "--lot", "3,6"]) == 0
+        with patch("tools.batch_scheduler.BatchSchedulerTool", return_value=tool): assert batch_main(["status", "--lot", "3,6"]) == 0
         (sim_root / "data/batches/batch_active.pid").unlink()
         tool.mutate_queue_row(lot6_dir.name, updates={"status": "QUEUED", "pid": 0})
         assert tool.resolve_batch_log_path() == lot6_dir / "batch_master.log"
 
         # 5. FIFO worker drainage (2 batches -> DONE), Fail-Fast on script failure, Fail-Fast on dirty git, resume + auto-drain
-        (lot4_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT4_OK RES=$BATCH_RESUME SUP=$BATCH_SUPERVISED\"\n", encoding="utf-8")
-        (lot6_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT6_OK RES=$BATCH_RESUME SUP=$BATCH_SUPERVISED\"\n", encoding="utf-8")
-        os.chmod(lot4_dir / "run_batch.sh", 0o755); os.chmod(lot6_dir / "run_batch.sh", 0o755)
+        write_exec_script(lot4_dir / "run_batch.sh", "#!/usr/bin/env bash\necho \"LOT4_OK RES=$BATCH_RESUME SUP=$BATCH_SUPERVISED\"\n")
+        write_exec_script(lot6_dir / "run_batch.sh", "#!/usr/bin/env bash\necho \"LOT6_OK RES=$BATCH_RESUME SUP=$BATCH_SUPERVISED\"\n")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.run_worker_loop() == 0
         q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
@@ -119,16 +103,14 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             lot7_dir = tool.plan_batch("01", auto_start=False, materialize=True)
             lot8_dir = tool.plan_batch("02", auto_start=False, materialize=True)
-        (lot7_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho FAIL7; exit 2\n", encoding="utf-8")
-        (lot8_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT8_OK RES=$BATCH_RESUME\"\n", encoding="utf-8")
-        os.chmod(lot7_dir / "run_batch.sh", 0o755); os.chmod(lot8_dir / "run_batch.sh", 0o755)
+        write_exec_script(lot7_dir / "run_batch.sh", "#!/usr/bin/env bash\necho FAIL7; exit 2\n")
+        write_exec_script(lot8_dir / "run_batch.sh", "#!/usr/bin/env bash\necho \"LOT8_OK RES=$BATCH_RESUME\"\n")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.run_worker_loop() == 2
         q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
         assert q_by_lot[7]["status"] == "FAILED" and q_by_lot[8]["status"] == "QUEUED"
 
-        (lot7_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho \"LOT7_RESUMED RES=$BATCH_RESUME\"\n", encoding="utf-8")
-        os.chmod(lot7_dir / "run_batch.sh", 0o755)
+        write_exec_script(lot7_dir / "run_batch.sh", "#!/usr/bin/env bash\necho \"LOT7_RESUMED RES=$BATCH_RESUME\"\n")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.resume_batch(bg=False) == 0
         q_by_lot = {r["lot"]: r for r in tool.read_queue_rows()}
@@ -156,33 +138,26 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         repo_root = Path(__file__).resolve().parents[3]
         mk_files = sorted((repo_root / "makefiles").glob("*.mk"))
         assert mk_files and all("batch-run" not in p.read_text(encoding="utf-8") for p in mk_files)
-        iso_env = _isolated_batch_env(sim_root)
-        r_st_def = subprocess.run(["make", "-n", "batch-status"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        r_st_lot = subprocess.run(["make", "-n", "batch-status", "lot=3,4"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        r_res = subprocess.run(["make", "-n", "batch-plan", "resume=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        r_tail = subprocess.run(["make", "-n", "batch-tail"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        r_tail_id = subprocess.run(["make", "-n", "batch-tail", "id=lot4"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_st_def = run_isolated_make(repo_root, sim_root, ("-n", "batch-status"))
+        r_st_lot = run_isolated_make(repo_root, sim_root, ("-n", "batch-status", "lot=3,4"))
+        r_res = run_isolated_make(repo_root, sim_root, ("-n", "batch-plan", "resume=1"))
+        r_tail = run_isolated_make(repo_root, sim_root, ("-n", "batch-tail"))
+        r_tail_id = run_isolated_make(repo_root, sim_root, ("-n", "batch-tail", "id=lot4"))
         assert 'TARGET=""' in r_st_def.stdout and "batch_scheduler.py status" in r_st_def.stdout and "--last" not in r_st_def.stdout
         assert 'TARGET="3,4"' in r_st_lot.stdout and 'batch_scheduler.py status --lot "$TARGET"' in r_st_lot.stdout
-        assert "batch_scheduler.py resume" in r_res.stdout
-        assert "batch_scheduler.py resolve-log" in r_tail.stdout and "ls -1t" not in r_tail.stdout
-        assert 'batch_scheduler.py resolve-log --id "lot4"' in r_tail_id.stdout
+        assert "batch_scheduler.py resume" in r_res.stdout and "batch_scheduler.py resolve-log" in r_tail.stdout and "ls -1t" not in r_tail.stdout and 'batch_scheduler.py resolve-log --id "lot4"' in r_tail_id.stdout
 
         # 8. Suffix _lotN resolution in resume_batch + Fail-Fast ambiguity guard in cancel_batch, resolve_batch_log_path & resume_batch
-        (lot9_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho LOT9_OK\n", encoding="utf-8")
-        os.chmod(lot9_dir / "run_batch.sh", 0o755)
+        write_exec_script(lot9_dir / "run_batch.sh", "#!/usr/bin/env bash\necho LOT9_OK\n")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.resume_batch(batch_id="_lot9", bg=False) == 0
         q_rows_dup = tool.read_queue_rows()
         dup_a = {**q_rows_dup[0], "lot": 99, "batch_id": "ISO_20261120_010000_lot99", "status": "QUEUED"}
         dup_b = {**q_rows_dup[0], "lot": 99, "batch_id": "ISO_20261121_010000_lot99", "status": "QUEUED"}
         tool.write_queue_parquet_atomic(q_rows_dup + [dup_a, dup_b])
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\] Ambiguous"):
-            tool.cancel_batch("_lot99")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\] Ambiguous"):
-            tool.resolve_batch_log_path("lot99")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\] Ambiguous"):
-            tool.resume_batch(batch_id="_lot99", bg=False)
+        for amb_call in (lambda: tool.cancel_batch("_lot99"), lambda: tool.resolve_batch_log_path("lot99"), lambda: tool.resume_batch(batch_id="_lot99", bg=False)):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\] Ambiguous"):
+                amb_call()
 
         # 9. Open-ended lot=<N>, parity on cancel_batch, resolve_batch_log_path, resume_batch & make -n
         tool.write_queue_parquet_atomic(q_rows_dup)
@@ -196,13 +171,12 @@ class TestToolDevex07BatchAutoQueueAndCancel(BaseGeoETLTest):
         assert tool.resolve_batch_log_path("9,") == lot10_dir / "batch_master.log"
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\].*not found"):
             tool.resolve_batch_log_path("9999,")
-        (lot10_dir / "run_batch.sh").write_text("#!/usr/bin/env bash\necho LOT10_RESUMED\n", encoding="utf-8")
-        os.chmod(lot10_dir / "run_batch.sh", 0o755)
+        write_exec_script(lot10_dir / "run_batch.sh", "#!/usr/bin/env bash\necho LOT10_RESUMED\n")
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             assert tool.resume_batch(batch_id="9,", bg=False) == 0
         assert {r["lot"]: r["status"] for r in tool.read_queue_rows()}[10] == "DONE"
-        r_st_open = subprocess.run(["make", "-n", "batch-status", "lot=91,"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        r_tl_open = subprocess.run(["make", "-n", "batch-tail", "lot=91,"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        r_st_open = run_isolated_make(repo_root, sim_root, ("-n", "batch-status", "lot=91,"))
+        r_tl_open = run_isolated_make(repo_root, sim_root, ("-n", "batch-tail", "lot=91,"))
         assert 'TARGET="91,"' in r_st_open.stdout and 'resolve-log --id "91,"' in r_tl_open.stdout
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             lot10_1 = tool.plan_batch("01", auto_start=False, spawn_depth=1, parent_batch_id=lot10_dir.name, materialize=True)

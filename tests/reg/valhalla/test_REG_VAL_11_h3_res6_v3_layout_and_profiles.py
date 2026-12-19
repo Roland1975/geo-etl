@@ -1,33 +1,17 @@
 # tests/reg/valhalla/test_REG_VAL_11_h3_res6_v3_layout_and_profiles.py
 
 import json
-from pathlib import Path
-from typing import Any, Dict
 import h3.api.basic_int as h3_int
 import pytest
 
-from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.execution import (
-    build_h3_res6_tile_origins,
-    compute_osm_graph_fingerprint,
-    compute_valhalla_graph_fingerprint,
-    format_h3_res6_v3_partition_filename,
-    list_h3_res6_partitions,
-    load_valhalla_routing_profiles_csv,
-    resolve_valhalla_v3_cache_paths,
-    write_valhalla_v3_manifests_atomic,
-)
-from core.utils.utils_execution import (
-    compute_osm_graph_fingerprint as facade_compute_osm_fp,
-    format_h3_res6_v3_partition_filename as facade_format_v3_fn,
-    resolve_valhalla_v3_cache_paths as facade_resolve_v3_paths,
-    write_valhalla_v3_manifests_atomic as facade_write_v3_manifests,
-)
+from core.utils.execution import build_h3_res6_tile_origins, compute_osm_graph_fingerprint, compute_valhalla_graph_fingerprint, format_h3_res6_v3_partition_filename, list_h3_res6_partitions, load_valhalla_routing_profiles_csv, resolve_valhalla_v3_cache_paths, write_valhalla_v3_manifests_atomic
+from core.utils.utils_execution import compute_osm_graph_fingerprint as facade_compute_osm_fp, format_h3_res6_v3_partition_filename as facade_format_v3_fn, resolve_valhalla_v3_cache_paths as facade_resolve_v3_paths, write_valhalla_v3_manifests_atomic as facade_write_v3_manifests
 from tests.base_test import BaseValhallaTest
+from tests.reg.valhalla.mixin_valhalla import ValhallaSuiteMixin
 
 
-class TestRegVal11H3Res6V3LayoutAndProfiles(BaseValhallaTest):
+class TestRegVal11H3Res6V3LayoutAndProfiles(ValhallaSuiteMixin, BaseValhallaTest):
     """[REG-VAL-11], [REG-VAL-12] & [GLOBAL-ARC-50] Validates h3_res6_v3 decoupled layout, Opt. 2 pyramid profiles, habitable tile origins and pyramid contract."""
 
     def test_REG_VAL_11_h3_res6_v3_layout_and_profiles(self) -> None:
@@ -38,40 +22,14 @@ class TestRegVal11H3Res6V3LayoutAndProfiles(BaseValhallaTest):
         assert facade_write_v3_manifests is write_valhalla_v3_manifests_atomic
 
         # 2. osm_graph_hash determinism, GTFS-independence & legacy_v2 tiles_hash invariance
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         prod_tiles_h, prod_man = compute_valhalla_graph_fingerprint(prod_cfg)
         assert prod_man["valhalla_build_contract"]["valhalla_routing_profiles_cfg_sha256"] == (
             "872b4063b80c5740ca5bb78dca32a9937b546667bd8da91329f23b04747991e5"
         )
         assert len(prod_tiles_h) == 16
 
-        pbf_p = self.tmp_path / "osm" / "belgium.osm.pbf"
-        pbf_p.parent.mkdir(parents=True, exist_ok=True)
-        pbf_p.write_bytes(b"OSM_V3_PBF_PAYLOAD_" * 4000)
-        csv_dir = self.tmp_path / "cfg_csv"
-        csv_dir.mkdir(parents=True, exist_ok=True)
-        csv_prof = csv_dir / "valhalla_routing_profiles_cfg.csv"
-        csv_prof.write_text(Path("config/csv/valhalla_routing_profiles_cfg.csv").read_text(encoding="utf-8"), encoding="utf-8")
-        csv_osm = csv_dir / "osm_sources_cfg.csv"
-        csv_osm.write_text("osm_source_id,osm_bundle_id,country_iso2,pbf_filename,geofabrik_region,merge_order,enabled,contract_ref,code_entrypoint\nOSM_BE,be_national,BE,belgium.osm.pbf,europe/belgium,1,true,NONE,NONE\n", encoding="utf-8")
-        csv_gprof = csv_dir / "gtfs_profiles_cfg.csv"
-        csv_gprof.write_text(
-            "profile_id,country_iso2,transit_reference_date,transit_reference_time,prune_polygon_scope,gtfs_min_stops_per_trip,calendar_patch_start_date,calendar_patch_end_date,stop_times_window,osm_bundle_id,enabled,contract_ref,code_entrypoint\n"
-            "be_peak,BE,2026-12-10,08:00,BE_NATIONAL,2,20260101,20261231,ALL_DAY,be_national,true,NONE,NONE\n"
-            "be_offpeak,BE,2026-12-10,14:00,BE_NATIONAL,2,20260101,20261231,ALL_DAY,be_national,true,NONE,NONE\n",
-            encoding="utf-8",
-        )
-        cfg_peak: Dict[str, Any] = dict(self.config)
-        cfg_peak.update({
-            "global.valhalla_osm_pbf_path": pbf_p.as_posix(),
-            "global.valhalla_routing_profiles_cfg_csv": csv_prof.as_posix(),
-            "global.osm_sources_cfg_csv": csv_osm.as_posix(),
-            "global.gtfs_profiles_cfg_csv": csv_gprof.as_posix(),
-            "global.active_osm_bundle": "be_national",
-            "global.active_gtfs_profile": "be_peak",
-            "global.valhalla_cache_dir": (self.tmp_path / "vc_v3").as_posix(),
-        })
-        cfg_off = dict(cfg_peak, **{"global.active_gtfs_profile": "be_offpeak"})
+        pbf_p, csv_dir, csv_prof, _csv_osm, _csv_gprof, cfg_peak, cfg_off = self.setup_v3_layout_cfg_fixture()
 
         osm_h1, osm_m1 = compute_osm_graph_fingerprint(cfg_peak)
         tiles_h1, _ = compute_valhalla_graph_fingerprint(cfg_peak)

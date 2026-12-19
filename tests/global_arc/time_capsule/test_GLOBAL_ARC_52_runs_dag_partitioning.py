@@ -1,37 +1,24 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_52_runs_dag_partitioning.py
 
-import ast
-import json
+import ast, json, shutil
 from pathlib import Path
-import shutil
 from typing import Any, Dict
 from unittest.mock import patch
-
 import pytest
 
-from core.utils.dag import (
-    get_dag_run_dir as pkg_get_dag_run_dir,
-    infer_run_dag as pkg_infer_run_dag,
-    iter_dag_run_dirs as pkg_iter_dag_run_dirs,
-    resolve_run_dir as pkg_resolve_run_dir,
-)
+from core.utils.dag import get_dag_run_dir as pkg_get_dag_run_dir, infer_run_dag as pkg_infer_run_dag, iter_dag_run_dirs as pkg_iter_dag_run_dirs, resolve_run_dir as pkg_resolve_run_dir
 from core.utils.dag.dag_dep_resolver import resolve_dependencies
 from core.utils.dag.dag_run_paths import get_dag_run_dir, infer_run_dag, iter_dag_run_dirs, resolve_run_dir
 from core.utils.dag.lineage_pinning_guard import _load_baseline_lineage_context
 from core.utils.logging.cli_dag_audit_lines import format_dag_routing_lines
 from core.utils.logging.crescendo_matrix_store import build_default_crescendo_cells, reconcile_crescendo_matrix_from_runs
 from core.utils.logging.metrics_registry_sink import record_run_metrics
+from core.utils.utils_dag_routing import get_dag_run_dir as fac_get_dag_run_dir, get_stage_dir_name, infer_run_dag as fac_infer_run_dag, iter_dag_run_dirs as fac_iter_dag_run_dirs, resolve_run_dir as fac_resolve_run_dir
+from core.utils.utils_logging_cli import get_latest_doc_version
 from executors.base_executor import BaseExecutor
 import main as main_mod
-from core.utils.utils_dag_routing import (
-    get_dag_run_dir as fac_get_dag_run_dir,
-    get_stage_dir_name,
-    infer_run_dag as fac_infer_run_dag,
-    iter_dag_run_dirs as fac_iter_dag_run_dirs,
-    resolve_run_dir as fac_resolve_run_dir,
-)
-from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
+from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.generate_docs import GenerateDocsTool
 from tools.inspect_capsule import InspectCapsuleTool
@@ -41,7 +28,7 @@ from tools.mixins.toggle_aliases.mixin_lineage_pinning import LineagePinningMixi
 from tools.mixins.toggle_aliases.mixin_stage_resolver import StageFallbackResolverMixin
 
 
-class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
+class TestGlobalArc52RunsDagPartitioning(TimeCapsuleSuiteMixin, BaseGeoETLTest):
     """[GLOBAL-ARC-52] [GLOBAL-ARC-4] [TOOL-DEVEX-06] [TOOL-DEVEX-08] Dual-read N-DAG run path resolver and CLI tools."""
 
     def test_GLOBAL_ARC_52_runs_dag_partitioning(self) -> None:
@@ -65,12 +52,7 @@ class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
         assert infer_run_dag(cfg, "test_audit_run") is None
         assert infer_run_dag(cfg, "") is None
 
-        cfg_4dag: Dict[str, Any] = {
-            **cfg, "dags.registry": [*list(cfg["dags.registry"]), "custom"],
-            "dags.custom.prefix": "CUSTOM", "dags.custom.order_key": "custom_dag.execution_order",
-            "dags.custom.run_id_fields": ["global.active_toi"], "custom_dag.execution_order": [{"idx": 0, "id": "custom_stage"}],
-            "dags.custom.requires_infra_preflight": False, "dags.custom.requires_overture_preflight": False, "dags.custom.requires_footprint_preflight": False, "dags.custom.requires_iso_parent_preflight": False,
-        }
+        cfg_4dag, sim_root, runs_base, iso_part, iso_flat, infra_part, ov_flat, noise_dir, mf_payload = self.setup_mixed_dag_runs_fixture(cfg)
         assert infer_run_dag(cfg_4dag, "CUSTOM_20261203T100000_brussels") == "custom"
 
         cfg_dup: Dict[str, Any] = dict(cfg_4dag)
@@ -79,7 +61,6 @@ class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
             infer_run_dag(cfg_dup, "ISO_20261203T100000_x")
 
         # 3. get_dag_run_dir: canonical path + Fail-Fast unknown DAG & invalid run_id
-        runs_base = self.tmp_path / "sim_root" / "data" / "runs"
         assert get_dag_run_dir(cfg, "iso", "ISO_20261203T100000_a", runs_base_dir=runs_base) == runs_base / "iso" / "ISO_20261203T100000_a"
         assert get_dag_run_dir(cfg_4dag, "custom", "CUSTOM_20261203T100000_a", runs_base_dir=runs_base) == runs_base / "custom" / "CUSTOM_20261203T100000_a"
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-52\]"):
@@ -89,15 +70,6 @@ class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
                 get_dag_run_dir(cfg, "iso", bad_id, runs_base_dir=runs_base)
 
         # 4. iter_dag_run_dirs & resolve_run_dir on mixed partitioned + legacy flat layout
-        sim_root = self.tmp_path / "sim_root"
-        iso_part = runs_base / "iso" / "ISO_20261203T120000_2026-10-21.0_brussels_brussels"
-        iso_flat = runs_base / "ISO_20261201T080000_2026-10-21.0_brussels_brussels"
-        infra_part = runs_base / "infra" / "INFRA_20261202T090000_2026-11_be_brussels"
-        ov_flat = runs_base / "OVERTURE_20261130T070000_2026-10-21.0_brussels"
-        noise_dir = runs_base / "run_disk"
-        for d in (iso_part, iso_flat, infra_part, ov_flat, noise_dir):
-            d.mkdir(parents=True, exist_ok=True)
-
         all_runs = iter_dag_run_dirs(cfg, runs_base_dir=runs_base)
         assert [d.name for d in all_runs] == [iso_part.name, infra_part.name, iso_flat.name, ov_flat.name]
         assert noise_dir not in all_runs
@@ -157,12 +129,6 @@ class TestGlobalArc52RunsDagPartitioning(BaseGeoETLTest):
         assert fb_dir == stg_dir
 
         # 5e. LineagePinningMixin & 5f. MetricsMatrixMixin on partitioned lineage_manifest.json
-        mf_payload = {
-            "active_toi": "brussels", "overture_dataset": "brussels", "overture_release": "2026-10-21.0",
-            "profile": "be_v1", "drop_date": "2026-11", "tiles_hash": "a1b2c3d4e5f6",
-            "valhalla_graph_hash": "a1b2c3d4e5f6", "cache_res6_hash": "112233445566",
-            "res6_scope": ["861fa4047ffffff"],
-        }
         (iso_part / "lineage_manifest.json").write_text(json.dumps(mf_payload), encoding="utf-8")
         meta = LineagePinningMixin._load_baseline_run_metadata(iso_part.name, cfg, runs_base)
         assert meta["source"] == "lineage_manifest" and meta["toi"] == "brussels" and meta["graph_hash"] == "a1b2c3d4e5f6"

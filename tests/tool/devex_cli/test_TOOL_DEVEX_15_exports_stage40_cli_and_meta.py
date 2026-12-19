@@ -1,26 +1,25 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_15_exports_stage40_cli_and_meta.py
 
-import ast, contextlib, hashlib, io, json, os, subprocess, types
+import ast, contextlib, hashlib, io, json, os, subprocess
 from pathlib import Path
-from typing import Any, Dict, List
 from unittest.mock import patch
 import geopandas as gpd, pyarrow as pa, pyarrow.parquet as pq, pyproj, pytest
 from shapely.geometry import Polygon
 
-from config.settings import load_config
 from core.logic_exp_validate_sandbox_and_publish import ExpValidateSandboxAndPublishProcessor
 from core.mixins.exp_validate_sandbox_and_publish import TEST_GUIDE_REF, ExpSandboxCommandsMixin, ExpSandboxDockerMixin
 from core.utils.dag.dag_registry import get_dag_spec
 from tests.base_test import BaseGeoETLTest
+from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.audit_parquet_meta import AuditParquetMetaTool
 from tools.make_help import MakeHelpTool
 
 
-class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
+class TestToolDevex15ExportsStage40CliAndMeta(DevexCliSuiteMixin, BaseGeoETLTest):
     """[TOOL-DEVEX-15] [TOOL-DEVEX-11] [REG-EXP-04] Stage 40 DooD Datarade mono-portal sync, artifact_role manifest refresh, CLI & flat WKB meta."""
 
     def test_TOOL_DEVEX_15_exports_stage40_cli_and_meta(self) -> None:
-        repo_root, cfg = Path(__file__).resolve().parents[3], load_config(apply_override=False)
+        repo_root, cfg = Path(__file__).resolve().parents[3], self.get_prod_config()
 
         # 1) Stage 40 INI keys (sandbox_portals=datarade), AST mixin budgets (docker <=220L, commands <=200L) & HOST_PWD DooD mapping
         assert get_dag_spec(cfg, "exports")["execution_order"][-1] == {"idx": 40, "id": "exp_validate_sandbox_and_publish"}
@@ -46,45 +45,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(BaseGeoETLTest):
             assert ExpSandboxDockerMixin.resolve_dood_host_path(Path.cwd() / "config/ini") == "/host/geo-etl/config/ini"
 
         # 2) run_sandbox_docker: --portals propagation, DooD flags, :ro/:rw mounts & Fail-Fast guards
-        ws = self.tmp_path / "ws"
-        rel_dir = ws / "data/runs/exports/EXP_20261214T100000_2026-11-18.0_benelux_fr_de_v1.0/release_v1.0"
-        exp_run_dir, val_out = rel_dir.parent, rel_dir.parent / "40_exp_validate_sandbox_and_publish/validation_out"
-        (rel_dir / "manifests").mkdir(parents=True, exist_ok=True)
-        (rel_dir / "datarade/manifests").mkdir(parents=True, exist_ok=True)
-        pmf = rel_dir / "datarade/manifests/release_manifest.json"
-        pmf.write_text(json.dumps({
-            "portal": "datarade", "files_count": 3, "kit_files_count": 1, "data_files_count": 2,
-            "deliverable_files_count": 1, "qa_companion_txt_count": 1, "total_size_bytes": 45,
-            "files": [
-                {"path": "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.parquet", "artifact_role": "deliverable", "size_bytes": 20, "sha256": "1" * 64},
-                {"path": "data/free_sample/sample_brussels_uccle/FREE_SAMPLE/sample_01_address_grid_res12.txt", "artifact_role": "qa_companion_txt", "size_bytes": 15, "sha256": "2" * 64},
-                {"path": "docs/CHANGELOG.md", "artifact_role": "portal_kit_doc", "size_bytes": 10, "sha256": "0" * 64},
-            ],
-        }), encoding="utf-8")
-        root_files_init = [{"path": "datarade/manifests/release_manifest.json", "artifact_role": "portal_kit_doc", "size_bytes": pmf.stat().st_size, "sha256": "stale"}]
-        (rel_dir / "manifests/release_manifest.json").write_text(json.dumps({
-            "catalog_version": "v1.0", "crs": "OGC:CRS84", "files_count": 1, "total_size_bytes": pmf.stat().st_size,
-            "portals": {"datarade": {"files_count": 3, "kit_files_count": 1, "data_files_count": 2, "total_size_bytes": 45}},
-            "files": root_files_init,
-        }), encoding="utf-8")
-        captured_cmds: List[List[str]] = []
-        mock_state: Dict[str, Any] = {"inspect_rc": 0, "digest": "sha256:abc123def456", "popen_rc": 0, "verdict": "PASS"}
-
-        def _fake_inspect(cmd: List[str], **_kw: Any) -> Any:
-            return types.SimpleNamespace(returncode=mock_state["inspect_rc"], stdout=mock_state["digest"], stderr="missing img")
-
-        def _fake_popen(cmd: List[str], **_kw: Any) -> Any:
-            captured_cmds.append(list(cmd))
-            if mock_state["popen_rc"] == 0:
-                (val_out / "datarade/assets").mkdir(parents=True, exist_ok=True); (val_out / "datarade/reports").mkdir(parents=True, exist_ok=True); (val_out / "datarade/docs/portal/assets").mkdir(parents=True, exist_ok=True)
-                (val_out / "datarade/assets/01_layers_res12.png").write_bytes(b"PNG_ASSET_datarade")
-                (val_out / "datarade/reports/coverage_map_datarade.png").write_bytes(b"PNG_MAP_datarade")
-                (val_out / "datarade/docs/portal/assets/dr_sample_brussels_free_sample_m1.png").write_bytes(b"PNG_MINIMAP_1200x560")
-                (val_out / "_internal_qa/reports").mkdir(parents=True, exist_ok=True)
-                (val_out / "_internal_qa/reports/commercial_lots_map.png").write_bytes(b"PNG_LOTS_ROOT")
-                rep = {"status": mock_state["verdict"], "global_status": mock_state["verdict"], "exit_code": 0 if mock_state["verdict"] == "PASS" else 1, "gates": {"hygiene": {"status": "PASS", "elapsed_s": 0.1}, "flat_portal": {"status": "PASS", "elapsed_s": 0.1}, "1a": {"status": "PASS", "elapsed_s": 0.1}, "5": {"status": "PASS", "elapsed_s": 0.2}}}
-                (val_out / "sandbox_validation_report.json").write_text(json.dumps(rep), encoding="utf-8")
-            return types.SimpleNamespace(stdout=iter(["[REG-EXP-04] PASS\n"]), wait=lambda: mock_state["popen_rc"])
+        ws, rel_dir, exp_run_dir, val_out, pmf, captured_cmds, mock_state, _fake_inspect, _fake_popen = self.build_stage40_sandbox_fixture()
 
         mod_p = "core.mixins.exp_validate_sandbox_and_publish.mixin_exp_sandbox_docker"
         with patch(f"{mod_p}.subprocess.run", side_effect=_fake_inspect), patch(f"{mod_p}.subprocess.Popen", side_effect=_fake_popen), patch(f"{mod_p}.heartbeat_monitor", side_effect=lambda *_a, **_kw: contextlib.nullcontext()):

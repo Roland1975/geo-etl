@@ -2,13 +2,12 @@
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates flat OM templates, tools/om_manager.py CLI, make om-* targets, and batch-plan pre-flight linter."""
 
 from pathlib import Path
-import subprocess
-import sys
+import subprocess, sys
 from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env, render_canonical_om
+from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env, init_batch_sandbox_repo, render_canonical_om, run_isolated_make
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
@@ -37,12 +36,12 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
 
         # 2. Isolated sim_root: ID allocation (floor 050, _archive scan, >999 overflow), slug & from_lot resolution
-        sim_root = self.tmp_path / "om_mgr_repo"
-        for sub in ("docs/ssot", "docs/prompts", "docs/missions/_archive", "data/batches/_archive", "data/batches/archived", "data/runs"):
-            (sim_root / sub).mkdir(parents=True, exist_ok=True)
-        for p_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt", "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt", "meta_prompt.yaml"):
-            (sim_root / p_rel).write_text((repo_root / p_rel).read_text(encoding="utf-8"), encoding="utf-8")
-        (sim_root / "docs/ssot/prompt_initio.txt").write_text("# docs/ssot/prompt_initio.txt\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
+        sim_root = init_batch_sandbox_repo(
+            self.tmp_path / "om_mgr_repo",
+            subdirs=("docs/ssot", "docs/prompts", "docs/missions/_archive", "data/batches/_archive", "data/batches/archived", "data/runs"),
+            copy_from_repo=(repo_root, ("docs/prompts/inv.txt", "docs/prompts/run.txt", "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt", "meta_prompt.yaml")),
+            write_prompt_initio=True,
+        )
 
         om_tool = OmManagerTool(root_dir=sim_root)
         (sim_root / "docs/missions/012_generic_audit.md").write_text("# docs/missions/012_generic_audit.md\n# Mission 012\n", encoding="utf-8")
@@ -74,15 +73,7 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
 
         # 3. Strict assembly from body= (read/plan/write), error rejections & overwrite refusal
         body_ok = self.tmp_path / "body_ok.md"
-        body_ok.write_text(
-            "## Contexte\nAudit cible sur le module CLI.\n\n"
-            "## Faits & Mesures\nBaseline 71 cibles PHONY.\n\n"
-            "## Rapports Sources\n- N/A\n\n"
-            "## Objectif & Invariants\nValider le linter strict sans regression.\n\n"
-            "## Pistes d'Exploration\nInspecter tools/om_manager.py et makefiles/00_helpers.mk.\n\n"
-            "## Validation\n- Verifier make budget et make check-q.\n",
-            encoding="utf-8",
-        )
+        body_ok.write_text("## Contexte\nAudit cible sur le module CLI.\n\n## Faits & Mesures\nBaseline 71 cibles PHONY.\n\n## Rapports Sources\n- N/A\n\n## Objectif & Invariants\nValider le linter strict sans regression.\n\n## Pistes d'Exploration\nInspecter tools/om_manager.py et makefiles/00_helpers.mk.\n\n## Validation\n- Verifier make budget et make check-q.\n", encoding="utf-8")
         res_dry = om_tool.assemble_mission_markdown("read", "audit_cli_dry", body_path=body_ok, from_lot="176.1", title="Audit CLI Dry", dryrun=True)
         assert res_dry["dryrun"] is True and res_dry["written"] is False and not (sim_root / res_dry["rel_path"]).exists()
         assert "- **Date** :" in res_dry["content"] and r_act.relative_to(sim_root).as_posix() in res_dry["content"] and "git status --short && make budget" in res_dry["content"]
@@ -124,13 +115,13 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         cli_fail = subprocess.run([sys.executable, (repo_root / "tools/om_manager.py").as_posix(), "lint"], cwd=str(self.tmp_path), env=iso_env, capture_output=True, text=True)
         assert cli_fail.returncode == 1 and "[OM-LINT FAIL]" in cli_fail.stdout and "347_skeleton_demo.md" in cli_fail.stdout
 
-        mk_dry = subprocess.run(["make", "om-read", "slug=mk_dry_check", f"body={body_ok.as_posix()}", "from_lot=176.1", "dryrun=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
+        mk_dry = run_isolated_make(repo_root, sim_root, ("om-read", "slug=mk_dry_check", f"body={body_ok.as_posix()}", "from_lot=176.1", "dryrun=1"), drop_env=("PYTHONPATH",), check=False)
         assert mk_dry.returncode == 0 and "[OM-LINT OK]" in mk_dry.stdout and not (sim_root / "docs/missions/348_mk_dry_check.md").exists()
-        mk_wr = subprocess.run(["make", "om-write", "slug=mk_write_ok", f"body={body_ok.as_posix()}", "title=Make Write OK"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
+        mk_wr = run_isolated_make(repo_root, sim_root, ("om-write", "slug=mk_write_ok", f"body={body_ok.as_posix()}", "title=Make Write OK"), drop_env=("PYTHONPATH",), check=False)
         assert mk_wr.returncode == 0 and "[OM CREATED]" in mk_wr.stdout and (sim_root / "docs/missions/348_mk_write_ok.md").is_file()
-        mk_pl = subprocess.run(["make", "om-plan", "slug=mk_plan_ok", f"body={body_ok.as_posix()}"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
+        mk_pl = run_isolated_make(repo_root, sim_root, ("om-plan", "slug=mk_plan_ok", f"body={body_ok.as_posix()}"), drop_env=("PYTHONPATH",), check=False)
         assert mk_pl.returncode == 0 and (sim_root / "docs/missions/349_mk_plan_ok.md").is_file()
-        mk_lint = subprocess.run(["make", "om-lint", "id=348"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
+        mk_lint = run_isolated_make(repo_root, sim_root, ("om-lint", "id=348"), drop_env=("PYTHONPATH",), check=False)
         assert mk_lint.returncode == 0 and "[OM-LINT OK]" in mk_lint.stdout
 
         # 6. Pre-flight BatchSchedulerTool.plan_batch(): fail-fast on 001..049 & >=344 (0 orphan dir) + 050..343/spawn_depth=1 compat
@@ -158,22 +149,10 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         r_act_rel = r_act.relative_to(sim_root).as_posix()
         r_arc_rel = r_arc.relative_to(sim_root).as_posix()
         body_dedup = self.tmp_path / "body_dedup.md"
-        body_dedup.write_text(
-            "## Contexte\n- **Date** : 2026-12-07 | **Branche** : `feat/demo` | **HEAD** : `deadbeef`\nAudit cible sans doublon.\n\n"
-            "## Faits & Mesures\nBaseline 75 cibles PHONY sur 5 makefiles.\n\n"
-            f"## Rapports Sources\n- N/A\n- `{r_act_rel}` (lot176.1)\n\n"
-            "## Objectif & Invariants\nPreserver acronymes, dedupliquer Date, Rapports Sources et Validation.\n\n"
-            "## Pistes d'Exploration\nVerifier tools/mixins/om_manager/mixin_om_scaffold.py.\n\n"
-            "## Validation\n- `python tools/sync_headers.py && make tree && make budget && make audit-dead-refs && make check-q`\n",
-            encoding="utf-8",
-        )
-        res_dedup = om_tool.assemble_mission_markdown(
-            "write", "plan_multidag_v3_dag_om_cli_ssot_sql_etl_h3_wkb_qgis",
-            body_path=body_dedup, from_lot="176.1,lot175.0", dryrun=True,
-        )
+        body_dedup.write_text(f"## Contexte\n- **Date** : 2026-12-07 | **Branche** : `feat/demo` | **HEAD** : `deadbeef`\nAudit cible sans doublon.\n\n## Faits & Mesures\nBaseline 75 cibles PHONY sur 5 makefiles.\n\n## Rapports Sources\n- N/A\n- `{r_act_rel}` (lot176.1)\n\n## Objectif & Invariants\nPreserver acronymes, dedupliquer Date, Rapports Sources et Validation.\n\n## Pistes d'Exploration\nVerifier tools/mixins/om_manager/mixin_om_scaffold.py.\n\n## Validation\n- `python tools/sync_headers.py && make tree && make budget && make audit-dead-refs && make check-q`\n", encoding="utf-8")
+        res_dedup = om_tool.assemble_mission_markdown("write", "plan_multidag_v3_dag_om_cli_ssot_sql_etl_h3_wkb_qgis", body_path=body_dedup, from_lot="176.1,lot175.0", dryrun=True)
         c_dedup = res_dedup["content"]
-        assert c_dedup.count("- **Date** :") == 1
-        assert "— Plan MultiDAG V3 DAG OM CLI SSOT SQL ETL H3 WKB QGIS\n" in c_dedup
+        assert c_dedup.count("- **Date** :") == 1 and "— Plan MultiDAG V3 DAG OM CLI SSOT SQL ETL H3 WKB QGIS\n" in c_dedup
         rs_sec = c_dedup.split("## Rapports Sources\n", 1)[1].split("\n\n## ", 1)[0]
         assert "- N/A" not in rs_sec and rs_sec.count(r_act_rel) == 1 and rs_sec.count(r_arc_rel) == 1
         val_sec = c_dedup.split("## Validation\n", 1)[1]
@@ -181,12 +160,8 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
 
         batch_mk = repo_root / "makefiles/05_batch.mk"
         assert batch_mk.is_file()
-        batch_mk_txt = batch_mk.read_text(encoding="utf-8")
-        batch_phony = [t for ln in batch_mk_txt.splitlines() if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
-        assert batch_phony == [
-            "batch-plan", "batch-resume", "batch-cancel", "batch-stop", "batch-update", "batch-delete",
-            "batch-archive", "batch-status", "batch-export-reports", "batch-tail", "batch-agy-clean",
-        ]
+        batch_phony = [t for ln in batch_mk.read_text(encoding="utf-8").splitlines() if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
+        assert batch_phony == ["batch-plan", "batch-resume", "batch-cancel", "batch-stop", "batch-update", "batch-delete", "batch-archive", "batch-status", "batch-export-reports", "batch-tail", "batch-agy-clean"]
         for scan_root in (repo_root / "tools", repo_root / "makefiles"):
             for fp in scan_root.rglob("*"):
                 if fp.is_file() and fp.suffix in (".py", ".mk", ".sh"):

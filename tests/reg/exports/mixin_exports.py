@@ -1,12 +1,12 @@
 # tests/reg/exports/mixin_exports.py
 
-import json
+import json, shutil
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
-import h3, pyarrow.parquet as pq
+import h3, pyarrow.parquet as pq, pytest
 
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.config.exports_catalog_loader import validate_commercial_exports_catalog
+from core.utils.config.exports_catalog_loader import load_commercial_territories_cfg, validate_commercial_exports_catalog
 from tests.base_test import BaseGeoETLTest
 
 DATARADE_CANONICAL_PACKS: Tuple[str, ...] = (
@@ -106,3 +106,52 @@ class ExportsSuiteMixin(BaseGeoETLTest):
             for sub_p, fn, raw_b in ((r_root / "parquet" / "rollup_res9" / f"territory={slug}", "rollup_res9.parquet", bm["rollup_res9"]), (r_root / "geoparquet" / "rollup_geo_res9" / f"territory={slug}", "rollup_geo_res9.geoparquet", bm["rollup_geo_res9"]), (r_root / "gpkg" / f"territory={slug}", "rollup_res9.gpkg", b"GPKG9"), (r_root / "csv_gz" / f"territory={slug}", "rollup_res9.csv.gz", b"CSV9")):
                 sub_p.mkdir(parents=True, exist_ok=True); (sub_p / fn).write_bytes(raw_b)
         return rel_dir, c_root, r_root, catalog
+
+    def assert_catalog_mutation_fails(
+        self, base_sim: Path, rel_csv: str, prefix: str, cases: Sequence[Tuple[str, str]], *, append: bool = False,
+    ) -> None:
+        """Copy base_sim, apply each CSV mutation (replace or append), and assert [REG-EXP-01] ValueError."""
+        for idx, (old, new) in enumerate(cases):
+            sim_dir = self.tmp_path / f"{prefix}_{idx}"
+            shutil.copytree(base_sim, sim_dir)
+            csv_p = sim_dir / rel_csv
+            raw = csv_p.read_text(encoding="utf-8")
+            csv_p.write_text(f"{raw}{new}" if append else raw.replace(old, new, 1), encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[REG-EXP-01\]"):
+                validate_commercial_exports_catalog(sim_dir)
+
+    def build_stage30_portal_fixture(self) -> Tuple[Path, Path, Path, Path, Dict[str, Any], List[Dict[str, Any]]]:
+        """Materialize 10-territory spine/r9/r8/gpkg/csv_gz & country_envelopes fixture for Stage 30 tests."""
+        v3 = ParquetContractValidator()
+        spine_c, r9_c, r8_c = v3.get_contract("pack_spine_res12"), v3.get_contract("rollup_res9"), v3.get_contract("rollup_res8")
+        pts = [(50.815, 4.355, "BE", "BE-BRU", "Uccle"), (49.683, 5.817, "BE", "BE-WAL", "Arlon"), (49.660, 5.915, "LU", "LU", "Steinfort"), (50.629, 3.057, "FR", "FR-HDF", "Lille"), (50.851, 5.691, "NL", "NL-LI", "Maastricht"), (50.775, 6.084, "DE", "DE-NW", "Aachen")]
+        synth_rows: List[Dict[str, Any]] = []
+        for lat, lon, c_iso, reg, muni in pts:
+            h12 = h3.str_to_int(h3.latlng_to_cell(lat, lon, 12))
+            h9, h8 = h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 9)), h3.str_to_int(h3.cell_to_parent(h3.int_to_str(h12), 8))
+            synth_rows.append({"h3_res12": h12, "h3_res12_hex": f"'{h12:x}'", "h3_res9": h9, "h3_res8": h8, "lat": lat, "lon": lon, "country_iso2": f"'{c_iso}'", "region_scope": f"'{reg}'", "municipality_name": f"'{muni}'", "street_name": "'Rue Test'", "is_xborder_local": c_iso in ("BE", "LU"), "is_xborder_rail_hub": False, "data_confidence_score": 0.9, "qa_status_code": "'OK'"})
+        territories = load_commercial_territories_cfg(Path("."))
+        rel_dir = self.tmp_path / "release_v1.0"
+        canonical_root, rollups_root = rel_dir / "data" / "canonical", rel_dir / "data" / "rollups"
+        unk_h12 = h3.str_to_int(h3.latlng_to_cell(50.816, 4.356, 12))
+        unk_row = {**synth_rows[0], "h3_res12": unk_h12, "h3_res12_hex": f"'{unk_h12:x}'", "h3_res9": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(unk_h12), 9)), "h3_res8": h3.str_to_int(h3.cell_to_parent(h3.int_to_str(unk_h12), 8)), "country_iso2": "'UNKNOWN'", "qa_status_code": "'QA_MISSING_ADMIN'"}
+        slug_subs = {"benelux_fr_de_corridor": [*synth_rows, unk_row], "be_national": [r for r in synth_rows if r["country_iso2"] == "'BE'"], "lu_national": [r for r in synth_rows if r["country_iso2"] == "'LU'"], "sample_brussels_uccle": [synth_rows[0]], "lu_crossborder_basin": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")], "sample_arlon_lux_border": [r for r in synth_rows if r["country_iso2"] in ("'BE'", "'LU'")]}
+        for slug in territories:
+            sub = slug_subs[slug] if slug in slug_subs else ([synth_rows[3]] if "lille" in slug else ([synth_rows[4], synth_rows[5]] if "euregio" in slug else [synth_rows[0]]))
+            s_dir, r9_dir, r8_dir = canonical_root / "pack_spine_res12" / f"territory={slug}", rollups_root / "parquet" / "rollup_res9" / f"territory={slug}", rollups_root / "parquet" / "rollup_res8" / f"territory={slug}"
+            r9g_d, gpkg_d, csv_d = rollups_root / "geoparquet" / "rollup_geo_res9" / f"territory={slug}", rollups_root / "gpkg" / f"territory={slug}", rollups_root / "csv_gz" / f"territory={slug}"
+            for d in (s_dir, r9_dir, r8_dir, r9g_d, gpkg_d, csv_d):
+                d.mkdir(parents=True, exist_ok=True)
+            (s_dir / "part-00000.parquet").write_bytes(self.given_parquet(f"sp_{slug}", spine_c, sub, filename=f"sp_{slug}.parquet").read_bytes())
+            r9_rows = [{"h3_res9": r["h3_res9"], "h3_res9_hex": f"'{r['h3_res9']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
+            r8_rows = [{"h3_res8": r["h3_res8"], "h3_res8_hex": f"'{r['h3_res8']:x}'", "lat": r["lat"], "lon": r["lon"], "country_iso2_dominant": r["country_iso2"], "active_cells_res12_cnt": 1} for r in sub]
+            r9_bytes = self.given_parquet(f"r9_{slug}", r9_c, r9_rows, filename=f"r9_{slug}.parquet").read_bytes()
+            (r9_dir / "rollup_res9.parquet").write_bytes(r9_bytes)
+            (r9g_d / "rollup_geo_res9.geoparquet").write_bytes(r9_bytes)
+            (r8_dir / "rollup_res8.parquet").write_bytes(self.given_parquet(f"r8_{slug}", r8_c, r8_rows, filename=f"r8_{slug}.parquet").read_bytes())
+            for rk in ("res9", "res8"):
+                (gpkg_d / f"rollup_{rk}.gpkg").write_bytes(b"GPKG")
+                (csv_d / f"rollup_{rk}.csv.gz").write_bytes(b"CSVGZ")
+        ov_div_dir = self.tmp_path / "ov_div"; ov_div_dir.mkdir(parents=True, exist_ok=True)
+        (ov_div_dir / "country_envelopes.parquet").write_bytes(self.given_parquet("env_be", v3.get_contract("country_envelopes"), [{"country_iso2": "'BE'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.2 50.7,4.6 50.7,4.6 50.9,4.2 50.9,4.2 50.7)))')"}], filename="country_envelopes.parquet").read_bytes())
+        return rel_dir, canonical_root, rollups_root, ov_div_dir, territories, synth_rows
