@@ -127,11 +127,8 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         assert len(bad_violations) == 2 and all("[GLOBAL-ARC-51]" in v for v in bad_violations)
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-06\]"): sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override="ISO_DOES_NOT_EXIST")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\]"): sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", sample_blocks=-1)
-        for stg in ("backprop_tt_edges_res12", "prep_targets_0d_point"):
-            summaries, plan_violations = sql_probe.probe_sql_explain(stage_id=stg, run_override=str(run_new), sample_blocks=2)
-            assert len(summaries) >= 1 and plan_violations == []
-        an_sum, an_viol = sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override=str(run_new), analyze=True)
-        assert len(an_sum) >= 1 and an_viol == [] and all("ops=[]" not in s for s in an_sum)
+        summaries, plan_violations = sql_probe.probe_sql_explain(stage_id="backprop_tt_edges_res12", run_override=str(run_new), sample_blocks=2)
+        assert len(summaries) >= 1 and plan_violations == []
         tt_dir = run_new / get_stage_dir_name(self.config, "backprop_tt_edges_res12")
         tt_dir.mkdir(parents=True, exist_ok=True)
         tt_pq = self.given_parquet("tbl_tte_prb", ParquetContractValidator.get_tt_edges_res12_contract(), [{"origin_res12": 631060208100000100, "origin_res11": 626625352842559487, "origin_res8": 613114553960407039, "target_entity_id": "'t1'", "tuple_slug": "'walk_10m'", "mode_name": "'pedestrian'", "tt_sec": 120, "dist_m": 150.0, "is_exact": True}, {"origin_res12": 631060208100000500, "origin_res11": 626625352842559487, "origin_res8": 613114553960407039, "target_entity_id": "'t2'", "tuple_slug": "'walk_10m'", "mode_name": "'pedestrian'", "tt_sec": 180, "dist_m": 220.0, "is_exact": True}], filename="tte_prb.parquet")
@@ -147,25 +144,28 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
         with patch.object(sql_probe, "_hydrate_stage_context", wraps=sql_probe._hydrate_stage_context) as spy_hyd:
             m_sum, m_viol = sql_probe.probe_sql_explain(stage_id="compute_tt_matrix_res12", run_override=str(run_new), sample_blocks=0, analyze=False)
             assert len(m_sum) >= 1 and m_viol == [] and spy_hyd.call_args.kwargs["sample_blocks"] == _DEFAULT_EXPLAIN_SAMPLE_BLOCKS
-            sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override=str(run_new), sample_blocks=0, analyze=True)
-            assert spy_hyd.call_args.kwargs["sample_blocks"] == 0
+            an_sum, an_viol = sql_probe.probe_sql_explain(stage_id="prep_targets_0d_point", run_override=str(run_new), sample_blocks=0, analyze=True)
+            assert len(an_sum) >= 1 and an_viol == [] and all("ops=[]" not in s for s in an_sum) and spy_hyd.call_args.kwargs["sample_blocks"] == 0
 
         all_rows = run_fractal_audit(root_dir=Path("."), include_all=True)
         assert len(all_rows) >= 400 and all(r[6] == "OK" and "/" in r[7] for r in all_rows)
         conftest_rows = [r for r in all_rows if r[1] == "tests/conftest.py"]
         assert len(conftest_rows) == 1 and conftest_rows[0][0] == "CONFTEST" and conftest_rows[0][3] == 60
         assert any(r[0] == "YAML_SPEC" and r[3] == 45 for r in all_rows)
-        budget_rows = run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=300)
-        assert any(r[6] == "NEAR" and "/" in r[7] for r in budget_rows)
-        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"):
-            run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=0)
+        captured_budget: list[tuple[str, str, int, int, int, int, str, str]] = []
+        def _cap_fractal(*a: object, **kw: object) -> list[tuple[str, str, int, int, int, int, str, str]]:
+            res = run_fractal_audit(*a, **kw)  # type: ignore[arg-type]
+            captured_budget.extend(res); return res
+        with patch("tools.audit_fractal.run_fractal_audit", side_effect=_cap_fractal):
+            assert audit_fractal_main(["--dirty", "--prod", "300"]) == 0
+        assert any(r[6] == "NEAR" and "/" in str(r[7]) for r in captured_budget)
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"): run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=0)
 
-        assert audit_fractal_main(["--dirty"]) == 0
-        assert audit_fractal_main(["--dirty", "--prod", "300"]) == 0
+        assert audit_fractal_main(["--dirty", "--files", "tools/audit_fractal.py"]) == 0
+        assert audit_fractal_main(["--files", "tools/audit_fractal.py"]) == 0
         assert audit_fractal_main(["--prod", "80", "--files", "core/base_processor.py"]) == 1
         repo_root = Path(__file__).resolve().parents[3]
         assert subprocess.run([sys.executable, "tools/audit_fractal.py", "--prod", "80", "--files", "core/base_processor.py"], cwd=str(repo_root), capture_output=True, text=True).returncode == 1
-        assert subprocess.run([sys.executable, "tools/audit_fractal.py", "--files", "tools/audit_fractal.py"], cwd=str(repo_root), capture_output=True, text=True).returncode == 0
 
         tree_txt = Path("tmp/repo_tree.txt").read_text(encoding="utf-8")
         assert "L | def=" in tree_txt

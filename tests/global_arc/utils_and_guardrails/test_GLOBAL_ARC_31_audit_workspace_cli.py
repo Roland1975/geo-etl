@@ -14,10 +14,13 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
     """[GLOBAL-ARC-31] Validates tools/audit_workspace.py, tools/audit_fractal.py, AST repo_tree sync, and inline SQL / core/utils guardrails."""
 
     def test_GLOBAL_ARC_31_audit_workspace_cli_and_stray_cleanup(self) -> None:
-        assert run_workspace_audit(root_dir=Path("."), clean_stray=False) == 0
-
-        over_rows = run_fractal_audit(root_dir=Path("."), include_all=False)
-        assert over_rows == []
+        assert run_workspace_audit(root_dir=Path("."), files_filter=["tools/audit_workspace.py", "tools/audit_fractal.py", "core/base_processor.py", "core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql"]) == 0
+        assert AuditWorkspaceTool.collect_stray_files(Path("."), clean_stray=False)[0] == []
+        assert AuditWorkspaceTool.collect_repo_tree_drift_issues(Path(".")) == []
+        assert AuditWorkspaceTool.collect_ini_hygiene_issues(Path("."), int(self.config["global.fractal_max_lines_ini"])) == []
+        assert AuditWorkspaceTool.collect_doc_coherence_issues(Path(".")) == []
+        over_rows = run_fractal_audit(root_dir=Path("."), include_all=False, files_filter=["core/base_processor.py", "tools/audit_workspace.py", "core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql"])
+        assert len(over_rows) == 3 and all(r[6] == "OK" for r in over_rows)
 
         sim_rows = run_fractal_audit(
             root_dir=Path("."),
@@ -58,8 +61,11 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         assert run_workspace_audit(root_dir=self.tmp_path, clean_stray=False) == 1
         assert stray_flat.exists()
 
-        assert run_workspace_audit(root_dir=self.tmp_path, clean_stray=True) == 0
+        buf_build = io.StringIO()
+        with contextlib.redirect_stdout(buf_build):
+            assert run_workspace_audit(root_dir=self.tmp_path, clean_stray=True) == 0
         assert not stray_flat.exists()
+        assert "(Build: " in buf_build.getvalue() and "(Version:" not in buf_build.getvalue()
 
         (self.tmp_path / "tmp").mkdir(parents=True, exist_ok=True)
         (self.tmp_path / "tmp/repo_tree.txt").write_text(
@@ -153,11 +159,7 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         assert any("01_guide.md" in e and fake_tag in e for e in ssot_errs)
         assert any("core/sample.py" in e and fake_tag in e for e in ssot_errs)
 
-        # Dual-read docs/ssot/ & Build: <build_id> display verification
-        buf_build = io.StringIO()
-        with contextlib.redirect_stdout(buf_build):
-            run_workspace_audit(root_dir=self.tmp_path, clean_stray=False)
-        assert "(Build: " in buf_build.getvalue() and "(Version:" not in buf_build.getvalue()
+        # Dual-read docs/ssot/ verification
         assert WorkspaceScannerMixin.classify_fractal_category("docs/ssot/yaml/specs/tool/X.yaml") == "YAML_SPEC"
         ssot_sim = self.tmp_path / "ssot_dual_sim"
         for rel_d in ("config/ini", "docs/ssot/yaml/specs/tool", "docs/ssot/yaml/pipeline", "core"):

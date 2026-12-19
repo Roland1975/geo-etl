@@ -4,7 +4,8 @@ import contextlib
 import io
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+from unittest.mock import patch
 import h3
 
 from core.base_processor import BaseProcessor
@@ -97,30 +98,24 @@ class TestGlobalArc51SpatialJoinGuard(ScaleUpSuiteMixin, BaseGeoETLTest):
             pq_tmp = self.given_parquet(f"tbl_synth_{pq_name.replace('.', '_')}", contract, rows, filename=f"synth_{pq_name}")
             (s_dir / pq_name).write_bytes(pq_tmp.read_bytes())
 
-        for stg in (
-            "overture_build_division_store",
-            "overture_profile_territory_rules",
-            "overture_build_morphology_store",
-            "overture_build_routing_targets",
-            "build_daas_index_res12",
-            "build_pyramid_poles_nms",
-            "prep_targets_0d_point",
-            "backprop_tt_edges_res12",
-            "compute_tt_matrix_res12",
-            "build_wide_feature_table_res12",
-        ):
-            summaries, viol = probe.probe_sql_explain(stg, run_override=str(synth_run), sample_blocks=2)
-            min_stmts = 5 if stg == "overture_profile_territory_rules" else 1
-            assert len(summaries) >= min_stmts and viol == []
-
         sql_dirs = sorted(d.name for d in Path("core/sql").iterdir() if d.is_dir())
         existing_sql_names = {p.name for p in Path("core/sql").rglob("*.sql")}
         assert len(sql_dirs) == 17 and len(_SPATIAL_PAIRING_SCRIPTS) == 10 and "01_nodes_and_links.sql" not in _SPATIAL_PAIRING_SCRIPTS
         assert _SPATIAL_PAIRING_SCRIPTS.issubset(existing_sql_names), f"Dead scripts in _SPATIAL_PAIRING_SCRIPTS: {_SPATIAL_PAIRING_SCRIPTS - existing_sql_names}"
 
+        per_stage: Dict[str, Tuple[List[str], List[str]]] = {}
+        orig_explain = probe.probe_sql_explain
+        def _rec_explain(*args: Any, **kwargs: Any) -> Tuple[List[str], List[str]]:
+            res = orig_explain(*args, **kwargs)
+            per_stage[str(kwargs["stage_id"] if "stage_id" in kwargs else args[0])] = res
+            return res
         buf_all = io.StringIO()
-        with contextlib.redirect_stdout(buf_all):
+        with patch.object(probe, "probe_sql_explain", side_effect=_rec_explain), contextlib.redirect_stdout(buf_all):
             assert probe.execute(stage_override="all", run_override=str(synth_run), sample_blocks=2) == 0
+        assert len(per_stage) == 17
+        for stg in ("overture_build_division_store", "overture_profile_territory_rules", "overture_build_morphology_store", "overture_build_routing_targets", "build_daas_index_res12", "build_pyramid_poles_nms", "prep_targets_0d_point", "backprop_tt_edges_res12", "compute_tt_matrix_res12", "build_wide_feature_table_res12"):
+            summaries, viol = per_stage[stg]
+            assert len(summaries) >= (5 if stg == "overture_profile_territory_rules" else 1) and viol == []
         out_all = buf_all.getvalue()
         for expected_plan in (
             "01_targets_0d_and_hygiene.sql#1",

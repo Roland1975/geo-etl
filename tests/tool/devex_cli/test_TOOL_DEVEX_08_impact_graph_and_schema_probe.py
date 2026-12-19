@@ -4,7 +4,7 @@ import contextlib, io, subprocess, unittest.mock
 from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
-import pytest
+import pytest, yaml
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_stage_dir_name
@@ -12,6 +12,7 @@ from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.base_tool import BaseCLITool
 from tools.impact_graph import ImpactGraphTool
+from tools.make_help import MakeHelpTool
 from tools.schema_probe import SchemaProbeTool
 
 
@@ -24,30 +25,41 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
 
         repo_root = Path(__file__).resolve().parents[3]
         impact = ImpactGraphTool(root_dir=repo_root)
-
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
-            impact.execute(target="   ")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
-            impact.execute(target="tools/check_qa.py", max_bytes=128)
-        for miss_p in ("tools/nonexistent_probe_xyz.py", "nonexistent_short_xyz.py", "./nonexistent_root_xyz.py"):
-            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\]"):
-                impact.execute(target=miss_p)
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\].*Ambiguous.*__init__\.py.*,"):
-            impact.execute(target="__init__.py")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
-            impact.execute(target="NonExistentSymbolXYZ999")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
-            impact.execute(target="TOOL-DEVEX-999")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
-            impact.execute(target="batch.nonexistent_key_xyz")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
-            impact.execute(target=" , ")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
-            impact.execute(target="ImpactGraphTool,NonExistentXYZ999")
-
-        buf_file = io.StringIO()
-        with contextlib.redirect_stdout(buf_file):
-            res_file = impact.execute(target="tools/check_qa.py")
+        n_specs_repo = sum(1 for sf in (repo_root / "docs/ssot/yaml/specs").rglob("*.yaml") if sf.name != "00_document.yaml")
+        with unittest.mock.patch.object(impact, "scan_python_ast_index", wraps=impact.scan_python_ast_index) as spy_ast, \
+                unittest.mock.patch("tools.impact_graph.yaml.safe_load", wraps=yaml.safe_load) as spy_yaml:
+            for bad_t in ("   ", "NonExistentSymbolXYZ999", "TOOL-DEVEX-999", "batch.nonexistent_key_xyz", " , ", "ImpactGraphTool,NonExistentXYZ999"):
+                with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+                    impact.execute(target=bad_t)
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+                impact.execute(target="tools/check_qa.py", max_bytes=128)
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\].*Ambiguous.*__init__\.py.*,"):
+                impact.execute(target="__init__.py")
+            for miss_p in ("tools/nonexistent_probe_xyz.py", "nonexistent_short_xyz.py", "./nonexistent_root_xyz.py"):
+                with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\]"):
+                    impact.execute(target=miss_p)
+            buf_file = io.StringIO()
+            with contextlib.redirect_stdout(buf_file):
+                res_file = impact.execute(target="tools/check_qa.py")
+            with contextlib.redirect_stdout(io.StringIO()):
+                res_sym = impact.execute(target="InspectCapsuleTool")
+                res_mix = impact.execute(target="tools/mixins/impact_graph/mixin_ssot_impact_resolver.py")
+                res_tag8 = impact.execute(target="TOOL-DEVEX-08")
+                res_tag7 = impact.execute(target="TOOL-DEVEX-07")
+                res_tsym = impact.execute(target="TestToolDevex08ImpactGraphAndSchemaProbe")
+                res_base = impact.execute(target="BaseCLITool")
+                res_ta = impact.execute(target="TOOL-AUDIT-00")
+                res_tag46 = impact.execute(target="[GLOBAL-ARC-46]", max_bytes=512)
+                res_ini = impact.execute(target="batch.max_timeout_sec")
+                res_ini_sql = impact.execute(target="backprop_tt_edges_res12.max_edge_tt_sec")
+                res_ini_dot = impact.execute(target="dags.iso.prefix")
+                res_multi = impact.execute(target="ImpactGraphTool,AuditDeadRefsTool")
+                res_m512 = impact.execute(target="ImpactGraphTool,AuditDeadRefsTool", max_bytes=512)
+                res_mk = impact.execute(target="makefiles/00_helpers.mk")
+                res_mkt = impact.execute(target="audit-dead-refs")
+                res_c, res_y = impact.execute(target="BUSINESS_SQL_DOC_FILENAME"), impact.execute(target="REG_EXP_03.yaml")
+                res_bm, res_bmk = impact.execute(target="mixin_datarade_business_sql.py"), impact.execute(target="00_helpers.mk")
+        assert spy_ast.call_count == 1 and spy_yaml.call_count == n_specs_repo
         out_file = buf_file.getvalue()
         for hdr in ("[TARGET]", "[PYTHON CALLERS & MIXINS]", "[SQL & CONFIG/CONTRACTS]", "[SSOT SPECS & PIPELINE]", "[TESTS & CHECK-FAST CMD]"):
             assert hdr in out_file
@@ -57,19 +69,6 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert res_file["tests"][0] == "tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py" and "TOOL_DEVEX_01_check_qa" in res_file["check_fast_cmd"]
         assert "GLOBAL_ARC_27" not in res_file["check_fast_cmd"] or res_file["check_fast_cmd"].index("TOOL_DEVEX_01_check_qa") < res_file["check_fast_cmd"].index("GLOBAL_ARC_27")
         assert res_file["def_linenos"]["tools/check_qa.py"]["CheckQaTool"] >= 1 and res_file["def_linenos"]["tools/check_qa.py"]["QA_STAMP_REL_PATH"] >= 1 and "defs: CheckQaTool:" in res_file["report"]
-
-        with contextlib.redirect_stdout(io.StringIO()):
-            res_sym = impact.execute(target="InspectCapsuleTool")
-            res_mix = impact.execute(target="tools/mixins/impact_graph/mixin_ssot_impact_resolver.py")
-            res_tag8 = impact.execute(target="TOOL-DEVEX-08")
-            res_tag7 = impact.execute(target="TOOL-DEVEX-07")
-            res_tsym = impact.execute(target="TestToolDevex08ImpactGraphAndSchemaProbe")
-            res_base = impact.execute(target="BaseCLITool")
-            res_ta = impact.execute(target="TOOL-AUDIT-00")
-            res_tag46 = impact.execute(target="[GLOBAL-ARC-46]", max_bytes=512)
-            res_ini = impact.execute(target="batch.max_timeout_sec")
-            res_ini_sql = impact.execute(target="backprop_tt_edges_res12.max_edge_tt_sec")
-            res_ini_dot = impact.execute(target="dags.iso.prefix")
         assert res_sym["target"]["kind"] == "symbol" and "tools/inspect_capsule.py" in res_sym["target"]["files"]
         assert "tools/schema_probe.py" in res_sym["python"]["importers"] and any("test_TOOL_DEVEX_06_capsule_forensics_and_sql_probe.py" in t for t in res_sym["tests"])
         assert res_sym["def_linenos"]["tools/inspect_capsule.py"]["InspectCapsuleTool"] >= 1
@@ -100,13 +99,7 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert any("02_backprop_res12_edges.sql" in s for s in res_ini_sql["sql_config"]["sql"])
         assert res_ini_dot["target"]["kind"] == "ini_key" and "config/ini/global_dags.ini" in res_ini_dot["target"]["files"] and res_ini_dot["bytes"] <= 4096
 
-        fresh_impact = ImpactGraphTool(root_dir=repo_root)
-        with unittest.mock.patch.object(fresh_impact, "scan_python_ast_index", wraps=fresh_impact.scan_python_ast_index) as spy_ast, contextlib.redirect_stdout(io.StringIO()):
-            res_multi = fresh_impact.execute(target="ImpactGraphTool,AuditDeadRefsTool")
-            res_m512 = fresh_impact.execute(target="ImpactGraphTool,AuditDeadRefsTool", max_bytes=512)
-            res_mk = fresh_impact.execute(target="makefiles/00_helpers.mk")
-            res_mkt = fresh_impact.execute(target="audit-dead-refs")
-        assert spy_ast.call_count == 1 and res_multi["target"]["kind"] == "multi" and len(res_multi["targets"]) == 2
+        assert res_multi["target"]["kind"] == "multi" and len(res_multi["targets"]) == 2
         assert res_multi["def_linenos"]["tools/impact_graph.py"]["ImpactGraphTool"] >= 1 and res_multi["def_linenos"]["tools/audit_dead_refs.py"]["AuditDeadRefsTool"] >= 1
         assert res_multi["bytes"] <= 4096 and any("test_TOOL_DEVEX_08_" in t for t in res_multi["tests"]) and any("test_TOOL_DEVEX_11_" in t for t in res_multi["tests"])
         assert res_m512["bytes"] <= 512 and res_m512["truncated"] is True and "truncated)" in res_m512["report"]
@@ -114,9 +107,6 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert "tools/impact_graph.py" in res_mk["python"]["callers"] and "tools/make_help.py" in res_mk["python"]["callers"] and "Makefile" in res_mk["sql_config"]["makefiles"]
         assert res_mkt["target"]["kind"] == "makefile_target" and res_mkt["bytes"] <= 4096 and "def: audit-dead-refs -> makefiles/00_helpers.mk:" in res_mkt["report"]
         assert "tools/audit_dead_refs.py" in res_mkt["python"]["callers"] and any("TOOL_DEVEX_11.yaml" in s for s in res_mkt["ssot"]["specs"]) and "Makefile" in res_mkt["sql_config"]["makefiles"]
-        with contextlib.redirect_stdout(io.StringIO()):
-            res_c, res_y = impact.execute(target="BUSINESS_SQL_DOC_FILENAME"), impact.execute(target="REG_EXP_03.yaml")
-            res_bm, res_bmk = impact.execute(target="mixin_datarade_business_sql.py"), impact.execute(target="00_helpers.mk")
         bsql_p = "core/mixins/exp_assemble_portal_kits_and_map/mixin_datarade_business_sql.py"
         assert res_c["target"]["kind"] == "symbol" and bsql_p in res_c["target"]["files"] and res_c["def_linenos"][bsql_p]["BUSINESS_SQL_DOC_FILENAME"] >= 1 and f"def: BUSINESS_SQL_DOC_FILENAME -> {bsql_p}:" in res_c["report"] and res_c["python"]["importers"] and res_c["python"]["callers"] and res_c["bytes"] <= 4096
         assert res_y["target"]["kind"] == "path" and res_y["target"]["canonical"] == "docs/ssot/yaml/specs/reg/REG_EXP_03.yaml" and any("test_REG_EXP_03_datarade_business_sql.py" in t for t in res_y["tests"]) and res_y["bytes"] <= 4096
@@ -128,7 +118,10 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         (c_root / "tools/use_name.py").write_text("from tools.mod import GAMMA_CONST\nY = GAMMA_CONST\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             ra, rg = (c_imp := ImpactGraphTool(root_dir=c_root)).execute(target="ALPHA_CONST"), c_imp.execute(target="GAMMA_CONST")
+            (c_root / "tools/use_new.py").write_text("from tools.mod import ALPHA_CONST\nZ = ALPHA_CONST\n", encoding="utf-8")
+            ra_ref = c_imp.execute(target="ALPHA_CONST", refresh_index=True)
         assert ra["def_linenos"]["tools/mod.py"]["ALPHA_CONST"] == 1 and ra["python"]["callers"] == ["tools/use_attr.py"] and rg["def_linenos"]["tools/mod.py"]["GAMMA_CONST"] == 2 and rg["python"]["callers"] == ["tools/use_name.py"]
+        assert "tools/use_new.py" in ra_ref["python"]["callers"]
 
         runs_root = self.tmp_path / "runs"
         iso_run = runs_root / "ISO_20261123T120000_2026-10-21.0_uccle_churchill_uccle_churchill"
@@ -197,8 +190,8 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert "tools/impact_graph.py" in dry_imp.stdout and "--target" in dry_imp.stdout
         dry_prb = subprocess.run(["make", "-n", "schema-probe", "dag=infra", "stage=infra_build_isochrones_res9"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/schema_probe.py" in dry_prb.stdout and "--dag" in dry_prb.stdout
-        help_out = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        assert "make impact" in help_out.stdout and "make schema-probe" in help_out.stdout
+        help_txt = MakeHelpTool(root_dir=repo_root).render_help()
+        assert "make impact" in help_txt and "make schema-probe" in help_txt
 
         ssot_root = self.tmp_path / "ssot_impact_sim"
         (ssot_root / "docs/ssot/yaml/specs/tool").mkdir(parents=True, exist_ok=True)

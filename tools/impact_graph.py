@@ -3,11 +3,13 @@
 import argparse, ast, re, sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
+import yaml
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from tools.base_tool import BaseCLITool
 from tools.mixins.impact_graph import PythonAstImpactMixin, SsotImpactResolverMixin
 from tools.mixins.impact_graph.mixin_python_ast_impact import _TAG_RE, _UPPER_CONST_RE
+from tools.mixins.impact_graph.mixin_ssot_impact_resolver import _TEST_FILE_RE
 
 _GENERIC_INI_KEYS = {"enabled", "executor", "depends_on", "prefix", "mode", "export_ascii_reports", "persistent_fallback_dir", "order_key", "registry", "default_dag"}
 _MK_TARGET_RE = re.compile(r"^([a-zA-Z0-9_-]+)\s*:(?!=)")
@@ -21,6 +23,32 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
     def __init__(self, root_dir: Path = Path("."), config: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(root_dir=root_dir, config=config)
         self._ast_index_cache: Dict[Path, Dict[str, Any]] = {}
+        self._corpus_cache: Dict[Tuple[Path, str], Dict[str, Any]] = {}
+
+    def _get_corpus(self, ssot_sub: str, ast_index: Dict[str, Dict[str, Any]], refresh_index: bool = False) -> Dict[str, Any]:
+        ckey = (self.root_dir.resolve(), ssot_sub)
+        if not refresh_index and ckey in self._corpus_cache: return self._corpus_cache[ckey]
+        rdir, ssot_dir = self.root_dir, self.root_dir / "docs" / ssot_sub
+        specs_entries: List[Tuple[str, str, List[str], List[str], Set[str]]] = []
+        if (specs_dir := ssot_dir / "yaml/specs").is_dir():
+            for sf in sorted(specs_dir.rglob("*.yaml")):
+                if sf.name == "00_document.yaml": continue
+                rel_s = sf.relative_to(rdir).as_posix()
+                for sp in (yaml.safe_load(sf.read_text(encoding="utf-8", errors="replace")) or {}).get("specifications", []):
+                    if isinstance(sp, dict): specs_entries.append((str(sp.get("id", "")).strip(), rel_s, [tok.strip() for tok in re.split(r"[,&]", str(sp.get("implementation", ""))) if tok.strip()], _TEST_FILE_RE.findall(str(sp.get("test_binding", ""))), {str(p).strip() for p in sp.get("perimeters", [])}))
+        corpus: Dict[str, Any] = {
+            "mk_index": self._scan_makefile_index(rdir),
+            "py_texts": {rel: (rdir / rel).read_text(encoding="utf-8", errors="replace") for rel in ast_index},
+            "sql": {p.relative_to(rdir).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in (sorted((rdir / "core/sql").rglob("*.sql")) if (rdir / "core/sql").is_dir() else [])},
+            "contracts": {p.relative_to(rdir).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in (sorted((rdir / "config/contracts").rglob("*.yaml")) if (rdir / "config/contracts").is_dir() else [])},
+            "ini": {p.relative_to(rdir).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in (sorted((rdir / "config/ini").glob("*.ini")) if (rdir / "config/ini").is_dir() else [])},
+            "csv": {p.relative_to(rdir).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in (sorted((rdir / "config/csv").glob("*.csv")) if (rdir / "config/csv").is_dir() else [])},
+            "pipelines": {p.relative_to(rdir).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in (sorted((ssot_dir / "yaml/pipeline").glob("*.yaml")) if (ssot_dir / "yaml/pipeline").is_dir() else [])},
+            "specs": specs_entries,
+            "tests": [(p.relative_to(rdir).as_posix(), p.name, p.stem) for p in (sorted((rdir / "tests").rglob("test_*.py")) if (rdir / "tests").is_dir() else [])],
+        }
+        self._corpus_cache[ckey] = corpus
+        return corpus
 
     @staticmethod
     def _scan_makefile_index(root_dir: Path) -> Dict[str, Dict[str, Any]]:
@@ -71,36 +99,39 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
         return out
 
     @staticmethod
-    def _resolve_ini_key_references(root_dir: Path, ssot_sub: str, target_info: Dict[str, Any], ast_index: Dict[str, Dict[str, Any]]) -> Tuple[List[str], List[str], List[str]]:
+    def _resolve_ini_key_references(root_dir: Path, ssot_sub: str, target_info: Dict[str, Any], ast_index: Dict[str, Dict[str, Any]], corpus: Optional[Dict[str, Any]] = None) -> Tuple[List[str], List[str], List[str]]:
         """Resolve Python, SQL, and SSOT pipeline YAML references for an INI section.key target."""
         sec, key, canonical = str(target_info["ini_section"]), str(target_info["ini_key"]), str(target_info["canonical"])
         key_q_re, stage_prefixes = re.compile(rf"['\"]{re.escape(key)}['\"]"), (f"core/logic_{sec}.py", f"executors/exec_{sec}.py", f"core/mixins/{sec}/")
-        py_refs = [rel for rel in sorted(ast_index) if canonical in (src := (root_dir / rel).read_text(encoding="utf-8", errors="replace")) or ((sec in src or rel.startswith(stage_prefixes)) and (f".{key}" in src or (key not in _GENERIC_INI_KEYS and bool(key_q_re.search(src)))))]
-        sql_dir, pipe_dir = root_dir / "core/sql", root_dir / "docs" / ssot_sub / "yaml/pipeline"
-        sql_refs = [sf.relative_to(root_dir).as_posix() for sf in (sorted(sql_dir.rglob("*.sql")) if sql_dir.is_dir() else []) if f"{{{key}}}" in (t := sf.read_text(encoding="utf-8", errors="replace")) or canonical in t]
-        pipe_refs = [yf.relative_to(root_dir).as_posix() for yf in (sorted(pipe_dir.glob("*.yaml")) if pipe_dir.is_dir() else []) if canonical in yf.read_text(encoding="utf-8", errors="replace")]
+        py_texts = corpus["py_texts"] if corpus is not None else None
+        py_refs = [rel for rel in sorted(ast_index) if canonical in (src := (py_texts[rel] if (py_texts is not None and rel in py_texts) else (root_dir / rel).read_text(encoding="utf-8", errors="replace"))) or ((sec in src or rel.startswith(stage_prefixes)) and (f".{key}" in src or (key not in _GENERIC_INI_KEYS and bool(key_q_re.search(src)))))]
+        sql_items = list(corpus["sql"].items()) if corpus is not None else [(sf.relative_to(root_dir).as_posix(), sf.read_text(encoding="utf-8", errors="replace")) for sf in (sorted((root_dir / "core/sql").rglob("*.sql")) if (root_dir / "core/sql").is_dir() else [])]
+        sql_refs = [rel for rel, t in sql_items if f"{{{key}}}" in t or canonical in t]
+        pipe_items = list(corpus["pipelines"].items()) if corpus is not None else [(yf.relative_to(root_dir).as_posix(), yf.read_text(encoding="utf-8", errors="replace")) for yf in (sorted((root_dir / "docs" / ssot_sub / "yaml/pipeline").glob("*.yaml")) if (root_dir / "docs" / ssot_sub / "yaml/pipeline").is_dir() else [])]
+        pipe_refs = [rel for rel, t in pipe_items if canonical in t]
         return sorted(set(py_refs)), sorted(set(sql_refs)), sorted(set(pipe_refs))
 
     @staticmethod
-    def _resolve_makefile_impact(root_dir: Path, target_info: Dict[str, Any], ast_index: Dict[str, Dict[str, Any]], mk_index: Dict[str, Dict[str, Any]]) -> Tuple[List[str], List[str]]:
+    def _resolve_makefile_impact(root_dir: Path, target_info: Dict[str, Any], ast_index: Dict[str, Dict[str, Any]], mk_index: Dict[str, Dict[str, Any]], corpus: Optional[Dict[str, Any]] = None) -> Tuple[List[str], List[str]]:
         kind, files = str(target_info["kind"]), list(target_info["files"])
         py_refs: Set[str] = set(); mk_refs: Set[str] = set()
+        py_texts = corpus["py_texts"] if corpus is not None else None
         if kind == "path" and len(files) == 1 and files[0] in mk_index:
             rel, fname = files[0], Path(files[0]).name
             py_refs.update(s for s in mk_index[rel]["scripts"] if s in ast_index)
-            py_refs.update(r for r in ast_index if rel in (s := (root_dir / r).read_text(encoding="utf-8", errors="replace")) or fname in s)
+            py_refs.update(r for r in ast_index if rel in (s := (py_texts[r] if (py_texts is not None and r in py_texts) else (root_dir / r).read_text(encoding="utf-8", errors="replace"))) or fname in s)
             mk_refs.update(o for o, info in mk_index.items() if o != rel and (rel in info["includes"] or rel in info["text"]))
         elif kind == "makefile_target":
             tname = str(target_info["canonical"]); needles = (f"make {tname}", f'"{tname}"', f"'{tname}'")
             py_refs.update(s for s in target_info["mk_scripts"] if s in ast_index)
-            py_refs.update(r for r in ast_index if any(n in (root_dir / r).read_text(encoding="utf-8", errors="replace") for n in needles))
+            py_refs.update(r for r in ast_index if any(n in (py_texts[r] if (py_texts is not None and r in py_texts) else (root_dir / r).read_text(encoding="utf-8", errors="replace")) for n in needles))
             pat = re.compile(rf"(?:\$\(MAKE\)|make)\s+[^\n]*\b{re.escape(tname)}\b")
             mk_refs.update(o for o, info in mk_index.items() if o not in files and (any(f in info["includes"] or f in info["text"] for f in files) or bool(pat.search(info["text"]))))
         else:
             fset = set(files); mk_refs.update(o for o, info in mk_index.items() if set(info["scripts"]) & fset)
         return sorted(py_refs), sorted(mk_refs)
 
-    def _analyze_single(self, raw_target: str, ssot_sub: str, ast_index: Dict[str, Dict[str, Any]], mk_index: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    def _analyze_single(self, raw_target: str, ssot_sub: str, ast_index: Dict[str, Dict[str, Any]], mk_index: Dict[str, Dict[str, Any]], corpus: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         try: target_info = self.resolve_impact_target(self.root_dir, raw_target, ast_index)
         except ValueError as err:
             cleaned = raw_target.strip(); hits = [(r, info) for r, info in mk_index.items() if cleaned in info["targets"]]
@@ -111,14 +142,14 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
         def_linenos, py_impact = self._extract_def_linenos(self.root_dir, target_info, mk_index), self.compute_python_impact(ast_index, target_info)
         tok_info = {**target_info, "files": list(target_info["mk_scripts"]), "tags": sorted(set(target_info["tags"]) | {t for s in target_info["mk_scripts"] if s in ast_index for t in ast_index[s]["tags"]})} if (target_info["kind"] == "makefile_target" and target_info["mk_scripts"]) else target_info
         tokens = self.extract_target_tokens(tok_info, ast_index)
-        sql_cfg, ssot = self.resolve_sql_and_config_impact(self.root_dir, tokens), self.resolve_ssot_specs_and_pipeline(self.root_dir, ssot_sub, tokens)
+        sql_cfg, ssot = self.resolve_sql_and_config_impact(self.root_dir, tokens, corpus=corpus), self.resolve_ssot_specs_and_pipeline(self.root_dir, ssot_sub, tokens, corpus=corpus)
         if target_info["kind"] == "ini_key":
-            py_refs, sql_refs, pipe_refs = self._resolve_ini_key_references(self.root_dir, ssot_sub, target_info, ast_index)
+            py_refs, sql_refs, pipe_refs = self._resolve_ini_key_references(self.root_dir, ssot_sub, target_info, ast_index, corpus=corpus)
             py_impact["callers"], sql_cfg["sql"], ssot["pipelines"] = sorted(set(py_impact["callers"]) | set(py_refs)), sorted(set(sql_cfg["sql"]) | set(sql_refs)), sorted(set(ssot["pipelines"]) | set(pipe_refs))
-        mk_py_refs, mk_refs = self._resolve_makefile_impact(self.root_dir, target_info, ast_index, mk_index)
+        mk_py_refs, mk_refs = self._resolve_makefile_impact(self.root_dir, target_info, ast_index, mk_index, corpus=corpus)
         py_impact["callers"], sql_cfg["makefiles"] = sorted(set(py_impact["callers"]) | set(mk_py_refs)), mk_refs
         all_py_refs = sorted(set(py_impact["importers"] + py_impact["callers"] + py_impact["tag_refs"]))
-        tests, check_fast_cmd = self.resolve_tests_and_check_fast(self.root_dir, tokens, ssot["spec_test_bindings"], all_py_refs)
+        tests, check_fast_cmd = self.resolve_tests_and_check_fast(self.root_dir, tokens, ssot["spec_test_bindings"], all_py_refs, corpus=corpus)
         return {"target": target_info, "def_linenos": def_linenos, "python": py_impact, "sql_config": sql_cfg, "ssot": ssot, "tests": tests, "check_fast_cmd": check_fast_cmd}
 
     @staticmethod
@@ -139,8 +170,9 @@ class ImpactGraphTool(SsotImpactResolverMixin, PythonAstImpactMixin, BaseCLITool
         if not raw_targets: raise ValueError("[TOOL-DEVEX-08] [GLOBAL-ARC-27] Target list cannot be empty.")
         ssot_sub, cache_key = self.resolve_ssot_dir().name, self.root_dir.resolve()
         if refresh_index or cache_key not in self._ast_index_cache: self._ast_index_cache[cache_key] = self.scan_python_ast_index(self.root_dir)
-        ast_index, mk_index = self._ast_index_cache[cache_key], self._scan_makefile_index(self.root_dir)
-        sub_results = [self._analyze_single(rt, ssot_sub, ast_index, mk_index) for rt in raw_targets]
+        ast_index = self._ast_index_cache[cache_key]
+        corpus = self._get_corpus(ssot_sub, ast_index, refresh_index=refresh_index)
+        sub_results = [self._analyze_single(rt, ssot_sub, ast_index, corpus["mk_index"], corpus=corpus) for rt in raw_targets]
         if len(sub_results) == 1:
             r0 = sub_results[0]
             target_info, def_linenos, py_impact, sql_cfg, ssot, tests, check_fast_cmd = r0["target"], r0["def_linenos"], r0["python"], r0["sql_config"], r0["ssot"], r0["tests"], r0["check_fast_cmd"]

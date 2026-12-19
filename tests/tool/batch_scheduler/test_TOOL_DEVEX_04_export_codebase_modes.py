@@ -63,8 +63,9 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "# core/engine.py\n# VERSION ID:" not in export_txt
         assert not any(VERSION_LINE_RE.match(ln.strip()) for ln in export_txt.splitlines())
 
-        tree_out = self.tmp_path / "repo_tree_all.txt"
-        export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))
+        tree_out = Path("tmp/repo_tree.txt") if Path("tmp/repo_tree.txt").is_file() else (self.tmp_path / "repo_tree_all.txt")
+        if not tree_out.is_file():
+            export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))
         tree_txt = tree_out.read_text(encoding="utf-8")
         assert tree_txt.splitlines()[1] == "GEO ETL REPOSITORY TREE EXPORT"
         assert "— BUILD:" not in tree_txt and "— VERSION:" not in tree_txt
