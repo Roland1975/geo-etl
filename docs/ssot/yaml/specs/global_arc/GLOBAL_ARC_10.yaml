@@ -10,6 +10,7 @@ specifications:
       - "compute_tt_matrix_res12"
       - "build_wide_feature_table_res12"
       - "infra_audit_drop"
+      - "infra_prep_gtfs"
       - "infra_build_transit_baseline"
       - "infra_build_isochrones_res9"
       - "infra_build_transit_isochrones"

@@ -14,8 +14,8 @@ from core.utils.config.infra_prepared_resolver import (
     resolve_active_infra_prepared_dir,
 )
 from core.utils.config.ssot_footprint_resolver import resolve_osm_bundle_pbfs
+from core.utils.execution.exec_gtfs_catalog import resolve_all_operator_sources
 from core.utils.utils_execution import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
-from tools.build_transit_baseline import TransitBaselineTool
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
         profile_id = str(active_profile["profile_id"])
         ref_date = str(active_profile["transit_reference_date"])
         st_win = str(active_profile["stop_times_window"])
-        resolved_ops = TransitBaselineTool.resolve_all_operator_sources(self.config, active_profile, conn=self.conn)
+        resolved_ops = resolve_all_operator_sources(self.config, active_profile, conn=self.conn)
         gtfs_bundle_hash, fp_manifest = compute_gtfs_bundle_fingerprint(self.config, operators_resolved=resolved_ops)
         fp_ops = fp_manifest["operators_resolved"]
         patched_root = Path(str(self.config["global.gtfs_patched_base_dir"]).strip().strip('"').strip("'"))
@@ -84,11 +84,11 @@ class InfraPrepGtfsProcessor(InfraPrepGtfsAuditMixin, BaseProcessor):
             try:
                 for op in resolved_ops:
                     op_parent = Path(str(op["source_path"])).parent
-                    TransitBaselineTool._unzip_and_set_permissions(
+                    self._unzip_and_set_permissions(
                         op_parent, {op["operator_name"]: op["folder_name"]}, target_dir=stage_dir
                     )
                     op_dir = stage_dir / op["folder_name"]
-                    trips_cnt = TransitBaselineTool._prune_and_patch_gtfs(
+                    trips_cnt = self._prune_and_patch_gtfs(
                         op_dir, self.conn, ref_date, self.config,
                         prune_wkt=str(op["prune_wkt"]), stop_times_window=st_win,
                     )

@@ -4,18 +4,14 @@ import hashlib
 import logging
 import os
 from pathlib import Path
-import re
 import shutil
-import struct
 import subprocess
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
-import zlib
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from core.logic_infra_audit_drop import InfraAuditDropProcessor
 from core.mixins.infra_build_valhalla_graph.mixin_infra_valhalla_docker import InfraValhallaDockerMixin
 
 logger = logging.getLogger(__name__)
-
-_DROP_NAME_RE = re.compile(r"^[a-z0-9_]+__[A-Za-z0-9._-]+$")
 
 
 class InfraSourcesOsmMixin:
@@ -23,113 +19,15 @@ class InfraSourcesOsmMixin:
 
     @staticmethod
     def validate_drop_naming(drop_dir: Path) -> Dict[str, List[Tuple[str, Path]]]:
-        if not drop_dir.is_dir():
-            raise FileNotFoundError(f"[GLOBAL-ARC-32] Missing raw drop directory: '{drop_dir.as_posix()}'.")
-        osm_dir, gtfs_dir = drop_dir / "osm", drop_dir / "gtfs"
-        if not osm_dir.is_dir() or not gtfs_dir.is_dir():
-            raise FileNotFoundError(f"[GLOBAL-ARC-32] Drop '{drop_dir.as_posix()}' must contain both 'osm/' and 'gtfs/' directories.")
-        result: Dict[str, List[Tuple[str, Path]]] = {"osm": [], "gtfs": []}
-        for kind, files in (
-            ("osm", sorted(p for p in osm_dir.glob("*.osm.pbf") if p.is_file())),
-            ("gtfs", sorted(p for p in gtfs_dir.rglob("*.zip") if p.is_file())),
-        ):
-            if not files:
-                raise ValueError(f"[GLOBAL-ARC-32] No '{kind}' archives found under '{drop_dir.as_posix()}'.")
-            seen_keys: Set[str] = set()
-            for fpath in files:
-                fname = fpath.name
-                if not fname.isascii() or not _DROP_NAME_RE.fullmatch(fname):
-                    raise ValueError(f"[GLOBAL-ARC-32] Invalid raw filename '{fname}' under '{kind}/' (expected ^[a-z0-9_]+__[A-Za-z0-9._-]+$).")
-                src_key = fname.split("__", 1)[0]
-                if src_key in seen_keys:
-                    raise ValueError(f"[GLOBAL-ARC-32] Duplicate source key '{src_key}' in '{kind}/' of drop '{drop_dir.name}'.")
-                seen_keys.add(src_key)
-                result[kind].append((src_key, fpath))
-        return result
+        return InfraAuditDropProcessor.validate_drop_naming(drop_dir)
 
     @staticmethod
     def read_osm_pbf_bbox(pbf_path: Path) -> Optional[Tuple[float, float, float, float]]:
-        with pbf_path.open("rb") as fh:
-            raw_len = fh.read(4)
-            if len(raw_len) < 4:
-                return None
-            hdr_bytes = fh.read(struct.unpack(">I", raw_len)[0])
-            blob_type, data_size, pos = "", 0, 0
-            while pos < len(hdr_bytes):
-                fn, wt = hdr_bytes[pos] >> 3, hdr_bytes[pos] & 7
-                pos, val, shift = pos + 1, 0, 0
-                while pos < len(hdr_bytes):
-                    b = hdr_bytes[pos]
-                    pos, val, shift = pos + 1, val | ((b & 0x7F) << shift), shift + 7
-                    if not (b & 0x80):
-                        break
-                if wt == 2:
-                    if fn == 1:
-                        blob_type = hdr_bytes[pos : pos + val].decode("utf-8", errors="replace")
-                    pos += val
-                elif wt == 0 and fn == 3:
-                    data_size = val
-            if blob_type != "OSMHeader" or data_size <= 0:
-                return None
-            blob_bytes = fh.read(data_size)
-        raw_data, z_data, pos = b"", b"", 0
-        while pos < len(blob_bytes):
-            fn, wt = blob_bytes[pos] >> 3, blob_bytes[pos] & 7
-            pos, val, shift = pos + 1, 0, 0
-            while pos < len(blob_bytes):
-                b = blob_bytes[pos]
-                pos, val, shift = pos + 1, val | ((b & 0x7F) << shift), shift + 7
-                if not (b & 0x80):
-                    break
-            if wt == 2:
-                if fn == 1:
-                    raw_data = blob_bytes[pos : pos + val]
-                elif fn == 3:
-                    z_data = blob_bytes[pos : pos + val]
-                pos += val
-        payload = zlib.decompress(z_data) if z_data else raw_data
-        bbox_msg, pos = b"", 0
-        while pos < len(payload):
-            fn, wt = payload[pos] >> 3, payload[pos] & 7
-            pos, val, shift = pos + 1, 0, 0
-            while pos < len(payload):
-                b = payload[pos]
-                pos, val, shift = pos + 1, val | ((b & 0x7F) << shift), shift + 7
-                if not (b & 0x80):
-                    break
-            if wt == 2:
-                if fn == 1:
-                    bbox_msg = payload[pos : pos + val]
-                    break
-                pos += val
-        if not bbox_msg:
-            return None
-        coords: Dict[int, float] = {}
-        pos = 0
-        while pos < len(bbox_msg):
-            fn, wt = bbox_msg[pos] >> 3, bbox_msg[pos] & 7
-            pos, val, shift = pos + 1, 0, 0
-            while pos < len(bbox_msg):
-                b = bbox_msg[pos]
-                pos, val, shift = pos + 1, val | ((b & 0x7F) << shift), shift + 7
-                if not (b & 0x80):
-                    break
-            if wt == 0 and fn in (1, 2, 3, 4):
-                coords[fn] = ((val >> 1) ^ -(val & 1)) / 1e9
-            elif wt == 2:
-                pos += val
-        return (coords[1], coords[4], coords[2], coords[3]) if all(k in coords for k in (1, 2, 3, 4)) else None
+        return InfraAuditDropProcessor.read_osm_pbf_bbox(pbf_path)
 
     @staticmethod
     def compute_bbox_overlap_ratio(pbf_bbox: Optional[Tuple[float, float, float, float]], target_bbox: Sequence[float]) -> float:
-        if pbf_bbox is None:
-            return 1.0
-        p_min_lon, p_min_lat, p_max_lon, p_max_lat = pbf_bbox
-        t_min_lon, t_min_lat, t_max_lon, t_max_lat = (float(target_bbox[i]) for i in range(4))
-        iw = max(0.0, min(p_max_lon, t_max_lon) - max(p_min_lon, t_min_lon))
-        ih = max(0.0, min(p_max_lat, t_max_lat) - max(p_min_lat, t_min_lat))
-        p_area = max(0.0, (p_max_lon - p_min_lon) * (p_max_lat - p_min_lat))
-        return 0.0 if (iw <= 0.0 or ih <= 0.0 or p_area <= 0.0) else round((iw * ih) / p_area, 6)
+        return InfraAuditDropProcessor.compute_bbox_overlap_ratio(pbf_bbox, target_bbox)
 
     @classmethod
     def compile_infra_osm_pbf(

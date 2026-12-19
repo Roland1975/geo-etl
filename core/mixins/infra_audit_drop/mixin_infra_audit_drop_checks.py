@@ -8,8 +8,6 @@ import zipfile
 import zlib
 
 from core.utils.execution.exec_gtfs_profiles import load_gtfs_profiles_cfg, resolve_active_gtfs_profile
-from tools.mixins.prepare_infra_sources.mixin_infra_sources_gtfs import InfraSourcesGtfsMixin
-from tools.mixins.prepare_infra_sources.mixin_infra_sources_osm import InfraSourcesOsmMixin
 
 _FIVE_COUNTRIES: Tuple[str, ...] = ("BE", "LU", "FR", "NL", "DE")
 _REQUIRED_GTFS_FILES: Tuple[str, ...] = ("stops.txt", "trips.txt", "stop_times.txt", "routes.txt")
@@ -40,7 +38,7 @@ class InfraAuditDropChecksMixin:
                 })
                 continue
             try:
-                pbf_bbox = InfraSourcesOsmMixin.read_osm_pbf_bbox(pbf_path)
+                pbf_bbox = self.read_osm_pbf_bbox(pbf_path)
             except (OSError, zlib.error, struct.error, ValueError) as exc:
                 rows.append({
                     "check_scope": "osm", "item_key": src_key, "country_iso2": country,
@@ -49,7 +47,7 @@ class InfraAuditDropChecksMixin:
                     "size_bytes": size_bytes, "details": f"corrupt_pbf error={type(exc).__name__} file={pbf_path.name}",
                 })
                 continue
-            overlap = InfraSourcesOsmMixin.compute_bbox_overlap_ratio(pbf_bbox, target_bbox)
+            overlap = self.compute_bbox_overlap_ratio(pbf_bbox, target_bbox)
             if overlap <= 0.0:
                 rows.append({
                     "check_scope": "osm", "item_key": src_key, "country_iso2": country,
@@ -118,7 +116,7 @@ class InfraAuditDropChecksMixin:
                 has_cal = ("calendar.txt" in info_by_name and info_by_name["calendar.txt"] > 0) or (
                     "calendar_dates.txt" in info_by_name and info_by_name["calendar_dates.txt"] > 0
                 )
-                min_d, max_d = InfraSourcesGtfsMixin.inspect_gtfs_zip_dates(zpath)
+                min_d, max_d = self.inspect_gtfs_zip_dates(zpath)
             except (zipfile.BadZipFile, OSError, KeyError, ValueError, RuntimeError) as exc:
                 rows.append({
                     "check_scope": "gtfs", "item_key": src_key, "country_iso2": country,

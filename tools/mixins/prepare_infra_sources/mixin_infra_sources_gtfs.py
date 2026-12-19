@@ -2,7 +2,6 @@
 
 import csv
 import hashlib
-import io
 import logging
 import os
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import zipfile
 
 from core.engine import get_duckdb_connection
+from core.logic_infra_audit_drop import InfraAuditDropProcessor
 
 logger = logging.getLogger(__name__)
 
@@ -20,31 +20,7 @@ class InfraSourcesGtfsMixin:
 
     @staticmethod
     def inspect_gtfs_zip_dates(zip_path: Path) -> Tuple[Optional[str], Optional[str]]:
-        min_d, max_d = None, None
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            names = [n for n in zf.namelist() if not n.endswith("/")]
-            cal_m = next((n for n in names if Path(n).name == "calendar.txt"), None)
-            if cal_m:
-                txt = zf.read(cal_m).decode("utf-8-sig", errors="replace")
-                for row in csv.DictReader(io.StringIO(txt)):
-                    sd = row["start_date"].strip() if "start_date" in row and row["start_date"] else ""
-                    ed = row["end_date"].strip() if "end_date" in row and row["end_date"] else ""
-                    if len(sd) == 8 and sd.isdigit():
-                        min_d = sd if (min_d is None or sd < min_d) else min_d
-                    if len(ed) == 8 and ed.isdigit():
-                        max_d = ed if (max_d is None or ed > max_d) else max_d
-            cd_m = next((n for n in names if Path(n).name == "calendar_dates.txt"), None)
-            if cd_m:
-                txt = zf.read(cd_m).decode("utf-8-sig", errors="replace")
-                for row in csv.DictReader(io.StringIO(txt)):
-                    dt_s = row["date"].strip() if "date" in row and row["date"] else ""
-                    et_s = row["exception_type"].strip() if "exception_type" in row and row["exception_type"] else ""
-                    if len(dt_s) == 8 and dt_s.isdigit() and et_s == "1":
-                        min_d = dt_s if (min_d is None or dt_s < min_d) else min_d
-                        max_d = dt_s if (max_d is None or dt_s > max_d) else max_d
-        fmt_min = f"{min_d[:4]}-{min_d[4:6]}-{min_d[6:8]}" if min_d else None
-        fmt_max = f"{max_d[:4]}-{max_d[4:6]}-{max_d[6:8]}" if max_d else None
-        return fmt_min, fmt_max
+        return InfraAuditDropProcessor.inspect_gtfs_zip_dates(zip_path)
 
     @staticmethod
     def _export_filtered_gtfs_subset(conn: Any, src_dir: Path, dst_dir: Path, agency_predicate: str) -> Dict[str, int]:
