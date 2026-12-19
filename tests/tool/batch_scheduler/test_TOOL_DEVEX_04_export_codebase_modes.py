@@ -96,6 +96,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         tree_bytes = len(tree_txt.encode("utf-8"))
         assert len(t_lines) <= 1380, f"tmp/repo_tree.txt exceeded 1380 lines: {len(t_lines)} L"
         assert tree_bytes <= 192000, f"tmp/repo_tree.txt exceeded 192000 B: {tree_bytes} B"
+        assert len(t_lines) <= 1280 and tree_bytes <= 182000, f"Decompression ceiling exceeded: {len(t_lines)} L / {tree_bytes} B"
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
             assert slice_bytes < 36000, f"Slice L{st + 1}..{st + 200} exceeded 36000 B: {slice_bytes} B"
@@ -104,6 +105,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         t_plain = tree_txt.splitlines()
         pcv_line = next(ln for ln in t_plain if "class ParquetContractValidator" in ln)
         assert "× get_*_contract()" in pcv_line and len(pcv_line) < 500
+        assert ",+" in next(ln for ln in t_plain if "class ExportCodebaseTool(" in ln) and ";+" in next(ln for ln in t_plain if "class BatchSchedulerTool(" in ln)
         tel_idx = next(i for i, ln in enumerate(t_plain) if ln.startswith("core/telemetry_docker.py "))
         assert ";+7 defs" in t_plain[tel_idx + 1]
         uex_line = next(ln for ln in t_plain if ln.startswith("core/utils/utils_execution.py "))

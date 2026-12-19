@@ -10,9 +10,12 @@ from tools.mixins.audit_fractal.mixin_workspace_scanner import WorkspaceScannerM
 _TAG_RE = re.compile(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _CONTRACT_GETTER_RE = re.compile(r"^get_[a-z0-9_]+_contract$")
 _MAX_FREE_FUNCS = 8
-_MAX_EXPORTS_INLINE = 4
-_EXPORTS_HEAD = 3
-_MAX_INLINE_AST_LINE = 168
+_MAX_EXPORTS_INLINE = 3
+_EXPORTS_HEAD = 2
+_MAX_BASES_INLINE = 3
+_BASES_HEAD = 2
+_MAX_CLASS_METHODS = 8
+_MAX_INLINE_AST_LINE = 235
 
 
 class ExportAstSummarizerMixin:
@@ -50,7 +53,13 @@ class ExportAstSummarizerMixin:
 
         out = [f"{head_prefix}{tags_s}{exp_s}"]
         for c_node in cls_nodes:
-            bases = f"({','.join(ast.unparse(b) for b in c_node.bases)})" if c_node.bases else ""
+            b_list = [ast.unparse(b) for b in c_node.bases]
+            if len(b_list) > _MAX_BASES_INLINE:
+                bases = f"({','.join(b_list[:_BASES_HEAD])},+{len(b_list) - _BASES_HEAD})"
+            elif b_list:
+                bases = f"({','.join(b_list)})"
+            else:
+                bases = ""
             m_entries: List[Tuple[Any, List[str], bool]] = []
             for m in c_node.body:
                 if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -58,6 +67,7 @@ class ExportAstSummarizerMixin:
                     is_getter = (not isinstance(m, ast.AsyncFunctionDef)) and bool(_CONTRACT_GETTER_RE.match(m.name)) and (not args_l or args_l == ["metric_crs"])
                     m_entries.append((m, args_l, is_getter))
             n_getters = sum(1 for _, _, g in m_entries if g)
+            eff_count = (len(m_entries) - n_getters + 1) if n_getters >= 3 else len(m_entries)
             m_sigs: List[str] = []
             getters_emitted = False
             for m, args_l, is_getter in m_entries:
@@ -67,8 +77,15 @@ class ExportAstSummarizerMixin:
                         getters_emitted = True
                     continue
                 a_str = str(len(args_l)) if args_l else ""
-                m_sigs.append(f"{'async def' if isinstance(m, ast.AsyncFunctionDef) else 'def'} {m.name}({a_str})")
-            out.append(f"  class {c_node.name}{bases}: {';'.join(m_sigs)}" if m_sigs else f"  class {c_node.name}{bases}")
+                if eff_count >= 2:
+                    m_sigs.append(f"{'async ' if isinstance(m, ast.AsyncFunctionDef) else ''}{m.name}({a_str})")
+                else:
+                    m_sigs.append(f"{'async def' if isinstance(m, ast.AsyncFunctionDef) else 'def'} {m.name}({a_str})")
+            if len(m_sigs) > _MAX_CLASS_METHODS:
+                m_body = f"{';'.join(m_sigs[:_MAX_CLASS_METHODS])};+{len(m_sigs) - _MAX_CLASS_METHODS} defs"
+            else:
+                m_body = ";".join(m_sigs)
+            out.append(f"  class {c_node.name}{bases}: {m_body}" if m_sigs else f"  class {c_node.name}{bases}")
 
         f_sigs: List[str] = []
         for fn in tree.body:
