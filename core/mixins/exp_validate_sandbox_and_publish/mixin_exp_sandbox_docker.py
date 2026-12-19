@@ -84,7 +84,7 @@ class ExpSandboxDockerMixin:
         tail_lines: List[str] = []
         proc: Any = None
         completed = False
-        timer = threading.Timer(float(container_timeout_sec), subprocess.run, args=(["docker", "rm", "-f", container_name],), kwargs={"capture_output": True, "text": True, "check": False})
+        timer = threading.Timer(float(container_timeout_sec), subprocess.run, args=(["docker", "rm", "-f", container_name],), kwargs={"capture_output": True, "text": True, "check": False, "timeout": 15})
         timer.daemon = True
         timer.start()
         try:

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
 from pathlib import Path
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -121,6 +122,7 @@ def call_valhalla_matrix_batch(
     negative_cache_error_codes: Optional[Sequence[int]] = None,
     max_eff_src_step: Optional[int] = None,
     fail_on_exhausted: bool = False,
+    *, max_retry_rounds: int = 0, retry_backoff_sec: float = 1.0,
 ) -> List[Tuple[int, int, str, int, int]]:
     """[REG-VAL-05], [REG-VAL-09] & [REG-VAL-11] Queries Valhalla /sources_to_targets using least-in-flight with Round-Robin tie-breaker."""
     if include_unreachable and not negative_cache_error_codes:
@@ -129,6 +131,11 @@ def call_valhalla_matrix_batch(
         )
     if max_eff_src_step is not None and int(max_eff_src_step) < 1:
         raise ValueError(f"[REG-VAL-09] [GLOBAL-ARC-25] max_eff_src_step must be >= 1, got {max_eff_src_step}.")
+    if isinstance(max_retry_rounds, bool) or int(max_retry_rounds) < 0:
+        raise ValueError(f"[REG-VAL-09] [GLOBAL-ARC-25] max_retry_rounds must be >= 0, got {max_retry_rounds!r}.")
+    if isinstance(retry_backoff_sec, bool) or not (float(retry_backoff_sec) >= 0.0):
+        raise ValueError(f"[REG-VAL-09] [GLOBAL-ARC-25] retry_backoff_sec must be >= 0.0, got {retry_backoff_sec!r}.")
+    retry_rounds, backoff_base = int(max_retry_rounds), float(retry_backoff_sec)
     eff_cap = max(1, src_step, int(max_eff_src_step) if max_eff_src_step is not None else src_step * 2)
     neg_codes = {int(c) for c in negative_cache_error_codes} if negative_cache_error_codes else set()
     raw_urls = [api_urls] if isinstance(api_urls, str) else list(api_urls)
@@ -156,69 +163,77 @@ def call_valhalla_matrix_batch(
             matrix = None
             unreach_400 = False
             got_terminal_http = False
-            tried_urls: Set[str] = set()
-            for attempt in range(len(urls)):
-                base_pos = (sub_idx + attempt) % len(urls)
-                cand_urls = [u for off in range(len(urls)) if (u := urls[(base_pos + off) % len(urls)]) not in tried_urls]
-                if not cand_urls:
-                    break
-                with _IN_FLIGHT_LOCK:
-                    target_url = cand_urls[0]
-                    min_load = _URL_IN_FLIGHT.get(target_url, 0)
-                    for cand_u in cand_urls[1:]:
-                        cand_load = _URL_IN_FLIGHT.get(cand_u, 0)
-                        if cand_load < min_load:
-                            target_url, min_load = cand_u, cand_load
-                    _URL_IN_FLIGHT[target_url] = min_load + 1
-                tried_urls.add(target_url)
-                try:
-                    resp = session.post(f"{target_url}/sources_to_targets", json=payload, timeout=req_timeout)
+            for retry_round in range(retry_rounds + 1):
+                if retry_round > 0:
+                    sleep_s = backoff_base * retry_round
+                    logger.warning(f"[REG-VAL-09] [REG-VAL-05] Retrying Valhalla /sources_to_targets (round {retry_round}/{retry_rounds}, backoff={sleep_s:.2f}s, {mode}, sub_idx={sub_idx})")
+                    if sleep_s > 0.0:
+                        time.sleep(sleep_s)
+                tried_urls: Set[str] = set()
+                for attempt in range(len(urls)):
+                    base_pos = (sub_idx + attempt) % len(urls)
+                    cand_urls = [u for off in range(len(urls)) if (u := urls[(base_pos + off) % len(urls)]) not in tried_urls]
+                    if not cand_urls:
+                        break
+                    with _IN_FLIGHT_LOCK:
+                        target_url = cand_urls[0]
+                        min_load = _URL_IN_FLIGHT.get(target_url, 0)
+                        for cand_u in cand_urls[1:]:
+                            cand_load = _URL_IN_FLIGHT.get(cand_u, 0)
+                            if cand_load < min_load:
+                                target_url, min_load = cand_u, cand_load
+                        _URL_IN_FLIGHT[target_url] = min_load + 1
+                    tried_urls.add(target_url)
                     try:
-                        if resp.status_code == 200:
-                            body = resp.json()
-                            if not isinstance(body, dict):
-                                raise ValueError(f"[REG-VAL-05] Non-dict Valhalla JSON payload: {type(body).__name__}")
-                            matrix = body.get("sources_to_targets", [])
-                            got_terminal_http = True
-                            break
-                        if resp.status_code == 400:
-                            try:
-                                body_400 = resp.json()
-                                unreach_400 = isinstance(body_400, dict) and body_400.get("error_code") in neg_codes
-                            except ValueError:
-                                unreach_400 = False
-                            got_terminal_http = True
-                            break
+                        resp = session.post(f"{target_url}/sources_to_targets", json=payload, timeout=req_timeout)
+                        try:
+                            if resp.status_code == 200:
+                                body = resp.json()
+                                if not isinstance(body, dict):
+                                    raise ValueError(f"[REG-VAL-05] Non-dict Valhalla JSON payload: {type(body).__name__}")
+                                matrix = body.get("sources_to_targets", [])
+                                got_terminal_http = True
+                                break
+                            if resp.status_code == 400:
+                                try:
+                                    body_400 = resp.json()
+                                    unreach_400 = isinstance(body_400, dict) and body_400.get("error_code") in neg_codes
+                                except ValueError:
+                                    unreach_400 = False
+                                got_terminal_http = True
+                                break
+                            logger.warning(
+                                f"[REG-VAL-05] Valhalla /sources_to_targets HTTP {resp.status_code} on {target_url} "
+                                f"({mode}, attempt {attempt + 1}/{len(urls)})"
+                            )
+                        finally:
+                            resp.close()
+                    except (requests.RequestException, ValueError) as req_err:
                         logger.warning(
-                            f"[REG-VAL-05] Valhalla /sources_to_targets HTTP {resp.status_code} on {target_url} "
-                            f"({mode}, attempt {attempt + 1}/{len(urls)})"
+                            f"[REG-VAL-05] Valhalla endpoint {target_url} failed ({mode}, attempt {attempt + 1}/{len(urls)}): {req_err}"
                         )
                     finally:
-                        resp.close()
-                except (requests.RequestException, ValueError) as req_err:
-                    logger.warning(
-                        f"[REG-VAL-05] Valhalla endpoint {target_url} failed ({mode}, attempt {attempt + 1}/{len(urls)}): {req_err}"
-                    )
-                finally:
-                    with _IN_FLIGHT_LOCK:
-                        rem = _URL_IN_FLIGHT.get(target_url, 1) - 1
-                        if rem > 0:
-                            _URL_IN_FLIGHT[target_url] = rem
-                        else:
-                            _URL_IN_FLIGHT.pop(target_url, None)
+                        with _IN_FLIGHT_LOCK:
+                            rem = _URL_IN_FLIGHT.get(target_url, 1) - 1
+                            if rem > 0:
+                                _URL_IN_FLIGHT[target_url] = rem
+                            else:
+                                _URL_IN_FLIGHT.pop(target_url, None)
+                if got_terminal_http:
+                    break
             if not got_terminal_http:
                 if fail_on_exhausted:
                     logger.error(
                         f"[REG-VAL-05] [GLOBAL-ARC-27] Valhalla /sources_to_targets exhausted all {len(urls)} instance(s) "
-                        f"({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."
+                        f"after {retry_rounds + 1} round(s) ({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."
                     )
                     raise RuntimeError(
                         f"[REG-VAL-05] [GLOBAL-ARC-27] Valhalla /sources_to_targets exhausted all {len(urls)} instance(s) "
-                        f"({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."
+                        f"after {retry_rounds + 1} round(s) ({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."
                     )
                 logger.warning(
                     f"[REG-VAL-05] Valhalla /sources_to_targets exhausted all {len(urls)} instance(s) "
-                    f"({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."
+                    f"after {retry_rounds + 1} round(s) ({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."
                 )
             sub_idx += 1
             if not matrix:

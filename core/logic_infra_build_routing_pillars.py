@@ -59,7 +59,7 @@ class InfraBuildRoutingPillarsProcessor(InfraProbesAndManifestMixin, InfraPillar
                         nxt = next(task_iter, None)
                         if nxt is None: break
                         idx, (m, s_list, t_list) = nxt
-                        pending.add(pool.submit(call_valhalla_matrix_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx, skip_self_loop, True, neg_codes, max_eff_src, fail_on_exhausted=True))
+                        pending.add(pool.submit(call_valhalla_matrix_batch, api_urls, m, s_list, t_list, timeout_s, src_step, tgt_step, idx, skip_self_loop, True, neg_codes, max_eff_src, fail_on_exhausted=True, max_retry_rounds=2, retry_backoff_sec=1.0))
                     if not pending: break
                     done, pending = wait(pending, return_when=FIRST_COMPLETED)
                     for fut in done:

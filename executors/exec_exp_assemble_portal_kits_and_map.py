@@ -112,6 +112,7 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
         canonical_root = stage10_dir.parent / f"release_{catalog_version}" / "data" / "canonical"
         rollups_root = stage20_dir.parent / f"release_{catalog_version}" / "data" / "rollups"
         release_dir = self.run_dir / f"release_{catalog_version}"
+        staging_is_ephemeral = False
         if not canonical_root.is_dir() or not rollups_root.is_dir():
             prev_release_dir = stage10_dir.parent / f"release_{catalog_version}"
             if (prev_release_dir / "datarade" / "data").is_dir():
@@ -123,6 +124,7 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
                     hydrated, prev_release_dir.as_posix(),
                 )
                 canonical_root, rollups_root = staging_canonical, staging_rollups
+                staging_is_ephemeral = True
 
         lineage_meta: Dict[str, Any] = {}
         lineage_path = self.run_dir / "lineage_manifest.json"
@@ -143,7 +145,7 @@ class ExpAssemblePortalKitsAndMapExecutor(BaseExecutor):
                 canonical_root=canonical_root, rollups_root=rollups_root, release_dir=release_dir,
                 reports_out_dir=self.out_dir, run_reports_dir=self.run_dir / "reports", lineage_meta=lineage_meta,
                 overture_divisions_dir=overture_div_dir, root_dir=base_dir, run_dir=self.run_dir,
-                prune_shared_staging_data=True,
+                prune_shared_staging_data=True, staging_is_ephemeral=staging_is_ephemeral,
             )
             sm = result["summary_metrics"]
             logger.info(

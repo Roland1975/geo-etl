@@ -145,8 +145,9 @@ class TestGlobalArc27PoolAndBatchFailFast(BaseGeoETLTest):
         Path(v3_paths["shared_isochrones_dir"]).mkdir(parents=True, exist_ok=True)
         (Path(v3_paths["shared_isochrones_dir"]) / format_h3_res6_v3_partition_filename(t1_hex, "isochrones_shared", str(v3_paths["osm_graph_hash"]))).write_bytes(p_sh1.read_bytes())
         ov_exprs = {"ov_origins_res11": f"read_parquet('{p_orig.as_posix()}')", "targets_0d_overture_res11": f"read_parquet('{p_t0d.as_posix()}')", "ov_targets_1d_line_res11": f"read_parquet('{p_t1d.as_posix()}')", "ov_targets_2d_single_street": f"read_parquet('{p_t2s1.as_posix()}')", "ov_targets_2d_multi_street": f"read_parquet('{p_t2sn.as_posix()}')", "ov_elected_nms_poles_res11": f"read_parquet('{p_ovnms.as_posix()}')", "overture_n3_cell_masses_res9": f"read_parquet('{p_n3.as_posix()}')"}
-        with patch("requests.Session.post", return_value=MagicMock(status_code=503)), pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-27\].*\[REG-VAL-09\]"):
+        with patch("requests.Session.post", return_value=MagicMock(status_code=503)), patch.object(exec_batch_runner.time, "sleep") as mock_s50_sleep, pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-27\].*\[REG-VAL-09\]"):
             proc50.process_build_routing_pillars(ov_exprs, f"read_parquet('{p_stops.as_posix()}')", {"targets_0d_transit_res11": "t_out_0d", "elected_nms_poles_infra_res11": "t_out_nms"}, {"overture_origins_hash": "aaaa1111bbbb2222", "overture_targets_hash": "cccc3333dddd4444"}, required_tiles=[t1_hex])
+        assert mock_s50_sleep.call_count >= 2 and {c.args[0] for c in mock_s50_sleep.call_args_list} == {1.0, 2.0}
         assert not any(Path(v3_paths["edges_res11_dir"]).glob("*.parquet"))
         assert not Path(v3_paths["manifest_path"]).exists()
         assert len(exec_batch_runner._ACTIVE_SESSIONS) == 0
@@ -173,4 +174,24 @@ class TestGlobalArc27PoolAndBatchFailFast(BaseGeoETLTest):
             )
         assert tc_calls == [("http://v1:8002/route", "auto"), ("http://v1:8002/route", "multimodal"), ("http://v2:8002/route", "multimodal")]
         assert r_a_ok.close.call_count == 1 and res_to == (o1_r9, hub_r11, 690, 360, 2400)
+
+        # Bounded linear retry rounds on call_valhalla_matrix_batch: Fail-Fast params, recovery, 0 retry on 400, exhaustion
+        u_pair, s_one, t_one = ["http://v1:8002", "http://v2:8002"], [(o1_r11, o1_lon, o1_lat)], [(hub_r11, h_lon, h_lat)]
+        bad_kws: Tuple[Dict[str, Any], ...] = ({"max_retry_rounds": -1}, {"max_retry_rounds": True}, {"retry_backoff_sec": -0.5}, {"retry_backoff_sec": True})
+        for bad_kw in bad_kws:
+            with pytest.raises(ValueError, match=r"\[REG-VAL-09\] \[GLOBAL-ARC-25\]"):
+                exec_batch_runner.call_valhalla_matrix_batch(u_pair, "auto", s_one, t_one, 10, 10, 10, **bad_kw)
+        r_200 = MagicMock(status_code=200, json=lambda: {"sources_to_targets": [[{"to_index": 0, "time": 120, "distance": 0.9}]]})
+        seq_rec: List[Any] = [MagicMock(status_code=503), requests.ConnectionError("v2 down"), requests.Timeout("v1 to"), MagicMock(status_code=502), r_200]
+        with patch("requests.Session.post", side_effect=seq_rec) as m_post, patch.object(exec_batch_runner.time, "sleep") as m_slp:
+            rows_rec = exec_batch_runner.call_valhalla_matrix_batch(u_pair, "auto", s_one, t_one, 10, 10, 10, fail_on_exhausted=True, max_retry_rounds=2, retry_backoff_sec=1.0)
+        assert rows_rec == [(o1_r11, hub_r11, "auto", 120, 900)] and m_post.call_count == 5 and [c.args[0] for c in m_slp.call_args_list] == [1.0, 2.0] and exec_batch_runner._URL_IN_FLIGHT == {}
+        r_400_m = MagicMock(status_code=400, json=lambda: {"error_code": 171})
+        with patch("requests.Session.post", return_value=r_400_m) as m_post4, patch.object(exec_batch_runner.time, "sleep") as m_slp4:
+            rows_400 = exec_batch_runner.call_valhalla_matrix_batch(u_pair, "auto", s_one, t_one, 10, 10, 10, include_unreachable=True, negative_cache_error_codes=[171], fail_on_exhausted=True, max_retry_rounds=2, retry_backoff_sec=1.0)
+        assert rows_400 == [(o1_r11, hub_r11, "auto", -1, -1)] and m_post4.call_count == 1 and m_slp4.call_count == 0
+        with patch("requests.Session.post", side_effect=[MagicMock(status_code=503)] * 6) as m_post6, patch.object(exec_batch_runner.time, "sleep") as m_slp6:
+            with pytest.raises(RuntimeError, match=r"\[REG-VAL-05\] \[GLOBAL-ARC-27\].*after 3 round\(s\)"):
+                exec_batch_runner.call_valhalla_matrix_batch(u_pair, "auto", s_one, t_one, 10, 10, 10, fail_on_exhausted=True, max_retry_rounds=2, retry_backoff_sec=1.0)
+        assert m_post6.call_count == 6 and [c.args[0] for c in m_slp6.call_args_list] == [1.0, 2.0] and exec_batch_runner._URL_IN_FLIGHT == {}
         exec_batch_runner.get_thread_valhalla_session(close_all=True)

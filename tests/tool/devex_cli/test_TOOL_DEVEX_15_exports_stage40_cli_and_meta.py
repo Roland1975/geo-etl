@@ -1,6 +1,6 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_15_exports_stage40_cli_and_meta.py
 
-import ast, contextlib, hashlib, io, json, os, re, subprocess
+import ast, contextlib, hashlib, io, json, os, re, subprocess, threading
 from pathlib import Path
 from unittest.mock import patch
 import geopandas as gpd, pyarrow as pa, pyarrow.parquet as pq, pyproj, pytest
@@ -48,11 +48,13 @@ class TestToolDevex15ExportsStage40CliAndMeta(DevexCliSuiteMixin, BaseGeoETLTest
         ws, rel_dir, exp_run_dir, val_out, pmf, captured_cmds, mock_state, _fake_inspect, _fake_popen = self.build_stage40_sandbox_fixture()
 
         mod_p = "core.mixins.exp_validate_sandbox_and_publish.mixin_exp_sandbox_docker"
-        with patch(f"{mod_p}.subprocess.run", side_effect=_fake_inspect), patch(f"{mod_p}.subprocess.Popen", side_effect=_fake_popen), patch(f"{mod_p}.heartbeat_monitor", side_effect=lambda *_a, **_kw: contextlib.nullcontext()):
+        with patch(f"{mod_p}.subprocess.run", side_effect=_fake_inspect), patch(f"{mod_p}.subprocess.Popen", side_effect=_fake_popen), patch(f"{mod_p}.heartbeat_monitor", side_effect=lambda *_a, **_kw: contextlib.nullcontext()), patch(f"{mod_p}.threading.Timer", wraps=threading.Timer) as mock_timer:
             sb_res = ExpSandboxDockerMixin.run_sandbox_docker("geo-etl-sandbox:latest", "1000:1000", "8g", 8, rel_dir, val_out, exp_run_dir, ws, gates="all", sample_only=True, notebook_timeout_sec=180, portals="datarade")
             assert sb_res["image_digest"] == "sha256:abc123def456" and sb_res["report"]["status"] == "PASS"
             cmd0 = captured_cmds[-1]
             assert "--rm" in cmd0 and "--name" in cmd0 and re.match(r"^geo_sandbox_\d+_\d+$", cmd0[cmd0.index("--name") + 1])
+            assert mock_timer.call_args.args[0] == 720.0 and mock_timer.call_args.kwargs["args"] == (["docker", "rm", "-f", cmd0[cmd0.index("--name") + 1]],)
+            assert mock_timer.call_args.kwargs["kwargs"] == {"capture_output": True, "text": True, "check": False, "timeout": 15}
             assert not any(c[:3] == ["docker", "rm", "-f"] for c in mock_state["run_cmds"])
             assert cmd0[cmd0.index("--network") + 1] == "none" and cmd0[cmd0.index("--user") + 1] == "1000:1000"
             assert cmd0[cmd0.index("--memory") + 1] == "8g" and cmd0[cmd0.index("--portals") + 1] == "datarade" and "--sample-only" in cmd0

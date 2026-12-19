@@ -73,10 +73,12 @@ class ExpAssemblePortalKitsAndMapProcessor(
         reports_out_dir: Optional[Path] = None, run_reports_dir: Optional[Path] = None,
         lineage_meta: Optional[Mapping[str, Any]] = None, overture_divisions_dir: Optional[Path] = None,
         root_dir: Optional[Path] = None, run_dir: Optional[Path] = None, prune_shared_staging_data: bool = False,
+        staging_is_ephemeral: bool = False,
     ) -> Dict[str, Any]:
         """Assembles 4 autonomous sealed portal kits ({portal}/data/), pricing matrices, dual notebooks, Enterprise DDL, interactive SVG map and manifests."""
         rel_root = Path(release_dir)
         base_root = Path(root_dir) if root_dir is not None else Path(".")
+        portal_data_materialized = False
         try:
             catalog_version = str(self.config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'")
             release_mode = str(self.config["exp_build_canonical_packs.release_mode"]).strip().strip('"').strip("'").upper()
@@ -162,6 +164,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
                     txt_companions_count += len(txt_res["companions"])
                 else:
                     portal_data_counts[portal] = len(self.materialize_portal_data_tree(Path(canonical_root), Path(rollups_root), rel_root / portal, scope))
+            portal_data_materialized = True
             dict_paths, changelog_paths = self.build_data_dictionary_and_changelog(
                 release_dir=rel_root, portal_scopes=portal_scopes, columns_cfg=catalog["columns"], lineage_meta=lineage,
                 templates=pb_templates, catalog_version=catalog_version, release_mode=release_mode, s3_bucket_uri=s3_bucket_uri, s3_region=s3_region, gtfs_rows=gtfs_rows)
@@ -233,7 +236,7 @@ class ExpAssemblePortalKitsAndMapProcessor(
                 biz_sql_res = self.render_datarade_business_sql_markdown(dr_dir, dr_scope, catalog, datarade_deliverables, biz_sql_templates, catalog_version, release_mode, preview_limit=business_sql_preview_rows, sql_previews=sql_previews, sql_svg_paths=sql_maps_res["svg_paths"])
                 html_portal_res = self.render_datarade_html_portal(dr_dir, dr_scope, catalog, territory_metrics, datarade_deliverables, datarade_companions, catalog_version, release_mode, biz_sql_templates, preview_limit=business_sql_preview_rows, sql_previews=sql_previews, sql_svg_paths=sql_maps_res["svg_paths"], territory_features=features_by_slug)
         finally:
-            if prune_shared_staging_data and (rel_root / "data").exists():
+            if prune_shared_staging_data and (portal_data_materialized or staging_is_ephemeral) and (rel_root / "data").exists():
                 shutil.rmtree(rel_root / "data")
 
         client_nb_cnt, qa_nb_cnt = sum(len(v) for v in nb_res["client_notebooks"].values()), (1 if nb_res["qa_notebook"] is not None else 0)
