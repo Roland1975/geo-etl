@@ -12,6 +12,7 @@ import pytest
 import shapely.geometry
 
 from config.settings import load_config
+from core.mixins.infra_build_isochrones_res9.mixin_iso_origins import IsoOriginsMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_h3_partitions import build_h3_res6_tile_origins
 from core.utils.execution.exec_valhalla_habitable_index import (
@@ -22,7 +23,6 @@ from core.utils.execution.exec_valhalla_habitable_index import (
 )
 from tests.base_test import BaseValhallaTest
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
-from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
 
 
 class TestRegVal12HabitableIndexAndSpawnThreads(BaseValhallaTest):
@@ -96,7 +96,7 @@ class TestRegVal12HabitableIndexAndSpawnThreads(BaseValhallaTest):
         def _spy_1arg(*args: Any, **kwargs: Any) -> Dict[int, List[Tuple[int, float, float]]]:
             legacy_calls.append((args, kwargs))
             return build_h3_res6_tile_origins(*args, **kwargs)
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_spy_1arg):
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_spy_1arg):
             IsoOriginsMixin.build_tile_missing_origins(t1, leg_profs)
         assert legacy_calls == [((t1,), {})]
 

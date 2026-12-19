@@ -12,6 +12,7 @@ import shapely.geometry
 from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.logic_infra_build_transit_isochrones import InfraBuildTransitIsochronesProcessor
+from core.mixins.infra_build_isochrones_res9.mixin_iso_origins import IsoOriginsMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
@@ -19,7 +20,6 @@ from core.utils.execution.exec_valhalla_isochrone_mask import resolve_isochrones
 from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths
 from tests.base_test import BaseValhallaTest
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool, _polyfill_isochrone_chunk_worker
-from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
 
 
 class TestRegVal12PyramidCellChildrenAndSentinels(BaseValhallaTest):

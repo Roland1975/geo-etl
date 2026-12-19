@@ -56,9 +56,7 @@ _FOUR_CLI_MODS: FrozenSet[str] = frozenset({
 _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
     "ALLOWLIST_CORE_TO_TOOLS": frozenset({
         ("core/logic_infra_build_isochrones_res9.py", "tools.build_valhalla_isochrones"),
-        ("core/logic_infra_build_isochrones_res9.py", "tools.mixins.build_valhalla_isochrones.mixin_iso_origins"),
         ("core/logic_infra_build_transit_isochrones.py", "tools.build_valhalla_isochrones"),
-        ("core/logic_infra_build_transit_isochrones.py", "tools.mixins.build_valhalla_isochrones.mixin_iso_origins"),
     }),
     "ALLOWLIST_EXECUTORS_TO_TOOLS": frozenset(), "ALLOWLIST_EXP_TO_OTHER_DAGS": frozenset(), "ALLOWLIST_HARNESS_TO_DAGS": frozenset(),
     "ALLOWLIST_CONFIG_TO_CORE": frozenset({("config/settings.py", "core.utils.config.toi_ring_resolver")}),

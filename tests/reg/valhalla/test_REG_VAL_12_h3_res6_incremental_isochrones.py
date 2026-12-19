@@ -9,6 +9,7 @@ import pytest, shapely.geometry
 
 from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
+from core.mixins.infra_build_isochrones_res9.mixin_iso_origins import IsoOriginsMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.execution import exec_batch_runner
@@ -19,7 +20,6 @@ from executors.exec_infra_build_isochrones_res9 import InfraBuildIsochronesRes9E
 from executors.exec_infra_build_transit_isochrones import InfraBuildTransitIsochronesExecutor
 from tests.base_test import BaseValhallaTest
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
-from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
 
 
 class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
@@ -77,7 +77,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
 
         # (b)(c)(d)(f) Functional cases using in-process ThreadPoolExecutor (zero spawn overhead)
         _inproc_pool = lambda max_workers=1, **_kw: ThreadPoolExecutor(max_workers=max_workers)
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post), \
                 patch("tools.mixins.build_valhalla_isochrones.mixin_iso_fetcher.ProcessPoolExecutor", side_effect=_inproc_pool):
             # (b) Fail-Fast legacy_v2 + h3_res6_v3 incremental: uccle_churchill (3) -> skipped -> uccle_commune (3 new) -> uccle_churchill (0 HTTP)
@@ -171,7 +171,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             finally:
                 with red_lock: act_red[0] -= 1
         snap_rows: Dict[int, Dict[str, List[Any]]] = {}
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post), \
                 patch.object(ValhallaIsochronesTool, "reduce_and_export_isochrones_atomic", side_effect=_spy_red):
             for pipe_w in (1, 3):
@@ -187,7 +187,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             if seen_t[0] == 2: raise RuntimeError("simulated tile2 boom")
             return orig_miss(*args, **kwargs)
         c_ff = dict(cfg, **{"global.valhalla_isochrone_tile_pipeline": 3})
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post), \
                 patch.object(ValhallaIsochronesTool, "build_tile_missing_origins", side_effect=_boom_t2):
             with pytest.raises(RuntimeError, match=r"REG-VAL-12.*GLOBAL-ARC-27"):

@@ -92,7 +92,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
             full = build_h3_res6_tile_origins(tile_hex)
             return {8: full[8][:2], 9: full[9][:3]}
 
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post):
             res = tool.execute(toi_override="mini_iso", skip_health_check=True, config_override=cfg)
 
@@ -145,7 +145,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         assert set(iso_entry["tiles"].keys()) == set(parts_map.keys())
         assert all(v["status"] == "complete" for v in iso_entry["tiles"].values())
 
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post):
             res_partial = tool.execute(
                 toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg
@@ -163,7 +163,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         cfg_mc = dict(cfg)
         cfg_mc["global.valhalla_isochrone_chunk_size"] = 1
         cfg_mc["global.valhalla_isochrone_tile_pipeline"] = 2
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post), \
                 patch.object(tool, "fetch_isochrone_wkb_chunk", side_effect=_spy_fetch):
             tool.execute(toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg_mc)
@@ -201,7 +201,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         assert rows_400 == [] and not ok_400 and was_400
         r_iso_400.close.assert_called_once()
 
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch.object(tool, "fetch_isochrone_wkb_chunk", side_effect=RuntimeError("simulated fetch boom")):
             with pytest.raises(RuntimeError, match="simulated fetch boom"):
                 tool.execute(toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg)

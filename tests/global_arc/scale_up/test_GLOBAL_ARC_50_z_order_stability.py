@@ -101,7 +101,7 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
                 ), f"[GLOBAL-ARC-50] Missing Z-Order clause in {exp_path}"
                 exp_val_calls = [n for n in ast.walk(ast.parse(exp_txt)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "validate_file"]
                 assert exp_val_calls, f"[GLOBAL-ARC-50] No validate_file() call in {exp_path}"
-                pyr_path = Path("tools/mixins/build_valhalla_isochrones/mixin_iso_pyramid.py")
+                pyr_path = Path("core/mixins/infra_build_isochrones_res9/mixin_iso_pyramid.py")
                 pyr_txt = pyr_path.read_text(encoding="utf-8")
                 assert "ORDER BY mode ASC, origin_res ASC, origin_h3 ASC, target_h3 ASC" in pyr_txt, f"[GLOBAL-ARC-50] Missing pyramid Z-Order clause in {pyr_path}"
                 pyr_val_calls = [n for n in ast.walk(ast.parse(pyr_txt)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "validate_file"]

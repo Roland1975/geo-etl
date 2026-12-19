@@ -18,7 +18,6 @@ from core.utils.execution.exec_valhalla_v3_layout import (
 )
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
-from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +99,7 @@ class InfraBuildTransitIsochronesProcessor(BaseProcessor):
             logger.error(tagged_msg)
             raise ValueError(tagged_msg)
         v3_paths = resolve_valhalla_v3_cache_paths(self.config)
-        toi_name, _ = IsoOriginsMixin.resolve_toi_bbox(self.config)
+        toi_name, _ = InfraBuildIsochronesRes9Processor.resolve_toi_bbox(self.config)
         req_tiles = compute_toi_required_h3_res6(self.config, toi_slug=toi_name)
         min_tr_ratio = float(self.config["global.valhalla_isochrone_min_transit_vs_ped_ratio"])
         force_rebuild = bool(self.config["infra_build_transit_isochrones.force_rebuild_transit_isochrones"])

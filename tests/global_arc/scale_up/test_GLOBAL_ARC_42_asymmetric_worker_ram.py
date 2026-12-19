@@ -11,12 +11,12 @@ import yaml
 from core.engine import enforce_valhalla_off_for_high_ram, get_duckdb_connection
 from core.logic_overture_build_morphology_store import OvertureMorphologyStoreProcessor
 from core.mixins.infra_build_isochrones_res9.mixin_iso_exporter import IsoExporterMixin
+from core.mixins.infra_build_isochrones_res9.mixin_iso_pyramid import IsoPyramidMixin
 from core.mixins.infra_build_routing_pillars import InfraProbesAndManifestMixin
 from core.utils.utils_execution import call_valhalla_matrix_batch, get_thread_valhalla_session
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
 from tools.build_transit_baseline import TransitBaselineTool
-from tools.mixins.build_valhalla_isochrones.mixin_iso_pyramid import IsoPyramidMixin
 
 
 class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
@@ -179,7 +179,7 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
 
         chunks_dir = self.tmp_path / "iso_chunks"
         chunks_dir.mkdir(parents=True, exist_ok=True)
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_pyramid.get_duckdb_connection", side_effect=_spy_get_conn), \
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_pyramid.get_duckdb_connection", side_effect=_spy_get_conn), \
                 patch("core.mixins.infra_build_isochrones_res9.mixin_iso_exporter.get_duckdb_connection", side_effect=_spy_get_conn):
             IsoPyramidMixin.write_sentinel_tile_atomic(mem_cfg, self.tmp_path / "sent.parquet")
             IsoPyramidMixin.reduce_and_export_pyramid_atomic(mem_cfg, chunks_dir, self.tmp_path / "pyr.parquet", ())

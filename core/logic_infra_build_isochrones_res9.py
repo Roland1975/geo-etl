@@ -9,7 +9,7 @@ import duckdb
 
 from core.base_processor import BaseProcessor
 from core.engine import get_duckdb_connection
-from core.mixins.infra_build_isochrones_res9 import InfraManifestPublisherMixin, IsoExporterMixin
+from core.mixins.infra_build_isochrones_res9 import InfraManifestPublisherMixin, IsoExporterMixin, IsoOriginsMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
 from core.utils.execution.exec_valhalla_cache import prune_valhalla_cache, resolve_valhalla_cache_paths
@@ -26,7 +26,6 @@ from core.utils.geometry.infra_maps_geojson import (
     build_toi_perimeters_crescendo_geojson,
 )
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
-from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +108,7 @@ def export_infra_maps(
     }
 
 
-class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, IsoExporterMixin, BaseProcessor):
+class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, IsoExporterMixin, IsoOriginsMixin, BaseProcessor):
     """[REG-VAL-10], [REG-VAL-11], [REG-VAL-12] & [GLOBAL-ARC-52] OSM-only shared H3 Res 6 pyramid v3 isochrones & infra_manifest publisher."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:
