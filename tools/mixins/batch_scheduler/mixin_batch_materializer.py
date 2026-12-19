@@ -9,7 +9,7 @@ import shutil
 from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
-from core.utils.utils_logging_cli import now_brussels
+from tools.base_tool import now_brussels
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
     AgyPromptContractMixin,
     _MODE_PROMPT_SUFFIX,

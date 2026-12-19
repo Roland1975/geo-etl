@@ -5,7 +5,7 @@ import fcntl, os, signal, subprocess, sys, time
 from typing import Any, Dict, List, Optional
 import yaml
 
-from core.utils.utils_logging_cli import now_brussels
+from tools.base_tool import now_brussels
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_materializer import DEQUEUE_GUARD_ERROR_CODES

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 import pyarrow.parquet as pq, yaml
 
-from core.utils.utils_stats import format_ascii_table
+from tools.base_tool import format_ascii_table
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 
 _LOT_TOK_RE, _LOT_DIR_NUM_RE = re.compile(r"^_?(?:lot)?(\d+)$", re.IGNORECASE), re.compile(r"_lot(\d+)(?:\.(\d+))?$")

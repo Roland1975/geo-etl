@@ -91,12 +91,7 @@ _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
         ("tools/mixins/batch_scheduler/mixin_batch_runs.py", "core.utils.utils_geometry"),
     }),
 }
-_ALLOWLIST_HARNESS_4UTILS_ONLY: FrozenSet[str] = frozenset({
-    *(f"tools/mixins/batch_scheduler/mixin_{m}.py" for m in (
-        "agy_prompt_contract", "batch_admin", "batch_archive", "batch_control", "batch_git_commit",
-        "batch_kv_telemetry", "batch_materializer", "batch_reports", "batch_self_heal_runner", "batch_worker",
-    )),
-})
+_ALLOWLIST_HARNESS_4UTILS_ONLY: FrozenSet[str] = frozenset()
 _MAX_TOOLS_IN_CORE_SCC: int = 0
 
 

@@ -9,7 +9,7 @@ import shutil
 from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
-from core.utils.utils_logging_cli import now_brussels
+from tools.base_tool import now_brussels
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 
 VALID_ADMIN_UPDATE_STATUSES = ("DONE", "FAILED", "CANCELLED", "QUEUED", "ABORTED", "PENDING", "ARCHIVED")

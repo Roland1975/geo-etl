@@ -4,7 +4,7 @@
 import hashlib, json, os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
-from core.utils.utils_logging_cli import now_brussels
+from tools.base_tool import now_brussels
 from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE
 
 KV_TELEMETRY_FILENAME = "kv_telemetry.json"

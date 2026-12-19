@@ -8,7 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from core.utils.utils_stats import format_ascii_table
+from tools.base_tool import format_ascii_table
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 
 _BANNER_LINE = "=" * 80

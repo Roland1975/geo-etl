@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Set
 import pyarrow.parquet as pq
 import yaml
 
-from core.utils.logging.cli_doc_consolidator import resolve_current_build_id
+from tools.base_tool import resolve_current_build_id
 from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE
 
 _BUILD_ID_FMT_RE = re.compile(r"^b\d+-lot\d+\.\d+$")

@@ -5,7 +5,7 @@ import os, re
 from typing import Any, Dict, Optional
 import yaml
 
-from core.utils.utils_logging_cli import resolve_current_build_id
+from tools.base_tool import resolve_current_build_id
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CLOSURE_FRAG_RE
 from tools.mixins.batch_scheduler.mixin_batch_resume_recovery import RESUME_CONTEXT_FILENAME
 

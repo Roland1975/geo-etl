@@ -6,8 +6,7 @@ import fcntl, os, shutil, signal, time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 import pyarrow.parquet as pq
-from core.utils.utils_logging_cli import now_brussels
-from core.utils.utils_stats import format_ascii_table
+from tools.base_tool import format_ascii_table, now_brussels
 
 class BatchControlMixin:
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing cancel_batch, stop_active_batch, render_batch_status & resolve_batch_log_path."""
