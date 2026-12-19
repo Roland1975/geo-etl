@@ -21,6 +21,8 @@ services:
       - ~/.ssh:/home/ubuntu/.ssh:ro
       # [TOOL-DEVEX-04] Persists Google AI Ultra OAuth credentials and gemini-cli settings.json
       - ~/.gemini:/home/ubuntu/.gemini
+      # AWS CLI credentials & config (read-only: agy peut lire le profil geo-etl sans pouvoir le modifier)
+      - ~/.aws:/home/ubuntu/.aws:ro
     environment:
       - PYTHONUNBUFFERED=1
       - PYTHONPATH=/app
