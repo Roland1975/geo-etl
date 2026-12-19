@@ -16,6 +16,8 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.manage_pins import PinBackfillMixin, PinOriginIndexMixin
 
 logger = logging.getLogger(__name__)
+PINS_ASCII_MAX_BYTES: int = 4096
+PINS_COMPACT_SOURCE_MAX_CHARS: int = 32
 
 
 class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
@@ -71,11 +73,7 @@ class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
             raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin target escapes data_dir confinement: '{resolved.as_posix()}'.")
         return resolved
 
-    def pin(
-        self, dag: str, alias: str, target: str, force: bool = False,
-        data_dir: Optional[Union[str, Path]] = None,
-        build_id: Optional[str] = None, git_commit: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    def pin(self, dag: str, alias: str, target: str, force: bool = False, data_dir: Optional[Union[str, Path]] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None) -> Dict[str, Any]:
         clean_dag = str(dag).strip().lower()
         clean_alias = validate_pin_alias(alias, dag_name=clean_dag)
         eff_data = self._resolve_data_dir(data_dir)
@@ -89,8 +87,7 @@ class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
         if pin_path.exists() and not pin_path.is_symlink():
             logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Non-symlink path at '%s'.", pin_path.as_posix())
             raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to overwrite non-symlink path '{pin_path.as_posix()}'.")
-        had_existing = pin_path.is_symlink()
-        prev_target = "-"
+        had_existing, prev_target = pin_path.is_symlink(), "-"
         if had_existing:
             prev_raw, prev_res = os.readlink(pin_path), pin_path.resolve()
             prev_target = prev_res.relative_to(eff_data.resolve()).as_posix() if prev_res.is_relative_to(eff_data.resolve()) else prev_raw
@@ -105,15 +102,11 @@ class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
             logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic pin failed '%s': %s", pin_path.as_posix(), exc)
             raise RuntimeError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic pin creation failed '{pin_path.as_posix()}': {exc}") from exc
         origin = self.resolve_pin_origin_context(clean_dag, clean_alias, resolved_target, eff_data, build_id=build_id, git_commit=git_commit)
-        origin_path, index_path = self.sync_pin_origin_and_index(
-            eff_data, "re-pin" if had_existing else "pin", clean_dag, clean_alias, origin=origin, prev_target=prev_target,
-        )
+        origin_path, index_path = self.sync_pin_origin_and_index(eff_data, "re-pin" if had_existing else "pin", clean_dag, clean_alias, origin=origin, prev_target=prev_target)
         return {
-            "action": "pin", "dag": clean_dag, "alias": clean_alias, "pin_path": pin_path.as_posix(),
-            "raw_target": rel_target, "resolved_path": resolved_target.as_posix(),
-            "target_rel": resolved_target.relative_to(eff_data.resolve()).as_posix(),
-            "origin_path": origin_path.as_posix() if origin_path is not None else None,
-            "index_path": index_path.as_posix(), "origin": origin,
+            "action": "pin", "dag": clean_dag, "alias": clean_alias, "pin_path": pin_path.as_posix(), "raw_target": rel_target,
+            "resolved_path": resolved_target.as_posix(), "target_rel": resolved_target.relative_to(eff_data.resolve()).as_posix(),
+            "origin_path": origin_path.as_posix() if origin_path is not None else None, "index_path": index_path.as_posix(), "origin": origin,
         }
 
     def unpin(self, dag: str, alias: str, data_dir: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
@@ -134,11 +127,30 @@ class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
         _, index_path = self.sync_pin_origin_and_index(eff_data, "unpin", clean_dag, clean_alias, origin=prev_origin, prev_target=prev_target)
         return {"action": "unpin", "dag": clean_dag, "alias": clean_alias, "pin_path": pin_path.as_posix(), "removed_target": removed_target, "index_path": index_path.as_posix()}
 
-    def execute(
-        self, action: str = "list", dag: Optional[str] = None, alias: Optional[str] = None,
-        target: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None,
-        build_id: Optional[str] = None, git_commit: Optional[str] = None, dry_run: bool = False,
-    ) -> Any:
+    @staticmethod
+    def format_pins_ascii_table(rows_data: List[Dict[str, Any]], full: bool = False, max_bytes: int = PINS_ASCII_MAX_BYTES) -> str:
+        """Format pin inventory into compact Stop-Loss (<=4096 B) or full 10-column ASCII table."""
+        if not rows_data:
+            return "=== [TOOL-DEVEX-14] PINS ===\n(no pins registered)"
+        if full:
+            headers: Tuple[str, ...] = ("DAG", "Alias", "Target", "Status", "Source Run", "Build ID", "Git Commit", "Pinned At", "Lineage Chain", "Size GiB")
+            rows: List[Tuple[str, ...]] = [(str(r["dag"]), str(r["alias"]), str(r["target_rel"]), str(r["status"]), str(r["source_run_id"] or "-"), str(r["build_id"] or "-"), str(r["git_commit"] or "-"), str(r["pinned_at"] or "-"), str(r["lineage_chain"]), f"{float(r['size_gib']):.4f}") for r in rows_data]
+            return format_ascii_table(headers, rows)
+        headers = ("DAG", "Alias", "Status", "Source Run", "Build ID", "Git Commit", "Pinned At", "Size GiB")
+        c_rows: List[Tuple[str, ...]] = []
+        for r in rows_data:
+            src, pat = str(r["source_run_id"] or "-"), str(r["pinned_at"] or "-")
+            src_c = f"{src[:18]}..{src[-12:]}" if len(src) > PINS_COMPACT_SOURCE_MAX_CHARS else src
+            c_rows.append((str(r["dag"]), str(r["alias"]), str(r["status"]), src_c, str(r["build_id"] or "-"), str(r["git_commit"] or "-"), pat[:10] if pat != "-" else "-", f"{float(r['size_gib']):.4f}"))
+        footer = f"💡 [TOOL-DEVEX-14] Compact view ({len(rows_data)} pins <= {max_bytes} B); pass --full (make pins full=1) or --json for Target & Lineage Chain."
+        rendered, keep_n = f"{format_ascii_table(headers, c_rows)}\n{footer}", len(c_rows)
+        while len(rendered.encode("utf-8")) > max_bytes and keep_n > 1:
+            keep_n -= 1
+            t_foot = f"💡 [TOOL-DEVEX-14] Truncated +{len(rows_data) - keep_n} pin(s) to stay <= {max_bytes} B; pass --full (make pins full=1), --dag, or --json."
+            rendered = f"{format_ascii_table(headers, c_rows[:keep_n])}\n{t_foot}"
+        return rendered.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore") if len(rendered.encode("utf-8")) > max_bytes else rendered
+
+    def execute(self, action: str = "list", dag: Optional[str] = None, alias: Optional[str] = None, target: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None, dry_run: bool = False) -> Any:
         act = str(action).strip().lower()
         if act == "pin":
             if not dag or not alias or not target:
@@ -163,39 +175,28 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-14] Manage relative symlink pins under data/pins/.")
     sub = parser.add_subparsers(dest="action", required=True)
     p_pin = sub.add_parser("pin", help="Create or update a relative symlink pin.")
-    p_pin.add_argument("--dag", required=True, choices=list(VALID_PIN_DAGS))
-    p_pin.add_argument("--alias", required=True)
-    p_pin.add_argument("--target", required=True)
-    p_pin.add_argument("--force", action="store_true")
-    p_pin.add_argument("--build-id", default=None)
-    p_pin.add_argument("--git-commit", default=None)
+    p_pin.add_argument("--dag", required=True, choices=list(VALID_PIN_DAGS)); p_pin.add_argument("--alias", required=True)
+    p_pin.add_argument("--target", required=True); p_pin.add_argument("--force", action="store_true")
+    p_pin.add_argument("--build-id", default=None); p_pin.add_argument("--git-commit", default=None)
     p_unpin = sub.add_parser("unpin", help="Remove an existing pin symlink.")
-    p_unpin.add_argument("--dag", required=True, choices=list(VALID_PIN_DAGS))
-    p_unpin.add_argument("--alias", required=True)
+    p_unpin.add_argument("--dag", required=True, choices=list(VALID_PIN_DAGS)); p_unpin.add_argument("--alias", required=True)
     p_list = sub.add_parser("list", help="List active and broken pins.")
-    p_list.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS))
+    p_list.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS)); p_list.add_argument("--full", action="store_true")
     p_bf = sub.add_parser("backfill", help="Backfill missing pin_origin.json and INDEX.md from disk.")
-    p_bf.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS))
-    p_bf.add_argument("--dry-run", action="store_true")
+    p_bf.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS)); p_bf.add_argument("--dry-run", action="store_true")
     for sp in (p_pin, p_unpin, p_list, p_bf):
         sp.add_argument("--data-dir", default=None)
         sp.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
     res = ManagePinsTool().execute(
-        action=args.action, dag=getattr(args, "dag", None), alias=getattr(args, "alias", None),
-        target=getattr(args, "target", None), force=bool(getattr(args, "force", False)),
-        data_dir=getattr(args, "data_dir", None), build_id=getattr(args, "build_id", None),
+        action=args.action, dag=getattr(args, "dag", None), alias=getattr(args, "alias", None), target=getattr(args, "target", None),
+        force=bool(getattr(args, "force", False)), data_dir=getattr(args, "data_dir", None), build_id=getattr(args, "build_id", None),
         git_commit=getattr(args, "git_commit", None), dry_run=bool(getattr(args, "dry_run", False)),
     )
     if args.as_json:
         print(json.dumps(res, indent=2, sort_keys=True))
     elif args.action == "list":
-        rows: List[Tuple[str, ...]] = [
-            (str(r["dag"]), str(r["alias"]), str(r["target_rel"]), str(r["status"]), str(r["source_run_id"] or "-"), str(r["build_id"] or "-"), str(r["git_commit"] or "-"), str(r["pinned_at"] or "-"), str(r["lineage_chain"]), f"{float(r['size_gib']):.4f}")
-            for r in res
-        ]
-        headers = ("DAG", "Alias", "Target", "Status", "Source Run", "Build ID", "Git Commit", "Pinned At", "Lineage Chain", "Size GiB")
-        print(format_ascii_table(headers, rows) if rows else "=== [TOOL-DEVEX-14] PINS ===\n(no pins registered)")
+        print(ManagePinsTool.format_pins_ascii_table(res, full=bool(getattr(args, "full", False))))
     elif args.action == "backfill":
         mode = "DRY-RUN" if res["dry_run"] else "APPLIED"
         print(f"[TOOL-DEVEX-14] BACKFILL ({mode}) written={res['written_count']} skipped_existing={res['skipped_existing']} skipped_broken={res['skipped_broken']} index_updated={res['index_updated']}")

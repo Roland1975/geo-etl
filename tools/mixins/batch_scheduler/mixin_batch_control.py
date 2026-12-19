@@ -177,6 +177,8 @@ class BatchControlMixin:
                 if (kv_summary := self.summarize_batch_kv_telemetry(detail_dir, detail=True)): out.append(kv_summary)
             elif d_row is not None and not bool(d_row.get("materialized", True)):
                 out.append(f"📋 [BATCH DETAIL] {detail_dir.name}\n⏳ [JIT {d_row['status']}] Not materialized yet | build_id={d_row.get('build_id') or '-'} | missions={d_row['mission_ids']} | paths={d_row.get('enqueued_paths') or '-'}" + (f" | error={d_row['error_reason']}" if d_row.get("error_reason") else ""))
+        if (hyg_warn := self.inspect_brain_store_hygiene().get("warning")) and len(("\n".join(out) + "\n" + hyg_warn).encode("utf-8")) <= 4096:
+            out.append(hyg_warn)
         return "\n".join(out)
     def resolve_batch_log_path(self: Any, batch_ref: Optional[str] = None) -> Path:
         batches_dir, rows, raw = self.root_dir / "data/batches", self.read_queue_rows(ensure_exists=False), (batch_ref or "").strip()

@@ -121,11 +121,28 @@ class TestToolDevex14PinOriginAndIndex(BaseGeoETLTest):
         (bad_meta_dir / PIN_ORIGIN_FILENAME).unlink()
         bad_meta_dir.rmdir()
 
-        # (f) CLI main(["list"]) ASCII & JSON + main(["pin", --build-id, --git-commit]) + Makefile dry-run
+        # (f) CLI main(["list"]) compact Stop-Loss (<=4096 B), --full, --json + main(["pin"]) + Makefile dry-run
         assert manage_pins_main(["list", "--data-dir", data_dir.as_posix()]) == 0
         out_ascii = capsys.readouterr().out
-        for col in ("Source Run", "Build ID", "Git Commit", "Pinned At", "b569-lot260.0", "def5678", "legacy_pin"):
+        assert len(out_ascii.encode("utf-8")) <= 4096 and "make pins full=1" in out_ascii and "| Lineage Chain |" not in out_ascii and "| Target |" not in out_ascii
+        for col in ("DAG", "Alias", "Status", "Source Run", "Build ID", "Git Commit", "Pinned At", "Size GiB", "b569-lot260.0", "def5678", "legacy_pin"):
             assert col in out_ascii
+        assert manage_pins_main(["list", "--data-dir", data_dir.as_posix(), "--full"]) == 0
+        out_full = capsys.readouterr().out
+        assert "Target" in out_full and "Lineage Chain" in out_full and iso_run_2.name in out_full
+        stress_rows: List[Dict[str, Any]] = [
+            {
+                "dag": "iso", "alias": f"sentinel_pin_{i:02d}", "target_rel": f"runs/iso/ISO_20261219T064312_2026-11-18.0_benelux_border_corridor_pin_{i:02d}",
+                "status": "OK", "source_run_id": f"ISO_20261219T064312_2026-11-18.0_benelux_border_corridor_pin_{i:02d}",
+                "build_id": f"b600-lot269.{i}", "git_commit": "8f879dad", "pinned_at": "2026-12-19T10:00:00+01:00",
+                "lineage_chain": f"rel=2026-11-18.0 -> ds=benelux_border_corridor -> toi=benelux_fr_de -> pin={i:02d}", "size_gib": 12.3456,
+            }
+            for i in range(30)
+        ]
+        compact_30 = ManagePinsTool.format_pins_ascii_table(stress_rows, full=False)
+        full_30 = ManagePinsTool.format_pins_ascii_table(stress_rows, full=True)
+        assert len(compact_30.encode("utf-8")) <= 4096 and "Truncated +" in compact_30 and ".." in compact_30
+        assert len(full_30.encode("utf-8")) > 4096 and "Lineage Chain" in full_30
 
         assert manage_pins_main(["list", "--data-dir", data_dir.as_posix(), "--json"]) == 0
         out_json = json.loads(capsys.readouterr().out)
@@ -147,3 +164,5 @@ class TestToolDevex14PinOriginAndIndex(BaseGeoETLTest):
             capture_output=True, text=True, check=False,
         )
         assert mk_res.returncode == 0 and "--build-id" in mk_res.stdout and "--git-commit" in mk_res.stdout
+        mk_pins_full = subprocess.run(["make", "-n", "pins", "full=1"], capture_output=True, text=True, check=False)
+        assert mk_pins_full.returncode == 0 and "--full" in mk_pins_full.stdout

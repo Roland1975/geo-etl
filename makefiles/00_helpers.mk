@@ -468,13 +468,15 @@ unpin:
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 
-# Purpose: List active and broken pins under data/pins/ with lineage chain and disk footprint
+# Purpose: List active and broken pins under data/pins/ (compact <=4096 B by default; full=1 for Target & Lineage Chain)
 # Examples:
 #   make pins
+#   make pins full=1
 #   make pins dag=iso json=1
 pins:
 	@$(EXEC_PY) tools/manage_pins.py list \
 		$(if $(dag),--dag "$(dag)",) \
+		$(if $(filter 1 true TRUE yes,$(full)),--full,) \
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 

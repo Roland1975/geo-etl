@@ -15,8 +15,10 @@ specifications:
       2) core/utils/dag/dag_run_paths.py (4/4 defs) branche resolve_pin_path dans resolve_run_dir.
       3) tools/manage_pins.py (ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool), sans
       PYTHONPATH) et make pin/unpin/pins/pins-backfill (makefiles/00_helpers.mk) gèrent création atomique
-      (.tmp.<pid> + os.replace), inventaire ASCII/JSON enrichi (Source Run, Build ID, Git Commit, Pinned At),
-      suppression et backfill idempotent depuis le disque ; tools/mixins/manage_pins/mixin_pin_origin_index.py
+      (.tmp.<pid> + os.replace), inventaire ASCII compact Stop-Loss (<= 4096 B par défaut via
+      format_pins_ascii_table() sur 8 col. avec Source Run middle-ellipsis <= 32c, Pinned At YYYY-MM-DD et
+      troncature progressive ; opt-out --full / make pins full=1 sur 10 col. Target & Lineage Chain ; --json
+      intact), suppression et backfill idempotent depuis le disque ; tools/mixins/manage_pins/mixin_pin_origin_index.py
       (PinOriginIndexMixin, 0 base, 4 defs) et mixin_pin_backfill.py (PinBackfillMixin, 0 base, 3 defs)
       maintiennent atomiquement data/pins/_meta/<dag>/<alias>/pin_origin.json et data/pins/INDEX.md (vue
       courante + historique idempotent PIN_HISTORY_START/END) sans jamais muter les symlinks ni leurs cibles.

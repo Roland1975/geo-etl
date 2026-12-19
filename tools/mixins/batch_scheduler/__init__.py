@@ -12,7 +12,11 @@ from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
 )
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import DEFAULT_SELF_HEAL_TIMEOUT, AgySettingsMixin
-from tools.mixins.batch_scheduler.mixin_agy_usage_hygiene import DEFAULT_CONVERSATIONS_KEEP_RECENT, AgyUsageHygieneMixin
+from tools.mixins.batch_scheduler.mixin_agy_usage_hygiene import (
+    DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD,
+    DEFAULT_CONVERSATIONS_KEEP_RECENT,
+    AgyUsageHygieneMixin,
+)
 from tools.mixins.batch_scheduler.mixin_batch_admin import VALID_ADMIN_UPDATE_STATUSES, BatchAdminMixin
 from tools.mixins.batch_scheduler.mixin_batch_archive import BatchArchiveMixin
 from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import (
@@ -79,6 +83,7 @@ __all__ = [
     "DEFAULT_AGY_EFFORT",
     "DEFAULT_SELF_HEAL_TIMEOUT",
     "DEFAULT_CONVERSATIONS_KEEP_RECENT",
+    "DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD",
     "EXIT_CATEGORIES",
     "FATAL_SIGNAL_EXIT_CODES",
     "SELF_HEAL_ACTIVE_ENV",

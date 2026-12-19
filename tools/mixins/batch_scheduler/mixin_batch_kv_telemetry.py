@@ -10,7 +10,7 @@ from tools.mixins.batch_scheduler.mixin_batch_hierarchy import _LOT_SUFFIX_RE
 KV_TELEMETRY_FILENAME = "kv_telemetry.json"
 AGY_BRAIN_DIR_ENV = "AGY_BRAIN_DIR"
 _EMPTY_KV_CELL = "—"
-_MAX_RECENT_BRAIN_DIRS, _MTIME_GRACE_SEC = 25, 5.0
+_MAX_RECENT_BRAIN_DIRS, _MAX_FALLBACK_SCAN_DIRS, _MTIME_GRACE_SEC = 25, 60, 5.0
 
 
 class BatchKvTelemetryMixin:
@@ -37,31 +37,51 @@ class BatchKvTelemetryMixin:
         try:
             if not base_brain.is_dir(): return None
             pre_ids: Set[str] = set(pre_existing_ids) if pre_existing_ids else set()
-            candidates: List[Tuple[int, float, Path, Path]] = []
-            for entry in base_brain.iterdir():
-                if not entry.is_dir(): continue
-                logs_dir = entry / ".system_generated/logs"
-                full_p, compact_p = logs_dir / "transcript_full.jsonl", logs_dir / "transcript.jsonl"
-                has_full, has_compact = full_p.is_file(), compact_p.is_file()
-                if not has_full and not has_compact: continue
-                mtime = max((p.stat().st_mtime for p, ok in ((full_p, has_full), (compact_p, has_compact)) if ok), default=entry.stat().st_mtime)
-                if session_start_epoch > 0.0 and mtime < (session_start_epoch - _MTIME_GRACE_SEC): continue
-                candidates.append((0 if entry.name not in pre_ids else 1, -mtime, full_p if has_full else compact_p, compact_p if has_compact else full_p))
-            candidates.sort(key=lambda item: (item[0], item[1]))
+            all_dirs: List[os.DirEntry[str]] = []
+            with os.scandir(base_brain) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False): all_dirs.append(entry)
+                    except OSError: continue
+            fresh_entries = [e for e in all_dirs if e.name not in pre_ids] if pre_ids else []
+            fallback_entries = [e for e in all_dirs if e.name in pre_ids] if pre_ids else all_dirs
             log_tok, build_tok, matched_stats = f"LOG_FILE={log_rel}", (f"BUILD={build_id}" if build_id else ""), None
-            for _, _, corr_p, stats_p in candidates[:_MAX_RECENT_BRAIN_DIRS]:
-                try:
-                    with corr_p.open("r", encoding="utf-8", errors="replace") as fh:
-                        for raw_ln in fh:
-                            if not raw_ln.strip(): continue
-                            try: rec = json.loads(raw_ln)
-                            except json.JSONDecodeError: continue
-                            if not isinstance(rec, dict) or rec.get("type") != "USER_INPUT": continue
-                            content = rec.get("content")
-                            if isinstance(content, str) and log_tok in content and (not build_tok or "BUILD=" not in content or build_tok in content):
-                                matched_stats = stats_p
-                            break
-                except OSError: continue
+            for pass_idx, pass_entries in ((0, fresh_entries), (1, fallback_entries)):
+                if not pass_entries: continue
+                if pass_idx == 1 and len(pass_entries) > _MAX_FALLBACK_SCAN_DIRS:
+                    stamped: List[Tuple[float, os.DirEntry[str]]] = []
+                    for ent in pass_entries:
+                        try: stamped.append((-ent.stat(follow_symlinks=False).st_mtime, ent))
+                        except OSError: continue
+                    stamped.sort(key=lambda item: item[0])
+                    pass_entries = [ent for _, ent in stamped[:_MAX_FALLBACK_SCAN_DIRS]]
+                candidates: List[Tuple[float, Path, Path]] = []
+                for ent in pass_entries:
+                    logs_dir = Path(ent.path) / ".system_generated/logs"
+                    full_p, compact_p = logs_dir / "transcript_full.jsonl", logs_dir / "transcript.jsonl"
+                    try: st_full: Optional[float] = os.stat(full_p).st_mtime
+                    except OSError: st_full = None
+                    try: st_comp: Optional[float] = os.stat(compact_p).st_mtime
+                    except OSError: st_comp = None
+                    if st_full is None and st_comp is None: continue
+                    mtime = max(m for m in (st_full, st_comp) if m is not None)
+                    if session_start_epoch > 0.0 and mtime < (session_start_epoch - _MTIME_GRACE_SEC): continue
+                    candidates.append((-mtime, full_p if st_full is not None else compact_p, compact_p if st_comp is not None else full_p))
+                candidates.sort(key=lambda item: item[0])
+                for _, corr_p, stats_p in candidates[:_MAX_RECENT_BRAIN_DIRS]:
+                    try:
+                        with corr_p.open("r", encoding="utf-8", errors="replace") as fh:
+                            for raw_ln in fh:
+                                if not raw_ln.strip(): continue
+                                try: rec = json.loads(raw_ln)
+                                except json.JSONDecodeError: continue
+                                if not isinstance(rec, dict) or rec.get("type") != "USER_INPUT": continue
+                                content = rec.get("content")
+                                if isinstance(content, str) and log_tok in content and (not build_tok or "BUILD=" not in content or build_tok in content):
+                                    matched_stats = stats_p
+                                break
+                    except OSError: continue
+                    if matched_stats is not None: break
                 if matched_stats is not None: break
             if matched_stats is None: return None
             cached_tok, uncached_tok, output_tok, turns, model_name = 0, 0, 0, 0, ""

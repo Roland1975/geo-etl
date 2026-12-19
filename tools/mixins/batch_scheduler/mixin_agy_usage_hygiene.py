@@ -12,6 +12,8 @@ from typing import Any, Dict, List, Optional
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 DEFAULT_CONVERSATIONS_KEEP_RECENT: int = 100
+DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD: int = 250
+_AGY_BRAIN_DIR_ENV: str = "AGY_BRAIN_DIR"
 _PII_ACCOUNT_RE = re.compile(r"^\s*account\s*:", re.IGNORECASE)
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _MODELS_QUOTA_RE = re.compile(r"Models\s*&\s*Quota", re.IGNORECASE)
@@ -148,3 +150,37 @@ class AgyUsageHygieneMixin:
                     }
                 raise RuntimeError(f"[TOOL-DEVEX-07] Conversation hygiene command '{' '.join(cmd)}' failed (rc={res.returncode}): {combined or 'no output'}")
         return {**base, "status": "OK", "supported": True, "returncode": 0, "stdout": "\n".join(out_chunks), "stderr": "\n".join(err_chunks), "message": f"[TOOL-DEVEX-07] Executed {len(cmds)} conversation hygiene command(s) successfully."}
+
+    @staticmethod
+    def inspect_brain_store_hygiene(
+        brain_dir: Optional[Path] = None,
+        warn_threshold: int = DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD,
+    ) -> Dict[str, Any]:
+        """Count AGY brain conversation dirs in O(1) os.scandir() (0 per-entry stat) and emit a PII-free hygiene warning."""
+        if isinstance(warn_threshold, bool) or not isinstance(warn_threshold, int) or warn_threshold < 1:
+            raise ValueError(f"[TOOL-DEVEX-07] warn_threshold must be an integer >= 1, got {warn_threshold!r}.")
+        base_brain = (
+            brain_dir
+            if brain_dir is not None
+            else (Path(env_b) if (env_b := os.environ.get(_AGY_BRAIN_DIR_ENV, "").strip()) else Path.home() / ".gemini/antigravity-cli/brain")
+        )
+        count = 0
+        try:
+            with os.scandir(base_brain) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            count += 1
+                    except OSError:
+                        continue
+        except OSError:
+            count = 0
+        needs_clean = count > warn_threshold
+        warning = f"🧹 [BRAIN HYGIENE] {count} AGY convs (>{warn_threshold}); run: make batch-agy-clean" if needs_clean else None
+        return {
+            "brain_dir": base_brain.as_posix(),
+            "conversations_count": count,
+            "warn_threshold": int(warn_threshold),
+            "needs_clean": needs_clean,
+            "warning": warning,
+        }

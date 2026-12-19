@@ -40,12 +40,12 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
         assert DEFAULT_CONVERSATIONS_KEEP_RECENT == 100
         mixin_path = Path("tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py")
         mixin_src = mixin_path.read_text(encoding="utf-8")
-        assert len(mixin_src.splitlines()) <= 160
+        assert len(mixin_src.splitlines()) <= 212
         tree = ast.parse(mixin_src, filename=mixin_path.as_posix())
         cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
         assert len(cls_nodes) == 1 and cls_nodes[0].name == "AgyUsageHygieneMixin" and cls_nodes[0].bases == []
         defs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        assert len(defs) == 3 and [c for fn in defs for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))] == []
+        assert len(defs) == 4 and [c for fn in defs for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))] == []
 
         payload_147 = {"status": "SUCCESS", "command": {"data": {"groups": [{"name": "Gemini 4", "buckets": [{"name": "Weekly", "window": "7d", "remaining_fraction": 0.89, "reset_time": "2026-12-20T00:00:00Z"}, {"name": "Five Hour", "window": "5h", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z"}]}]}}}
         s_147 = AgyUsageHygieneMixin.format_usage_summary(payload_147)

@@ -4,13 +4,18 @@ import ast, json, os, subprocess, sys, time
 from pathlib import Path
 from typing import Any, Dict, List
 from unittest.mock import patch
-import pyarrow as pa, pyarrow.parquet as pq
+import pyarrow as pa, pyarrow.parquet as pq, pytest
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.agy_run import detect_latest_version, run_pty_session
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool
-from tools.mixins.batch_scheduler import KV_TELEMETRY_FILENAME, BatchKvTelemetryMixin
-from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import AGY_BRAIN_DIR_ENV
+from tools.mixins.batch_scheduler import (
+    DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD,
+    KV_TELEMETRY_FILENAME,
+    AgyUsageHygieneMixin,
+    BatchKvTelemetryMixin,
+)
+from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import AGY_BRAIN_DIR_ENV, _MAX_FALLBACK_SCAN_DIRS
 
 
 class TestToolDevex07BatchKvTelemetry(BaseGeoETLTest):
@@ -149,3 +154,54 @@ class TestToolDevex07BatchKvTelemetry(BaseGeoETLTest):
         assert "KV%" in exp_txt and "⚡ [KV CACHE] lot10.0: KV%=85% (inv=80% run=90%)" in exp_txt
         cli_res = subprocess.run(["make", "--no-print-directory", "batch-status"], env=_isolated_batch_env(sim_root), capture_output=True, text=True, check=True)
         assert "KV%" in cli_res.stdout and "85%" in cli_res.stdout and "PFX" in cli_res.stdout and len(cli_res.stdout.encode("utf-8")) <= 4096
+
+        # 7) inspect_brain_store_hygiene (O(1) scandir), 2-pass KV scan (260 old + 1 new = 0 stat on old) & batch-status hygiene footer <= 4096 B
+        assert DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD == 250
+        for bad_thr in (0, -5, True):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                AgyUsageHygieneMixin.inspect_brain_store_hygiene(warn_threshold=bad_thr)  # type: ignore[arg-type]
+        h_miss = AgyUsageHygieneMixin.inspect_brain_store_hygiene(brain_dir=self.tmp_path / "missing_brain")
+        assert h_miss["conversations_count"] == 0 and h_miss["needs_clean"] is False and h_miss["warning"] is None
+        h_low = AgyUsageHygieneMixin.inspect_brain_store_hygiene(brain_dir=fake_brain)
+        assert h_low["conversations_count"] == 4 and h_low["needs_clean"] is False and h_low["warning"] is None
+
+        big_brain = self.tmp_path / "big_brain"
+        big_brain.mkdir(parents=True, exist_ok=True)
+        pre_260 = {f"old-{i:03d}" for i in range(260)}
+        for i in range(260):
+            (big_brain / f"old-{i:03d}").mkdir()
+        fresh_ld = big_brain / "fresh-conv" / ".system_generated/logs"
+        fresh_ld.mkdir(parents=True, exist_ok=True)
+        fresh_log = "data/batches/ISO_20261219_090000_lot99.0/01__699_fast/run_thinking.log"
+        (fresh_ld / "transcript_full.jsonl").write_text(
+            json.dumps({"type": "USER_INPUT", "content": f"P\n- BUILD=b99-lot99.0 | LOG_FILE={fresh_log}"}) + "\n"
+            + json.dumps({"type": "PLANNER_RESPONSE", "input_tokens": 100, "cache_read_tokens": 900, "output_tokens": 25, "model": "gemini-4-neon-medium"}) + "\n",
+            encoding="utf-8",
+        )
+        h_high = AgyUsageHygieneMixin.inspect_brain_store_hygiene(brain_dir=big_brain)
+        assert h_high["conversations_count"] == 261 and h_high["needs_clean"] is True and h_high["warning"] is not None
+        assert "🧹 [BRAIN HYGIENE]" in h_high["warning"] and "make batch-agy-clean" in h_high["warning"]
+
+        orig_stat = os.stat
+        stat_paths: List[str] = []
+
+        def _spy_stat(p: Any, *a: Any, **kw: Any) -> Any:
+            stat_paths.append(str(p))
+            return orig_stat(p, *a, **kw)
+
+        with patch("os.stat", side_effect=_spy_stat):
+            st_fast = BatchKvTelemetryMixin.extract_transcript_kv_stats(fresh_log, build_id="b99-lot99.0", pre_existing_ids=pre_260, brain_dir=big_brain)
+        assert st_fast is not None and st_fast["kv_hit_pct"] == 90.0
+        assert not any("/old-" in p for p in stat_paths)
+
+        stat_paths.clear()
+        with patch("os.stat", side_effect=_spy_stat):
+            st_fb = BatchKvTelemetryMixin.extract_transcript_kv_stats(fresh_log, build_id="b99-lot99.0", brain_dir=big_brain)
+        assert st_fb is not None and st_fb["kv_hit_pct"] == 90.0
+        assert len([p for p in stat_paths if "transcript" in p]) <= 2 * _MAX_FALLBACK_SCAN_DIRS + 2
+
+        with patch.dict(os.environ, {AGY_BRAIN_DIR_ENV: str(big_brain)}):
+            t1 = time.monotonic()
+            st_hyg = tool.render_batch_status()
+            assert (time.monotonic() - t1) < 1.0 and len(st_hyg.encode("utf-8")) <= 4096
+            assert "🧹 [BRAIN HYGIENE] 261 AGY convs (>250); run: make batch-agy-clean" in st_hyg

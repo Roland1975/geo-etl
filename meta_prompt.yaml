@@ -191,7 +191,7 @@ cli_investigation_routing:
   datalake_cockpit: "make cockpit [out=data/cockpit] [run=...] [no_archive=1] [json=1] (OVERTURE/INFRA/ISO/e2e.html, 9 clés [TOOL-DEVEX-12])"
   datalake_clean: "make datalake-clean [apply=1] [include_archives=1] [purge_old_drops=1] [strict_active=1] [prune_metrics=1] [json=1] ([TOOL-DEVEX-03])"
   reproduce_script: "make reproduce-script [run=...|toi=...] [dag=...] [dataset=...] [profile=...] [release=auto] [drop=auto] [out=...] [json=1] (RUN_EXPORTS, Cockpit [TOOL-DEVEX-13])"
-  pins_management: "make pin dag=<overture|infra|iso|exports> alias=<name> target=<id> [force=1] ; make unpin dag=<dag> alias=<name> ; make pins [dag=...] [json=1] (data/pins/, pin:{alias} [TOOL-DEVEX-14])"
+  pins_management: "make pin dag=<overture|infra|iso|exports> alias=<name> target=<id> [force=1] ; make unpin dag=<dag> alias=<name> ; make pins [dag=...] [full=1] [json=1] (data/pins/, pin:{alias} [TOOL-DEVEX-14])"
 git_forensics_routing:
   rule: "Sondes Git lecture seule (0 mutation en READ_ONLY/READ_ONLY_PLAN)."
   status_and_log: "git status -sb ; git log --oneline -n 20 ; git log --grep='lot<N>' --oneline"
