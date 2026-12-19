@@ -195,7 +195,15 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
         stripped = _isolated_batch_env(sim_root, base_env={"PATH": os.environ.get("PATH", ""), "keep_recent": "5", "compact": "1", "dry_run": "1"})
         assert all(k not in stripped for k in ("keep_recent", "compact", "dry_run"))
 
-        # 8) SSOT & fractal ceilings
+        # 8) inspect_brain_store_hygiene conversations_db scope (orphan brain dirs + .db-shm/.db-wal exclusion) & SSOT/fractal ceilings
+        h_brain, h_conv = self.tmp_path / "agy_hygiene_store/brain", self.tmp_path / "agy_hygiene_store/conversations"; h_conv.mkdir(parents=True, exist_ok=True)
+        for i in range(300): (h_brain / f"b-{i:03d}").mkdir(parents=True, exist_ok=True)
+        for name in [*(f"c-{i:03d}.db" for i in range(50)), "c-000.db-shm", "c-000.db-wal", "extra.txt"]: (h_conv / name).write_bytes(b"")
+        r_ok = AgyUsageHygieneMixin.inspect_brain_store_hygiene(brain_dir=h_brain)
+        assert r_ok["count_scope"] == "conversations_db" and r_ok["conversations_dir"] == h_conv.as_posix() and r_ok["conversations_count"] == 50 and r_ok["brain_dirs_count"] == 300 and r_ok["orphan_brain_dirs"] == 250 and r_ok["needs_clean"] is False and r_ok["warning"] is None
+        for i in range(50, 260): (h_conv / f"c-{i:03d}.db").write_bytes(b"")
+        r_hi = AgyUsageHygieneMixin.inspect_brain_store_hygiene(brain_dir=h_brain)
+        assert r_hi["count_scope"] == "conversations_db" and r_hi["conversations_count"] == 260 and r_hi["brain_dirs_count"] == 300 and r_hi["orphan_brain_dirs"] == 40 and r_hi["needs_clean"] is True and r_hi["warning"] == "🧹 [BRAIN HYGIENE] 260 AGY convs (>250); run: make batch-agy-clean"
         spec_txt, meta_txt = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").read_text(encoding="utf-8"), (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         assert len(spec_txt.splitlines()) <= 45 and "make batch-agy-clean" in spec_txt
         assert len(meta_txt.splitlines()) <= 220 and len(meta_txt.encode("utf-8")) <= 32000 and "make batch-agy-clean" in meta_txt

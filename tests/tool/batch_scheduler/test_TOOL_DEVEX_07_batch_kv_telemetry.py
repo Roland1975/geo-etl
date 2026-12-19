@@ -161,9 +161,9 @@ class TestToolDevex07BatchKvTelemetry(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
                 AgyUsageHygieneMixin.inspect_brain_store_hygiene(warn_threshold=bad_thr)  # type: ignore[arg-type]
         h_miss = AgyUsageHygieneMixin.inspect_brain_store_hygiene(brain_dir=self.tmp_path / "missing_brain")
-        assert h_miss["conversations_count"] == 0 and h_miss["needs_clean"] is False and h_miss["warning"] is None
+        assert h_miss["count_scope"] == "brain_dirs" and h_miss["conversations_count"] == 0 and h_miss["orphan_brain_dirs"] == 0 and h_miss["needs_clean"] is False and h_miss["warning"] is None
         h_low = AgyUsageHygieneMixin.inspect_brain_store_hygiene(brain_dir=fake_brain)
-        assert h_low["conversations_count"] == 4 and h_low["needs_clean"] is False and h_low["warning"] is None
+        assert h_low["count_scope"] == "brain_dirs" and h_low["conversations_count"] == 4 and h_low["brain_dirs_count"] == 4 and h_low["orphan_brain_dirs"] == 0 and h_low["needs_clean"] is False and h_low["warning"] is None
 
         big_brain = self.tmp_path / "big_brain"
         big_brain.mkdir(parents=True, exist_ok=True)
@@ -179,7 +179,7 @@ class TestToolDevex07BatchKvTelemetry(BaseGeoETLTest):
             encoding="utf-8",
         )
         h_high = AgyUsageHygieneMixin.inspect_brain_store_hygiene(brain_dir=big_brain)
-        assert h_high["conversations_count"] == 261 and h_high["needs_clean"] is True and h_high["warning"] is not None
+        assert h_high["count_scope"] == "brain_dirs" and h_high["conversations_count"] == 261 and h_high["brain_dirs_count"] == 261 and h_high["orphan_brain_dirs"] == 0 and h_high["needs_clean"] is True and h_high["warning"] is not None
         assert "🧹 [BRAIN HYGIENE]" in h_high["warning"] and "make batch-agy-clean" in h_high["warning"]
 
         orig_stat = os.stat
@@ -201,7 +201,12 @@ class TestToolDevex07BatchKvTelemetry(BaseGeoETLTest):
         assert len([p for p in stat_paths if "transcript" in p]) <= 2 * _MAX_FALLBACK_SCAN_DIRS + 2
 
         with patch.dict(os.environ, {AGY_BRAIN_DIR_ENV: str(big_brain)}):
-            t1 = time.monotonic()
-            st_hyg = tool.render_batch_status()
-            assert (time.monotonic() - t1) < 1.0 and len(st_hyg.encode("utf-8")) <= 4096
-            assert "🧹 [BRAIN HYGIENE] 261 AGY convs (>250); run: make batch-agy-clean" in st_hyg
+            t1 = time.monotonic(); st_hyg = tool.render_batch_status()
+            assert (time.monotonic() - t1) < 1.0 and len(st_hyg.encode("utf-8")) <= 4096 and "🧹 [BRAIN HYGIENE] 261 AGY convs (>250); run: make batch-agy-clean" in st_hyg
+        db_brain, db_conv = self.tmp_path / "agy_db_store/brain", self.tmp_path / "agy_db_store/conversations"; db_conv.mkdir(parents=True, exist_ok=True)
+        for i in range(300): (db_brain / f"b-{i:03d}").mkdir(parents=True, exist_ok=True)
+        for name in [*(f"c-{i:03d}.db" for i in range(50)), "c-000.db-shm", "c-000.db-wal"]: (db_conv / name).write_bytes(b"")
+        with patch.dict(os.environ, {AGY_BRAIN_DIR_ENV: str(db_brain)}): assert "🧹 [BRAIN HYGIENE]" not in tool.render_batch_status()
+        for i in range(50, 260): (db_conv / f"c-{i:03d}.db").write_bytes(b"")
+        with patch.dict(os.environ, {AGY_BRAIN_DIR_ENV: str(db_brain)}):
+            st_db = tool.render_batch_status(); assert len(st_db.encode("utf-8")) <= 4096 and "🧹 [BRAIN HYGIENE] 260 AGY convs (>250); run: make batch-agy-clean" in st_db
