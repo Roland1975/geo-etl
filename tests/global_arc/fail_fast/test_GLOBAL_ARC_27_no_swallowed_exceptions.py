@@ -21,7 +21,7 @@ class TestGlobalArc27NoSwallowedExceptions(BaseGeoETLTest):
 
         broad_probe_func_whitelist = {
             ("core/logic_infra_swap_and_healthcheck.py", "process_swap_and_healthcheck"),
-            ("tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py", "check_valhalla_multimodal_health"),
+            ("core/logic_infra_swap_and_healthcheck.py", "check_valhalla_multimodal_health"),
         }
         bad_except = self.tmp_path / "bad_except.py"
         bad_except.write_text(

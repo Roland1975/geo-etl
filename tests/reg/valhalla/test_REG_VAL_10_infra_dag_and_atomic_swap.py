@@ -131,7 +131,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         swap_out = run_dir / "30_infra_swap_and_healthcheck"
         swap_proc = InfraSwapAndHealthcheckProcessor(self.db, config=cfg)
         with patch(
-            "core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.TransitBaselineTool.check_valhalla_multimodal_health",
+            "core.logic_infra_swap_and_healthcheck.check_valhalla_multimodal_health",
             side_effect=RuntimeError("[REG-VAL-06] /transit_available istransit=False"),
         ):
             with pytest.raises(RuntimeError, match=r"\[REG-VAL-06\]"):
@@ -139,7 +139,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
         assert os.readlink(active_link) == prev_hash, "Failed swap must roll back active symlink to prev_hash"
 
         with patch(
-            "core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.TransitBaselineTool.check_valhalla_multimodal_health",
+            "core.logic_infra_swap_and_healthcheck.check_valhalla_multimodal_health",
             side_effect=[RuntimeError("[REG-VAL-06] boot"), {"prereqs_ok": True, "endpoints": {"http://valhalla:8002": {"istransit": True, "multimodal_time_s": 420.0}}}],
         ) as mock_hc, patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.time.sleep"):
             cfg_retry = dict(cfg, **{"infra_swap_and_healthcheck.health_wait_max_sec": 5})

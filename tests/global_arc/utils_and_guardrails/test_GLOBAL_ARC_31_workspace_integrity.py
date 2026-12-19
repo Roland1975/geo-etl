@@ -68,8 +68,6 @@ _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
         ("core/mixins/infra_audit_drop/mixin_infra_audit_drop_checks.py", "tools.mixins.prepare_infra_sources.mixin_infra_sources_gtfs"),
         ("core/mixins/infra_audit_drop/mixin_infra_audit_drop_checks.py", "tools.mixins.prepare_infra_sources.mixin_infra_sources_osm"),
         ("core/mixins/infra_build_routing_pillars/mixin_infra_probes_and_manifest.py", "tools.export_infra_maps"),
-        ("core/mixins/infra_swap_and_healthcheck/mixin_infra_atomic_swap.py", "tools.build_transit_baseline"),
-        ("core/utils/execution/exec_gtfs_profiles.py", "tools.build_transit_baseline"),
     }),
     "ALLOWLIST_EXECUTORS_TO_TOOLS": frozenset(), "ALLOWLIST_EXP_TO_OTHER_DAGS": frozenset(), "ALLOWLIST_HARNESS_TO_DAGS": frozenset(),
     "ALLOWLIST_CONFIG_TO_CORE": frozenset({("config/settings.py", "core.utils.config.toi_ring_resolver")}),
@@ -103,7 +101,7 @@ _ALLOWLIST_HARNESS_4UTILS_ONLY: FrozenSet[str] = frozenset({
         "batch_kv_telemetry", "batch_materializer", "batch_reports", "batch_self_heal_runner", "batch_worker",
     )),
 })
-_MAX_TOOLS_IN_CORE_SCC: int = 13
+_MAX_TOOLS_IN_CORE_SCC: int = 0
 
 
 class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):

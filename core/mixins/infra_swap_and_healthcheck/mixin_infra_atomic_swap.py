@@ -8,7 +8,6 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
-from tools.build_transit_baseline import TransitBaselineTool
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +67,8 @@ class InfraAtomicSwapMixin:
     def poll_valhalla_multimodal_health(
         config: Dict[str, Any], wait_max_sec: int, retry_interval_sec: int
     ) -> Dict[str, Any]:
+        from core.logic_infra_swap_and_healthcheck import check_valhalla_multimodal_health
+
         deadline = time.monotonic() + max(0, int(wait_max_sec))
         interval = max(1, int(retry_interval_sec))
         attempt = 0
@@ -75,7 +76,7 @@ class InfraAtomicSwapMixin:
         while True:
             attempt += 1
             try:
-                return TransitBaselineTool.check_valhalla_multimodal_health(
+                return check_valhalla_multimodal_health(
                     config, check_http=True, quiet_errors=True
                 )
             except Exception as exc:

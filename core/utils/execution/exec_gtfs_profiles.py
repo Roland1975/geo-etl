@@ -188,8 +188,8 @@ def compute_gtfs_bundle_fingerprint(
     has_legacy = "global.gtfs_root_dir" in config and Path(str(config["global.gtfs_root_dir"]).strip().strip('"').strip("'")).is_dir()
     if operators_resolved is None and (has_prepared or has_legacy):
         try:
-            from tools.build_transit_baseline import TransitBaselineTool
-            operators_resolved = TransitBaselineTool.resolve_all_operator_sources(dict(config), prof, conn=None)
+            from core.utils.execution.exec_gtfs_catalog import resolve_all_operator_sources
+            operators_resolved = resolve_all_operator_sources(dict(config), prof, conn=None)
         except (FileNotFoundError, RuntimeError, ValueError, KeyError) as exc:
             logger.warning(
                 "[REG-GTFS-01] Operator resolution fallback to gtfs_release in bundle fingerprint: %s",

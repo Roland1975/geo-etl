@@ -87,7 +87,7 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
             seen_tmp_dirs.append(kwargs.get("dir"))
             return orig_tmpdir(*args, **kwargs)
 
-        with patch("tools.mixins.build_transit_baseline.mixin_gtfs_catalog.tempfile.TemporaryDirectory", side_effect=_spy_tmpdir):
+        with patch("core.utils.execution.exec_gtfs_catalog.tempfile.TemporaryDirectory", side_effect=_spy_tmpdir):
             resolved = TransitBaselineTool.resolve_operator_gtfs_source(op_row, profile, gtfs_cfg, conn=self.db)
         assert resolved["valid_trips_probe"] == 1 and seen_tmp_dirs == [nvme_dir.as_posix()]
 
