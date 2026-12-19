@@ -27,11 +27,9 @@ class TestToolDevex12CockpitCliAndHook(DevexCliSuiteMixin, BaseGeoETLTest):
         mk0_lines = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8").splitlines()
         phony_00 = [t for ln in mk0_lines if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
         assert "cockpit" in phony_00 and len(phony_00) == 39
-        assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == []
-
-        help_std = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        help_ex = subprocess.run(["make", "help", "examples=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert "make cockpit" in help_std and "$ make cockpit" in help_ex
+        mh = MakeHelpTool(root_dir=repo_root)
+        assert mh.validate_makefile_docs() == []
+        assert "make cockpit" in mh.render_help() and "$ make cockpit" in mh.render_help(show_examples=True)
 
         dry_def = subprocess.run(["make", "-n", "cockpit"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "tools/datalake_cockpit.py" in dry_def and '--out "data/cockpit"' in dry_def

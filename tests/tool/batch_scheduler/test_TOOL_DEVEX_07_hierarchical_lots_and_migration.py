@@ -9,6 +9,7 @@ from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.agy_run import build_consolidated_prompt, detect_latest_version, prepare_isolated_prompt_initio, run_pty_session
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL, BatchSchedulerTool, main as batch_main
+from tools.make_help import MakeHelpTool
 
 
 class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
@@ -155,7 +156,7 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
         iso_env = _isolated_batch_env(e2e_root)
         assert "batch-migrate-lots" not in (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8")
         r_dead = subprocess.run(["make", "-n", "batch-migrate-lots"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True)
-        r_help = subprocess.run(["make", "help"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+        r_help = MakeHelpTool(root_dir=repo_root).render_help()
         assert r_dead.returncode != 0 and "batch-migrate-lots" not in r_help
 
         # 7. Dual-read docs/ssot/ (without docs/v*) + {BUILD_ID} substitution & immutable guard

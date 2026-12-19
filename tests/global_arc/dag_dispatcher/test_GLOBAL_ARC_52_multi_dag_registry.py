@@ -207,3 +207,5 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         )
         cross_errs = ExceptionAndSignatureAuditorMixin.collect_traceability_graph_issues(ws)
         assert any("outside DAG 'iso'" in e and "infra_b" in e for e in cross_errs)
+        p_cfg1 = self.get_prod_config(); p_cfg1["dags.registry"].append("mut"); p_cfg2 = self.get_prod_config()
+        assert type(p_cfg2).__name__ == "StrictConfig" and list_registered_dags(p_cfg2) == ["iso", "infra", "overture", "exports"]

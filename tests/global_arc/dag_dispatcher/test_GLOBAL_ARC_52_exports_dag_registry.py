@@ -20,7 +20,7 @@ class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
 
     def test_GLOBAL_ARC_52_exports_dag_registry(self) -> None:
         # 1) Real SSOT registry & declarative preflight flags across all 4 registered DAGs
-        cfg = load_config(apply_override=False)
+        cfg = self.get_prod_config()
         assert list_registered_dags(cfg) == ["iso", "infra", "overture", "exports"]
 
         exp_spec = get_dag_spec(cfg, "exports")
@@ -195,7 +195,9 @@ class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
         )
         cfg_cli = load_config(override_dir_name=ov_exp_cli.as_posix(), dag_name="exports")
         assert cfg_cli["global.overture_release"] == "2026-12-01.0" and cfg_cli["global.overture_source_dataset"] == "benelux_border_corridor"
-        leak_cfg = {**cfg, "global.output_base_dir": runs_base.as_posix(), "global.overture_source_dataset": "uccle_churchill", "global.active_toi": "uccle_churchill", "exp_build_canonical_packs.parent_iso_run": p_iso_id}
+        leak_cfg = {**cfg, "global.output_base_dir": runs_base.as_posix(), "global.overture_source_dataset": "uccle_churchill", "global.active_toi": "uccle_churchill", "exp_build_canonical_packs.parent_iso_run": p_iso_id,
+                    "global.valhalla_cache_dir": (self.tmp_path / "vc").as_posix(), "global.valhalla_tiles_base_dir": (self.tmp_path / "vt").as_posix(),
+                    "global.infra_manifest_path": (self.tmp_path / "im.json").as_posix(), "global.infra_prepared_dir": (self.tmp_path / "ip").as_posix(), "global.gtfs_root_dir": (self.tmp_path / "gtfs").as_posix()}
         exp_lin = build_lineage_manifest(runs_base / "exports/EXP_TEST", leak_cfg, dag_name="exports")
         assert len(exp_lin) == 32 and exp_lin["overture_dataset"] == "benelux_border_corridor" and exp_lin["active_toi"] == "benelux_fr_de"
         assert exp_lin["tiles_hash"] == "t" * 16 and exp_lin["gtfs_bundle_hash"] == "g" * 16 and exp_lin["overture_origins_hash"] == "1" * 16 and exp_lin["res6_scope"] == ["861fa4407ffffff"]

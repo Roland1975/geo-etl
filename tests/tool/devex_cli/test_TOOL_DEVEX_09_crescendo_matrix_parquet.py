@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 import subprocess
-import sys
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -20,6 +19,7 @@ from core.utils.logging.crescendo_matrix_store import (
 from core.utils.logging.metrics_registry_sink import _RUN_METRICS_SCHEMA
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.make_help import MakeHelpTool
 from tools.metrics_forecast import MetricsForecastTool, main as metrics_main
 from tools.mixins.metrics_forecast import MetricsMatrixMixin
 
@@ -148,6 +148,5 @@ class TestToolDevex09CrescendoMatrixParquet(DevexCliSuiteMixin, BaseGeoETLTest):
             capture_output=True, text=True, check=True,
         )
         assert "--matrix" in mk_dry.stdout and "--set-cell" in mk_dry.stdout and "--out-md" in mk_dry.stdout
-        mk_help = subprocess.run(["make", "help"], capture_output=True, text=True, check=True)
-        assert "make metrics-matrix" in mk_help.stdout
-        subprocess.run([sys.executable, "tools/make_help.py", "--check"], capture_output=True, text=True, check=True)
+        mh = MakeHelpTool(root_dir=Path(__file__).resolve().parents[3])
+        assert "make metrics-matrix" in mh.render_help() and mh.validate_makefile_docs() == []

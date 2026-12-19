@@ -14,6 +14,7 @@ from tools.audit_dead_refs import AuditDeadRefsTool
 from tools.audit_parquet_meta import AuditParquetMetaTool
 from tools.base_tool import BaseCLITool
 from tools.diff_brands_stratum import DiffBrandsStratumTool
+from tools.make_help import MakeHelpTool
 
 
 class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
@@ -201,9 +202,8 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
             assert script in dry.stdout
             cli_h = subprocess.run([sys.executable, script, "--help"], cwd=str(repo_root), env=clean_env, capture_output=True, text=True, check=True)
             assert "TOOL-DEVEX-11" in cli_h.stdout
-        help_out = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True)
-        for tgt in ("make audit-dead-refs", "make audit-parquet-meta", "make diff-brands-stratum"):
-            assert tgt in help_out.stdout
+        help_txt = MakeHelpTool(root_dir=repo_root).render_help()
+        assert all(tgt in help_txt for tgt in ("make audit-dead-refs", "make audit-parquet-meta", "make diff-brands-stratum"))
         no_arg = subprocess.run(["make", "diff-brands-stratum"], cwd=str(repo_root), capture_output=True, text=True)
         assert no_arg.returncode != 0 and "❌ Usage: make diff-brands-stratum" in no_arg.stdout and "Traceback" not in no_arg.stderr
         dry_ex = subprocess.run(["make", "-n", "audit-dead-refs", "exclude_tests_only=1", "fail_on_dead=1"], cwd=str(repo_root), capture_output=True, text=True, check=True)

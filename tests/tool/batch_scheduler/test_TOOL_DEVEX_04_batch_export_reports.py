@@ -12,6 +12,7 @@ import yaml
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.batch_scheduler import BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
+from tools.make_help import MakeHelpTool
 
 
 class TestToolDevex04BatchExportReports(BaseGeoETLTest):
@@ -192,8 +193,8 @@ class TestToolDevex04BatchExportReports(BaseGeoETLTest):
         r_def = subprocess.run(["make", "-n", "batch-export-reports"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         r_lot = subprocess.run(["make", "-n", "batch-export-reports", "lot=2,3"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         r_out = subprocess.run(["make", "-n", "batch-export-reports", "lot=2,3", "out=tmp/custom.txt"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        r_help = subprocess.run(["make", "help"], cwd=str(repo_root), capture_output=True, text=True, check=True)
+        help_txt = MakeHelpTool(root_dir=repo_root).render_help()
         assert "batch_scheduler.py export-reports" in r_def.stdout and "--last" not in r_def.stdout and "--lot" not in r_def.stdout
         assert '--lot "2,3"' in r_lot.stdout
         assert '--lot "2,3"' in r_out.stdout and '--output "tmp/custom.txt"' in r_out.stdout
-        assert "make batch-export-reports" in r_help.stdout and "DURATION_M" in r_help.stdout
+        assert "make batch-export-reports" in help_txt and "DURATION_M" in help_txt

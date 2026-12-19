@@ -1,8 +1,9 @@
 # tests/base_test.py
 
+import copy
 import logging
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional
+from typing import Any, ClassVar, Dict, Generator, List, Optional
 import duckdb
 import pytest
 
@@ -32,9 +33,18 @@ class BaseGeoETLTest(GeoETLAssertionsMixin):
     Automatically injects an isolated in-memory DuckDB instance (self.db),
     a temporary directory (self.tmp_path), and a compliant StrictConfig dictionary (self.config).
     """
+    _CACHED_PROD_CONFIG: ClassVar[Optional[Dict[str, Any]]] = None
     _db: Optional[duckdb.DuckDBPyConnection]
     tmp_path: Path
     config: Dict[str, Any]
+
+    @classmethod
+    def get_prod_config(cls) -> Dict[str, Any]:
+        """[GLOBAL-ARC-28] Returns a deep-copied session-cached StrictConfig from config/ini/*.ini (apply_override=False)."""
+        if cls._CACHED_PROD_CONFIG is None:
+            from config.settings import load_config
+            cls._CACHED_PROD_CONFIG = load_config(apply_override=False)
+        return copy.deepcopy(cls._CACHED_PROD_CONFIG)
 
     @property
     def db(self) -> duckdb.DuckDBPyConnection:

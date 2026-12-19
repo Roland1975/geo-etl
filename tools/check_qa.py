@@ -21,6 +21,11 @@ _NON_PY_SSOT_RULES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
     ("config/templates/exports/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/reg/exports/test_REG_EXP_03_datarade_business_sql.py", "tests/reg/exports/test_REG_EXP_03_portal_kits_playbooks_and_svg.py")),
     ("makefiles/", ".mk", ("tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py",)),
     ("Makefile", "", ("tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py",)),
+    ("docs/ssot/yaml/specs/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py")),
+    ("docs/ssot/yaml/pipeline/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py")),
+    ("docs/missions/0", ".md", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py",)),
+    ("docs/prompts/", ".txt", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py")),
+    ("meta_prompt.yaml", "", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py",)),
 )
 
 
@@ -168,10 +173,8 @@ class CheckQaTool(BaseCLITool):
         if check_stamp: return 0 if self.check_stamp() else 1
         if fast: return self._run_fast_loop(report_path=report_path, files=files, k_expr=k_expr)
         if use_stamp and self.check_stamp(): return 0
-        cmds = (
-            ("1. WORKSPACE", [sys.executable, "tools/audit_workspace.py"]), ("2. FRACTAL  ", [sys.executable, "tools/audit_fractal.py", "--dirty"]),
-            ("3. MYPY     ", [sys.executable, "-m", "mypy", "config", "core", "executors", "tests", "tools", "main.py"]), ("4. PYTEST   ", [sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header", "tests/"]),
-        )
+        cmds = (("1. WORKSPACE", [sys.executable, "tools/audit_workspace.py"]), ("2. FRACTAL  ", [sys.executable, "tools/audit_fractal.py", "--dirty"]),
+                ("3. MYPY     ", [sys.executable, "-m", "mypy", "config", "core", "executors", "tests", "tools", "main.py"]), ("4. PYTEST   ", [sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header", "tests/"]))
         failed_blocks: List[Tuple[str, str]] = []
         for label, cmd in cmds:
             r = subprocess.run(cmd, cwd=self.root_dir.as_posix(), capture_output=True, text=True)
@@ -193,12 +196,9 @@ class CheckQaTool(BaseCLITool):
 
 def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(description="[TOOL-DEVEX-01] Autonomous 4/4 QA Tollgate, stamp cache & fast Fail-Fast loop.")
-    p.add_argument("--report-path", type=str, default=None, help="Optional custom error diagnostic report path.")
-    p.add_argument("--fast", action="store_true", help="Run fast Fail-Fast loop (headers, dirty fractal, dirty workspace AST, targeted mypy, filtered pytest).")
-    p.add_argument("--files", type=str, default=None, help="Comma/space-separated relative paths for --fast mode.")
-    p.add_argument("--k", type=str, default=None, help="Pytest -k filter expression for --fast mode.")
-    p.add_argument("--check-stamp", action="store_true", help="Verify tmp/.check_qa_stamp.json against current Git tree fingerprint.")
-    p.add_argument("--use-stamp", action="store_true", help="Short-circuit 4/4 tollgate via tmp/.check_qa_stamp.json when Git tree matches.")
+    p.add_argument("--report-path", type=str, default=None, help="Optional custom error diagnostic report path."); p.add_argument("--fast", action="store_true", help="Run fast Fail-Fast loop (headers, dirty fractal, dirty workspace AST, targeted mypy, filtered pytest).")
+    p.add_argument("--files", type=str, default=None, help="Comma/space-separated relative paths for --fast mode."); p.add_argument("--k", type=str, default=None, help="Pytest -k filter expression for --fast mode.")
+    p.add_argument("--check-stamp", action="store_true", help="Verify tmp/.check_qa_stamp.json against current Git tree fingerprint."); p.add_argument("--use-stamp", action="store_true", help="Short-circuit 4/4 tollgate via tmp/.check_qa_stamp.json when Git tree matches.")
     a = p.parse_args(argv)
     return CheckQaTool().execute(report_path=Path(a.report_path) if a.report_path else None, fast=bool(a.fast), files=a.files, k_expr=a.k, check_stamp=bool(a.check_stamp), use_stamp=bool(a.use_stamp))
 

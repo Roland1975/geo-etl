@@ -25,7 +25,7 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
 
     def test_GLOBAL_ARC_52_overture_dag_registry_locks_and_active_resolution(self) -> None:
         # 1) Real SSOT registration & manifest/lock path resolution
-        ssot_cfg = load_config(apply_override=False)
+        ssot_cfg = self.get_prod_config()
         assert "overture" in list_registered_dags(ssot_cfg)
         ov_spec = get_dag_spec(ssot_cfg, "overture")
         assert ov_spec["prefix"] == "OVERTURE"
@@ -196,7 +196,7 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
             )
         cli_src = Path("tools/mixins/toggle_aliases/mixin_cli_actions.py").read_text(encoding="utf-8")
         assert "2026-10-21.0" not in cli_src
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         iso_sp, inf_sp, ov_sp = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra"), get_dag_spec(prod_cfg, "overture")
         iso_ids = [s["id"] for s in prod_cfg[iso_sp["order_key"]]]
         inf_ids = [s["id"] for s in prod_cfg[inf_sp["order_key"]]]
