@@ -11,7 +11,7 @@ from core.base_mapreduce_processor import BaseMapReduceProcessor
 from core.utils.utils_execution import get_thread_valhalla_session, init_polyfill_worker_threads, terminate_spawn_pool_workers
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.global_arc.scale_up.mixin_scale_up import ScaleUpSuiteMixin
-from tools.mixins.build_valhalla_isochrones.mixin_iso_fetcher import IsoFetcherMixin
+from core.mixins.infra_build_isochrones_res9.mixin_iso_fetcher import IsoFetcherMixin
 
 
 class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
@@ -198,8 +198,8 @@ class TestGlobalArc48SpawnPoolsEnforcement(ScaleUpSuiteMixin, BaseGeoETLTest):
             "global.valhalla_isochrone_chunk_size": 10, "global.valhalla_isochrone_tile_pipeline": 1,
         })
         c_info = {"cache_layout": "h3_res6_v3", "gtfs_bundle_hash": "abc", "active_partition_kind": "isochrones_shared", "active_partition_hash": "def", "cache_dir": self.tmp_path}
-        with patch("tools.mixins.build_valhalla_isochrones.mixin_iso_fetcher.ProcessPoolExecutor", side_effect=lambda **kw: _FakeIsoPolyPool(**kw)), \
-                patch("tools.mixins.build_valhalla_isochrones.mixin_iso_fetcher.terminate_spawn_pool_workers", side_effect=_rec_iso_term):
+        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_fetcher.ProcessPoolExecutor", side_effect=lambda **kw: _FakeIsoPolyPool(**kw)), \
+                patch("core.mixins.infra_build_isochrones_res9.mixin_iso_fetcher.terminate_spawn_pool_workers", side_effect=_rec_iso_term):
             with pytest.raises(RuntimeError, match="GLOBAL-ARC-27"):
                 _DummyFetcher().run_pipelined_isochrone_tiles(
                     iso_cfg, c_info, self.tmp_path, self.tmp_path / "tmp_c", ["861fa4047ffffff"],

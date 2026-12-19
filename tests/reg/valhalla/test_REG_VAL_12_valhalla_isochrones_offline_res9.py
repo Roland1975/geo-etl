@@ -68,7 +68,7 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
 
         tool = ValhallaIsochronesTool(config=cfg)
         with patch(
-            "tools.build_valhalla_isochrones.TransitBaselineTool.check_valhalla_multimodal_health",
+            "core.logic_infra_build_isochrones_res9.check_valhalla_multimodal_health",
             side_effect=RuntimeError("[REG-VAL-06] Valhalla unhealthy"),
         ):
             with pytest.raises(RuntimeError, match="REG-VAL-06"):

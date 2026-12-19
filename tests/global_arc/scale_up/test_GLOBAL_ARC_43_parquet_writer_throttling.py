@@ -39,7 +39,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
                     violations.append(f"{src_file.as_posix()}:{line_no}: Parquet COPY missing ROW_GROUP_SIZE or ZSTD")
         assert matched_copies >= 5
 
-        pq_rg_required = {"core/utils/execution/exec_batch_runner.py", "tools/build_valhalla_isochrones.py"}
+        pq_rg_required = {"core/utils/execution/exec_batch_runner.py", "core/logic_infra_build_isochrones_res9.py"}
         pq_writes, pq_writers = 0, 0
         for py_file in py_files:
             rel = py_file.as_posix()
@@ -67,7 +67,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
             exec_file, logic_file = Path(f"executors/exec_{stage_id}.py"), Path(f"core/logic_{stage_id}.py")
             exec_code = read_code_without_comments(exec_file) if exec_file.exists() else ""
             logic_code = read_code_without_comments(logic_file, strip_sql_comments=True) if logic_file.exists() else ""
-            delegated_ok = "ValhallaIsochronesTool" in logic_code and "ROW_GROUP_SIZE" in iso_exp_code
+            delegated_ok = ("ValhallaIsochronesTool" in logic_code or "execute_valhalla_isochrones" in logic_code) and "ROW_GROUP_SIZE" in iso_exp_code
             if "strict_row_group=True" not in exec_code and "ROW_GROUP_SIZE" not in logic_code and not delegated_ok:
                 violations.append(f"{stage_id}: missing strict_row_group=True or ROW_GROUP_SIZE")
         if violations:

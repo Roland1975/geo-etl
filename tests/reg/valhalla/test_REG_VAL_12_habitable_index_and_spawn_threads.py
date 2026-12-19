@@ -185,7 +185,7 @@ class TestRegVal12HabitableIndexAndSpawnThreads(BaseValhallaTest):
             os.environ.pop("OMP_NUM_THREADS", None)
             with patch("requests.Session.post", side_effect=_fake_post), \
                     patch("pyarrow.parquet.read_table", side_effect=_spy_read_table), \
-                    patch("tools.mixins.build_valhalla_isochrones.mixin_iso_fetcher.ProcessPoolExecutor", side_effect=_spy_pool):
+                    patch("core.mixins.infra_build_isochrones_res9.mixin_iso_fetcher.ProcessPoolExecutor", side_effect=_spy_pool):
                 res = ValhallaIsochronesTool(config=cfg).execute(
                     toi_override="uccle_churchill", h3_res6_override=[t1, t2, sea_tile], skip_health_check=True,
                     config_override=cfg, cache_layout="h3_res6_v3", habitable_origins_parquet=hab_pq,

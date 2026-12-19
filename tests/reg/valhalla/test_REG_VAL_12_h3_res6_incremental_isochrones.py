@@ -79,7 +79,7 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
         _inproc_pool = lambda max_workers=1, **_kw: ThreadPoolExecutor(max_workers=max_workers)
         with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post), \
-                patch("tools.mixins.build_valhalla_isochrones.mixin_iso_fetcher.ProcessPoolExecutor", side_effect=_inproc_pool):
+                patch("core.mixins.infra_build_isochrones_res9.mixin_iso_fetcher.ProcessPoolExecutor", side_effect=_inproc_pool):
             # (b) Fail-Fast legacy_v2 + h3_res6_v3 incremental: uccle_churchill (3) -> skipped -> uccle_commune (3 new) -> uccle_churchill (0 HTTP)
             cfg["global.active_toi"] = "uccle_churchill"
             proc = InfraBuildIsochronesRes9Processor(self.db, config=cfg)

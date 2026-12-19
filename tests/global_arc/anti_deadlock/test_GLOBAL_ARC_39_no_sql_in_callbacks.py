@@ -27,7 +27,7 @@ class TestGlobalArc39NoSqlInCallbacks(BaseGeoETLTest):
                 {"_probe_single_route_http"},
             ),
             (
-                Path("tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py"),
+                Path("core/mixins/infra_build_isochrones_res9/mixin_iso_fetcher.py"),
                 {"_fetch_single_origin_wkb", "fetch_isochrone_wkb_chunk"},
             ),
         ]

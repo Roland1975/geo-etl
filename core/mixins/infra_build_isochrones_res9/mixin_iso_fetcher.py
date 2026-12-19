@@ -1,4 +1,4 @@
-# tools/mixins/build_valhalla_isochrones/mixin_iso_fetcher.py
+# core/mixins/infra_build_isochrones_res9/mixin_iso_fetcher.py
 
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed, wait

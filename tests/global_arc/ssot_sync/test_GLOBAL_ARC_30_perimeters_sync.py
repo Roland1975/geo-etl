@@ -99,7 +99,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                     for n in ast.walk(logic_tree)
                 ):
                     code_42.add(stage_id)
-            if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c or "ValhallaIsochronesTool" in logic_c:
+            if "strict_row_group=True" in exec_c or "ROW_GROUP_SIZE" in logic_c or "ValhallaIsochronesTool" in logic_c or "execute_valhalla_isochrones" in logic_c:
                 code_43.add(stage_id)
             if view_re.search(logic_c):
                 code_44.add(stage_id)
@@ -107,7 +107,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 code_48.add(stage_id)
             if udf_re.search(all_c):
                 code_49.add(stage_id)
-            if "order_by=" in exec_c or ("ValhallaIsochronesTool" in logic_c and iso_exp_ordered):
+            if "order_by=" in exec_c or (("ValhallaIsochronesTool" in logic_c or "execute_valhalla_isochrones" in logic_c) and iso_exp_ordered):
                 code_50.add(stage_id)
             if "finalize_audits(" in exec_c:
                 code_audit_00.add(stage_id)

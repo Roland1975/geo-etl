@@ -7,7 +7,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import duckdb
 
 from core.base_processor import BaseProcessor
-from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor, export_infra_maps
+from core.logic_infra_build_isochrones_res9 import (
+    InfraBuildIsochronesRes9Processor,
+    execute_valhalla_isochrones,
+    export_infra_maps,
+)
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_cache import prune_valhalla_cache
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
@@ -17,7 +21,6 @@ from core.utils.execution.exec_valhalla_v3_layout import (
     resolve_valhalla_v3_cache_paths,
 )
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
-from tools.build_valhalla_isochrones import ValhallaIsochronesTool
 
 logger = logging.getLogger(__name__)
 
@@ -110,10 +113,16 @@ class InfraBuildTransitIsochronesProcessor(BaseProcessor):
             status, computed_t, v3_ratio, complete_n = "skipped_idempotent", [], v3_reused_ratio, True
             logger.info(f"[REG-VAL-12] Skipping transit pyramid v3 isochrones rebuild (idempotent hit: TOI={toi_name}, tiles={len(req_tiles)}, sentinels={len(sentinel_t)}).")
         else:
-            res_iso = ValhallaIsochronesTool(config=self.config).execute(
-                toi_override=toi_name, h3_res6_override=list(req_tiles) if force_rebuild else missing_t,
-                force_rebuild=force_rebuild, skip_health_check=skip_health_check, config_override=self.config,
-                cache_layout="h3_res6_v3", habitable_origins_parquet=habitable_origins_parquet, scope_filter="profile",
+            res_iso = execute_valhalla_isochrones(
+                InfraBuildIsochronesRes9Processor(self.conn, config=self.config),
+                self.config,
+                toi_override=toi_name,
+                h3_res6_override=list(req_tiles) if force_rebuild else missing_t,
+                force_rebuild=force_rebuild,
+                skip_health_check=skip_health_check,
+                cache_layout="h3_res6_v3",
+                habitable_origins_parquet=habitable_origins_parquet,
+                scope_filter="profile",
             )
             v3_ratio, computed_t = res_iso["transit_vs_pedestrian_ratio"], list(res_iso["computed_tiles"])
             sentinel_t, skipped_t, complete_n = (

@@ -18,7 +18,7 @@ from core.utils.execution import exec_batch_runner
 from core.utils.execution.exec_valhalla_v3_layout import format_h3_res6_v3_partition_filename, resolve_valhalla_v3_cache_paths
 from core.utils.utils_execution import execute_concurrent_batch
 from tests.base_test import BaseGeoETLTest
-from tools.mixins.build_valhalla_isochrones.mixin_iso_fetcher import IsoFetcherMixin
+from core.mixins.infra_build_isochrones_res9.mixin_iso_fetcher import IsoFetcherMixin
 
 
 class TestGlobalArc27PoolAndBatchFailFast(BaseGeoETLTest):

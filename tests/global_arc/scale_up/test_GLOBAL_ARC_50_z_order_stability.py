@@ -85,8 +85,8 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
             logic_tree = ast.parse(logic_path.read_text(encoding="utf-8")) if logic_path.is_file() else None
             delegates_iso_tool = logic_tree is not None and any(
                 isinstance(n, ast.Call) and (
-                    (isinstance(n.func, ast.Name) and n.func.id == "ValhallaIsochronesTool")
-                    or (isinstance(n.func, ast.Attribute) and n.func.attr == "ValhallaIsochronesTool")
+                    (isinstance(n.func, ast.Name) and n.func.id in ("ValhallaIsochronesTool", "execute_valhalla_isochrones"))
+                    or (isinstance(n.func, ast.Attribute) and n.func.attr in ("ValhallaIsochronesTool", "execute_valhalla_isochrones"))
                 )
                 for n in ast.walk(logic_tree)
             )
