@@ -5,17 +5,16 @@ import json
 import math
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
-import pyproj
 
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_sql_basemap import MINIMAP_VIEWPORT
 from core.mixins.exp_assemble_portal_kits_and_map.mixin_lots_interactive_svg import BANNED_VIOLET_HEX_CODES
+from core.utils.geometry.halo_envelope import parse_map_view_overrides as _parse_map_view_overrides
 
 INTERACTIVE_MAP_JS_FILENAME: str = "interactive_map.js"
 
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 _UNRESOLVED_PH_RE = re.compile(r"\{[A-Za-z0-9_]+\}")
 _BRUSSELS_FORBIDDEN_RE = re.compile(r"\b(?:luxembourg|cross-border|sample_arlon_lux_border)\b", re.IGNORECASE)
-_IDENT_RE = re.compile(r"^[A-Za-z0-9_]+$")
 
 
 class DataradeInteractiveMapMixin:
@@ -194,52 +193,5 @@ class DataradeInteractiveMapMixin:
         self: Any, raw_spec: str, metric_crs: str,
     ) -> Dict[Tuple[str, str], Tuple[float, float, float, float]]:
         """4. Fail-Fast parses 'route_id:qid:min_lon,min_lat,max_lon,max_lat;...' (OGC:CRS84) into metric_crs viewport bounds (780/462 ratio)."""
-        spec_s = str(raw_spec).strip().strip('"').strip("'")
-        clean_crs = str(metric_crs).strip().strip('"').strip("'")
-        if not clean_crs or _BANNED_CRS_RE.search(clean_crs):
-            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] Invalid or banned metric_crs for map_view override: {metric_crs!r}.")
-        if not spec_s:
-            return {}
-        if _BANNED_CRS_RE.search(spec_s):
-            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS found in map_view override: {raw_spec!r}.")
-        try:
-            tf = pyproj.Transformer.from_crs("OGC:CRS84", clean_crs, always_xy=True)
-        except Exception as exc:
-            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Failed to initialize OGC:CRS84 -> '{clean_crs}' transformer: {exc}") from exc
-        entries = [tok.strip() for tok in spec_s.split(";") if tok.strip()]
-        if not entries:
-            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Empty or malformed map_view override: {raw_spec!r}.")
         ar = float(MINIMAP_VIEWPORT[2]) / max(1.0, float(MINIMAP_VIEWPORT[3]))
-        overrides: Dict[Tuple[str, str], Tuple[float, float, float, float]] = {}
-        for item in entries:
-            parts = item.split(":")
-            if len(parts) != 3:
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid map_view item '{item}' (expected 'route_id:qid:min_lon,min_lat,max_lon,max_lat').")
-            r_id, q_id, bbox_raw = (p.strip() for p in parts)
-            if not _IDENT_RE.fullmatch(r_id) or not _IDENT_RE.fullmatch(q_id):
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid route_id/qid identifier in map_view item '{item}'.")
-            if (r_id, q_id) in overrides:
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Duplicate map_view override key '{r_id}:{q_id}'.")
-            coords_s = [c.strip() for c in bbox_raw.split(",")]
-            if len(coords_s) != 4:
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Invalid BBOX in map_view item '{item}' (expected 4 OGC:CRS84 floats).")
-            try:
-                lo0, la0, lo1, la1 = (float(c) for c in coords_s)
-            except ValueError as exc:
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-25] Non-numeric BBOX coordinate in map_view item '{item}': {exc}") from exc
-            if not all(math.isfinite(v) for v in (lo0, la0, lo1, la1)) or not (-180.0 <= lo0 < lo1 <= 180.0) or not (-90.0 <= la0 < la1 <= 90.0):
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] [GLOBAL-ARC-25] Out-of-range OGC:CRS84 BBOX in map_view item '{item}'.")
-            proj_pts = [tf.transform(cx, cy) for cx, cy in ((lo0, la0), (lo1, la0), (lo1, la1), (lo0, la1))]
-            xs, ys = [float(p[0]) for p in proj_pts], [float(p[1]) for p in proj_pts]
-            min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
-            if not all(math.isfinite(v) for v in (min_x, max_x, min_y, max_y)) or max_x <= min_x or max_y <= min_y:
-                raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Degenerate projected BBOX in map_view item '{item}'.")
-            sx, sy = max(1.0, max_x - min_x), max(1.0, max_y - min_y)
-            if sx / sy < ar:
-                mx_c, hx_c = (min_x + max_x) * 0.5, sy * ar * 0.5
-                min_x, max_x = mx_c - hx_c, mx_c + hx_c
-            else:
-                my_c, hy_c = (min_y + max_y) * 0.5, (sx / ar) * 0.5
-                min_y, max_y = my_c - hy_c, my_c + hy_c
-            overrides[(r_id, q_id)] = (min_x, max_x, min_y, max_y)
-        return overrides
+        return _parse_map_view_overrides(raw_spec, metric_crs, aspect_ratio=ar)

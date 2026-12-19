@@ -12,6 +12,7 @@ from core.utils.geometry import (
     detect_bbox_intersecting_countries,
     list_perimeter_slugs,
     load_perimeter_spec,
+    parse_map_view_overrides,
 )
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "detect_bbox_intersecting_countries",
     "list_perimeter_slugs",
     "load_perimeter_spec",
+    "parse_map_view_overrides",
 ]

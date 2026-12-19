@@ -1,5 +1,6 @@
 # tests/reg/exports/test_REG_EXP_03_map_view_override.py
 
+import ast
 import contextlib
 from pathlib import Path
 import subprocess
@@ -10,7 +11,10 @@ import pytest
 from config.settings import StrictConfig, load_config
 from core.logic_exp_assemble_portal_kits_and_map import ExpAssemblePortalKitsAndMapProcessor
 from core.mixins.exp_assemble_portal_kits_and_map import DataradeInteractiveMapMixin
+import core.utils.geometry as geom_pkg
+from core.utils.geometry.halo_envelope import parse_map_view_overrides as halo_parse_map_view_overrides
 from core.utils.utils_dag_routing import get_dag_spec
+import core.utils.utils_geometry as geom_facade
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.config.mixin_config import ConfigSuiteMixin
 from tools.toggle_aliases import ToggleAliasesTool, parse_stages
@@ -44,12 +48,28 @@ class TestRegExp03MapViewOverride(BaseGeoETLTest):
             reloaded = load_config(override_dir_name=ov_dir.as_posix(), apply_override=True, dag_name="exports")
             assert reloaded["exp_assemble_portal_kits_and_map.sql_minimap_bbox_overrides"] == exp_clean
 
-        # 3) parse_map_view_overrides ratio 780/462 in EPSG:3035 & map_geom["_bbox_overrides"] wiring in process_portal_kits_and_map
+        # 3) parse_map_view_overrides ratio 780/462 in EPSG:3035, pure-geometry re-export parity & map_geom["_bbox_overrides"] wiring
         metric_crs = str(base_cfg["global.metric_crs"]).strip().strip('"').strip("'")
+        assert geom_pkg.parse_map_view_overrides is halo_parse_map_view_overrides
+        assert geom_facade.parse_map_view_overrides is halo_parse_map_view_overrides
         parsed = DataradeInteractiveMapMixin().parse_map_view_overrides(exp_clean, metric_crs)
+        assert halo_parse_map_view_overrides(exp_clean, metric_crs) == parsed
         assert set(parsed.keys()) == {("r1", "q1"), ("r2", "q2")}
         for min_x, max_x, min_y, max_y in parsed.values():
             assert max_x > min_x and max_y > min_y and abs(((max_x - min_x) / (max_y - min_y)) - (780.0 / 462.0)) < 1e-4
+        parsed_ar2 = halo_parse_map_view_overrides(exp_clean, metric_crs, aspect_ratio=2.0)
+        for min_x, max_x, min_y, max_y in parsed_ar2.values():
+            assert abs(((max_x - min_x) / (max_y - min_y)) - 2.0) < 1e-4
+        for bad_ar in (0.0, -1.5, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"):
+                halo_parse_map_view_overrides(exp_clean, metric_crs, aspect_ratio=bad_ar)
+        toggle_tree = ast.parse(Path("tools/toggle_aliases.py").read_text(encoding="utf-8"), filename="tools/toggle_aliases.py")
+        toggle_imports = {
+            (n.module or "") if isinstance(n, ast.ImportFrom) else a.name
+            for n in ast.walk(toggle_tree) if isinstance(n, (ast.Import, ast.ImportFrom))
+            for a in (n.names if isinstance(n, ast.Import) else [ast.alias(name="")])
+        }
+        assert all(not imp.startswith("core.mixins.exp_assemble_portal_kits_and_map") for imp in toggle_imports)
         assert DataradeInteractiveMapMixin().parse_map_view_overrides("", metric_crs) == {}
 
         c_root, r_root, rel_dir = self.tmp_path / "can", self.tmp_path / "rol", self.tmp_path / "release_v1.0"

@@ -71,7 +71,7 @@ _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
     }),
     "ALLOWLIST_EXECUTORS_TO_TOOLS": frozenset(), "ALLOWLIST_EXP_TO_OTHER_DAGS": frozenset(), "ALLOWLIST_HARNESS_TO_DAGS": frozenset(),
     "ALLOWLIST_CONFIG_TO_CORE": frozenset({("config/settings.py", "core.utils.config.toi_ring_resolver")}),
-    "ALLOWLIST_EXT_TO_EXP_MIXINS": frozenset({("tools/toggle_aliases.py", "core.mixins.exp_assemble_portal_kits_and_map")}),
+    "ALLOWLIST_EXT_TO_EXP_MIXINS": frozenset(),
     "ALLOWLIST_CONSUMERS_TO_DAG_INTERNALS": frozenset({
         ("tools/audit_parquet_meta.py", "core.utils.execution.exec_overture_locks"),
         ("tools/capsule_audit.py", "core.logic_build_wide_feature_table_res12"),

@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import load_config
-from core.mixins.exp_assemble_portal_kits_and_map import DataradeInteractiveMapMixin
+from core.utils.geometry.halo_envelope import parse_map_view_overrides
 from core.utils.utils_dag_routing import get_dag_spec
 from tools.base_tool import BaseCLITool
 from tools.mixins.toggle_aliases import (
@@ -75,7 +75,7 @@ class ToggleAliasesTool(
         if has_base or has_parent or has_map_view:
             base_cfg = load_config(ini_dir_name=str(ini_dir_name), apply_override=False)
             if has_map_view:
-                DataradeInteractiveMapMixin().parse_map_view_overrides(clean_mv, str(base_cfg["global.metric_crs"]))
+                parse_map_view_overrides(clean_mv, str(base_cfg["global.metric_crs"]))
             target_runs_dir = Path(runs_base_dir) if runs_base_dir is not None else Path(str(base_cfg["global.output_base_dir"]))
             if has_base:
                 resolved_base = cls.resolve_cli_run_pin(str(baseline_run), target_runs_dir, dag_name=dag_name)
