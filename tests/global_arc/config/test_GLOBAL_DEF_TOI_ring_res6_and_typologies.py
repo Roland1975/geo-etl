@@ -1,12 +1,15 @@
 # tests/global_arc/config/test_GLOBAL_DEF_TOI_ring_res6_and_typologies.py
 
+import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 from typing import Any, Dict
 
 import pytest
 
-from config.settings import _ini_load_priority, load_config
+from config.settings import StrictConfig, _ini_load_priority, _resolve_ring_toi_bbox, load_config
 import core.utils.config as utils_cfg_pkg
 from core.utils.config.ssot_footprint_preflight import verify_active_footprint_preflight
 from core.utils.config.ssot_footprint_resolver import resolve_toi_context
@@ -114,6 +117,23 @@ class TestGlobalDefToiRingRes6AndTypologies(BaseGeoETLTest):
         assert cfg_ring["global.toi_brussels_ring1_res6"] == r1_spec["bbox"]
         assert cfg_ring["global.toi"] == r1_spec["bbox"]
 
+        # 4a) Parity _resolve_ring_toi_bbox vs resolve_toi_ring_spec (clipped & unclipped) + cold-import 0 core.* [GLOBAL-ARC-31]
+        for p_slug in ("brussels_ring1_res6", "brussels_ring2_res6", "eupen_aachen_ring1_res6"):
+            ref_spec = resolve_toi_ring_spec(cfg, p_slug, require_enabled=False)
+            assert ref_spec is not None and _resolve_ring_toi_bbox(cfg, p_slug) == ref_spec["bbox"]
+        cfg_noclip = StrictConfig(cfg)
+        cfg_noclip["perimeters_toi.ring_clip_to_profile"] = False
+        ref_noclip = resolve_toi_ring_spec(cfg_noclip, "eupen_aachen_ring1_res6", require_enabled=False)
+        assert ref_noclip is not None and _resolve_ring_toi_bbox(cfg_noclip, "eupen_aachen_ring1_res6") == ref_noclip["bbox"]
+        cold_py = (
+            "import json, sys; from config.settings import load_config; "
+            f"c = load_config(override_dir_name={ov_dir.as_posix()!r}, apply_override=True); "
+            "print(json.dumps({'bbox': c['global.toi'], 'core_mods': sorted(m for m in sys.modules if m == 'core' or m.startswith('core.'))}))"
+        )
+        cold_proc = subprocess.run([sys.executable, "-c", cold_py], capture_output=True, text=True, check=True)
+        cold_out = json.loads(cold_proc.stdout.strip())
+        assert cold_out["bbox"] == r1_spec["bbox"] and cold_out["core_mods"] == []
+
         # 4b) CWD-independent resolution of global CSV keys in load_config() [GLOBAL-CFG-1]
         orig_cwd = os.getcwd()
         try:
@@ -178,5 +198,9 @@ class TestGlobalDefToiRingRes6AndTypologies(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
             compute_ring_res6_tiles_and_bbox(cfg, [4.5, 50.8, 4.2, 50.9], 1)
         bad_typ_cfg: Dict[str, Any] = {"perimeters_toi.typologies.bad": {"typology": "invalid_kind", "language_zone": "FR", "overture_dataset": "brussels", "ring_overture_dataset": "benelux_border_corridor", "cousins": []}}
+        assert _resolve_ring_toi_bbox(cfg, "unknown_city_ring1_res6") is None
+        for bad_slug in ("brussels_ring4_res6", "brussels_ring1_res6_ring1_res6"):
+            with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
+                _resolve_ring_toi_bbox(cfg, bad_slug)
         with pytest.raises(ValueError, match=r"\[GLOBAL-DEF-TOI\]"):
             load_toi_typology_catalog(bad_typ_cfg)

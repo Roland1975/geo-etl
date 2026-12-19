@@ -4,15 +4,15 @@ import ast
 import configparser
 import csv
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+import re
+from typing import Any, List, Optional, Set, Tuple
+
+_TOI_RING_SLUG_RE = re.compile(r"^([a-z0-9_]+)_ring(\d+)_res6$")
 
 OVERTURE_SCHEMAS = [
-    "addresses_address", "base_bathymetry", "base_infrastructure",
-    "base_land", "base_land_cover", "base_land_use", "base_water",
-    "buildings_building", "buildings_building_part",
-    "divisions_division", "divisions_division_area", "divisions_division_boundary",
-    "places_place", "transportation_connector", "transportation_segment",
-    "transit_stop", "transit_route",
+    "addresses_address", "base_bathymetry", "base_infrastructure", "base_land", "base_land_cover", "base_land_use",
+    "base_water", "buildings_building", "buildings_building_part", "divisions_division", "divisions_division_area",
+    "divisions_division_boundary", "places_place", "transportation_connector", "transportation_segment", "transit_stop", "transit_route",
 ]
 
 
@@ -25,22 +25,13 @@ class StrictConfig(dict):
         try:
             return super().__getitem__(key)
         except KeyError as e:
-            raise KeyError(
-                f"[GLOBAL-ARC-25] Strict Configuration Enforcement: "
-                f"Missing required configuration key '{key}' in INI fragments."
-            ) from e
+            raise KeyError(f"[GLOBAL-ARC-25] Strict Configuration Enforcement: Missing required configuration key '{key}' in INI fragments.") from e
 
     def get(self, key: str, default: Any = None) -> Any:
-        raise AttributeError(
-            "[GLOBAL-ARC-25] Permissive .get() is strictly forbidden to prevent silent "
-            "fallback values. Use direct dictionary access config['key']."
-        )
+        raise AttributeError("[GLOBAL-ARC-25] Permissive .get() is strictly forbidden to prevent silent fallback values. Use direct dictionary access config['key'].")
 
 
-def get_latest_override_file(
-    override_dir: Optional[Path] = None,
-    dag_prefix: Optional[str] = None,
-) -> Optional[Path]:
+def get_latest_override_file(override_dir: Optional[Path] = None, dag_prefix: Optional[str] = None) -> Optional[Path]:
     """[GLOBAL-ARC-35] & [GLOBAL-ARC-52] Returns the most recent override/<PREFIX>_*_override.ini file if any exists."""
     target = override_dir if override_dir is not None else (Path(__file__).parent.parent / "override")
     if not target.exists() or not target.is_dir():
@@ -62,11 +53,7 @@ def _ini_load_priority(path: Path) -> Tuple[int, str]:
     return (3, name)
 
 
-def resolve_ini_file_path(
-    ini_dir: Path,
-    stage_id: str,
-    dag_name: Optional[str] = None,
-) -> Path:
+def resolve_ini_file_path(ini_dir: Path, stage_id: str, dag_name: Optional[str] = None) -> Path:
     """[GLOBAL-CFG-1] & [GLOBAL-ARC-52] Resolves stage INI path with DAG prefix and legacy fallback."""
     if not stage_id or not stage_id.strip():
         raise ValueError("[GLOBAL-ARC-25] [GLOBAL-CFG-1] stage_id must not be empty.")
@@ -90,12 +77,99 @@ def resolve_ini_file_path(
     return candidates[0] if clean_dag is not None else (ini_dir / f"{sid}.ini")
 
 
-def load_config(
-    ini_dir_name: str = "ini",
-    override_dir_name: Optional[str] = None,
-    apply_override: bool = True,
-    dag_name: Optional[str] = None,
-) -> StrictConfig:
+def _resolve_ring_toi_bbox(cfg: StrictConfig, active_toi: str) -> Optional[List[float]]:
+    """[GLOBAL-DEF-TOI] Resolves dynamic '<base>_ring<k>_res6' WGS84 BBOX autonomously without core.* imports."""
+    clean_slug = str(active_toi).strip().strip('"').strip("'")
+    match = _TOI_RING_SLUG_RE.match(clean_slug)
+    if match is None:
+        return None
+    base_slug, k_val = match.group(1), int(match.group(2))
+    if base_slug.endswith("_res6") or _TOI_RING_SLUG_RE.match(base_slug) is not None:
+        raise ValueError(f"[GLOBAL-DEF-TOI] Nested ring TOI slug is forbidden: '{clean_slug}'.")
+    allowed_ks = tuple(int(v) for v in cfg["perimeters_toi.ring_ks"])
+    if k_val not in allowed_ks:
+        raise ValueError(f"[GLOBAL-DEF-TOI] Ring order k={k_val} in '{clean_slug}' is outside allowed ring_ks={list(allowed_ks)}.")
+    pattern = str(cfg["perimeters_toi.ring_suffix_pattern"]).strip().strip('"').strip("'")
+    if pattern.format(base=base_slug, k=k_val) != clean_slug:
+        raise ValueError(f"[GLOBAL-DEF-TOI] Ring TOI slug '{clean_slug}' does not match ring_suffix_pattern '{pattern}'.")
+    clip_to_profile = bool(cfg["perimeters_toi.ring_clip_to_profile"])
+    base_key = f"global.toi_{base_slug}"
+    if base_key not in cfg:
+        return None
+    base_bbox = cfg[base_key]
+    if not isinstance(base_bbox, (list, tuple)) or len(base_bbox) != 4:
+        raise ValueError(f"[GLOBAL-DEF-TOI] Expected 4-element base_bbox for '{base_slug}', got {base_bbox!r}.")
+    min_lon, min_lat, max_lon, max_lat = (float(v) for v in base_bbox)
+    if min_lon >= max_lon or min_lat >= max_lat:
+        raise ValueError(f"[GLOBAL-DEF-TOI] Invalid base_bbox ordering for '{base_slug}': {[min_lon, min_lat, max_lon, max_lat]}.")
+    import h3.api.basic_int as h3_int
+    import shapely.geometry as sgeom
+    import shapely.wkt as swkt
+
+    geoms_to_fill: List[Any] = [sgeom.box(min_lon, min_lat, max_lon, max_lat)]
+    if clip_to_profile and "global.gtfs_profiles_cfg_csv" in cfg and "global.active_gtfs_profile" in cfg:
+        repo_root = Path(__file__).parent.parent
+        csv_paths: List[Path] = []
+        for ck in ("global.gtfs_profiles_cfg_csv", "global.gtfs_prune_polygons_cfg_csv"):
+            raw_p = str(cfg[ck]).strip().strip('"').strip("'")
+            p_csv = Path(raw_p) if Path(raw_p).is_absolute() else (repo_root / raw_p)
+            if not p_csv.is_file():
+                raise FileNotFoundError(f"[GLOBAL-ARC-25] [GLOBAL-DEF-TOI] Missing CSV '{ck}': {p_csv}")
+            csv_paths.append(p_csv)
+        pid = str(cfg["global.active_gtfs_profile"]).strip().strip('"').strip("'")
+        prof_row = next((r for r in csv.DictReader(ln for ln in csv_paths[0].read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")) if str(r["profile_id"]).strip() == pid), None)
+        if prof_row is None:
+            raise KeyError(f"[GLOBAL-ARC-25] [GLOBAL-DEF-TOI] Unknown active GTFS profile '{pid}' in {csv_paths[0]}.")
+        if str(prof_row["enabled"]).strip().lower() != "true":
+            raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-DEF-TOI] GTFS profile '{pid}' is disabled.")
+        scope = str(prof_row["prune_polygon_scope"]).strip()
+        poly_row = next((r for r in csv.DictReader(ln for ln in csv_paths[1].read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")) if str(r["prune_polygon_scope"]).strip() == scope), None)
+        if poly_row is None or str(poly_row["enabled"]).strip().lower() != "true":
+            raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-DEF-TOI] Missing or disabled GTFS prune polygon scope '{scope}'.")
+        try:
+            profile_geom = swkt.loads(str(poly_row["polygon_wkt"]).strip())
+        except Exception as exc:
+            raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-DEF-TOI] Invalid GTFS prune polygon WKT for '{scope}': {exc}") from exc
+        if profile_geom.is_empty or not profile_geom.is_valid:
+            raise ValueError(f"[GLOBAL-ARC-25] [GLOBAL-DEF-TOI] Empty or invalid GTFS prune polygon geometry for '{scope}'.")
+        clipped = geoms_to_fill[0].intersection(profile_geom)
+        if clipped.is_empty or clipped.area <= 0.0:
+            raise ValueError(f"[GLOBAL-DEF-TOI] Base BBOX {[min_lon, min_lat, max_lon, max_lat]} is disjoint from GTFS profile '{pid}'.")
+        geoms_to_fill = [clipped, profile_geom]
+
+    tile_sets: List[Set[int]] = []
+    for root_geom in geoms_to_fill:
+        atomic: List[Any] = []
+        stack: List[Any] = [root_geom]
+        while stack:
+            cur = stack.pop()
+            if not cur.is_empty:
+                stack.extend(cur.geoms) if hasattr(cur, "geoms") else atomic.append(cur)
+        tiles_r6: Set[int] = set()
+        for res, step_deg in ((8, 0.0005), (9, 0.00015)):
+            cells_res: Set[int] = set()
+            for g in atomic:
+                if g.geom_type == "Polygon":
+                    if g.is_valid and g.area >= 1e-12 and len(g.exterior.coords) >= 4:
+                        cells_res.update(h3_int.polygon_to_cells(h3_int.geo_to_h3shape(sgeom.mapping(g)), res))
+                    cells_res.update(int(h3_int.latlng_to_cell(c[1], c[0], res)) for rg in (g.exterior, *g.interiors) for c in rg.segmentize(step_deg).coords)
+                elif g.geom_type in ("LineString", "LinearRing"):
+                    cells_res.update(int(h3_int.latlng_to_cell(c[1], c[0], res)) for c in g.segmentize(step_deg).coords)
+                elif g.geom_type == "Point":
+                    cells_res.add(int(h3_int.latlng_to_cell(g.y, g.x, res)))
+            if not cells_res and not root_geom.centroid.is_empty:
+                cells_res.add(int(h3_int.latlng_to_cell(root_geom.centroid.y, root_geom.centroid.x, res)))
+            tiles_r6.update(int(h3_int.cell_to_parent(c, 6)) for c in cells_res)
+        tile_sets.append(tiles_r6)
+    dilated = {int(nb) for c6 in tile_sets[0] for nb in h3_int.grid_disk(c6, k_val)}
+    tiles_k = sorted(dilated & tile_sets[1]) if len(tile_sets) == 2 else sorted(dilated)
+    if not tiles_k:
+        raise ValueError(f"[GLOBAL-DEF-TOI] Empty H3 Res 6 tile set for ring_k={k_val} and base_bbox={[min_lon, min_lat, max_lon, max_lat]}.")
+    pts = [pt for c6 in tiles_k for pt in h3_int.cell_to_boundary(c6)]
+    return [round(min(p[1] for p in pts), 6), round(min(p[0] for p in pts), 6), round(max(p[1] for p in pts), 6), round(max(p[0] for p in pts), 6)]
+
+
+def load_config(ini_dir_name: str = "ini", override_dir_name: Optional[str] = None, apply_override: bool = True, dag_name: Optional[str] = None) -> StrictConfig:
     """[GLOBAL-CFG-1], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Loads INI fragments and DAG-namespaced override into StrictConfig."""
     config_dir = Path(__file__).parent / ini_dir_name
     if not config_dir.exists():
@@ -181,11 +255,9 @@ def load_config(
         cfg["global.toi_name"] = active_toi
         toi_key = f"global.toi_{active_toi}"
         if toi_key not in cfg:
-            from core.utils.config.toi_ring_resolver import parse_toi_ring_slug, resolve_toi_ring_spec
-            if parse_toi_ring_slug(active_toi, config=cfg) is not None:
-                ring_spec = resolve_toi_ring_spec(cfg, active_toi, require_enabled=False)
-                if ring_spec is not None:
-                    cfg[toi_key] = list(ring_spec["bbox"])
+            ring_bbox = _resolve_ring_toi_bbox(cfg, active_toi)
+            if ring_bbox is not None:
+                cfg[toi_key] = ring_bbox
         if toi_key not in cfg:
             raise KeyError(f"[GLOBAL-ARC-25] Active TOI '{active_toi}' lacks key '{toi_key}'.")
         cfg["global.toi"] = cfg[toi_key]
