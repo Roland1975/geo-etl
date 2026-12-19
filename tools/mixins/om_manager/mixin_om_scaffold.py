@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 import pyarrow.parquet as pq
 
-from core.utils.utils_logging_cli import now_brussels
+from tools.base_tool import now_brussels
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_MODE_SPECS, OM_SLUG_RE
 
 _OM_ID_PREFIX_RE = re.compile(r"^(\d{1,3})_")

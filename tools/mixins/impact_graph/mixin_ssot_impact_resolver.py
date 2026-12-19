@@ -6,7 +6,7 @@ import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 import yaml
 
-from core.utils.utils_logging_cli import resolve_ssot_dir
+from tools.base_tool import resolve_ssot_dir
 
 _CSV_REF_RE = re.compile(r"\b([a-zA-Z0-9_]+_cfg\.csv)\b")
 _TEST_FILE_RE = re.compile(r"\b(test_[a-zA-Z0-9_]+\.py)\b")

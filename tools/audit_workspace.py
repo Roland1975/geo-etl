@@ -9,8 +9,7 @@ from typing import Dict, List, Optional, Set, Tuple
 import yaml
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from core.utils.utils_stats import format_ascii_table
-from tools.base_tool import BaseCLITool
+from tools.base_tool import BaseCLITool, format_ascii_table
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.audit_fractal import WorkspaceScannerMixin
 from tools.mixins.audit_workspace import (

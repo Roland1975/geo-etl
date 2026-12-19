@@ -5,7 +5,7 @@ import argparse, codecs, fcntl, os, pty, re, select, signal, struct, subprocess,
 from pathlib import Path
 from typing import Any, Dict, IO, List, Mapping, Optional, Set, Tuple
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from core.utils.utils_logging_cli import now_brussels, resolve_current_build_id
+from tools.base_tool import now_brussels, resolve_current_build_id
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE, AgyPromptContractMixin
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin

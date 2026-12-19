@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Sequence, Tuple
 
-from core.utils.utils_stats import format_ascii_table
+from tools.base_tool import format_ascii_table
 
 
 class AsciiTableRendererMixin:

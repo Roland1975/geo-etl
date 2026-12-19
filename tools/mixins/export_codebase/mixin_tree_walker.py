@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from typing import Any, List, Tuple
 
-from core.utils.utils_logging_cli import resolve_ssot_dir
+from tools.base_tool import resolve_ssot_dir
 from tools.mixins.export_codebase.mixin_pattern_matcher import EXCLUDED_DIRS, EXCLUDED_EXTS, EXCLUDED_FILES
 
 _TAG_RE = re.compile(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")

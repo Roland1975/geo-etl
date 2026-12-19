@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from core.utils.utils_logging_cli import resolve_ssot_dir
+from tools.base_tool import resolve_ssot_dir
 from tools.export_codebase import EXCLUDED_DIRS, EXCLUDED_EXTS, EXCLUDED_FILES, ExportCodebaseTool
 from tools.mixins.audit_fractal import WorkspaceScannerMixin
 from tools.sync_headers import validate_file_header

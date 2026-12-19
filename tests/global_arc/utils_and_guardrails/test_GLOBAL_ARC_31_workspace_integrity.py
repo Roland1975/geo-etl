@@ -92,10 +92,6 @@ _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
     }),
 }
 _ALLOWLIST_HARNESS_4UTILS_ONLY: FrozenSet[str] = frozenset({
-    "tools/agy_run.py", "tools/audit_workspace.py", "tools/batch_scheduler.py", "tools/check_qa.py",
-    "tools/mixins/audit_fractal/mixin_ascii_table_renderer.py", "tools/mixins/audit_workspace/mixin_line_header_auditor.py",
-    "tools/mixins/export_codebase/mixin_tree_walker.py", "tools/mixins/impact_graph/mixin_ssot_impact_resolver.py",
-    "tools/mixins/om_manager/mixin_om_scaffold.py",
     *(f"tools/mixins/batch_scheduler/mixin_{m}.py" for m in (
         "agy_prompt_contract", "batch_admin", "batch_archive", "batch_control", "batch_git_commit",
         "batch_kv_telemetry", "batch_materializer", "batch_reports", "batch_self_heal_runner", "batch_worker",

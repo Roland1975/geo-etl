@@ -5,8 +5,7 @@ from pathlib import Path
 from typing import FrozenSet, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from core.utils.utils_logging_cli import now_brussels
-from tools.base_tool import BaseCLITool
+from tools.base_tool import BaseCLITool, now_brussels
 
 QA_STAMP_REL_PATH: str = "tmp/.check_qa_stamp.json"
 _FILE_LINE_RE = re.compile(r"([a-zA-Z0-9_./-]+\.(?:py|sql|ini|yaml)):(\d+)")

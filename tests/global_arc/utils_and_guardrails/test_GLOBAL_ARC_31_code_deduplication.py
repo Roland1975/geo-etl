@@ -11,9 +11,23 @@ from core.mixins.exp_validate_sandbox_and_publish.mixin_exp_sandbox_docker impor
 from core.mixins.infra_build_valhalla_graph.mixin_infra_valhalla_docker import InfraValhallaDockerMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_spatial import register_core_spatial_udfs
+from core.utils.utils_logging_cli import (
+    get_latest_doc_version as core_get_latest_doc_version,
+    now_brussels as core_now_brussels,
+    resolve_current_build_id as core_resolve_current_build_id,
+    resolve_ssot_dir as core_resolve_ssot_dir,
+)
+from core.utils.utils_stats import format_ascii_table as core_format_ascii_table
 from executors.base_executor import BaseExecutor
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
-from tools.base_tool import BaseCLITool
+from tools.base_tool import (
+    BaseCLITool,
+    format_ascii_table,
+    get_latest_doc_version,
+    now_brussels,
+    resolve_current_build_id,
+    resolve_ssot_dir,
+)
 
 
 class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
@@ -181,3 +195,29 @@ class TestGlobalArc31CodeDeduplication(BaseGeoETLTest):
         finally:
             if prev_host_pwd is None: os.environ.pop("HOST_PWD", None)
             else: os.environ["HOST_PWD"] = prev_host_pwd
+
+        bt_tree = ast.parse(Path("tools/base_tool.py").read_text(encoding="utf-8"), filename="tools/base_tool.py")
+        bt_core_imps = [
+            (n.module if isinstance(n, ast.ImportFrom) else a.name)
+            for n in ast.walk(bt_tree)
+            for a in (n.names if isinstance(n, ast.Import) else ([ast.alias(name=n.module or "")] if isinstance(n, ast.ImportFrom) else []))
+            if (n.module or "" if isinstance(n, ast.ImportFrom) else a.name).split(".", 1)[0] == "core"
+        ]
+        assert not bt_core_imps, f"[GLOBAL-ARC-31] tools/base_tool.py must not import core.*: {bt_core_imps}"
+        assert now_brussels(1700000000.0) == core_now_brussels(1700000000.0)
+        assert format_ascii_table(("A", "B"), [("1", "xy")]) == core_format_ascii_table(("A", "B"), [("1", "xy")])
+        assert get_latest_doc_version(self.tmp_path / "missing_docs") == core_get_latest_doc_version(self.tmp_path / "missing_docs") == "v0.00"
+        assert get_latest_doc_version(Path("docs")) == core_get_latest_doc_version(Path("docs"))
+        assert resolve_ssot_dir(Path(".")) == core_resolve_ssot_dir(Path("."))
+        b_dir = self.tmp_path / "batch_plan_test"
+        b_dir.mkdir(parents=True, exist_ok=True)
+        (b_dir / "batch_plan.yaml").write_text("build_id: b999-lot99.1\n", encoding="utf-8")
+        prev_bid = os.environ.get("GEO_ETL_BUILD_ID")
+        try:
+            os.environ.pop("GEO_ETL_BUILD_ID", None)
+            assert resolve_current_build_id(self.tmp_path, batch_dir=b_dir) == core_resolve_current_build_id(self.tmp_path, batch_dir=b_dir) == "b999-lot99.1"
+            os.environ["GEO_ETL_BUILD_ID"] = "b777-lot77.0"
+            assert resolve_current_build_id(self.tmp_path, batch_dir=b_dir) == core_resolve_current_build_id(self.tmp_path, batch_dir=b_dir) == "b777-lot77.0"
+        finally:
+            if prev_bid is None: os.environ.pop("GEO_ETL_BUILD_ID", None)
+            else: os.environ["GEO_ETL_BUILD_ID"] = prev_bid
