@@ -165,9 +165,9 @@ class TestRegVal11ValhallaIncrementalCache(BaseValhallaTest):
         assert neg_rows == [(c_orig, c_ok1, "auto", -1, -1)]
 
         # 4) [GLOBAL-ARC-25] [REG-VAL-11] Fail-Fast strict key & CSV map access in resolve_protected_valhalla_tiles_hashes
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"global\.infra_manifest_path"):
             resolve_protected_valhalla_tiles_hashes({k: v for k, v in cfg.items() if k != "global.infra_manifest_path"}, fp2, lambda _c: ("", {}))
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"global\.perimeters_toi_cfg_csv"):
             resolve_protected_valhalla_tiles_hashes({k: v for k, v in cfg.items() if k != "global.perimeters_toi_cfg_csv"}, fp2, lambda _c: ("", {}))
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"infra_manifest_v3_refs\.json"):
             resolve_protected_valhalla_tiles_hashes({**cfg, "global.perimeters_toi_cfg_csv": man_v3.as_posix()}, fp2, lambda _c: ("", {}))

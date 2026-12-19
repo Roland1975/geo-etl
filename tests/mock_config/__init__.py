@@ -5,6 +5,7 @@ import tempfile
 from typing import Any, Dict
 
 _TEST_TMP_ROOT = (Path(tempfile.gettempdir()) / "geo_etl_test_default").as_posix()
+_DEFAULT_OVERRIDE_INI = Path(_TEST_TMP_ROOT) / "test_override.ini"
 
 TEST_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
     "engine": {
@@ -54,8 +55,8 @@ def _short_val(val: Any, width: int = 24) -> str:
     return s if len(s) <= width else s[: width - 3] + "..."
 
 
-def build_test_override_ini(override_path: Path = Path("tmp/test_override.ini")) -> Path:
-    """[GLOBAL-ARC-28] Generates the dynamic mini override INI file in tmp/ for test suites."""
+def build_test_override_ini(override_path: Path = _DEFAULT_OVERRIDE_INI) -> Path:
+    """[GLOBAL-ARC-28] Generates the dynamic mini override INI file under tempdir for test suites."""
     override_path.parent.mkdir(parents=True, exist_ok=True)
     blocks = [f"; {override_path.as_posix()}"] + [
         "\n".join([f"[{sec}]", *(f"{k} = {v if isinstance(v, str) else repr(v)}" for k, v in kv.items())])
@@ -66,7 +67,7 @@ def build_test_override_ini(override_path: Path = Path("tmp/test_override.ini"))
 
 
 def format_test_override_delta(
-    prod_cfg: Dict[str, Any], test_cfg: Dict[str, Any], override_path: Path = Path("tmp/test_override.ini")
+    prod_cfg: Dict[str, Any], test_cfg: Dict[str, Any], override_path: Path = _DEFAULT_OVERRIDE_INI
 ) -> str:
     """[GLOBAL-ARC-28] Formats a side-by-side console delta table comparing prod SSOT vs test override."""
     sep = "=" * 78

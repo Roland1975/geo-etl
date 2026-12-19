@@ -151,7 +151,7 @@ class TestGlobalArc32InfraPrepareConfigSync(ConfigSuiteMixin, BaseGeoETLTest):
         # 6. Fail-Fast KeyError on missing mandatory config[...] keys ([GLOBAL-ARC-25])
         for req_k in ("global.gtfs_sources_cfg_csv", "global.gtfs_profiles_cfg_csv", "global.active_osm_bundle"):
             broken_cfg = {k: v for k, v in cfg.items() if k != req_k}
-            with pytest.raises(KeyError):
+            with pytest.raises(KeyError, match=req_k.replace(".", r"\.")):
                 InfraConfigSyncMixin.sync_infra_configs_from_manifest(sb, broken_cfg, payload)
 
         # 7. Atomic LF normalization and .tmp.<pid> cleanup on os.replace failure ([GLOBAL-ARC-32] [GLOBAL-ARC-27])

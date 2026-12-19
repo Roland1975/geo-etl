@@ -190,7 +190,7 @@ class TestGlobalArc46MetricsRegistryParquet(ScaleUpSuiteMixin, BaseGeoETLTest):
         assert ParquetContractValidator.validate_file(self.db, m_stg_p, stg_c, require_misc=False, rule_tag="[GLOBAL-ARC-46]")
 
         # 6. Fail-Fast [GLOBAL-ARC-25] & main.py hermetic guard (absolute base_dir + relative metrics_dir)
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"global\.metrics_dir"):
             record_run_metrics(iso_dir, {})
         mock_cfg = {**self.config, "global.output_base_dir": (self.tmp_path / "abs_runs").as_posix(), "global.metrics_dir": "data/metrics", **{k: False for k in self.config if k.endswith(".enabled")}}
         with patch.object(main_mod, "freeze_run_artifacts"), patch.object(main_mod, "verify_active_footprint_preflight"), patch.object(main_mod, "verify_infra_preflight"), patch.object(main_mod, "verify_overture_preflight"), patch.object(main_mod, "verify_lineage_pinning"), patch.object(main_mod, "execute_dag_stages"), patch.object(main_mod, "export_infra_maps"), patch.object(main_mod, "record_run_metrics") as mock_rec:

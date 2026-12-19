@@ -187,9 +187,9 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
             tool_repo.execute(toi="benelux_border_corridor")
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-13\] \[GLOBAL-ARC-27\]"):
             ws_tool.execute(run_id="ISO_DOES_NOT_EXIST_9999")
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"global\.output_base_dir"):
             ReproduceScriptTool.resolve_capsule_lineage_chain({}, ws, run_override="ISO_X")
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"global\.perimeters_toi_cfg_csv"):
             ReproduceScriptTool.resolve_forward_context({}, ws, toi="brussels")
 
         meta_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")

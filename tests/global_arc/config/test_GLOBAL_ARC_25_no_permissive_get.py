@@ -140,11 +140,11 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
 
         # Runtime Fail-Fast checks on ring resolver, dag_run_paths, ssot_footprint_resolver & discover_sources
         assert parse_toi_ring_slug("brussels_ring1_res6") == ("brussels", 1)
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"perimeters_toi\.ring_ks"):
             parse_toi_ring_slug("brussels_ring1_res6", config={})
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"perimeters_toi\.ring_ks"):
             compute_ring_res6_tiles_and_bbox({}, [4.2, 50.8, 4.5, 50.9], 1)
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"perimeters_toi\.ring_clip_to_profile"):
             compute_ring_res6_tiles_and_bbox({"perimeters_toi.ring_ks": [1, 2, 3]}, [4.2, 50.8, 4.5, 50.9], 1)
         cfg_no_out = {k: v for k, v in self.config.items() if k != "global.output_base_dir"}
         cfg_empty_out = {**cfg_no_out, "global.output_base_dir": ""}
@@ -153,15 +153,15 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
             lambda c: iter_dag_run_dirs(c, dag_name="iso"),
             lambda c: resolve_run_dir(c, run_override="ISO_20261204T010644_test", dag_name="iso"),
         ):
-            with pytest.raises(KeyError):
+            with pytest.raises(KeyError, match=r"global\.output_base_dir"):
                 fn(cfg_no_out)
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"):
                 fn(cfg_empty_out)
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"global\.gtfs_sources_cfg_csv"):
             resolve_toi_active_operators({"global.active_countries": ["BE"]})
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"http"):
             DiscoverSourcesTool.discover_gtfs_sources({"gtfs_sources": []}, ["BE"], offline=True)
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"http"):
             DiscoverSourcesTool.discover_osm_geofabrik_sources(
                 {"osm_geofabrik": {"unitary_regions": {}, "split_parent_regions": {}, "source_key_map": {}}},
                 [4.2, 50.8, 4.5, 50.9],
@@ -170,37 +170,37 @@ class TestGlobalArc25NoPermissiveGet(ConfigSuiteMixin, BaseGeoETLTest):
         assert "1.62" not in Path("config/sources_catalog.yaml").read_text(encoding="utf-8")
 
         # Runtime Fail-Fast checks on Cockpit scanners, Preflight & Stage 55 transit probes
-        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {})
-        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {"global.overture_base_dir": "data/in/overture"})
-        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {})
-        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {"global.infra_manifest_path": "data/infra/manifests/infra_manifest.json"})
+        with pytest.raises(KeyError, match=r"global\.overture_base_dir"): CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {})
+        with pytest.raises(KeyError, match=r"global\.overture_manifest_path"): CockpitStoreScannerMixin.scan_overture_store(self.tmp_path, {"global.overture_base_dir": "data/in/overture"})
+        with pytest.raises(KeyError, match=r"global\.infra_manifest_path"): CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {})
+        with pytest.raises(KeyError, match=r"global\.valhalla_cache_dir"): CockpitStoreScannerMixin.scan_infra_store(self.tmp_path, {"global.infra_manifest_path": "data/infra/manifests/infra_manifest.json"})
         csv_ws = self.tmp_path / "cockpit_csv_ws"
         (csv_ws / "config/csv").mkdir(parents=True, exist_ok=True)
         cfg_no_radii = {k: v for k, v in self.config.items() if k != "infra_build_routing_pillars.macro_rare_radii_m"}
-        with pytest.raises(KeyError): CockpitStoreScannerMixin.scan_infra_store(csv_ws, cfg_no_radii)
+        with pytest.raises(KeyError, match=r"infra_build_routing_pillars\.macro_rare_radii_m"): CockpitStoreScannerMixin.scan_infra_store(csv_ws, cfg_no_radii)
         cfg_bad_radii = {**self.config, "infra_build_routing_pillars.macro_rare_radii_m": [0, 0, 0]}
         with patch("tools.mixins.datalake_cockpit.mixin_cockpit_store_scanner.logger.warning") as mock_warn:
             CockpitStoreScannerMixin.scan_infra_store(csv_ws, cfg_bad_radii)
             assert any("[TOOL-DEVEX-12]" in str(c.args[0]) for c in mock_warn.call_args_list)
-        with pytest.raises(KeyError): CockpitRunsIndexerMixin.scan_runs_index(self.tmp_path, {"global.output_base_dir": "data/runs"})
-        with pytest.raises(KeyError): CockpitE2eIndexerMixin.load_e2e_metrics_sources(self.tmp_path, {})
-        with pytest.raises(KeyError): verify_active_footprint_preflight({}, toi_slug="brussels", root_dir=None)
+        with pytest.raises(KeyError, match=r"global\.metrics_dir"): CockpitRunsIndexerMixin.scan_runs_index(self.tmp_path, {"global.output_base_dir": "data/runs"})
+        with pytest.raises(KeyError, match=r"global\.metrics_dir"): CockpitE2eIndexerMixin.load_e2e_metrics_sources(self.tmp_path, {})
+        with pytest.raises(KeyError, match=r"global\.perimeters_toi_cfg_csv"): verify_active_footprint_preflight({}, toi_slug="brussels", root_dir=None)
         cfg_no_pmem = {k: v for k, v in self.config.items() if k != "infra_build_transit_probes.probes_memory_limit_gb"}
-        with pytest.raises(KeyError): InfraBuildTransitProbesProcessor(self.db, config=cfg_no_pmem)
+        with pytest.raises(KeyError, match=r"infra_build_transit_probes\.probes_memory_limit_gb"): InfraBuildTransitProbesProcessor(self.db, config=cfg_no_pmem)
         cfg_no_pprune = {k: v for k, v in self.config.items() if k != "infra_build_transit_probes.prune_obsolete_cache"}
         assert "infra_build_isochrones_res9.prune_obsolete_cache" in cfg_no_pprune
         proc_s55 = InfraBuildTransitProbesProcessor(self.db, config=cfg_no_pprune)
         with patch("core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest.InfraBuildIsochronesRes9Processor.publish_infra_manifest_atomic", return_value=self.tmp_path / "infra_manifest.json"), patch("core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest.export_infra_maps", return_value=None):
-            with pytest.raises(KeyError):
+            with pytest.raises(KeyError, match=r"infra_build_transit_probes\.prune_obsolete_cache"):
                 proc_s55.publish_stage50_infra_manifest(
                     {"tiles_hash": "a" * 16},
                     {"overture_origins_hash": "b" * 16, "overture_targets_hash": "c" * 16, "routing_cfg_hash": "d" * 16},
                     "INFRA_TEST", "2026-11-18.0", "brussels",
                 )
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"global\.infra_manifest_path"):
             resolve_protected_valhalla_tiles_hashes({k: v for k, v in self.config.items() if k != "global.infra_manifest_path"}, "a" * 16, lambda _c: ("", {}))
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"global\.perimeters_toi_cfg_csv"):
             resolve_protected_valhalla_tiles_hashes({k: v for k, v in self.config.items() if k != "global.perimeters_toi_cfg_csv"}, "a" * 16, lambda _c: ("", {}))
         for req_k in ("infra_build_routing_pillars.macro_rare_radii_m", "global.overture_base_dir", "global.overture_release", "global.overture_source_dataset", "global.overture_manifest_path", "global.infra_manifest_path"):
-            with pytest.raises(KeyError):
+            with pytest.raises(KeyError, match=re.escape(req_k)):
                 InfraCacheAdminMixin._resolve_active_v3_hashes({k: v for k, v in self.config.items() if k != req_k}, "uccle_churchill", {}, {})

@@ -15,10 +15,14 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
         forbidden_unquoted_re = re.compile(r"\bEPSG:(?:4326|3812)\b", re.IGNORECASE)
         deprecated_lambda_re = re.compile(r"\b(?:list_transform|list_filter|list_reduce|list_sort|array_transform)\s*\([^;)]*->", re.IGNORECASE | re.DOTALL)
         always_xy_re = re.compile(r",\s*true\s*\)$", flags=re.IGNORECASE | re.DOTALL)
+        export_tpls = sorted(Path("config/templates/exports").glob("*.yaml"))
+        tool_tests = sorted(Path("tests/tool").rglob("*.py"))
+        assert export_tpls and tool_tests, "[GLOBAL-ARC-10] Empty export_tpls or tool_tests scan scope"
         target_files = (
             [Path("main.py")]
             + sorted(Path("config").rglob("*.py"))
             + sorted(Path("config/contracts").rglob("*.yaml"))
+            + export_tpls
             + sorted(Path("config/ini").glob("*.ini"))
             + sorted(Path("config/csv").glob("*.csv"))
             + sorted(Path("core").rglob("*.py"))
@@ -26,6 +30,7 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
             + sorted(Path("tools").rglob("*.py"))
             + sorted(Path("core/sql").rglob("*.sql"))
             + sorted(Path("tests/reg").rglob("*.py"))
+            + tool_tests
         )
         violations = []
 
@@ -66,6 +71,7 @@ class TestGlobalArc10Epsg4326AndAlwaysXyBan(BaseGeoETLTest):
             b_depth += (1 if bad_transform[b_idx] == "(" else (-1 if bad_transform[b_idx] == ")" else 0))
             b_idx += 1
         assert not always_xy_re.search(bad_transform[bad_match.start():b_idx])
+        assert forbidden_unquoted_re.search("crs: EPSG:4326") and forbidden_unquoted_re.search("srid: EPSG:3812")
 
         for line_no, raw_req in enumerate(Path("requirements.txt").read_text(encoding="utf-8").splitlines(), start=1):
             clean_req = raw_req.split("#")[0].strip()

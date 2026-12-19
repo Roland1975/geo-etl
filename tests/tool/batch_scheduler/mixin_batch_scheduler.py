@@ -4,7 +4,11 @@
 import ast
 import os
 from pathlib import Path
+import re
 from typing import Dict, Iterable, List, Mapping, Optional, Set, Tuple
+
+_SUBPROCESS_EXEC_FUNCS = frozenset({"run", "Popen", "check_output", "check_call", "call"})
+_SHELL_BATCH_MAKE_RE = re.compile(r"\bmake\b.*\b(?:batch|om)-")
 
 LEAKED_MAKE_ENV_KEYS = ("lot", "ids", "id", "MAKEOVERRIDES", "MAKELEVEL", "MAKEFLAGS", "MFLAGS", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after", "timeout", "idle_timeout", "slug", "body", "from_lot", "dryrun", "file", "title", "keep_recent", "compact")
 _CANONICAL_OM_MODES: Dict[str, Tuple[str, str]] = {
@@ -28,7 +32,7 @@ def _isolated_batch_env(sim_root: Path, ignore_live_worker: bool = True, base_en
 
 
 def collect_unisolated_batch_make_calls(test_files: Iterable[Path]) -> List[str]:
-    """[TOOL-DEVEX-07] AST guard ensuring every subprocess.run(['make', ..., 'batch-*'|'om-*']) uses _isolated_batch_env."""
+    """[TOOL-DEVEX-07] [GLOBAL-ARC-28] AST guard ensuring every subprocess.* make batch-*/om-* call uses _isolated_batch_env."""
     violations: List[str] = []
     for fpath in test_files:
         tree = ast.parse(fpath.read_text(encoding="utf-8"), filename=str(fpath))
@@ -36,34 +40,57 @@ def collect_unisolated_batch_make_calls(test_files: Iterable[Path]) -> List[str]
         seen_lines: Set[int] = set()
         for stmts in scopes:
             iso_vars: Set[str] = set()
+            cmd_vars: Dict[str, ast.expr] = {}
             stack: List[ast.AST] = list(stmts)
             calls: List[ast.Call] = []
             while stack:
                 cur = stack.pop()
                 if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     continue
-                if isinstance(cur, ast.Assign) and isinstance(cur.value, ast.Call):
-                    fn = cur.value.func
-                    if (isinstance(fn, ast.Name) and fn.id == "_isolated_batch_env") or (isinstance(fn, ast.Attribute) and fn.attr == "_isolated_batch_env"):
-                        iso_vars.update(t.id for t in cur.targets if isinstance(t, ast.Name))
-                elif isinstance(cur, ast.AnnAssign) and isinstance(cur.target, ast.Name) and isinstance(cur.value, ast.Call):
-                    fn = cur.value.func
-                    if (isinstance(fn, ast.Name) and fn.id == "_isolated_batch_env") or (isinstance(fn, ast.Attribute) and fn.attr == "_isolated_batch_env"):
-                        iso_vars.add(cur.target.id)
+                if isinstance(cur, ast.Assign):
+                    if isinstance(cur.value, ast.Call):
+                        fn = cur.value.func
+                        if (isinstance(fn, ast.Name) and fn.id == "_isolated_batch_env") or (isinstance(fn, ast.Attribute) and fn.attr == "_isolated_batch_env"):
+                            iso_vars.update(t.id for t in cur.targets if isinstance(t, ast.Name))
+                    elif isinstance(cur.value, (ast.List, ast.Tuple, ast.JoinedStr)) or (isinstance(cur.value, ast.Constant) and isinstance(cur.value.value, str)):
+                        for t in cur.targets:
+                            if isinstance(t, ast.Name):
+                                cmd_vars[t.id] = cur.value
+                elif isinstance(cur, ast.AnnAssign) and isinstance(cur.target, ast.Name) and cur.value is not None:
+                    if isinstance(cur.value, ast.Call):
+                        fn = cur.value.func
+                        if (isinstance(fn, ast.Name) and fn.id == "_isolated_batch_env") or (isinstance(fn, ast.Attribute) and fn.attr == "_isolated_batch_env"):
+                            iso_vars.add(cur.target.id)
+                    elif isinstance(cur.value, (ast.List, ast.Tuple, ast.JoinedStr)) or (isinstance(cur.value, ast.Constant) and isinstance(cur.value.value, str)):
+                        cmd_vars[cur.target.id] = cur.value
                 elif isinstance(cur, ast.Call):
                     calls.append(cur)
                 stack.extend(ast.iter_child_nodes(cur))
             for call in calls:
-                if call.lineno in seen_lines or not call.args:
+                if call.lineno in seen_lines:
                     continue
-                if not (isinstance(call.func, ast.Attribute) and call.func.attr == "run" and isinstance(call.func.value, ast.Name) and call.func.value.id == "subprocess"):
+                if not (isinstance(call.func, ast.Attribute) and call.func.attr in _SUBPROCESS_EXEC_FUNCS and isinstance(call.func.value, ast.Name) and call.func.value.id == "subprocess"):
                     continue
-                if not isinstance(call.args[0], (ast.List, ast.Tuple)):
-                    continue
-                elts = call.args[0].elts
-                if not elts or not (isinstance(elts[0], ast.Constant) and elts[0].value == "make"):
-                    continue
-                if not any(isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value.startswith(("batch-", "om-")) for e in elts[1:]):
+                cmd_node = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "args"), None)
+                if isinstance(cmd_node, ast.Name) and cmd_node.id in cmd_vars:
+                    cmd_node = cmd_vars[cmd_node.id]
+                is_batch_make = False
+                if isinstance(cmd_node, (ast.List, ast.Tuple)):
+                    elts = cmd_node.elts
+                    if elts and isinstance(elts[0], ast.Constant) and elts[0].value == "make":
+                        for e in elts[1:]:
+                            if isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value.startswith(("batch-", "om-")):
+                                is_batch_make = True
+                                break
+                            if isinstance(e, ast.JoinedStr) and e.values and isinstance(e.values[0], ast.Constant) and isinstance(e.values[0].value, str) and e.values[0].value.startswith(("batch-", "om-")):
+                                is_batch_make = True
+                                break
+                elif isinstance(cmd_node, ast.Constant) and isinstance(cmd_node.value, str):
+                    is_batch_make = bool(_SHELL_BATCH_MAKE_RE.search(cmd_node.value))
+                elif isinstance(cmd_node, ast.JoinedStr):
+                    joined = "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "X" for v in cmd_node.values)
+                    is_batch_make = bool(_SHELL_BATCH_MAKE_RE.search(joined))
+                if not is_batch_make:
                     continue
                 env_kw = next((kw.value for kw in call.keywords if kw.arg == "env"), None)
                 is_iso = (isinstance(env_kw, ast.Name) and env_kw.id in iso_vars) or (
@@ -72,7 +99,7 @@ def collect_unisolated_batch_make_calls(test_files: Iterable[Path]) -> List[str]
                 )
                 if not is_iso:
                     seen_lines.add(call.lineno)
-                    violations.append(f"{fpath.as_posix()}:{call.lineno}: unisolated make batch-*/om-* subprocess.run call")
+                    violations.append(f"{fpath.as_posix()}:{call.lineno}: unisolated make batch-*/om-* subprocess.{call.func.attr} call")
     return violations
 
 

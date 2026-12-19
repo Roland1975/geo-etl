@@ -9,6 +9,7 @@ from core.utils.logging.metrics_registry_sink import extract_run_metrics_rows
 from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
+from tools.make_help import MakeHelpTool
 from tools.metrics_forecast import FORECAST_SCENARIOS, VALID_CACHE_MODES, MetricsForecastTool, main as metrics_main
 from tools.mixins.audit_workspace.mixin_stray_scanner import TOOL_MIXIN_SUBDIRS
 from tools.mixins.metrics_forecast import MetricsAggregatorMixin, MetricsColdWarmMixin, MetricsForecasterMixin
@@ -21,7 +22,7 @@ class TestToolDevex09MetricsSummaryAndForecast(DevexCliSuiteMixin, BaseGeoETLTes
         # 1. MRO integrity, Fail-Fast priors [GLOBAL-ARC-25] & TOOL_MIXIN_SUBDIRS registration
         assert issubclass(MetricsForecastTool, (MetricsForecasterMixin, MetricsColdWarmMixin, MetricsAggregatorMixin)) and VALID_CACHE_MODES == ("cold", "warm")
         assert "tools/mixins/metrics_forecast" in TOOL_MIXIN_SUBDIRS
-        with pytest.raises(KeyError): MetricsForecastTool.load_forecast_priors({})
+        with pytest.raises(KeyError, match=r"metrics_forecast\.prior_gtfs_compile_s"): MetricsForecastTool.load_forecast_priors({})
 
         # 2. Build 4 hermetic capsules (ISO_, INFRA_, OVERTURE_, EXP_)
         runs_root, metrics_dir = self.tmp_path / "runs", self.tmp_path / "metrics"
@@ -161,7 +162,7 @@ class TestToolDevex09MetricsSummaryAndForecast(DevexCliSuiteMixin, BaseGeoETLTes
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"): tool.execute(mode="forecast", tiles_override=10, cache_mode="bogus")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"): tool.estimate_scenario_costs("full_rebuild", 10, res_sum["summary"], max_timeout_sec=0.0)
         cfg_no_to = {k: v for k, v in cfg.items() if k != "batch.max_timeout_sec"}
-        with pytest.raises(KeyError): MetricsForecastTool(root_dir=Path("."), config=cfg_no_to).execute(mode="forecast", tiles_override=10)
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*batch\.max_timeout_sec"): MetricsForecastTool(root_dir=Path("."), config=cfg_no_to).execute(mode="forecast", tiles_override=10)
 
         # 8. CLI main(), Makefile dry-runs, make help & direct execution without PYTHONPATH
         assert metrics_main(["--summary", "--metrics-dir", metrics_dir.as_posix()]) == 0
@@ -173,8 +174,8 @@ class TestToolDevex09MetricsSummaryAndForecast(DevexCliSuiteMixin, BaseGeoETLTes
         assert "--backfill" not in mk_bf0.stdout
         mk_fc = subprocess.run(["make", "-n", "metrics-forecast", "toi=brussels", "scenario=overture_only", "cache_mode=warm"], capture_output=True, text=True, check=True)
         assert "--forecast" in mk_fc.stdout and "--toi" in mk_fc.stdout and "--scenario" in mk_fc.stdout and "--cache-mode" in mk_fc.stdout and "warm" in mk_fc.stdout
-        mk_help = subprocess.run(["make", "help"], capture_output=True, text=True, check=True)
-        assert "make metrics-summary" in mk_help.stdout and "make metrics-forecast" in mk_help.stdout
+        help_txt = MakeHelpTool(root_dir=Path(".")).render_help()
+        assert "make metrics-summary" in help_txt and "make metrics-forecast" in help_txt
         clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         direct_help = subprocess.run([sys.executable, "tools/metrics_forecast.py", "--help"], capture_output=True, text=True, env=clean_env, check=True)
         assert "--forecast" in direct_help.stdout and "--cache-mode" in direct_help.stdout

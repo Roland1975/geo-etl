@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 import subprocess
-import sys
 from unittest.mock import patch
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -16,6 +15,7 @@ from core.utils.utils_dag_routing import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.base_tool import BaseCLITool
+from tools.make_help import MakeHelpTool
 from tools.metrics_forecast import MetricsForecastTool, main as metrics_main
 from tools.mixins.metrics_forecast import MetricsPlotterMixin
 
@@ -162,7 +162,7 @@ class TestToolDevex09MetricsChart(DevexCliSuiteMixin, BaseGeoETLTest):
         b_auto = tool.resolve_border_convergence_series(border_runs_spec=spec_runs, runs_base_dir=None, sample_size=10)
         assert len(b_auto) == 3 and b_auto[0]["run_id"] == toi_specs[0][0]
         tool_no_out = MetricsForecastTool(root_dir=Path("."), config={k: v for k, v in cfg.items() if k != "global.output_base_dir"})
-        with pytest.raises(KeyError): tool_no_out.resolve_border_convergence_series(border_runs_spec=spec_runs, runs_base_dir=None)
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*global\.output_base_dir"): tool_no_out.resolve_border_convergence_series(border_runs_spec=spec_runs, runs_base_dir=None)
         tool_empty_out = MetricsForecastTool(root_dir=Path("."), config={**cfg, "global.output_base_dir": "  "})
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"): tool_empty_out.resolve_border_convergence_series(border_runs_spec=spec_runs, runs_base_dir=None)
 
@@ -189,6 +189,6 @@ class TestToolDevex09MetricsChart(DevexCliSuiteMixin, BaseGeoETLTest):
         )
         assert "--chart" in mk_dry.stdout and "--toi" in mk_dry.stdout and "--out" in mk_dry.stdout
         assert "--border-runs" in mk_dry.stdout and "--border-json" in mk_dry.stdout
-        mk_help = subprocess.run(["make", "help"], capture_output=True, text=True, check=True)
-        assert "make metrics-chart" in mk_help.stdout
-        subprocess.run([sys.executable, "tools/make_help.py", "--check"], capture_output=True, text=True, check=True)
+        mh = MakeHelpTool(root_dir=Path("."))
+        assert "make metrics-chart" in mh.render_help()
+        assert mh.validate_makefile_docs() == []

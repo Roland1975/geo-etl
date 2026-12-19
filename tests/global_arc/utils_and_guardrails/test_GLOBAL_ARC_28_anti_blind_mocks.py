@@ -1,5 +1,6 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py
 
+import inspect
 import logging
 import re
 import tempfile
@@ -10,7 +11,8 @@ from config.settings import load_config
 from core import telemetry_docker
 from core.utils.logging import parquet_telemetry_sink as sink
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
-from tests.mock_config import TEST_CONFIG_OVERRIDES
+from tests.mock_config import TEST_CONFIG_OVERRIDES, build_test_override_ini, format_test_override_delta
+from tests.tool.batch_scheduler.mixin_batch_scheduler import collect_unisolated_batch_make_calls
 
 
 class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
@@ -58,6 +60,9 @@ class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
             assert Path(self.config[key]).is_relative_to(self.tmp_path), f"[GLOBAL-ARC-28] {key} not isolated in tmp_path"
 
         tmp_root = Path(tempfile.gettempdir())
+        for fn in (build_test_override_ini, format_test_override_delta):
+            def_p = inspect.signature(fn).parameters["override_path"].default
+            assert isinstance(def_p, Path) and def_p.is_relative_to(tmp_root) and not def_p.as_posix().startswith("tmp/"), f"[GLOBAL-ARC-28] {fn.__name__} override_path leaks: {def_p}"
         for sec, kv in TEST_CONFIG_OVERRIDES.items():
             for k, v in kv.items():
                 if isinstance(v, str):
@@ -91,6 +96,32 @@ class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
             assert third_party_h in root_logger.handlers
         finally:
             root_logger.removeHandler(third_party_h)
+
+        # Global AST guard across all tests/**/*.py for unisolated subprocess.* make batch-*/om-* calls
+        assert collect_unisolated_batch_make_calls(sorted(tests_dir.rglob("*.py"))) == []
+        bad_sub, ok_sub = self.tmp_path / "bad_batch_make.py", self.tmp_path / "ok_batch_make.py"
+        bad_sub.write_text(
+            'import os, subprocess\n'
+            'x = "status"\n'
+            'subprocess.run(["make", "-n", "batch-status"])\n'
+            'subprocess.Popen(["make", "om-lint"], env=os.environ.copy())\n'
+            'cmd = ["make", "-n", "batch-resume"]\n'
+            'subprocess.run(cmd)\n'
+            'subprocess.run(["make", "-n", f"batch-{x}"])\n'
+            'subprocess.run("make -n batch-status", shell=True)\n',
+            encoding="utf-8",
+        )
+        ok_sub.write_text(
+            'import subprocess\nfrom pathlib import Path\n'
+            'from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env\n'
+            'cmd = ["make", "-n", "batch-resume"]\n'
+            'iso_env = _isolated_batch_env(Path("."))\n'
+            'subprocess.run(["make", "-n", "batch-status"], env=_isolated_batch_env(Path(".")))\n'
+            'subprocess.run(cmd, env=iso_env)\n',
+            encoding="utf-8",
+        )
+        assert len(collect_unisolated_batch_make_calls([bad_sub])) == 5
+        assert collect_unisolated_batch_make_calls([ok_sub]) == []
 
         if violations:
             pytest.fail(
