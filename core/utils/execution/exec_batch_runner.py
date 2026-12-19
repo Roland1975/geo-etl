@@ -23,10 +23,16 @@ def get_thread_valhalla_session(pool_size: int = 8, close_all: bool = False) -> 
     sess: Optional[requests.Session] = getattr(_THREAD_LOCAL, "valhalla_session", None)
     if close_all:
         with _SESSION_LOCK:
-            for s in list(_ACTIVE_SESSIONS):
-                s.close()
-                setattr(s, "_closed", True)
+            sessions_to_close = list(_ACTIVE_SESSIONS)
             _ACTIVE_SESSIONS.clear()
+        for s in sessions_to_close:
+            setattr(s, "_closed", True)
+            try:
+                s.close()
+            except (OSError, RuntimeError, requests.RequestException) as close_err:
+                logger.warning(
+                    f"[GLOBAL-ARC-23] [REG-VAL-05] Non-fatal error while closing Valhalla HTTP session: {close_err}"
+                )
         if hasattr(_THREAD_LOCAL, "valhalla_session"):
             delattr(_THREAD_LOCAL, "valhalla_session")
         if sess is None:
@@ -114,6 +120,7 @@ def call_valhalla_matrix_batch(
     include_unreachable: bool = False,
     negative_cache_error_codes: Optional[Sequence[int]] = None,
     max_eff_src_step: Optional[int] = None,
+    fail_on_exhausted: bool = False,
 ) -> List[Tuple[int, int, str, int, int]]:
     """[REG-VAL-05], [REG-VAL-09] & [REG-VAL-11] Queries Valhalla /sources_to_targets using least-in-flight with Round-Robin tie-breaker."""
     if include_unreachable and not negative_cache_error_codes:
@@ -200,6 +207,15 @@ def call_valhalla_matrix_batch(
                         else:
                             _URL_IN_FLIGHT.pop(target_url, None)
             if not got_terminal_http:
+                if fail_on_exhausted:
+                    logger.error(
+                        f"[REG-VAL-05] [GLOBAL-ARC-27] Valhalla /sources_to_targets exhausted all {len(urls)} instance(s) "
+                        f"({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."
+                    )
+                    raise RuntimeError(
+                        f"[REG-VAL-05] [GLOBAL-ARC-27] Valhalla /sources_to_targets exhausted all {len(urls)} instance(s) "
+                        f"({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."
+                    )
                 logger.warning(
                     f"[REG-VAL-05] Valhalla /sources_to_targets exhausted all {len(urls)} instance(s) "
                     f"({mode}, sub_idx={sub_idx}, srcs={len(s_chunk)}, tgts={len(t_chunk)})."

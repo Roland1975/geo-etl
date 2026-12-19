@@ -55,12 +55,13 @@ class InfraProbesAndManifestMixin:
             return (p_res9, hub_r11, 0, 0, 0)
         req_timeout, session = (min(5, int(timeout_s)), int(timeout_s)), get_thread_valhalla_session(4)
         locs = [{"lat": float(o_lat), "lon": float(o_lon)}, {"lat": float(h_lat), "lon": float(h_lon)}]
+        t_auto, d_auto_m, t_tc = 0, 0, 0
+        rem_auto, rem_tc = need_auto, need_tc
         for attempt in range(len(urls)):
             url = urls[(batch_idx + attempt) % len(urls)]
             r_auto: Any = None; r_tc: Any = None
             try:
-                t_auto, d_auto_m, t_tc = 0, 0, 0
-                if need_auto:
+                if rem_auto:
                     r_auto = session.post(f"{url}/route", json={"locations": locs, "costing": "auto"}, timeout=req_timeout)
                     if r_auto.status_code >= 500:
                         logger.warning(f"[REG-VAL-06] Stage 50 /route auto HTTP {r_auto.status_code} on {url} (attempt {attempt + 1}/{len(urls)})")
@@ -72,7 +73,8 @@ class InfraProbesAndManifestMixin:
                         t_auto = int(round(float(s_a.get("time", 0) or 0)))
                         if t_auto > 0:
                             d_auto_m = int(round(float(s_a.get("length", 0.0) or 0.0) * 1000.0)) or max(int(fb_min_auto_m), int(round(t_auto * float(auto_mps))))
-                if need_tc:
+                    rem_auto = False
+                if rem_tc:
                     r_tc = session.post(f"{url}/route", json={"locations": locs, "costing": "multimodal", "date_time": {"type": 1, "value": transit_dt}}, timeout=req_timeout)
                     if r_tc.status_code >= 500:
                         logger.warning(f"[REG-VAL-06] Stage 50 /route multimodal HTTP {r_tc.status_code} on {url} (attempt {attempt + 1}/{len(urls)})")
@@ -81,6 +83,7 @@ class InfraProbesAndManifestMixin:
                         j_t = r_tc.json()
                         if not isinstance(j_t, dict): raise ValueError(f"[REG-VAL-06] Non-dict multimodal /route JSON payload: {type(j_t).__name__}")
                         t_tc = int(round(float(j_t.get("trip", {}).get("summary", {}).get("time", 0) or 0)))
+                    rem_tc = False
                 return (p_res9, hub_r11, t_tc, t_auto, d_auto_m)
             except (requests.RequestException, ValueError) as exc:
                 logger.warning(f"[REG-VAL-06] Stage 50 /route error on {url} (attempt {attempt + 1}/{len(urls)}): {exc}")

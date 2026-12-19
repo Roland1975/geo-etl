@@ -9,6 +9,7 @@ import pytest
 import requests
 
 from config.settings import load_config
+from core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest import InfraProbesAndManifestMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.udfs.udfs_spatial import register_core_spatial_udfs
@@ -191,3 +192,18 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
         assert fail_urls == [f"{urls[0]}/sources_to_targets", f"{urls[1]}/sources_to_targets"]
         assert res_fo == [(c11_orig, c11_near, "auto", 120, 1200), (c11_near, c11_mid, "auto", 300, 3000)]
         assert exec_batch_runner._URL_IN_FLIGHT == {}
+
+        # fail_on_exhausted=True (5xx+ConnectionError -> raise; HTTP 400 -> terminal no-raise; False -> []) & _probe_single_route_http auto-200 preservation
+        with patch("requests.Session.post", side_effect=[MagicMock(status_code=500), requests.ConnectionError("V2 down")]), pytest.raises(RuntimeError, match=r"\[REG-VAL-05\].*\[GLOBAL-ARC-27\]"):
+            call_valhalla_matrix_batch(urls, "auto", sources_tagged[:1], targets_union[:1], 5, 20, 100, 0, True, True, [442], 80, fail_on_exhausted=True)
+        assert exec_batch_runner._URL_IN_FLIGHT == {}
+        with patch("requests.Session.post", side_effect=[MagicMock(status_code=500), requests.ConnectionError("V2 down")]):
+            assert call_valhalla_matrix_batch(urls, "auto", sources_tagged[:1], targets_union[:1], 5, 20, 100, 0, True, True, [442], 80) == []
+        with patch("requests.Session.post", return_value=MagicMock(status_code=400, json=lambda: {"error_code": 442})):
+            assert call_valhalla_matrix_batch(urls, "auto", sources_tagged[:1], targets_union[:1], 5, 20, 100, 0, True, True, [442], 80, fail_on_exhausted=True) == [(c11_orig, c11_near, "auto", -1, -1)]
+        with patch("requests.Session.post", return_value=MagicMock(status_code=400, json=lambda: {"error_code": 171})):
+            assert call_valhalla_matrix_batch(urls, "auto", sources_tagged[:1], targets_union[:1], 5, 20, 100, 0, True, True, [442], 80, fail_on_exhausted=True) == []
+        r_a200, r_t200 = MagicMock(status_code=200, json=lambda: {"trip": {"summary": {"time": 420, "length": 3.5}}}), MagicMock(status_code=200, json=lambda: {"trip": {"summary": {"time": 780, "length": 3.1}}})
+        with patch("requests.Session.post", side_effect=[r_a200, MagicMock(status_code=500), r_t200]) as mock_pr:
+            res_pr = InfraProbesAndManifestMixin._probe_single_route_http(urls, "2026-05-12T08:00", (c9_par, 4.35, 50.80), (c11_mid, 4.41, 50.85), True, True, 15, 9.7, 1000, 0)
+        assert [(c.args[0], c.kwargs["json"]["costing"]) for c in mock_pr.call_args_list] == [(f"{urls[0]}/route", "auto"), (f"{urls[0]}/route", "multimodal"), (f"{urls[1]}/route", "multimodal")] and res_pr == (c9_par, c11_mid, 780, 420, 3500)
