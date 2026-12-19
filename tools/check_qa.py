@@ -2,7 +2,7 @@
 
 import argparse, hashlib, json, os, re, subprocess, sys
 from pathlib import Path
-from typing import List, Optional, Set, Tuple
+from typing import FrozenSet, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_logging_cli import now_brussels
@@ -13,6 +13,8 @@ _FILE_LINE_RE = re.compile(r"([a-zA-Z0-9_./-]+\.(?:py|sql|ini|yaml)):(\d+)")
 _NEAR_COUNT_RE = re.compile(r"NEAR >= 85%:\s*(\d+)")
 _IMPORT_RE = re.compile(r"^\s*(?:from\s+([a-zA-Z0-9_.]+)\s+import\b|import\s+([a-zA-Z0-9_.]+))", re.MULTILINE)
 _STEM_PREFIX_RE = re.compile(r"^(?:logic_|exec_|mixin_|utils_)")
+_MIXIN_CLS_RE = re.compile(r"^\s*class\s+([A-Za-z0-9_]+Mixin)\b", re.MULTILINE)
+_GENERIC_STEM_TOKS: FrozenSet[str] = frozenset({"batch", "mixin", "utils", "audit"})
 _NON_PY_SSOT_RULES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
     ("config/csv/", ".csv", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_canonical_footprint_cascade.py")),
     ("config/csv/commercial_", ".csv", ("tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py",)),
@@ -98,16 +100,12 @@ class CheckQaTool(BaseCLITool):
     @staticmethod
     def resolve_fast_targets(root_dir: Path, files_arg: Optional[str] = None) -> List[str]:
         """Resolve normalized relative target paths from explicit --files or git status --porcelain."""
-        if files_arg and files_arg.strip():
-            raw_items: List[str] = [tok.strip() for tok in re.split(r"[\s,]+", files_arg.strip()) if tok.strip()]
-        else:
-            res = subprocess.run(["git", "status", "--porcelain"], cwd=root_dir.as_posix(), capture_output=True, text=True)
-            raw_items = [(ln[3:].strip().split(" -> ")[-1].strip()).strip('"') for ln in res.stdout.splitlines() if len(ln) >= 4] if res.returncode == 0 else []
+        raw_items: List[str] = [tok.strip() for tok in re.split(r"[\s,]+", files_arg.strip()) if tok.strip()] if (files_arg and files_arg.strip()) else [(ln[3:].strip().split(" -> ")[-1].strip()).strip('"') for ln in res.stdout.splitlines() if len(ln) >= 4] if (res := subprocess.run(["git", "status", "--porcelain"], cwd=root_dir.as_posix(), capture_output=True, text=True)).returncode == 0 else []
         return list(dict.fromkeys(p.replace("\\", "/").lstrip("./") for p in raw_items if p.strip()))
 
     @staticmethod
     def resolve_impacted_tests(root_dir: Path, target_files: List[str]) -> List[str]:
-        """Resolve test files directly modified, matching target stems/imports, parent modules, or non-Python SSOT rules."""
+        """Resolve test files directly modified, matching target stems/imports, mixin tier1b, parent modules, or non-Python SSOT rules."""
         direct: List[str] = []; non_tests: List[str] = []
         for rel in target_files:
             p = Path(rel)
@@ -116,24 +114,26 @@ class CheckQaTool(BaseCLITool):
         matched: List[str] = list(dict.fromkeys(direct))
         tests_dir = root_dir / "tests"
         if not non_tests or not tests_dir.is_dir(): return matched
-        test_index: List[Tuple[str, str, Set[str]]] = [(tf.relative_to(root_dir).as_posix(), tf.stem, {m.group(1) or m.group(2) for m in _IMPORT_RE.finditer(tf.read_text(encoding="utf-8", errors="replace"))}) for tf in sorted(tests_dir.rglob("test_*.py"))]
-        seen: Set[str] = set(matched); existing_tests: Set[str] = {rel_t for rel_t, _, _ in test_index}
+        test_index: List[Tuple[str, str, Set[str], str, Set[str]]] = [(tf.relative_to(root_dir).as_posix(), tf.stem, {m.group(1) or m.group(2) for m in _IMPORT_RE.finditer(t_txt)}, t_txt, set(tf.stem.lower().split("_"))) for tf in sorted(tests_dir.rglob("test_*.py")) if (t_txt := tf.read_text(encoding="utf-8", errors="replace")) is not None]
+        seen: Set[str] = set(matched); existing_tests: Set[str] = {rel_t for rel_t, _, _, _, _ in test_index}
         for rel in non_tests:
-            p = Path(rel)
+            p = Path(rel); hits: List[str] = []
             stems: Set[str] = {cand for cand in (_STEM_PREFIX_RE.sub("", p.stem), p.stem) if p.stem != "__init__" and len(cand) >= 4}
             mod = rel[:-3].replace("/", ".").removesuffix(".__init__") if p.suffix == ".py" else ""
-            tier1 = [rel_t for rel_t, t_stem, t_imps in test_index if any(s in t_stem for s in stems) or (mod and any(im == mod or im.startswith(f"{mod}.") for im in t_imps))]
-            if tier1:
-                for rel_t in tier1:
-                    if rel_t not in seen: seen.add(rel_t); matched.append(rel_t)
+            tier1 = [rel_t for rel_t, t_stem, t_imps, _, _ in test_index if any(s in t_stem for s in stems) or (mod and any(im == mod or im.startswith(f"{mod}.") for im in t_imps))]
+            if tier1: hits = tier1
             elif len(p.parts) >= 4 and p.parts[1] in ("mixins", "sql"):
                 pkg = p.parts[2]
                 parent_pair: Optional[Tuple[str, str]] = (pkg, f"tools.{pkg}") if p.parts[0] == "tools" and p.parts[1] == "mixins" and (root_dir / f"tools/{pkg}.py").is_file() else (pkg, f"core.logic_{pkg}") if p.parts[0] == "core" and (root_dir / f"core/logic_{pkg}.py").is_file() else (pkg, f"executors.exec_{pkg}") if p.parts[0] == "executors" and p.parts[1] == "mixins" and (root_dir / f"executors/exec_{pkg}.py").is_file() else None
-                if parent_pair:
-                    p_stem, p_mod = parent_pair
-                    for rel_t, t_stem, t_imps in test_index:
-                        if rel_t not in seen and ((len(p_stem) >= 4 and p_stem in t_stem) or any(im == p_mod or im.startswith(f"{p_mod}.") for im in t_imps)):
-                            seen.add(rel_t); matched.append(rel_t)
+                parent_tests = [rel_t for rel_t, t_stem, t_imps, _, _ in test_index if parent_pair and ((len(parent_pair[0]) >= 4 and parent_pair[0] in t_stem) or any(im == parent_pair[1] or im.startswith(f"{parent_pair[1]}.") for im in t_imps))]
+                if p.parts[1] == "mixins" and p.suffix == ".py":
+                    src = (root_dir / rel).read_text(encoding="utf-8", errors="replace") if (root_dir / rel).is_file() else ""
+                    cls_names = _MIXIN_CLS_RE.findall(src); cls_re = re.compile(r"\b(?:" + "|".join(re.escape(c) for c in cls_names) + r")\b") if cls_names else None
+                    sig_toks = [tok for tok in _STEM_PREFIX_RE.sub("", p.stem).lower().split("_") if len(tok) >= 4 and tok not in _GENERIC_STEM_TOKS]; parent_set = set(parent_tests)
+                    hits = [rel_t for rel_t, _, _, t_txt, t_toks in test_index if (mod and mod in t_txt) or (cls_re is not None and cls_re.search(t_txt)) or (sig_toks and any(tok in t_toks for tok in sig_toks) and (not parent_set or rel_t in parent_set))] or parent_tests
+                else: hits = parent_tests
+            for rel_t in hits:
+                if rel_t not in seen: seen.add(rel_t); matched.append(rel_t)
             for pfx, sfx, gov_tests in _NON_PY_SSOT_RULES:
                 if rel == pfx if not sfx else (rel.startswith(pfx) and p.suffix == sfx):
                     for rel_t in gov_tests:
