@@ -61,7 +61,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
                             violations.append(f"{rel}:{node.lineno}: pq.ParquetWriter() missing compression='ZSTD'")
         assert pq_writes >= 6 and pq_writers >= 1
 
-        iso_exp_path = Path("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py")
+        iso_exp_path = Path("core/mixins/infra_build_isochrones_res9/mixin_iso_exporter.py")
         iso_exp_code = read_code_without_comments(iso_exp_path) if iso_exp_path.exists() else ""
         for stage_id in self.get_spec_perimeters("GLOBAL-ARC-43"):
             exec_file, logic_file = Path(f"executors/exec_{stage_id}.py"), Path(f"core/logic_{stage_id}.py")

@@ -2,28 +2,114 @@
 
 import json
 import logging
+import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import duckdb
 
 from core.base_processor import BaseProcessor
-from core.mixins.infra_build_isochrones_res9 import InfraManifestPublisherMixin
+from core.engine import get_duckdb_connection
+from core.mixins.infra_build_isochrones_res9 import InfraManifestPublisherMixin, IsoExporterMixin
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.execution.exec_valhalla_cache import prune_valhalla_cache
+from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
+from core.utils.execution.exec_valhalla_cache import prune_valhalla_cache, resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
 from core.utils.execution.exec_valhalla_v3_layout import (
     format_h3_res6_v3_partition_filename,
     resolve_valhalla_v3_cache_paths,
 )
+from core.utils.geometry.infra_maps_geojson import (
+    build_osm_and_overture_footprints_geojson,
+    build_profile_coverage_geojson,
+    build_profiles_bboxes_geojson,
+    build_toi_perimeters_crescendo_geojson,
+)
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
-from tools.export_infra_maps import export_infra_maps
 from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
 
 logger = logging.getLogger(__name__)
 
 
-class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, BaseProcessor):
+def export_infra_maps(
+    config: Mapping[str, Any],
+    profile_override: Optional[str] = None,
+    conn: Optional[duckdb.DuckDBPyConnection] = None,
+) -> Dict[str, Any]:
+    """[TOOL-DEVEX-02] [REG-VAL-11] Exports the 4 geojson.io diagnostic maps atomically into global.infra_maps_dir."""
+    maps_raw = str(config["global.infra_maps_dir"]).strip().strip('"').strip("'")
+    if not maps_raw:
+        raise ValueError("[TOOL-DEVEX-02] [GLOBAL-ARC-25] Empty global.infra_maps_dir configuration.")
+    maps_dir = Path(maps_raw)
+
+    norm_prof = (
+        profile_override.strip().strip('"').strip("'")
+        if (profile_override is not None and profile_override.strip())
+        else None
+    )
+    try:
+        prof = resolve_active_gtfs_profile(config, profile_id_override=norm_prof)
+    except (KeyError, ValueError) as exc:
+        raise ValueError(f"[TOOL-DEVEX-02] [GLOBAL-ARC-27] Invalid GTFS profile selection: {exc}") from exc
+
+    eff_cfg = dict(config)
+    eff_cfg["global.active_gtfs_profile"] = str(prof["profile_id"])
+    eff_cfg["global.active_osm_bundle"] = str(prof["osm_bundle_id"])
+    cache_info = resolve_valhalla_cache_paths(eff_cfg)
+    pid = str(cache_info["profile_id"])
+    th = str(cache_info["tiles_hash"])
+
+    owned_conn: Optional[duckdb.DuckDBPyConnection] = None
+    active_conn = conn
+    if active_conn is None and "global.overture_base_dir" in eff_cfg:
+        act_dir = Path(str(eff_cfg["global.overture_base_dir"]).strip().strip('"').strip("'")) / "active"
+        if act_dir.is_dir() and any(act_dir.glob("*/raw_divisions_division_area_*.parquet")):
+            owned_conn = get_duckdb_connection(
+                {"engine.mode": "memory", "engine.temp_dir": str(eff_cfg["engine.temp_dir"])},
+                context_id="infra_maps_geojson",
+            )
+            active_conn = owned_conn
+
+    try:
+        p1 = build_profiles_bboxes_geojson(eff_cfg)
+        p2 = build_toi_perimeters_crescendo_geojson(eff_cfg, conn=active_conn)
+        p3 = build_profile_coverage_geojson(eff_cfg, profile_id_override=pid)
+        p4 = build_osm_and_overture_footprints_geojson(eff_cfg, conn=active_conn)
+    finally:
+        if owned_conn is not None:
+            owned_conn.close()
+
+    maps_dir.mkdir(parents=True, exist_ok=True)
+    files_out: Dict[str, Path] = {}
+    counts_out: Dict[str, int] = {}
+    for key, fname, payload in (
+        ("profiles_bboxes", "01_profiles_bboxes.geojson", p1),
+        ("toi_perimeters_crescendo", "02_toi_perimeters_crescendo.geojson", p2),
+        ("profile_coverage", f"03_{pid}__{th}_coverage.geojson", p3),
+        ("osm_and_overture_footprints", "04_osm_and_overture_footprints.geojson", p4),
+    ):
+        out_path = maps_dir / fname
+        tmp_path = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}"
+        try:
+            tmp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(tmp_path, out_path)
+        except OSError as exc:
+            tmp_path.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"[TOOL-DEVEX-02] [GLOBAL-ARC-27] Atomic GeoJSON write failed for '{out_path.as_posix()}': {exc}"
+            ) from exc
+        files_out[key] = out_path
+        counts_out[key] = len(payload["features"])
+    return {
+        "maps_dir": maps_dir,
+        "profile_id": pid,
+        "tiles_hash": th,
+        "files": files_out,
+        "feature_counts": counts_out,
+    }
+
+
+class InfraBuildIsochronesRes9Processor(InfraManifestPublisherMixin, IsoExporterMixin, BaseProcessor):
     """[REG-VAL-10], [REG-VAL-11], [REG-VAL-12] & [GLOBAL-ARC-52] OSM-only shared H3 Res 6 pyramid v3 isochrones & infra_manifest publisher."""
 
     def __init__(self, conn: duckdb.DuckDBPyConnection, config: Optional[Dict[str, Any]] = None) -> None:

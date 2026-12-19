@@ -1,4 +1,4 @@
-# tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py
+# core/mixins/infra_build_isochrones_res9/mixin_iso_exporter.py
 
 import json
 import logging

@@ -54,7 +54,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
             r"create_chunks_view\s*\(|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?VIEW\s+\S+\s+AS\s+SELECT\s+\*\s+FROM\s+read_parquet\([^;]*\*\.parquet",
             re.IGNORECASE | re.DOTALL,
         )
-        iso_exp_p = Path("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py")
+        iso_exp_p = Path("core/mixins/infra_build_isochrones_res9/mixin_iso_exporter.py")
         iso_exp_code = read_code_without_comments(iso_exp_p) if iso_exp_p.exists() else ""
         iso_exp_ordered = (
             "ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC" in iso_exp_code

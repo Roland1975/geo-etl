@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import duckdb
 
 from core.base_processor import BaseProcessor
-from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
+from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor, export_infra_maps
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_cache import prune_valhalla_cache
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6
@@ -18,8 +18,6 @@ from core.utils.execution.exec_valhalla_v3_layout import (
 )
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 from tools.build_valhalla_isochrones import ValhallaIsochronesTool
-from tools.export_infra_maps import export_infra_maps
-from tools.mixins.build_valhalla_isochrones.mixin_iso_exporter import IsoExporterMixin
 from tools.mixins.build_valhalla_isochrones.mixin_iso_origins import IsoOriginsMixin
 
 logger = logging.getLogger(__name__)
@@ -90,7 +88,7 @@ class InfraBuildTransitIsochronesProcessor(BaseProcessor):
                         "origin_res": 9, "origins": int(row[0]), "rows": int(row[1]),
                         "avg_targets_per_origin": float(row[2] or 0.0),
                     }
-        return [], satisfied, sorted(sentinels), IsoExporterMixin.verify_multimodal_gtfs_coverage(r9_stats, min_ratio=min_tr_ratio), True
+        return [], satisfied, sorted(sentinels), InfraBuildIsochronesRes9Processor.verify_multimodal_gtfs_coverage(r9_stats, min_ratio=min_tr_ratio), True
 
     def process_build_transit_isochrones(
         self, run_dir: Path, out_dir: Path, skip_health_check: bool = True,

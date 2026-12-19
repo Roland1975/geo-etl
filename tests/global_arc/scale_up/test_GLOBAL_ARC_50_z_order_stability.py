@@ -93,7 +93,7 @@ class TestGlobalArc50ZOrderStability(ScaleUpSuiteMixin, BaseGeoETLTest):
             if delegates_iso_tool:
                 val_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "validate_file"]
                 assert val_calls, f"[GLOBAL-ARC-50] No validate_file() call in {exec_path}"
-                exp_path = Path("tools/mixins/build_valhalla_isochrones/mixin_iso_exporter.py")
+                exp_path = Path("core/mixins/infra_build_isochrones_res9/mixin_iso_exporter.py")
                 exp_txt = exp_path.read_text(encoding="utf-8")
                 assert (
                     "ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC" in exp_txt

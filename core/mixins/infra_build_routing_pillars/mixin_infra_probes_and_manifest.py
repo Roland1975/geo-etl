@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import duckdb, pyarrow as pa, pyarrow.parquet as pq, requests
 
-from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
+from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor, export_infra_maps
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_spatial import _H3_PARENT_MACRO_SQL
 from core.utils.execution.exec_gtfs_profiles import resolve_active_gtfs_profile
@@ -16,7 +16,6 @@ from core.utils.execution.exec_valhalla_cache import prune_valhalla_cache
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions, resolve_partition_parquet_expr
 from core.utils.execution.exec_valhalla_v3_layout import format_h3_res6_v3_partition_filename, write_valhalla_v3_manifests_atomic
 from core.utils.utils_execution import ProgressTracker, get_thread_valhalla_session, heartbeat_monitor
-from tools.export_infra_maps import export_infra_maps
 
 logger = logging.getLogger(__name__)
 _STAGE_ID = "infra_build_routing_pillars"
