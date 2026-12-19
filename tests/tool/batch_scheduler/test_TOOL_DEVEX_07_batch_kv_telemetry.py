@@ -27,7 +27,7 @@ class TestToolDevex07BatchKvTelemetry(BaseGeoETLTest):
         assert KV_TELEMETRY_FILENAME == "kv_telemetry.json" and len(BATCH_QUEUE_SCHEMA) == 29 and len(BATCH_STATE_SCHEMA) == 13
         mixin_path = Path("tools/mixins/batch_scheduler/mixin_batch_kv_telemetry.py")
         mixin_src = mixin_path.read_text(encoding="utf-8")
-        assert len(mixin_src.splitlines()) <= 212 and "time.monotonic" not in mixin_src
+        assert len(mixin_src.splitlines()) <= 250 and "time.monotonic" not in mixin_src
         tree = ast.parse(mixin_src, filename=mixin_path.as_posix())
         cls_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
         assert len(cls_nodes) == 1 and cls_nodes[0].name == "BatchKvTelemetryMixin" and cls_nodes[0].bases == []

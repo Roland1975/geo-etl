@@ -19,8 +19,9 @@ specifications:
       (couverture scopée hors auditeur, FK 25/25, interdiction AST/SQL des replis silencieux)
       et la cohérence documentaire dans tools/audit_workspace.py (CsvSovereigntyAuditorMixin & DocCoherenceAuditorMixin),
       dérive dynamiquement EXPECTED_MIXIN_SUBDIRS et _HARDCODED_STAGE_IDX_RE depuis le registre N-DAG
-      ([GLOBAL-ARC-52]) via get_all_dag_stage_ids(), et pilote les plafonds fractals (CONFTEST <= 60L,
-      YAML_SPEC <= 45L, vigie NEAR sur tools/sql_probe.py <= 212/250L) via make budget / make audit-fractal.
+      ([GLOBAL-ARC-52]) via get_all_dag_stage_ids(), et pilote les plafonds fractals bloquants 0 OVER (PROD <= 350L,
+      SQL <= 120L, TOOL <= 250L, TEST <= 300L, INI <= 140L, CONFTEST <= 60L, YAML_SPEC <= 45L, max_lines_python = 400L ;
+      NEAR >= 85% = vigie informative, ex. TEST >= 255L) via make budget / make audit-fractal.
       Supporte un mode ciblé rapide (< 0,5 s) via tools/audit_workspace.py --dirty [--files ...] contrôlant
       plafonds, en-têtes 1 ligne, AST mixins/core/utils/SQL (rejet Fail-Fast de tout def/async def imbriqué
       dans StemAstAuditorMixin et _execute_targeted ; modèle top-level _heartbeat_loop dans exec_perf_logger.py),
@@ -32,6 +33,6 @@ specifications:
       describe_raw_geom_expr, expand_nms_ring_pairs, resolve_cfg_path, resolve_dood_host_path), BaseExecutor
       (resolve_optional_overture_v3_routing_path), BaseCLITool (atomic_write_text, atomic_write_json, sha256_file ;
       0 fusion ORGANIC_IN_PLACE_GROWTH_NO_MERGE), core/utils/config/, toi_country_clip.py & tools/toi_country_selector.py,
-      et compaction préventive <=80% (TOOL<=200L, PROD<=280L, SQL<=94L, INI<=108L ; 4 PROD + 01_rollup_res9_res8.sql + global_dags.ini ; 0 dérive).
+      et compaction préventive <=80% (PROD<=280L, SQL<=94L, TOOL<=200L, INI<=108L ; 0 OVER bloquant, NEAR >= 85% vigie informative ; 0 dérive).
     implementation: "core/base_processor.py, executors/base_executor.py, tools/base_tool.py, tools/audit_workspace.py, tools/audit_fractal.py, tools/sync_headers.py, tools/export_codebase.py, tools/toi_country_selector.py, core/utils/config/*, core/utils/geometry/toi_country_clip.py, core/mixins/*, executors/mixins/*, tools/mixins/*, core/utils/* & core/sql/**/*.sql"
     test_binding: "test_GLOBAL_ARC_31_continuous_audits_trigger.py, test_GLOBAL_ARC_31_code_deduplication.py, test_GLOBAL_ARC_31_guardrails.py, test_GLOBAL_ARC_31_sync_headers_relocation.py, test_GLOBAL_ARC_31_mixin_mro_integrity.py, test_GLOBAL_ARC_31_workspace_integrity.py, test_GLOBAL_ARC_31_audit_workspace_cli.py, test_GLOBAL_ARC_31_country_bijection_and_toi_clip.py"

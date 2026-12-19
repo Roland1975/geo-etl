@@ -5,7 +5,7 @@ Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE
 Contrat Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire/rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
 1. Discipline `MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN` : 0 mutation Git, 0 `sync_headers.py`, 0 `make check-q`, 0 ETL (`COMMIT_SHA=READ_ONLY_PLAN`).
 2. Vérification sur les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) sans ré-exécuter les sondes déjà dans `PROMPT_FILE`.
-3. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->`) : constats sourcés, découpage séquentiel et `AUTO_PLAN_MANIFEST` obligatoire à `EXIT 0` (Fail-Fast `[TOOL-DEVEX-07]`, `<= 12` hors `docs/`, `0 OVER`, `0 NEAR`, `requires_etl_replay: true`, `4` jetons `validation_cmd`).
+3. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->`) : constats sourcés, découpage séquentiel et `AUTO_PLAN_MANIFEST` obligatoire à `EXIT 0` (Fail-Fast `[TOOL-DEVEX-07]`, `<= 12` hors `docs/`, `0 OVER`, `requires_etl_replay: true`, `4` jetons `validation_cmd`).
 
 [TÉLÉMÉTRIE FIN] Fusionne `END_TS` dans ta dernière commande de contrôle et affiche directement un bloc `=== RAPPORT DE CLÔTURE ===` concis (`<= 15` lignes, `0` tableau Markdown large dupliquant `REPORT_FILE`) : début/fin/durée, `REPORT_FILE`, `0 mutation Git` (`COMMIT_SHA=READ_ONLY_PLAN`) et nb de sous-lots `WRITE_COMMIT`.
 

@@ -89,7 +89,7 @@ steps:
         description: "Plafond paramétrique de lignes (120) pour les micro-fichiers SQL (core/sql/**/*.sql)."
       - key: "global.fractal_max_lines_test"
         tag: "[GLOBAL-ARC-31]"
-        description: "Plafond paramétrique de lignes (250) pour chaque micro-fichier de test et helper sous tests/."
+        description: "Plafond paramétrique de lignes (300 ; NEAR >= 85% = vigie informative à 255 L) pour chaque micro-fichier de test et helper sous tests/."
       - key: "global.fractal_max_lines_ini"
         tag: "[GLOBAL-ARC-31]"
         description: "Plafond paramétrique de lignes (140) pour les fichiers de configuration INI."

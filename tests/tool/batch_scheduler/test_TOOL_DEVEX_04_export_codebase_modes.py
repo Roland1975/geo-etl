@@ -150,16 +150,24 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "services=[" in dc_line and "sections=[" in mp_line and "pkgs=" in rq_line
         assert "contracts=[" in ce_line
         ceilings = ExportCodebaseTool._resolve_fractal_ceilings()
+        assert ceilings["TEST"] == 300
         (self.tmp_path / "tools").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "tests").mkdir(parents=True, exist_ok=True)
         (self.tmp_path / "core/sql/dummy").mkdir(parents=True, exist_ok=True)
         (self.tmp_path / "tools/dummy_near.py").write_text("# tools/dummy_near.py\n" + "x = 1\n" * 212, encoding="utf-8")
         (self.tmp_path / "tools/dummy_ok.py").write_text("# tools/dummy_ok.py\n" + "x = 1\n" * 211, encoding="utf-8")
+        (self.tmp_path / "tests/dummy_near.py").write_text("# tests/dummy_near.py\n" + "x = 1\n" * 254, encoding="utf-8")
+        (self.tmp_path / "tests/dummy_ok.py").write_text("# tests/dummy_ok.py\n" + "x = 1\n" * 253, encoding="utf-8")
         (self.tmp_path / "core/sql/dummy/01_near.sql").write_text("-- core/sql/dummy/01_near.sql\n" + "SELECT 1;\n" * 101, encoding="utf-8")
         near_py = ExportCodebaseTool.summarize_repo_file_ast("tools/dummy_near.py", ceilings, root_dir=self.tmp_path)[0]
         ok_py = ExportCodebaseTool.summarize_repo_file_ast("tools/dummy_ok.py", ceilings, root_dir=self.tmp_path)[0]
+        near_tst = ExportCodebaseTool.summarize_repo_file_ast("tests/dummy_near.py", ceilings, root_dir=self.tmp_path)[0]
+        ok_tst = ExportCodebaseTool.summarize_repo_file_ast("tests/dummy_ok.py", ceilings, root_dir=self.tmp_path)[0]
         near_sql = ExportCodebaseTool.summarize_repo_file_ast("core/sql/dummy/01_near.sql", ceilings, root_dir=self.tmp_path)[0]
         assert "[213/250L!NEAR | def=0/-]" in near_py
         assert "[212/250L | def=0/-]" in ok_py and "!NEAR" not in ok_py
+        assert "[255/300L!NEAR | def=0/-]" in near_tst
+        assert "[254/300L | def=0/-]" in ok_tst and "!NEAR" not in ok_tst
         assert "[102/120L!NEAR]" in near_sql
         assert "core/__init__.py [" not in tree_txt
         assert "tools/mixins/export_codebase/__init__.py [" in tree_txt

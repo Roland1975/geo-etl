@@ -10,7 +10,7 @@
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make audit-fractal all=1 && make audit-workspace && make audit-dead-refs exclude_tests_only=1` (`tools/audit_dead_refs.py` : `DEAD_PY_DEF`, `DEAD_INI_KEY`, `DEAD_CSV_ROW`, `DEAD_SQL_REL`).
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L` ; façades `core/utils/utils_*.py` à `def=0/0` et mixins / sous-modules `core/utils/` à `1 <= count(def) <= 4` sans `def` imbriqué.
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative, ex. `TEST>=255L`) ; façades `core/utils/utils_*.py` à `def=0/0` et mixins / sous-modules `core/utils/` à `1 <= count(def) <= 4` sans `def` imbriqué.
 - **Critère d'arrêt fermé & report des cotes** : N'ouvrir un fichier source que s'il est `OVER`, `NEAR`, `>= 82%` du plafond ou signalé par `make audit-workspace` / `strict_dead > 0` (résolution d'impact via `make impact` multi-cibles) ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
@@ -30,7 +30,7 @@
    - Contrôler que les façades `core/utils/utils_*.py` conservent `def=0/0`, que les mixins et micro-modules des sous-packages de `core/utils/` respectent `1 <= count(def) <= 4` sans `def` imbriqué, et que tout sous-package figure dans `EXPECTED_MIXIN_SUBDIRS`.
 3. **Factorisation In-Place & Relief Fractal Préventif (`[META-BUDGET-PREFLIGHT]`)** :
    - Repérer les duplications factorisables *in-place* dans `BaseExecutor`, `BaseProcessor`, `BaseMapReduceProcessor` ou les mixins orthogonaux existants (sans fusion de micro-fichiers).
-   - Exploiter `make audit-fractal all=1` et `make budget` pour planifier la compaction *in-place* des fichiers `OVER`, `NEAR` ou `>= 82%` (sans renommage ni découpage des `.sql`, cible `0 OVER`, `0 NEAR`).
+   - Exploiter `make audit-fractal all=1` et `make budget` pour planifier la compaction *in-place* des fichiers `OVER`, `NEAR` ou `>= 82%` (sans renommage ni découpage des `.sql`, cible `0 OVER`, `NEAR >= 85%` vigie informative).
 
 ## Validation
 - `git status --short && make budget && make audit-dead-refs exclude_tests_only=1`

@@ -8,7 +8,7 @@ Mode lecture seule code (0 mutation hors `PROMPT_FILE` ; ne jamais modifier `doc
 4. Rédige l'OM in-place dans la zone custom de `PROMPT_FILE` selon le mode d'en-tête :
    - `MODE: WRITE_COMMIT` : lignes exactes, cotes `NL/MAXL`, runs `<ref_run_id>`, `make iso-activate ... && make etl` + `make capsule-inspect ... compare=<ref_run_id>` (`Delta_Rows = +0`).
    - `MODE: READ_ONLY` : audit pur (`MUTATIONS: FORBIDDEN`, 0 manifeste, 0 ETL).
-   - `MODE: READ_ONLY_PLAN` : `MUTATIONS: FORBIDDEN`, 0 ETL ici, cadrer `AUTO_PLAN_MANIFEST` (`<= 12` hors `docs/`, `0 OVER`, `0 NEAR`).
+   - `MODE: READ_ONLY_PLAN` : `MUTATIONS: FORBIDDEN`, 0 ETL ici, cadrer `AUTO_PLAN_MANIFEST` (`<= 12` hors `docs/`, `0 OVER`).
    - Capitalisation SSOT : lister `meta_prompt.yaml`, `docs/ssot/yaml/specs/`, `docs/ssot/yaml/specs/tool/`, `docs/ssot/yaml/pipeline/`.
 
 [TÉLÉMÉTRIE FIN] Fusionne `END_TS` dans ta dernière commande de contrôle et affiche un résumé chat concis (`<= 10` lignes, `0` tableau Markdown large dupliquant `PROMPT_FILE`).

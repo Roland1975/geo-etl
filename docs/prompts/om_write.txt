@@ -4,7 +4,7 @@
 <!-- OM_TEMPLATE: om_write -->
 
 ## Contexte
-- **Périmètre** : <à compléter : remédiation directe in-place, respect strict des budgets fractals `0 OVER / 0 NEAR` et synchronisation SSOT>
+- **Périmètre** : <à compléter : remédiation directe in-place, respect strict des budgets fractals `0 OVER` et synchronisation SSOT>
 - **Spécifications SSOT** : <à compléter>
 
 ## Faits & Mesures
@@ -14,7 +14,7 @@
 - N/A
 
 ## Objectif & Invariants
-- Implémenter la remédiation in-place sans régression (`0 OVER / 0 NEAR`, couverture tests et capitalisation SSOT).
+- Implémenter la remédiation in-place sans régression (`0 OVER`, couverture tests et capitalisation SSOT).
 - Critères d'acceptation : <à compléter>
 
 ## Pistes d'Exploration

@@ -14,7 +14,7 @@
 - N/A
 
 ## Objectif & Invariants
-- Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant le chantier en sous-lots `WRITE_COMMIT` atomiques (`<= 12` fichiers hors `docs/`, `0 OVER / 0 NEAR`, 1 axe technique par sous-lot).
+- Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant le chantier en sous-lots `WRITE_COMMIT` atomiques (`<= 12` fichiers hors `docs/`, `0 OVER`, 1 axe technique par sous-lot).
 - Invariants de cadrage : <à compléter>
 
 ## Pistes d'Exploration

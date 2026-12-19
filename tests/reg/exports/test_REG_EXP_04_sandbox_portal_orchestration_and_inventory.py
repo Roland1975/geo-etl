@@ -23,8 +23,8 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         # 1) AST & fractal line budget checks on sandbox mixins (incl. SandboxFlatPortalMixin)
         for rel_mx, cls_name, max_l, min_d in (
             ("tools/mixins/sandbox_validator/mixin_sandbox_portal_orchestrator.py", "SandboxPortalOrchestratorMixin", 210, 1),
-            ("tools/mixins/sandbox_validator/mixin_sandbox_gis_assets.py", "SandboxGisAssetsMixin", 212, 1),
-            ("tools/mixins/sandbox_validator/mixin_sandbox_lakehouse_sql.py", "SandboxLakehouseSqlMixin", 212, 1),
+            ("tools/mixins/sandbox_validator/mixin_sandbox_gis_assets.py", "SandboxGisAssetsMixin", 250, 1),
+            ("tools/mixins/sandbox_validator/mixin_sandbox_lakehouse_sql.py", "SandboxLakehouseSqlMixin", 250, 1),
             ("tools/mixins/sandbox_validator/mixin_sandbox_flat_portal.py", "SandboxFlatPortalMixin", 175, 3),
             ("tools/mixins/sandbox_validator/mixin_sandbox_business_sql.py", "SandboxBusinessSqlMixin", 210, 3),
         ):

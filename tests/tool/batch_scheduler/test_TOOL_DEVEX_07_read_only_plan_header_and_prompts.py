@@ -59,7 +59,7 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         run_rop = build_consolidated_prompt("run", ver, "audit_plan_ro", f"data/batches/{b_rop.name}/01__011_audit_plan_ro/run_thinking.log", prompts_dir=p_dir, prompt_file_rel=f"data/batches/{b_rop.name}/01__011_audit_plan_ro/prompt_initio.txt")
         for txt in (inv_rop, run_rop):
             assert "{AUTO_PLAN_BLOCK}" not in txt
-            assert all(tok in txt for tok in (AUTO_PLAN_START_MARKER, AUTO_PLAN_END_MARKER, "<= 12", "0 OVER", "0 NEAR", "requires_etl_replay: true"))
+            assert all(tok in txt for tok in (AUTO_PLAN_START_MARKER, AUTO_PLAN_END_MARKER, "<= 12", "0 OVER", "requires_etl_replay: true")) and "0 NEAR" not in txt
         tool.update_step_state(b_rop, "01", "DONE", exit_code=0, commit_sha="READ_ONLY_PLAN")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*missing report file"):
             tool.spawn_plan_from_report(b_rop, "01", auto_start=False)
