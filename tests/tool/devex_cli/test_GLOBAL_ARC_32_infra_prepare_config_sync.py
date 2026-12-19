@@ -153,3 +153,16 @@ class TestGlobalArc32InfraPrepareConfigSync(ConfigSuiteMixin, BaseGeoETLTest):
             broken_cfg = {k: v for k, v in cfg.items() if k != req_k}
             with pytest.raises(KeyError):
                 InfraConfigSyncMixin.sync_infra_configs_from_manifest(sb, broken_cfg, payload)
+
+        # 7. Atomic LF normalization and .tmp.<pid> cleanup on os.replace failure ([GLOBAL-ARC-32] [GLOBAL-ARC-27])
+        lf_target = self.tmp_path / "atomic_lf" / "sync_target.ini"
+        InfraConfigSyncMixin._write_text_atomic(lf_target, "line1\r\nline2\rline3\n")
+        raw_lf = lf_target.read_bytes()
+        assert raw_lf == b"line1\nline2\nline3\n" and b"\r" not in raw_lf
+        assert list(lf_target.parent.iterdir()) == [lf_target]
+
+        with patch("tools.base_tool.os.replace", side_effect=OSError("simulated atomic replace failure")):
+            with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-32\] \[GLOBAL-ARC-27\]"):
+                InfraConfigSyncMixin._write_text_atomic(lf_target, "corrupted\r\n")
+        assert lf_target.read_bytes() == raw_lf
+        assert list(lf_target.parent.iterdir()) == [lf_target]
