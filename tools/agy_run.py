@@ -3,7 +3,7 @@
 """Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
 import argparse, codecs, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
 from pathlib import Path
-from typing import Any, IO, List, Optional, Set, Tuple
+from typing import Any, Dict, IO, List, Mapping, Optional, Set, Tuple
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.utils_logging_cli import now_brussels, resolve_current_build_id
 from tools.export_codebase import sync_repo_tree
@@ -15,6 +15,9 @@ from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import AGY_BRAIN_DIR_
 from tools.mixins.batch_scheduler.mixin_batch_pty_healing import DEFAULT_MAX_STARTUP_RETRIES, DEFAULT_STARTUP_STALL_TIMEOUT, DEFAULT_UNSTALL_SCHEDULE, PTY_STARTUP_STALL_MARKER, BatchPtyHealingMixin
 MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS, _MODE_RO_RE = 3, 16384, _MODE_RO_ANY_RE
 _VER_DIR_RE, _MODEL_ACTIVITY_RE, _INCOMPLETE_ANSI_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel"), re.compile(r"\x1b(?:\[[0-?]*[ -/]*|[\]P][^\x07\x1b]*\x1b?)?$")
+_ISOLATED_AWS_ENV: Dict[str, str] = {"AWS_SHARED_CREDENTIALS_FILE": "/dev/null", "AWS_CONFIG_FILE": "/dev/null", "AWS_EC2_METADATA_DISABLED": "true"}
+_AWS_ACCESS_KEY_RE = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
+_AWS_SECRET_ASSIGN_RE = re.compile(r"(?i)(\b(?:aws_secret_access_key|aws_session_token)\b[\"'`]*\s*[:=]\s*[\"'`]?)([^\s\"'`,;}{)\]]+)")
 clean_ansi, extract_clean_turn_lines, resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines, AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
 prepare_isolated_prompt_initio, has_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.prepare_isolated_prompt_initio, AgyPromptContractMixin.has_custom_mission_brief, AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
 def install_sighup_shield() -> None:
@@ -33,9 +36,18 @@ def _write_all(fd: int, payload: bytes) -> None:
     while offset < len(view):
         if (written := os.write(fd, view[offset : offset + 4096])) <= 0: raise RuntimeError("[GLOBAL-ARC-27] Zero bytes written to PTY master descriptor.")
         offset += written
+def build_isolated_agy_env(base_env: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
+    """[TOOL-DEVEX-07] Strip AWS_* vars and pin null AWS credential/config paths for headless agy sessions."""
+    src = os.environ if base_env is None else base_env
+    return {**{k: v for k, v in src.items() if not k.upper().startswith("AWS_")}, **_ISOLATED_AWS_ENV, "TZ": "Europe/Brussels"}
+def redact_aws_secrets(text: str) -> str:
+    """[TOOL-DEVEX-07] Deterministically redact AWS access keys and secret/session assignments."""
+    if not text: return text
+    return _AWS_ACCESS_KEY_RE.sub("[REDACTED_AWS_ACCESS_KEY_ID]", _AWS_SECRET_ASSIGN_RE.sub(r"\1[REDACTED_AWS_SECRET]", text))
 def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None:
-    for h in (log_f, *([raw_f] if raw_f is not None else [])): h.write(text); h.flush()
-    try: sys.stdout.write(text); sys.stdout.flush()
+    safe_text = redact_aws_secrets(text)
+    for h in (log_f, *([raw_f] if raw_f is not None else [])): h.write(safe_text); h.flush()
+    try: sys.stdout.write(safe_text); sys.stdout.flush()
     except OSError: return
 def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float = DEFAULT_IDLE_TIMEOUT, max_timeout: float = DEFAULT_MAX_TIMEOUT, log_handle: Optional[IO[str]] = None, raw_handle: Optional[IO[str]] = None, wait_model_turn: bool = False, wait_full_silence: bool = False, wait_usage_quota: bool = False, prompt_norm: str = "", settle_silence: float = 1.5, startup_watchdog: bool = False, unstall_schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE, startup_stall_timeout: float = DEFAULT_STARTUP_STALL_TIMEOUT) -> str:
     chunks: List[str] = []; seen_lines: Set[str] = set(); fired_unstalls: Set[int] = set(); utf8_dec = codecs.getincrementaldecoder("utf-8")("replace")
@@ -57,7 +69,7 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
             except OSError: break
             if not data: break
             last_data_ts, raw_str = time.monotonic(), utf8_dec.decode(data)
-            if raw_handle is not None and raw_str: raw_handle.write(raw_str); raw_handle.flush()
+            if raw_handle is not None and raw_str: raw_handle.write(redact_aws_secrets(raw_str)); raw_handle.flush()
             combined_raw = pending_ansi + raw_str; m_inc = _INCOMPLETE_ANSI_RE.search(combined_raw)
             pending_ansi, combined_raw = (combined_raw[m_inc.start() :], combined_raw[: m_inc.start()]) if (m_inc and (len(combined_raw) - m_inc.start()) <= 512) else ("", combined_raw)
             if cleaned := clean_ansi(combined_raw):
@@ -119,7 +131,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
         except OSError: pre_conv_ids = set()
         master_fd, slave_fd = pty.openpty()
         fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 220, 0, 0))
-        proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), env={**os.environ, "TZ": "Europe/Brussels"}, close_fds=True, start_new_session=True)
+        proc = subprocess.Popen(cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, cwd=str(root_dir), env=build_isolated_agy_env(), close_fds=True, start_new_session=True)
         os.close(slave_fd); terminated = False
         def _on_sigterm(signum: int, _frame: Any) -> None:
             nonlocal aborted_by_sigterm, terminated; terminated = aborted_by_sigterm = True; sys.exit(128 + signum)
@@ -191,5 +203,5 @@ def main(argv: Optional[List[str]] = None) -> int:
     install_sighup_shield(); args = build_arg_parser().parse_args(argv)
     run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file), raw_log_file=Path(args.raw_log_file), inv_model=args.inv_model, run_model=args.run_model, prompt_file=Path(args.prompt_file), report_file=Path(args.report_file) if args.report_file else None)
     return 0
-__all__ = ["DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_RUN_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_IMMUTABLE_TEMPLATE_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "has_custom_mission_brief", "install_sighup_shield", "main", "prepare_isolated_prompt_initio", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "resolve_phase_models", "run_pty_session"]
+__all__ = ["DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_RUN_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_IMMUTABLE_TEMPLATE_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "build_isolated_agy_env", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "has_custom_mission_brief", "install_sighup_shield", "main", "prepare_isolated_prompt_initio", "redact_aws_secrets", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "resolve_phase_models", "run_pty_session"]
 if __name__ == "__main__": sys.exit(main())
