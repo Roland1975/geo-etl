@@ -3,8 +3,7 @@
 from pathlib import Path
 from typing import Any, List, Mapping, Optional
 
-from config.settings import resolve_ini_file_path
-from core.utils.dag.dag_registry import get_dag_spec, list_registered_dags, resolve_stage_dag
+from core.utils.dag.dag_registry import get_dag_spec, list_registered_dags
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
 
 
@@ -41,19 +40,22 @@ def get_stage_run_dir(
     return run_dir / get_stage_dir_name(config, dag_id, dag_name=dag_name)
 
 
-def resolve_stage_ini_path(
-    config: Optional[Mapping[str, Any]],
-    stage_id: str,
-    ini_dir: Optional[Path] = None,
-) -> Path:
-    """
-    [GLOBAL-ARC-52] & [GLOBAL-CFG-1] Resolves the INI file path for stage_id with DAG prefix and legacy fallback.
-    """
-    target_dir = ini_dir if ini_dir is not None else Path("config/ini")
-    dag_name: Optional[str] = None
-    if config is not None and ("dags.registry" in config or "dag.execution_order" in config):
-        dag_name = resolve_stage_dag(config, stage_id)
-    return resolve_ini_file_path(target_dir, stage_id, dag_name=dag_name)
+def resolve_overture_v3_routing_path(
+    config: Mapping[str, Any], artifact_filename: str, subdir: str = "routing"
+) -> Optional[Path]:
+    """[GLOBAL-ARC-14] [REG-DL-03] Resolves an OVERTURE v3 derived/<subdir>/<artifact_filename> Parquet path if present."""
+    fname = str(artifact_filename).strip()
+    sub = str(subdir).strip().strip("/")
+    if not fname or not sub:
+        return None
+    ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
+    resolved_rel = resolve_active_overture_release(config)
+    dataset = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
+    active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
+    if not (ov_base / resolved_rel / dataset).is_dir() and (ov_base / resolved_rel / active_toi).is_dir():
+        dataset = active_toi
+    cand = ov_base / resolved_rel / dataset / "derived" / sub / fname
+    return cand if cand.is_file() else None
 
 
 def resolve_overture_derived_divisions_dir(

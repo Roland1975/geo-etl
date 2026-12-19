@@ -9,11 +9,19 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from core.utils.dag.dag_stage_paths import resolve_overture_v3_routing_path
 from core.utils.dag.overture_v3_guard import compute_csv_content_sha256
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6, parse_pinned_res6_scope
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions, resolve_partition_parquet_expr
 from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths
+
+__all__ = [
+    "compute_infra_routing_cfg_hash",
+    "resolve_infra_v3_table_expr",
+    "resolve_overture_v3_routing_path",
+    "verify_infra_v3_pillars_preflight",
+]
 
 logger = logging.getLogger(__name__)
 _STAGE50_ID = "infra_build_routing_pillars"
@@ -91,24 +99,6 @@ def resolve_infra_v3_table_expr(
         req_tiles = None
     pin_scope = parse_pinned_res6_scope(config["global.pinned_res6_scope"]) if "global.pinned_res6_scope" in config else []
     return resolve_partition_parquet_expr(target_dir, required_tiles=req_tiles, pinned_scope=pin_scope or None)
-
-
-def resolve_overture_v3_routing_path(
-    config: Mapping[str, Any], artifact_filename: str, subdir: str = "routing"
-) -> Optional[Path]:
-    """[GLOBAL-ARC-14] [REG-DL-03] Resolves an OVERTURE v3 derived/<subdir>/<artifact_filename> Parquet path if present."""
-    fname = str(artifact_filename).strip()
-    sub = str(subdir).strip().strip("/")
-    if not fname or not sub:
-        return None
-    ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
-    resolved_rel = resolve_active_overture_release(config)
-    dataset = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
-    active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
-    if not (ov_base / resolved_rel / dataset).is_dir() and (ov_base / resolved_rel / active_toi).is_dir():
-        dataset = active_toi
-    cand = ov_base / resolved_rel / dataset / "derived" / sub / fname
-    return cand if cand.is_file() else None
 
 
 def verify_infra_v3_pillars_preflight(

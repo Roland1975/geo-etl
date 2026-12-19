@@ -4,6 +4,7 @@ from core.utils.dag.dag_dep_resolver import (
     resolve_dependencies,
     trigger_continuous_audits,
 )
+from core.utils.dag.dag_dispatcher_runner import resolve_stage_ini_path
 from core.utils.dag.dag_registry import (
     get_all_dag_stage_ids,
     get_dag_spec,
@@ -20,7 +21,7 @@ from core.utils.dag.dag_stage_paths import (
     get_stage_dir_name,
     get_stage_run_dir,
     resolve_overture_derived_divisions_dir,
-    resolve_stage_ini_path,
+    resolve_overture_v3_routing_path,
 )
 from core.utils.dag.exports_preflight_guard import (
     load_parent_iso_lineage_and_overture,
@@ -37,7 +38,6 @@ from core.utils.dag.infra_country_guard import (
 from core.utils.dag.infra_pillars_guard import (
     compute_infra_routing_cfg_hash,
     resolve_infra_v3_table_expr,
-    resolve_overture_v3_routing_path,
     verify_infra_v3_pillars_preflight,
 )
 from core.utils.dag.infra_preflight_guard import infra_read_lock, verify_infra_preflight

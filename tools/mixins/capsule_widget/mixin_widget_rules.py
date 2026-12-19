@@ -4,8 +4,7 @@ import csv
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from core.utils.dag.infra_pillars_guard import resolve_overture_v3_routing_path
-from core.utils.utils_dag_routing import get_stage_dir_name
+from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_v3_routing_path
 
 _WIDGET_CFG_CSVS: Tuple[str, ...] = (
     "street_lexical_rules_cfg.csv",

@@ -10,8 +10,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
 from core.udfs.udfs_h3_indexing import _CELL_TO_PARENT, _GRID_DISK
 from core.udfs.udfs_spatial import register_core_spatial_udfs
-from core.utils.dag.infra_pillars_guard import resolve_overture_v3_routing_path
-from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_derived_divisions_dir
+from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_derived_divisions_dir, resolve_overture_v3_routing_path
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool

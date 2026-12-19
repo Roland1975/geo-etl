@@ -4,15 +4,16 @@ import importlib
 import logging
 from pathlib import Path
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
+from config.settings import resolve_ini_file_path
 from core.telemetry_docker import (
     format_stage_initial_telemetry,
     format_stage_summary_telemetry,
     init_telemetry_db,
 )
 from core.utils.dag.dag_dep_resolver import resolve_dependencies
-from core.utils.dag.dag_registry import get_dag_spec
+from core.utils.dag.dag_registry import get_dag_spec, resolve_stage_dag
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from core.utils.execution.exec_perf_logger import heartbeat_monitor
 from core.utils.logging.cli_step_banners import log_step_context
@@ -83,3 +84,18 @@ def execute_dag_stages(
             )
         else:
             main_logger.info(f"⏭️  Skipping Inactive Stage: {dag_id.upper()}")
+
+
+def resolve_stage_ini_path(
+    config: Optional[Mapping[str, Any]],
+    stage_id: str,
+    ini_dir: Optional[Path] = None,
+) -> Path:
+    """
+    [GLOBAL-ARC-52] & [GLOBAL-CFG-1] Resolves the INI file path for stage_id with DAG prefix and legacy fallback.
+    """
+    target_dir = ini_dir if ini_dir is not None else Path("config/ini")
+    dag_name: Optional[str] = None
+    if config is not None and ("dags.registry" in config or "dag.execution_order" in config):
+        dag_name = resolve_stage_dag(config, stage_id)
+    return resolve_ini_file_path(target_dir, stage_id, dag_name=dag_name)

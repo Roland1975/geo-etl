@@ -76,8 +76,6 @@ _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
         ("tools/audit_parquet_meta.py", "core.utils.execution.exec_overture_locks"),
         ("tools/capsule_audit.py", "core.logic_build_wide_feature_table_res12"),
         ("tools/capsule_audit.py", "core.utils.dag.infra_pillars_guard"),
-        ("tools/capsule_widget.py", "core.utils.dag.infra_pillars_guard"),
-        ("tools/mixins/capsule_widget/mixin_widget_rules.py", "core.utils.dag.infra_pillars_guard"),
         ("tools/mixins/datalake_cockpit/mixin_cockpit_coherence.py", "core.utils.execution.exec_valhalla_h3_partitions"),
         ("tools/mixins/datalake_cockpit/mixin_cockpit_store_scanner.py", "core.utils.dag.infra_pillars_guard"),
         ("tools/sql_probe.py", "core.utils.dag.infra_pillars_guard"),

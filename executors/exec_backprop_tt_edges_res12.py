@@ -6,7 +6,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.dag.infra_pillars_guard import resolve_infra_v3_table_expr, resolve_overture_v3_routing_path
+from core.utils.dag.dag_stage_paths import resolve_overture_v3_routing_path
+from core.utils.dag.infra_pillars_guard import resolve_infra_v3_table_expr
 from core.utils.utils_execution import trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 

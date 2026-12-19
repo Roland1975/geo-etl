@@ -6,7 +6,7 @@ import h3.api.basic_int as h3_int
 import pyarrow.parquet as pq
 
 from core.utils.config.toi_ring_resolver import parse_toi_ring_slug
-from core.utils.dag.infra_pillars_guard import resolve_overture_v3_routing_path
+from core.utils.dag.dag_stage_paths import resolve_overture_v3_routing_path
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6, parse_pinned_res6_scope
 from core.utils.geometry.halo_envelope import load_perimeter_spec
 
