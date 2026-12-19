@@ -14,7 +14,7 @@ specifications:
       Étape 40 overture_profile_territory_rules : profilage streaming <= 4GB RAM sous derived/profiles/ (address_profile_by_cell,
       address_unmatched_residuals Top-K, building_3d_calibration incluant raw_buildings_building_part Arbitrage 4A, poi_brand_catalog_full
       13c sans HAVING destructif avec inferred_brand_kind aligné sur 03_poi_chains_and_quality.sql incluant fotofix/ups access point/hermes paket|shop|parcel|depot,
-      compat poi_brand_chains 9c, places_quality_calibration, 4 CSV UTF-8 dérivés dont poi_brand_chains_review.csv + is_in_brands_cfg, profiles_manifest.json).
+      compat poi_brand_chains 9c, places_quality_calibration, 4 CSV UTF-8 dérivés dont poi_brand_chains_review.csv + is_in_brands_cfg, profiles_manifest.json ; contrats enregistrés via _V3_CONTRACT_IDS).
       Étape 48 overture_build_road_network : phase réseau routier dédiée sous derived/morphology/ produisant 4 Parquets ZSTD Z-Order
       (ov_road_topology_res12 18c WKB QGIS, ov_road_magnets_res12 22c WKB QGIS, ov_division_lookup 38c, ov_highway_access_targets 9c)
       + road_network_manifest.json (overture_road_network_v1, SHA-256) avant libération DuckDB complète.

@@ -167,7 +167,7 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
         cli_rt = " ".join(str(v) for v in mp_doc["cli_investigation_routing"].values())
         assert all(tok in cli_rt for tok in ("om-read", "om-plan", "om-write", "om-lint"))
         tf_set = set(mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["transverse_files"])
-        expected_tf_all = ("docs/prompts/inv_read.txt", "docs/prompts/run_read.txt", "docs/prompts/inv_plan.txt", "docs/prompts/run_plan.txt", "docs/prompts/inv_write.txt", "docs/prompts/run_write.txt", "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt", "tools/om_manager.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py")
+        expected_tf_all = ("docs/prompts/*.txt", "tools/om_manager.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py")
         assert all(tf in tf_set for tf in expected_tf_all), f"Missing transverse_files: {set(expected_tf_all) - tf_set}"
         assert len((repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").read_text(encoding="utf-8").splitlines()) <= 45
         assert len((repo_root / "tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py").read_text(encoding="utf-8").splitlines()) <= 208

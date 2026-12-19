@@ -8,19 +8,16 @@ ai_directives:
     - {id: DIRECT_DISK_EDIT_ZERO_PLACEHOLDER, rule: "Édite in-place /app (0 placeholder) ; tollgate 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis iso-activate/etl+capsule-inspect si pipeline impacté."}
     - {id: SINGLE_MODEL_SESSION_LOCK, rule: "Mono-modèle/phase (inv=gemini-4-neon-high, run=gemini-4-neon-medium) ; 0 changement (KV-Cache)."}
     - {id: ORGANIC_IN_PLACE_GROWTH_NO_MERGE, rule: "0 fusion hors scope ; enrichis in-place <= plafonds (PROD<=350L, SQL<=120L, TOOL<=250L, TEST<=300L)."}
-    - {id: SINGLE_LINE_PATH_HEADER, rule: "L1 (L2 post-shebang) : '<prefix> <rel_path>' ; 0 'VERSION ID:' ; sync_headers.py."}
     - {id: PRIMARY_KEY_ID_NOMENCLATURE, rule: "0 'idx'/'alias_XX__* '/'step_X' ; clé primaire 'id' (ex: 'build_daas_index_res12')."}
     - {id: SSOT_YAML_AND_CSV_COMPLIANCE, rule: "Conformité contracts/*.yaml, csv/*_cfg.csv, docs/ssot/yaml/ : 0 colonne/H3/catégorie inventée."}
     - {id: TAG_DRIVEN_TRACEABILITY, rule: "Tags [GLOBAL-ARC-X]/[REG-X]/[GLOBAL-CFG-X]/[TOOL-X] ; toute exception prod taguée."}
     - {id: FAIL_FAST_STRICT_CONFIG, rule: "config['clé'] strict (0 config.get()) ; exceptions logguées/taguées (0 raise nu)."}
     - {id: STRICT_BILINGUALISM, rule: "Code/HTML/SQL/CSV/docstrings 100% EN ; chat/YAML FR."}
-    - {id: NO_INLINE_COMMENTS_INI, rule: "[GLOBAL-ARC-25] 0 commentaire inline .ini : '; [TAG]' ligne précédente."}
 
   methodology_and_memory_limits:
     - {id: SURGICAL_DIRECT_DISK_WORKFLOW, rule: "Chirurgical : 1 sonde composite (START_TS+Git+budget+impact), 0 cascade grep (rg absent), clôture chat concise ; repo_tree/routing/pitfalls, check-fast (<5s), tollgate."}
     - {id: AUTONOMOUS_QA_TOLLGATE_LOOP, rule: "[META-QA-BEFORE-ETL] (WRITE_COMMIT ; READ_ONLY[_PLAN] : 0 Git/ETL) check-fast, puis 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK) avant make etl ; 0 relance post final_report.md (tmp/.check_qa_stamp.json)."}
     - {id: FRACTAL_ARCHITECTURE, rule: "PROD<=350L, SQL<=120L, TOOL<=250L, TEST<=300L, INI<=140L, YAML_SPEC<=45L, conftest<=60L, py<=400L. Mixins 1..4 def, 0 frères ; core/utils façades 0 def."}
-    - {id: SYSTEMATIC_MD_REPORT_ON_AGY_RUN, rule: "make batch-plan -> data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md."}
     - {id: META_TELEMETRY_FIRST, rule: "[META-TELEMETRY-FIRST] capsule-inspect d'abord (R1 13c <6KB+R2/R4 ; telemetry_*.parquet) ; execution_*.txt & reports/*.txt ensuite."}
     - {id: META_BUDGET_PREFLIGHT, rule: "[META-BUDGET-PREFLIGHT] Vérifie [NL/MAXL | def=N/MAX] & make budget (0 OVER ; NEAR>=85% = vigie informative)."}
     - {id: META_DRY_BENCHMARK, rule: "[META-DRY-BENCHMARK] Modif SQL/UDF/Valhalla -> make sql-probe stage=<id> sample_blocks=5 (<=4GB)."}
@@ -40,23 +37,17 @@ telemetry_parquet_contracts:
       path_pattern: data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_heartbeats.parquet
       compression: ZSTD
       ordering: ORDER BY id ASC
-      role: "CPU/RAM/PIDs cgroup v2 (geo-etl, valhalla, valhalla-2), spill DuckDB, tmp/, ProgressTracker (29c)."
-      columns: {id: BIGINT, ts_utc: VARCHAR, elapsed_s: DOUBLE, stage_id: VARCHAR, stage_name: VARCHAR, sub_step: VARCHAR, etl_cpu_pct: DOUBLE, etl_ram_mb: DOUBLE, valhalla1_cpu_pct: DOUBLE, valhalla1_ram_mb: DOUBLE, valhalla2_cpu_pct: DOUBLE, valhalla2_ram_mb: DOUBLE, temp_spill_files: BIGINT, temp_spill_mb: DOUBLE, stage_out_files: BIGINT, progress_done: BIGINT, progress_total: BIGINT, rate_req_s: DOUBLE, etl_ram_anon_mb: DOUBLE, etl_ram_cache_mb: DOUBLE, etl_pids: BIGINT, valhalla1_ram_anon_mb: DOUBLE, valhalla1_ram_cache_mb: DOUBLE, valhalla1_pids: BIGINT, valhalla2_ram_anon_mb: DOUBLE, valhalla2_ram_cache_mb: DOUBLE, valhalla2_pids: BIGINT, tmp_dir_files: BIGINT, tmp_dir_mb: DOUBLE}
+      role: "CPU/RAM/PIDs cgroup v2 (geo-etl, valhalla, valhalla-2), spill DuckDB, tmp/, ProgressTracker (29c ; schéma SSOT dans contract_telemetry.yaml)."
     telemetry_events:
       path_pattern: data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_events.parquet
       compression: ZSTD
       ordering: ORDER BY id ASC
-      role: "Événements DAG, routage, [TELEMETRY START/SUMMARY], WARNING, ERROR (7c)."
-      columns: {id: BIGINT, ts_utc: VARCHAR, elapsed_s: DOUBLE, stage_id: VARCHAR, level: VARCHAR, logger_name: VARCHAR, message: VARCHAR}
+      role: "Événements DAG, routage, [TELEMETRY START/SUMMARY], WARNING, ERROR (7c ; schéma SSOT dans contract_telemetry.yaml)."
 
 run_audit_protocol:
   forbid_monolithic_bundles: ["tmp/validation_ISO_*.txt", "tmp/export_geo-etl_full_*.txt", "data/runs/<dag_id>/<PREFIX>_*/**/audit_samples_*.txt"]
-  targeted_inspection_sources:
-    - "logs/telemetry_*.parquet via capsule-inspect ([META-TELEMETRY-FIRST])"
-    - "execution_*.txt/.log, reports/*.txt, audit_schema_*.txt (0 audit_samples_*.txt)"
-    - "<idx>_<stage>/*.parquet : parquet_metadata() (SELECT * sur telemetry_*/audit_*.parquet)"
   mandatory_deliverable: data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md
-  rule: "0 bundles monolithiques : capsule-inspect -> execution/reports -> parquet_metadata() -> final_report.md."
+  rule: "0 bundles monolithiques : appliquer META_TELEMETRY_FIRST, META_NO_SAMPLES_TXT_SCAN & META_PARQUET_METADATA_ONLY -> final_report.md."
 
 ast_symbol_tree_guide:
   path: tmp/repo_tree.txt
@@ -82,47 +73,25 @@ spec_routing_index:
     specs: [GLOBAL-ARC-24, GLOBAL-ARC-30, GLOBAL-ARC-31, GLOBAL-ARC-32, GLOBAL-ARC-52]
     transverse_files: [core/utils/config/ssot_footprint_resolver.py, "tools/mixins/audit_workspace/mixin_*.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_*.py"]
   add_or_update_cli_tool_or_test:
-    specs: [GLOBAL-ARC-25, GLOBAL-ARC-27, GLOBAL-ARC-28, GLOBAL-ARC-30, GLOBAL-ARC-31, GLOBAL-ARC-32, GLOBAL-ARC-52, GLOBAL-CFG-2, REG-DL-03, REG-EXP-04, REG-VAL-12, TOOL-AUDIT-00, TOOL-DEVEX-01, TOOL-DEVEX-02, TOOL-DEVEX-03, TOOL-DEVEX-04, TOOL-DEVEX-05, TOOL-DEVEX-06, TOOL-DEVEX-07, TOOL-DEVEX-08, TOOL-DEVEX-09, TOOL-DEVEX-10, TOOL-DEVEX-11, TOOL-DEVEX-12, TOOL-DEVEX-13, TOOL-DEVEX-14, TOOL-DEVEX-15, TOOL-DEVEX-16]
-    transverse_files: ["docs/ssot/yaml/specs/tool/TOOL_DEVEX_*.yaml", docs/prompts/inv_read.txt, docs/prompts/run_read.txt, docs/prompts/inv_plan.txt, docs/prompts/run_plan.txt, docs/prompts/inv_write.txt, docs/prompts/run_write.txt, docs/prompts/om_read.txt, docs/prompts/om_plan.txt, docs/prompts/om_write.txt, docs/ssot/prompt_initio.txt, docs/guides/qa_and_exports/geo_sandbox_test_guide.md, tools/om_manager.py, tools/datalake_cockpit.py, "tools/*.py", "tools/mixins/batch_scheduler/*.py", "makefiles/*.mk", tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py, tests/tool/devex_cli/test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py, "tests/tool/**/*.py", "tests/reg/exports/*.py"]
+    specs: [GLOBAL-ARC-25, GLOBAL-ARC-27, GLOBAL-ARC-28, GLOBAL-ARC-30, GLOBAL-ARC-31, GLOBAL-ARC-32, GLOBAL-ARC-52, GLOBAL-CFG-2, REG-DL-03, REG-EXP-04, REG-VAL-12, TOOL-AUDIT-00, TOOL-DEVEX-01, TOOL-DEVEX-02, TOOL-DEVEX-03, TOOL-DEVEX-04, TOOL-DEVEX-05, TOOL-DEVEX-06, TOOL-DEVEX-07, TOOL-DEVEX-08, TOOL-DEVEX-09, TOOL-DEVEX-10, TOOL-DEVEX-11, TOOL-DEVEX-12, TOOL-DEVEX-13, TOOL-DEVEX-14, TOOL-DEVEX-15, TOOL-DEVEX-16, TOOL-DEVEX-17]
+    transverse_files: ["docs/ssot/yaml/specs/tool/TOOL_DEVEX_*.yaml", "docs/prompts/*.txt", docs/ssot/prompt_initio.txt, docs/guides/qa_and_exports/geo_sandbox_test_guide.md, tools/om_manager.py, tools/datalake_cockpit.py, "tools/*.py", "tools/mixins/batch_scheduler/*.py", "makefiles/*.mk", tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py, tests/tool/devex_cli/test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py, "tests/tool/**/*.py", "tests/reg/exports/*.py"]
   add_or_update_csv_ssot:
     specs: [GLOBAL-ARC-25, GLOBAL-ARC-30, GLOBAL-ARC-31, GLOBAL-ARC-32, REG-VAL-08, REG-EXP-01, REG-EXP-02, REG-EXP-03]
     transverse_files: ["config/csv/*_cfg.csv", "config/templates/exports/*.yaml", core/utils/config/ssot_footprint_resolver.py, core/utils/config/exports_catalog_loader.py, core/mixins/base_processor/mixin_relation_introspection.py, tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py, "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_*.py"]
 
 known_pitfalls:
   - {id: Z_ORDER_PARQUET_SORTING, tags: [GLOBAL-ARC-50], file: core/audit/utils_contract_validator.py, rule: "Z-Order 16 étapes (7 ISO/3 INFRA/6 OV) ; super_magnet_index WKB 3035+'geo' ; restore insertion_order."}
-  - {id: EXPECTED_MIXIN_SUBDIRS_AND_DAG_ID, tags: [GLOBAL-ARC-30, GLOBAL-ARC-31], file: tools/mixins/audit_workspace/mixin_stray_scanner.py, rule: "EXPECTED_MIXIN_SUBDIRS (__init__.py 1L) ; core/sql/<dag_id> dans dag.execution_order."}
-  - {id: MIXIN_AST_ORTHOGONALITY_AND_NESTED_DEF, tags: [GLOBAL-ARC-31], file: tools/mixins/audit_workspace/mixin_stem_ast_auditor.py, rule: "mixin_*.py & core/utils/<pkg>/*.py : 1..4 def, 0 nested, 1 *Mixin, 0 func libre ; tools/mixins : 0 base, cls:Any."}
-  - {id: INLINE_SQL_UNDER_20_LINES, tags: [GLOBAL-ARC-31], file: tools/mixins/audit_workspace/mixin_exception_sig_auditor.py, rule: "SQL>=20L .py prod -> [INLINE SQL >= 20L] ; externaliser core/sql/<dag_id>/*.sql (<=120L)."}
   - {id: ANTI_BLIND_MOCKS_GIVEN_TABLE, tags: [GLOBAL-ARC-28, GLOBAL-ARC-30], file: tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py, rule: "0 CREATE TABLE/COPY en tests : given_table/given_parquet/ContractMockBuilder. 1 def test_*/fichier."}
-  - {id: BIDIRECTIONAL_PERIMETERS_SYNC, tags: [GLOBAL-ARC-30, GLOBAL-ARC-42, GLOBAL-ARC-45, GLOBAL-ARC-50], file: tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py, rule: "Sync Code<->YAML perimeters (GLOBAL-ARC-10..50 & TOOL-AUDIT-00)."}
   - {id: GEOMETRY_ALWAYS_XY_AND_ZERO_UNNEST, tags: [GLOBAL-ARC-10, GLOBAL-ARC-45], file: tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py, rule: "0 EPSG:4326/3812, 'x -> ...', UNNEST ; always_xy=true sur ST_Transform(...,'OGC:CRS84','{metric_crs}',true)."}
-  - {id: REPO_TREE_SYNC_TOLLGATE, tags: [GLOBAL-ARC-31, TOOL-DEVEX-04], file: tools/audit_workspace.py, rule: "tmp/repo_tree.txt sync disque (sync_headers/make tree) ; [REPO TREE DRIFT]."}
-  - {id: FRACTAL_NEAR_CEILING_ISO_LINE_EDIT, tags: [GLOBAL-ARC-31], file: tools/audit_fractal.py, rule: "make budget (0 OVER ; NEAR>=85% vigie) ; relief <=80%, 1..4 def, 0 nested, raise [TAG], sql-probe."}
   - {id: FAIL_FAST_INI_AND_HIDDEN_DEFAULTS_GUARDS, tags: [GLOBAL-ARC-24, GLOBAL-ARC-25, GLOBAL-ARC-27, REG-VAL-11, REG-WIDE-01, TOOL-DEVEX-12], file: tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py, rule: "config[...] strict (0 except pass) ; FORBIDDEN_DEFAULT_SIGNATURES ; 0 [mypy-pytest.*]."}
   - {id: CSV_SOVEREIGNTY_SENTINELS_AND_FK_TRACEABILITY, tags: [GLOBAL-ARC-30, GLOBAL-ARC-25, TOOL-DEVEX-06], file: tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py, rule: "building_3d_rules_cfg '*' ; _FK_TRACEABILITY_COLS fallback_category ; Fail-Fast exec_valhalla_manifest_refs."}
-  - {id: TOI_DATASET_BBOX_INCLUSION_GUARD, tags: [GLOBAL-CFG-2, TOOL-DEVEX-05], file: tools/mixins/toggle_aliases/mixin_cli_actions.py, rule: "iso-activate : BBOX dataset>=100% toi ([GLOBAL-CFG-2]). Palier 3 : benelux_border_corridor/benelux_fr_de."}
   - {id: MYPY_EMPTY_LIST_AND_TEST_FIXTURES, tags: [GLOBAL-ARC-24, GLOBAL-ARC-28, GLOBAL-ARC-35], file: tests/base_test.py, rule: "Annoter listes vides (mypy) ; self.memory_db ; get_stage_dir_name(self.config,'<stage_id>')."}
   - {id: VALHALLA_DUAL_COLD_WARM_TUNING, tags: [GLOBAL-ARC-42, GLOBAL-ARC-46, REG-VAL-09, REG-VAL-10, REG-VAL-12, TOOL-DEVEX-06], file: docker-compose.yml, rule: "Dual-Valhalla 2x12 (2GiB,16g)+eff_src_step<=80+LB+wave=128+tile=6 ; valhalla-restart (sample_valhalla_cgroup_rss) ; [OPS-VALHALLA-MEM]."}
-  - {id: H3_CELL_ARRAY_DETERMINISM, tags: [REG-GEO-04], file: core/udfs/udfs_polygon_h3.py, rule: "BIGINT[] triés : sorted(cells) & list_sort(list(DISTINCT ...))."}
-  - {id: DIVISION_BRIDGE_TIEBREAKER_AND_FIRST_ORDER_BY, tags: [REG-DL-01, REG-DL-02, REG-DL-03, REG-PLC-QUAL-01, REG-WIDE-02], file: core/sql/overture_build_road_network/01_ov_roads_and_magnets.sql, rule: "FIRST(... ORDER BY) ; tiebreak division_id ASC+NULLIF(TRIM,'*') ; L1..L5 ST_Covers."}
-  - {id: VALHALLA_BACKPROP_KNN_BEFORE_CAP_AND_TT_SPINE, tags: [REG-VAL-05, REG-VAL-06, REG-VAL-07, REG-WIDE-01], file: core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql, rule: "V3 25 étapes (0 HTTP ISO) : S37 SEMI JOIN r11_parents, cap slug_rk<=quota ; S50/55 ratio ; S38 QUANTILE_CONT."}
   - {id: INFRA_RENEWAL_4_CONFIG_SYNC_AND_ROLLBACK_SCOPE, tags: [GLOBAL-ARC-32, REG-GEN-DAT-01, REG-GTFS-01, REG-VAL-11, TOOL-DEVEX-10], file: core/utils/config/infra_prepared_resolver.py, rule: "infra-prepare sync 4 configs (no_sync=1) ; infra-rollback->data/infra/ ; ignorer ETags S3."}
-  - {id: SOURCES_FETCH_CHUNK_TIMEOUT_AND_TMP_PURGE, tags: [GLOBAL-ARC-32, TOOL-DEVEX-10], file: tools/mixins/discover_sources/mixin_sources_fetch.py, rule: "sources-fetch : connect<=15s, read<=45s, 3 retries, purge .tmp."}
   - {id: AGY_BATCH_STALL_DIAGNOSIS_AND_RECOVERY, tags: [TOOL-DEVEX-04, TOOL-DEVEX-07, TOOL-DEVEX-10], file: docs/guides/devex_batch/agy_batch_debugging_and_recovery.md, rule: "Triage /proc/<PID>/{fd,io,wchan}+ss+docker stats ; kill -9+.tmp ; batch-stop->batch-resume (resume=1)."}
   - {id: OVERTURE_PROMOTE_NO_SYNC_INI_AND_DIFF_ORDER, tags: [GLOBAL-ARC-14, GLOBAL-ARC-52, REG-DL-03], file: tools/mixins/overture_admin/mixin_overture_lifecycle.py, rule: "overture-diff AVANT promote ; overture_v3_guard : derived/*+poi_brand_catalog_full+SHA256+WKB."}
   - {id: WKB_DOUBLE_GUARD_AND_BRANDS_NON_COMMERCIAL_FILTER, tags: [GLOBAL-ARC-43, GLOBAL-ARC-50, TOOL-DEVEX-11, TOOL-DEVEX-15], file: tools/audit_parquet_meta.py, rule: "WKB O(1) (--dag iso|infra|overture|exports) : 8 QGIS_WKB_REQUIRED (6+rollup_geo_res{8,9} CRS84) vs 38 SCALAR_WKB_FORBIDDEN+6 _SCALAR_V3_TOKENS ; [NON_COMMERCIAL_NETWORK]."}
-  - {id: SQL_PROBE_15_DIRS_AND_10_SPATIAL_SCRIPTS, tags: [GLOBAL-ARC-51, TOOL-DEVEX-06], file: tools/sql_probe.py, rule: "sql-probe stage=all = 17 dossiers SQL ; 10 _SPATIAL_PAIRING_SCRIPTS ; 0 V1/V2."}
-  - {id: OVERTURE_STAGE40_BRAND_CATALOG_AND_DERIVED_CSVS, tags: [REG-DL-03, GLOBAL-ARC-36, GLOBAL-ARC-45, GLOBAL-ARC-50], file: core/sql/overture_profile_territory_rules/03_poi_chains_and_quality.sql, rule: "OV S40 : poi_brand_catalog_full(13c)+poi_brand_chains(9c)+4 CSV derived/profiles/ ; _V3_CONTRACT_IDS."}
-  - {id: ISOCHRONE_PYRAMID_3WAY_AND_SENTINELS, tags: [REG-VAL-12, REG-VAL-11, GLOBAL-ARC-45, GLOBAL-ARC-50], file: tools/mixins/build_valhalla_isochrones/mixin_iso_pyramid.py, rule: "3-voies, h3_res6_v3, preload_habitable_origins_by_res6+spawn_thread_cap_env, sentinelles 0L (N/N)."}
-  - {id: INFRA_STAGE50_INTRINSIC_PROBES_AND_MANIFEST_PUBLISH, tags: [REG-VAL-06, REG-VAL-11, TOOL-DEVEX-03, GLOBAL-ARC-52], file: core/mixins/infra_build_routing_pillars/mixin_infra_probes_and_manifest.py, rule: "S50 (DROP, defer S55)/S55 (tt<=7200s, ratio<=50x, wave=64, 32GB). v3 : offline=1, quiet_errors=True."}
-  - {id: STAGE52_PYRAMID_RADIAL_OFFSET_AND_MONOTONICITY, tags: [REG-WIDE-01, REG-WIDE-02, REG-VAL-12, GLOBAL-ARC-45, GLOBAL-ARC-50], file: core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py, rule: "S52 (0 UNNEST/WKB) : pyramide h3_res6_v3, 6 secteurs, max_delta=90s, batch 100k+DROP, np.maximum R10->R7."}
-  - {id: DUAL_GATE_BRAND_KIND_AND_CRESCENDO_V3, tags: [REG-SUPER-02, REG-VAL-11, REG-DL-03, TOOL-DEVEX-09], file: core/utils/execution/exec_overture_locks.py, rule: "brands_affluence_cfg : 7 brand_kind+S21/S25 (UTILITY_BRAND_EXCL_RX, NOT is_non_commercial). Corridor 2682 Res6 : 32GB."}
-  - {id: OVERTURE_STAGE60_HASH_JOIN_AND_2D_PREFILTER, tags: [REG-DL-03, REG-VAL-08, GLOBAL-ARC-51], file: core/sql/overture_build_routing_targets/01_ov_origins_and_targets_0d_1d.sql, rule: "S60 : ov_t1d VALUES->HASH_JOIN (0 CROSS_PRODUCT) ; 2D_POLY SEMI JOIN tmp_2d_cand_ids."}
-  - {id: OVERTURE_STAGE50_PHASED_DROP_AND_FLUSH, tags: [GLOBAL-ARC-23, REG-DL-03, REG-SUPER-01], file: core/logic_overture_build_morphology_store.py, rule: "S50 2a/2b/2c (84GB Valhalla OFF) : 02a DROP+flush ; 2b slim 7c tmp_road_magnets ; 2c road_canopy_res9."}
-  - {id: CLEAN_DATALAKE_MIXINS_AND_PINS_CASCADE, tags: [TOOL-DEVEX-03, TOOL-DEVEX-14, GLOBAL-ARC-31], file: tools/mixins/clean_datalake/mixin_clean_whitelist.py, rule: "CleanDatalakeTool : cascade 100% data/pins/ (4 pins, 8 buckets, REV_*.json, [BROKEN_PIN], 0 active)."}
-  - {id: COMMERCIAL_EXPORTS_CHARTER_AND_SSOT_CSVS, tags: [REG-EXP-01, REG-EXP-02, REG-EXP-03, REG-EXP-04, TOOL-DEVEX-15, GLOBAL-ARC-10, GLOBAL-ARC-30], file: core/utils/config/exports_catalog_loader.py, rule: "3 CSV (10t,13r+16 off), INT32/64, OGC:CRS84, S3, benelux_fr_de ; S10/20 poles_hierarchy_ref 16c ; S30 DATA_DICTIONARY.csv(unit/description,31c)+BUSINESS_USE_CASES_AND_SQL.md+datarade_business_sql_templates.yaml+docs/portal/assets/ 50 SQL(quick_alternative_sql/quick_alternative_business_value/This demonstrates/sample_weight)+42 SVG 1200x560 DataradeSqlSvgMapsMixin/DataradeSqlBasemapMixin concave_hull CONCAVE_HULL_BUFFER_M=300m/MINIMAP_MIN_HALF_SPAN_M/clipPath/19v/22 px+DataradeInteractiveMapMixin OpenFreeMap interactive_map.js/tbl-wrap/sql_minimap_bbox_overrides/exp-docs map_view/angle-list/0 QA_MISSING_ADMIN ; S40 16 req+forbidden_legacy_business_sql_dir/forbidden_legacy_portal_routes_dir/invalid_showcase_digest_blocks/mono_country_xborder_leak/unknown_country_iso2/null_rail_tc_s/free_sample_raw_tt1_angle/public_raw_tt1_angle/null_free_sample_cell/brussels_lux_leak sample_arlon_lux_border+56 PNGs+pin:commercial_v1_0."}
   - {id: BATCH_HARNESS_TWO_TIER_SELF_HEALING, tags: [TOOL-DEVEX-16, TOOL-DEVEX-07, GLOBAL-ARC-25], file: tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py, rule: "T1->T2 (max=2, 900s, BATCH_SELF_HEAL_ACTIVE=1, heal_attempt<k>.log, 0 git dirty) + Couche 3 (max_auto_resume=1, resume_context.md KV-safe, make batch-resume) ; self_heal_events.jsonl."}
-  - {id: AGY_1530_USAGE_JSON_AND_HYGIENE, tags: [TOOL-DEVEX-04, TOOL-DEVEX-07], file: tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py, rule: "Dockerfile miniforge3:24.11.3-0+changeps1=false+agy 1.5.30 SHA512+AGY_CLI_*+/usage JSON 0 PII+make batch-agy-clean."}
 
 auto_spawn_read_only_contract:
   spec_id: TOOL-DEVEX-07

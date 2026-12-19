@@ -27,7 +27,7 @@ _NON_PY_SSOT_RULES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
     ("docs/ssot/yaml/pipeline/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py")),
     ("docs/missions/0", ".md", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py",)),
     ("docs/prompts/", ".txt", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py")),
-    ("meta_prompt.yaml", "", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py",)),
+    ("meta_prompt.yaml", "", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py")),
 )
 
 
@@ -118,7 +118,7 @@ class CheckQaTool(BaseCLITool):
         seen: Set[str] = set(matched); existing_tests: Set[str] = {rel_t for rel_t, _, _, _, _ in test_index}
         for rel in non_tests:
             p = Path(rel); hits: List[str] = []
-            stems: Set[str] = {cand for cand in (_STEM_PREFIX_RE.sub("", p.stem), p.stem) if p.stem != "__init__" and len(cand) >= 4}
+            stems: Set[str] = {cand for cand in (_STEM_PREFIX_RE.sub("", p.stem), p.stem) if p.stem != "__init__" and len(cand) >= 4} if p.suffix in (".py", ".sql") else set()
             mod = rel[:-3].replace("/", ".").removesuffix(".__init__") if p.suffix == ".py" else ""
             tier1 = [rel_t for rel_t, t_stem, t_imps, _, _ in test_index if any(s in t_stem for s in stems) or (mod and any(im == mod or im.startswith(f"{mod}.") for im in t_imps))]
             if tier1: hits = tier1

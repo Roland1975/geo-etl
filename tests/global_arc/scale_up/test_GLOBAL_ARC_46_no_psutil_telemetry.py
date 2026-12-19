@@ -182,12 +182,13 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert any(r[2] == "WARNING" and "Synthetic stage telemetry warning" in str(r[3]) for r in ev_rows)
 
             pa_map = {"int64": "BIGINT", "string": "VARCHAR", "double": "DOUBLE"}
-            meta_tbls = (yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8")) or {})["telemetry_parquet_contracts"]["tables"]
+            meta_t = (yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8")) or {})["telemetry_parquet_contracts"]
+            assert meta_t["contract_file"] == "config/contracts/contract_telemetry.yaml"
             ctr_tbls = {c["contract_id"]: [(col["name"], col["type"]) for col in c["columns"]] for c in (yaml.safe_load(Path("config/contracts/contract_telemetry.yaml").read_text(encoding="utf-8")) or {})["contracts"]}
             for tid, pa_schema in (("telemetry_heartbeats", _HEARTBEAT_SCHEMA), ("telemetry_events", _EVENT_SCHEMA)):
-                meta_cols = [(str(k), str(v)) for k, v in meta_tbls[tid]["columns"].items()]
+                assert tid in meta_t["tables"] and "columns" not in meta_t["tables"][tid]
                 pa_cols = [(f.name, pa_map[str(f.type)]) for f in pa_schema]
-                assert meta_cols == ctr_tbls[tid] == pa_cols, f"[GLOBAL-ARC-46] Telemetry SSOT drift on {tid}"
+                assert ctr_tbls[tid] == pa_cols, f"[GLOBAL-ARC-46] Telemetry SSOT drift on {tid}"
 
             assert all(str(r[0]).endswith("Z") for r in self.db.execute(f"SELECT ts_utc FROM read_parquet('{hb_path.as_posix()}')").fetchall())
             assert all(str(r[0]).endswith("Z") for r in self.db.execute(f"SELECT ts_utc FROM read_parquet('{ev_path.as_posix()}')").fetchall())
