@@ -233,6 +233,8 @@ python3 -m tools.sandbox_validator \
 
 La gouvernance des releases commerciales repose exclusivement sur les pins relatifs confinés sous `data/pins/exports/` (`make pin dag=exports alias=commercial_v1_0 target=<EXP_RUN_ID> force=1`), sans aucun symlink legacy ni fichier `.exports_swap.lock`. La protection en cascade (`exports -> iso -> overture/infra/cache/tiles/gtfs/drops`) dans `tools/mixins/clean_datalake/mixin_clean_whitelist.py` est `100 %` déléguée à `data/pins/`.
 
+> **Upload Opérateur AWS S3 post-certification (`[TOOL-DEVEX-07]`)** : après certification `CERTIFIED_COMMERCIAL`, la synchronisation vers le bucket commercial actif **`s3://isfyou-geo-etl-commercial-eu-central-1`** (`eu-central-1`) est **strictement réservée à l'opérateur humain** (`0` exécution autonome par agent) : prévisualiser systématiquement avec `--dryrun`, appliquer le filtre obligatoire `--exclude "*.txt"` (excluant les compagnons `qa_companion_txt`) et ne **jamais** passer `--delete` (ex. `aws s3 sync data/ s3://isfyou-geo-etl-commercial-eu-central-1/release_v1.0/datarade/data/ --region eu-central-1 --exclude "*.txt" --dryrun`).
+
 ---
 
 ## 9. Vérification Visuelle & Programmatique SVG / PNG

@@ -128,13 +128,13 @@ class TestRegExp03FlatCatalogAndTxtAudits(BaseGeoETLTest):
 
         # 3) Strict segregation in s3_upload_manifest.json + artifact_role in release_manifest.json
         s3_mf_path = proc.write_datarade_s3_upload_manifest(
-            portal_dir, delivs, comps, "v1.0", "COMMERCIAL", "s3://geo-etl-commercial-eu-west-1", "eu-west-1",
+            portal_dir, delivs, comps, "v1.0", "COMMERCIAL", "s3://isfyou-geo-etl-commercial-eu-central-1", "eu-central-1",
         )
         s3_mf = json.loads(s3_mf_path.read_text(encoding="utf-8"))
-        assert s3_mf["deliverables_count"] == len(delivs) and s3_mf["qa_companions_count"] == len(comps) and s3_mf["files_count"] == len(delivs) + len(comps)
+        assert s3_mf["s3_bucket_uri"] == "s3://isfyou-geo-etl-commercial-eu-central-1" and s3_mf["s3_region"] == "eu-central-1" and s3_mf["deliverables_count"] == len(delivs) and s3_mf["qa_companions_count"] == len(comps) and s3_mf["files_count"] == len(delivs) + len(comps)
         for entry in s3_mf["files"]:
             if entry["artifact_role"] == "deliverable":
-                assert entry["upload_to_client_s3"] is True and str(entry["s3_uri"]).startswith("s3://geo-etl-commercial-eu-west-1/release_v1.0/datarade/data/")
+                assert entry["upload_to_client_s3"] is True and str(entry["s3_uri"]).startswith("s3://isfyou-geo-etl-commercial-eu-central-1/release_v1.0/datarade/data/")
                 if entry["path"].endswith((".parquet", ".geoparquet")):
                     assert entry["companion_txt_path"] == str(Path(entry["path"]).with_suffix(".txt").as_posix())
                 else:

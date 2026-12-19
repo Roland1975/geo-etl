@@ -63,7 +63,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(ExportsSuiteMixin, BaseGeoETLTest):
         ls_txt = (p_dir / "docs" / PORTAL_LISTING_FILENAMES[portal]).read_text(encoding="utf-8")
         assert not unres_re.search(pb_txt) and not unres_re.search(ls_txt) and all(g in pb_txt for g in glosses)
         assert "Image #1 (Hero Cover)" in pb_txt and "Image #12" in pb_txt and "assets/05_map_benelux_fr_de_corridor.png" in pb_txt and "assets/05_map_hainaut_namur_ardennes_crossborder.png" in pb_txt and "assets/05_map_samples.png" in pb_txt and "assets/01_layers_res12.png" in pb_txt and "assets/06_build_vs_buy.png" in pb_txt
-        assert "s3://geo-etl-commercial-eu-west-1" in pb_txt and "cloudflare r2" not in pb_txt.lower() and _BANNED_CRS_STR not in pb_txt.upper()
+        assert "s3://isfyou-geo-etl-commercial-eu-central-1" in pb_txt and "eu-central-1" in pb_txt and '--exclude "*.txt"' in pb_txt and "--delete" in pb_txt and "cloudflare r2" not in pb_txt.lower() and _BANNED_CRS_STR not in pb_txt.upper()
         subs = re.findall(r"\*\*Short Subtitle \(<= 160 chars\)\*\*: `([^`]+)`", pb_txt)
         assert len(subs) == 13 and len(set(subs)) == 13 and all(0 < len(s) <= 160 for s in subs)
         assert pb_txt.count("(`PUBLIC_LISTING`") == 3 and pb_txt.count("(`PRIVATE_OFFER`") == 8 and pb_txt.count("(`FREE_SAMPLE`") == 2 and "Starts at EUR 19500 / yr" in pb_txt
@@ -141,7 +141,7 @@ class TestRegExp03PortalKitsPlaybooksAndSvg(ExportsSuiteMixin, BaseGeoETLTest):
             assert all(p.exterior.is_ccw and len(p.interiors) == 0 for p in ([g_out] if g_out.geom_type == "Polygon" else list(g_out.geoms)))
         for leak_tok in ("QA_MISSING_ADMIN", "BORDER_CORRIDOR"):
             with pytest.raises(ValueError, match=rf"\[REG-EXP-03\].*{leak_tok}"):
-                proc_h.render_portal_pricing_matrices(self.tmp_path / f"fail_{leak_tok}", res["portal_scopes"], {"territories": territories, "territories_count": len(territories), "routes_count": 13}, m_ch, {**pb_tpl, "pricing_matrices": {**pb_tpl["pricing_matrices"], "portal": {**pb_tpl["pricing_matrices"]["portal"], "footer": f"Leak {leak_tok}"}}}, "v1.0", "COMMERCIAL", "s3://geo-etl-commercial-eu-west-1", "eu-west-1", 13)
+                proc_h.render_portal_pricing_matrices(self.tmp_path / f"fail_{leak_tok}", res["portal_scopes"], {"territories": territories, "territories_count": len(territories), "routes_count": 13}, m_ch, {**pb_tpl, "pricing_matrices": {**pb_tpl["pricing_matrices"], "portal": {**pb_tpl["pricing_matrices"]["portal"], "footer": f"Leak {leak_tok}"}}}, "v1.0", "COMMERCIAL", "s3://isfyou-geo-etl-commercial-eu-central-1", "eu-central-1", 13)
         rel_mf = json.loads((rel_dir / "manifests/release_manifest.json").read_text(encoding="utf-8"))
         assert set(rel_mf["portals"].keys()) == {"datarade"} and rel_mf["files_count"] >= 25 and any("num_rows" in f for f in rel_mf["files"]) and not any(f["path"].startswith("data/") for f in rel_mf["files"]) and any(f["path"] == "datarade/docs/datarade_business_sql_templates.yaml" and f["artifact_role"] == "portal_kit_doc" for f in rel_mf["files"])
         svg_path = run_rep_dir / "commercial_lots_map.svg"; svg_txt = svg_path.read_text(encoding="utf-8")

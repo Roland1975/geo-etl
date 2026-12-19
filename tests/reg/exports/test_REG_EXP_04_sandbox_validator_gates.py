@@ -66,7 +66,7 @@ class TestRegExp04SandboxValidatorGates(BaseGeoETLTest):
         sql_dir, nb_dir, assets_dir = rel / "sql", rel / "notebooks", rel / "assets"
         for d in (sql_dir, nb_dir, assets_dir, rel / "manifests"):
             d.mkdir(parents=True, exist_ok=True)
-        fmt = {"catalog_version": "v1.0", "schema_suffix": "V1_0", "s3_bucket_uri": "s3://geo-etl-commercial-eu-west-1", "s3_region": "eu-west-1"}
+        fmt = {"catalog_version": "v1.0", "schema_suffix": "V1_0", "s3_bucket_uri": "s3://isfyou-geo-etl-commercial-eu-central-1", "s3_region": "eu-central-1"}
         for fname, _ in SQL_DIALECT_TARGETS:
             (sql_dir / fname).write_text(str(tpls["sql"][fname]).format(**fmt), encoding="utf-8")
         for nb_name in ("quickstart_databricks.ipynb", "executive_demo.ipynb"):

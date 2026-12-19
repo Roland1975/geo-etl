@@ -95,7 +95,7 @@ class TestRegExp04SandboxPortalOrchestrationAndInventory(BaseGeoETLTest):
         for svg_n in (*EXPECTED_ASSET_SVGS, *(f"05_map_{s}.svg" for s in routed)):
             sp = pdir / "assets" / svg_n; sp.parent.mkdir(parents=True, exist_ok=True); sp.write_text(svg_ok, encoding="utf-8")
 
-        s3_base = "s3://geo-etl-commercial-eu-west-1/release_v1.0/datarade"
+        s3_base = "s3://isfyou-geo-etl-commercial-eu-central-1/release_v1.0/datarade"
         s3_entries: List[Dict[str, Any]] = []
         p_files: List[Dict[str, Any]] = [{"path": "docs/CHANGELOG.md", "artifact_role": "portal_kit_doc"}]
         for df in sorted((pdir / "data").rglob("*")):

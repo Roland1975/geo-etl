@@ -165,6 +165,7 @@ playbooks:
       - "Use Cases: Real Estate, Urban & Transport Planning, O-D Mobility, ESG Risk, Data Science, BI."
       - "Filter Attributes: lat, lon, country_iso2, street_name."
       - "Dual Format & Flat 01..06 Layout: H3 Res 12 (~10 m street cells) Parquet (`01..05_*.parquet`) + H3 Res 9 (~175 m blocks) GeoParquet/GPKG/CSV (`06_neighborhood_res9.*`) with sibling QA `.txt` companions (excluded from client S3 upload)."
+      - 'Operator S3 Upload Guardrails: Preview first via `aws s3 sync data/ {s3_bucket_uri}/release_{catalog_version}/datarade/data/ --region {s3_region} --exclude "*.txt" --dryrun`; always keep `--exclude "*.txt"` to omit `qa_companion_txt` companions and never pass `--delete`.'
       - "Pricing & Preview: Transparent 'Starts at EUR ... / yr' annual subscription + Free sample preview 7-table bundles (`data/free_sample/sample_brussels_uccle/FREE_SAMPLE/` & `data/free_sample/sample_arlon_lux_border/FREE_SAMPLE/`: `01..06` + `04_urban_poles_ref`)."
       - "ML & AI Ready: Direct 1:1 join on `h3_res12` (`INT64`) across layers `01..05` using `data_confidence_score` as `sample_weight` and strict Arrow types for XGBoost/LightGBM/PyTorch/Spark/DuckDB (0 PII)."
   databricks:

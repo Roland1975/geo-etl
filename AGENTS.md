@@ -8,7 +8,7 @@ Ce document complète `meta_prompt.yaml` (règles absolues d'ingénierie, budget
    - Toute release commerciale (`release_v1.0`) destinée au portail actif **`Datarade`** (`Snowflake`, `Databricks`, `CARTO` conservés en réserve déclarative `enabled=false`) doit impérativement provenir d'un run `ISO` complet certifié sur la baseline **`benelux_fr_de`** (`2,682` tuiles `h3_res6`, `14,968,592` cellules `h3_res12`).
    - Les runs sur emprise réduite (`uccle_churchill`, `brussels`, capsules dev) sont strictement classés **`TEST_ONLY`** (smoke-tests, validation schéma, `geo-sandbox`) et formellement interdits de promotion vers un kit portail commercial.
 2. **Hébergement cloud unique au démarrage** :
-   - Un seul bucket **AWS S3** (`eu-west-1` ou `eu-central-1`) sert Datarade et les liens signés directs B2B (ainsi que Snowflake/Databricks lors de leur réactivation future).
+   - Un seul bucket **AWS S3** provisionné **`s3://isfyou-geo-etl-commercial-eu-central-1`** (`eu-central-1`, parmi les régions UE autorisées `eu-west-1` / `eu-central-1`) sert Datarade et les liens signés directs B2B (ainsi que Snowflake/Databricks lors de leur réactivation future).
    - Cloudflare R2 est explicitement écarté au démarrage tant que l'egress mensuel reste `< 1 TB`.
 3. **Routage sélectif mono-portail Datarade actif (`0` règle portail codée en dur en Python)** :
    - Le routage commercial est piloté exclusivement de façon déclarative par `config/csv/commercial_portal_routing_cfg.csv` (`29` routes = `13` actives **`datarade`** sur `8` territoires + `16` routes `snowflake`/`databricks`/`carto` en réserve `enabled=false`).
