@@ -4,7 +4,7 @@ import ast
 import csv
 from pathlib import Path
 import re
-from typing import Dict, List, Set, Tuple
+from typing import Any, Dict, FrozenSet, List, Set, Tuple
 import yaml
 
 from config.settings import CONFIG, load_config
@@ -22,21 +22,13 @@ _INLINE_SQL_RE = re.compile(r"\b(?:SELECT|WITH|CREATE\s+(?:OR\s+REPLACE\s+)?(?:T
 _ALL_STAGE_ALT = "|".join(sorted(re.escape(s) for s in get_all_dag_stage_ids(CONFIG)))
 _HARDCODED_STAGE_IDX_RE = re.compile(rf"^(?:\d{{2}}_(?:{_ALL_STAGE_ALT})|stage_\d{{2}})$")
 
+_EXC_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[3] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["exception_sig"]
 FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
-    ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table"): ("target_res", "parent_res"),
-    ("core/udfs/udfs_polyfill_flat.py", "polyfill_divisions_to_flat_arrow_table"): ("target_res", "parent_res"),
-    ("tools/mixins/audit_workspace/mixin_line_header_auditor.py", "collect_line_and_header_issues"): ("max_tools", "max_conftest", "max_yaml_spec"),
-    ("core/utils/geometry/toi_country_clip.py", "build_effective_toi_polygon_wkt"): ("halo_buffer_km", "metric_crs"),
-    ("core/mixins/infra_prep_gtfs/mixin_infra_prep_gtfs_audit.py", "_prune_and_patch_gtfs"): ("config",),
-    ("tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py", "_prune_and_patch_gtfs"): ("config",),
-    ("core/mixins/infra_build_isochrones_res9/mixin_iso_exporter.py", "verify_multimodal_gtfs_coverage"): ("min_ratio",),
-    ("tools/mixins/discover_sources/mixin_gtfs_discovery.py", "_probe_http_head"): ("timeout_sec", "user_agent"),
-    ("tools/mixins/discover_sources/mixin_gtfs_discovery.py", "resolve_gtfs_portal_entry"): ("timeout_sec", "user_agent"),
-    ("tools/mixins/discover_sources/mixin_osm_geofabrik_discovery.py", "fetch_geofabrik_md5_sidecar"): ("timeout_sec", "user_agent"),
-    ("tools/mixins/discover_sources/mixin_sources_fetch.py", "_transfer_source_atomic"): ("timeout_sec", "user_agent"),
-    ("core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py", "_compute_continuous_bracket_time_scalar"): ("oneway_detour_factor", "min_origin_res", "max_delta_sec"),
-    ("core/mixins/infra_build_routing_pillars/mixin_infra_pillars_routing.py", "hydrate_wave_isochrone_reachability"): ("include_transit_cap_min",),
+    (str(e["file"]), str(e["func"])): tuple(str(a) for a in e["args"])
+    for e in _EXC_RULES["forbidden_default_signatures"]
 }
+_EXTRA_CONTRACT_STEMS: FrozenSet[str] = frozenset(str(s) for s in _EXC_RULES["extra_contract_stems"])
+_EXTRA_CONTRACT_EXECUTORS: FrozenSet[str] = frozenset(str(e) for e in _EXC_RULES["extra_contract_executors"])
 
 
 class ExceptionAndSignatureAuditorMixin:
@@ -109,7 +101,7 @@ class ExceptionAndSignatureAuditorMixin:
             for cf in sorted(contracts_dir.rglob("*.yaml")):
                 if cf.parent == contracts_dir and cf.name.startswith("contract_"):
                     c_stem = cf.stem.removeprefix("contract_")
-                    if c_stem not in all_dag_ids and c_stem not in ("telemetry", "metrics_registry", "valhalla_cache", "valhalla_isochrones_res9", "exp_commercial_packs"):
+                    if c_stem not in all_dag_ids and c_stem not in _EXTRA_CONTRACT_STEMS:
                         issues.append(f"{cf.relative_to(root_dir).as_posix()}: stem '{c_stem}' not in registered DAGs")
                 data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
                 for c_blk in data.get("contracts", []):
@@ -119,7 +111,7 @@ class ExceptionAndSignatureAuditorMixin:
                             issues.append(f"{cf.name}: duplicate contract_id '{cid}'")
                         contract_ids.add(cid)
                     ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
-                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in ("ingest_overture_transit", "telemetry", "core.telemetry_docker", "metrics_registry", "core.utils.logging.metrics_registry_sink", "core.utils.logging.crescendo_matrix_store", "valhalla_cache", "core.utils.execution.exec_valhalla_cache", "valhalla_isochrones_res9", "tools.build_valhalla_isochrones", "exp_build_canonical_packs", "exp_build_rollups_and_gis"):
+                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in _EXTRA_CONTRACT_EXECUTORS:
                         issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in registered DAGs")
                     fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
                     if fp and "*" not in fp and "{" not in fp and ex_sid in all_dag_ids:

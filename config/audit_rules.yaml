@@ -1,0 +1,377 @@
+# config/audit_rules.yaml
+document:
+  title: "Audit Rules"
+
+csv_sovereignty:
+  transverse_consumers:
+    road_magnets_cfg.csv:
+      - build_daas_index_res12
+    wide_isochrone_tuples_cfg.csv:
+      - compute_tt_matrix_res12
+    gtfs_sources_cfg.csv:
+      - enrich_gtfs_layer_res12
+      - infra_prep_gtfs
+      - infra_build_transit_baseline
+    gtfs_route_types_cfg.csv:
+      - infra_build_transit_baseline
+    valhalla_routing_profiles_cfg.csv:
+      - build_wide_feature_table_res12
+      - infra_build_isochrones_res9
+
+  extra_files:
+    routing_tuples_cfg.csv:
+      - core/base_processor.py
+      - core/mixins/base_processor/mixin_empty_contract.py
+      - core/mixins/base_processor/mixin_relation_introspection.py
+    valhalla_routing_profiles_cfg.csv:
+      - core/utils/execution/exec_valhalla_isochrone_mask.py
+    gtfs_profiles_cfg.csv:
+      - core/utils/execution/exec_gtfs_profiles.py
+      - core/utils/config/ssot_footprint_resolver.py
+    gtfs_prune_polygons_cfg.csv:
+      - core/utils/execution/exec_gtfs_profiles.py
+    gtfs_sources_cfg.csv:
+      - core/utils/config/ssot_footprint_resolver.py
+      - core/utils/config/ssot_footprint_preflight.py
+      - core/utils/execution/exec_gtfs_catalog.py
+      - tools/mixins/prepare_infra_sources/mixin_infra_sources_gtfs.py
+    gtfs_route_types_cfg.csv:
+      - core/utils/config/ssot_footprint_preflight.py
+    perimeters_toi_cfg.csv:
+      - core/utils/config/ssot_footprint_resolver.py
+      - core/utils/geometry/halo_envelope.py
+      - tools/mixins/toggle_aliases/mixin_cli_actions.py
+      - tools/mixins/toggle_aliases/mixin_override_builder.py
+    osm_sources_cfg.csv:
+      - core/utils/config/ssot_footprint_resolver.py
+      - core/utils/execution/exec_valhalla_cache.py
+      - core/logic_infra_build_valhalla_graph.py
+    school_holidays_cfg.csv:
+      - tools/prepare_infra_sources.py
+      - tools/mixins/prepare_infra_sources/mixin_infra_sources_calendar.py
+
+  simple_fk_rules:
+    - {src_csv: filter_entity_store_cfg.csv, src_col: schema_key, tgt_csv: ingest_overture_transit_cfg.csv, tgt_col: schema_key, extra: [], label: "filter_entity_store_cfg.schema_key -> ingest"}
+    - {src_csv: local_nuisances_cfg.csv, src_col: dist_col_name, tgt_csv: daas_variables_cfg.csv, tgt_col: var_name, extra: [], label: "local_nuisances_cfg.dist_col_name -> daas_variables_cfg"}
+    - {src_csv: targets_0d_hygiene_cfg.csv, src_col: tuple_slug, tgt_csv: routing_tuples_cfg.csv, tgt_col: tuple_slug, extra: [], label: "targets_0d_hygiene_cfg.tuple_slug -> routing_tuples_cfg"}
+    - {src_csv: wide_isochrone_tuples_cfg.csv, src_col: macro_feature_group, tgt_csv: macro_feature_groups_cfg.csv, tgt_col: macro_feature_group, extra: ["NONE"], label: "wide_isochrone_tuples_cfg.macro_feature_group -> macro_feature_groups_cfg"}
+    - {src_csv: gtfs_profiles_cfg.csv, src_col: prune_polygon_scope, tgt_csv: gtfs_prune_polygons_cfg.csv, tgt_col: prune_polygon_scope, extra: [], label: "gtfs_profiles_cfg.prune_polygon_scope -> gtfs_prune_polygons_cfg"}
+    - {src_csv: gtfs_profiles_cfg.csv, src_col: osm_bundle_id, tgt_csv: osm_sources_cfg.csv, tgt_col: osm_bundle_id, extra: [], label: "gtfs_profiles_cfg.osm_bundle_id -> osm_sources_cfg"}
+    - {src_csv: gtfs_sources_cfg.csv, src_col: prune_polygon_scope, tgt_csv: gtfs_prune_polygons_cfg.csv, tgt_col: prune_polygon_scope, extra: ["INHERIT"], label: "gtfs_sources_cfg.prune_polygon_scope -> gtfs_prune_polygons_cfg"}
+    - {src_csv: gtfs_sources_cfg.csv, src_col: default_stop_label, tgt_csv: gtfs_route_types_cfg.csv, tgt_col: stop_label, extra: [], label: "gtfs_sources_cfg default labels -> gtfs_route_types_cfg"}
+    - {src_csv: gtfs_sources_cfg.csv, src_col: default_route_label, tgt_csv: gtfs_route_types_cfg.csv, tgt_col: route_label, extra: [], label: "gtfs_sources_cfg default labels -> gtfs_route_types_cfg"}
+    - {src_csv: wide_daas_kpis_cfg.csv, src_col: routing_mode, tgt_csv: valhalla_routing_profiles_cfg.csv, tgt_col: mode, extra: ["NONE", "local", "pedestrian_vs_auto", "transit_vs_auto", "pedestrian_vs_transit"], label: "wide_daas_kpis_cfg.routing_mode -> valhalla_routing_profiles_cfg"}
+    - {src_csv: perimeters_toi_cfg.csv, src_col: default_gtfs_profile, tgt_csv: gtfs_profiles_cfg.csv, tgt_col: profile_id, extra: [], label: "perimeters_toi_cfg.default_gtfs_profile -> gtfs_profiles_cfg"}
+    - {src_csv: perimeters_toi_cfg.csv, src_col: osm_bundle_id, tgt_csv: osm_sources_cfg.csv, tgt_col: osm_bundle_id, extra: [], label: "perimeters_toi_cfg.osm_bundle_id -> osm_sources_cfg"}
+
+  enum_rules:
+    - {csv: street_lexical_rules_cfg.csv, col: rule_kind, allowed: ["PREFIX", "SUFFIX", "STOPWORD", "POSTCODE_CLEAN_RE", "HOUSE_NUM_STRIP_RE", "HOUSE_NUM_EXTRACT_RE", "BILINGUAL_SPLIT_SEP"], to_upper: false, msg: "invalid rule_kind values"}
+    - {csv: poi_to_building_cat_cfg.csv, col: match_mode, allowed: ["EXACT", "SUFFIX", "DEFAULT"], to_upper: true, msg: "invalid match_mode values"}
+    - {csv: building_3d_rules_cfg.csv, col: rule_family, allowed: ["UNIT_EXCLUDE_RE", "UNIT_HUNDRED_RE", "UNIT_PREFIX_RE", "FLOOR_BOUNDS", "DEFAULT_FLOORS_BY_CAT", "CONFIDENCE_SCORE", "MORPHOLOGY_PARAM"], to_upper: false, msg: "invalid rule_family values"}
+    - {csv: perimeters_toi_cfg.csv, col: metric_crs, allowed: "ALLOWED_METRIC_CRS", to_upper: false, msg: "invalid metric_crs values"}
+    - {csv: perimeters_toi_cfg.csv, col: scale_order, allowed: ["1", "2", "3", "4", "5", "6"], to_upper: false, msg: "invalid scale_order values"}
+    - {csv: school_holidays_cfg.csv, col: holiday_kind, allowed: ["PUBLIC_HOLIDAY", "SCHOOL_HOLIDAY"], to_upper: false, msg: "invalid holiday_kind values"}
+
+  bool_rules:
+    - {csv: targets_0d_hygiene_cfg.csv, cols: ["allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12"], msg: "invalid boolean value"}
+
+  fk_traceability_cols:
+    brands_affluence_cfg.csv:
+      - fallback_category
+
+stray_scanner:
+  legacy_files_to_eliminate:
+    - core/filters.py
+    - core/mixins/mixin_batch_spill.py
+    - core/mixins/mixin_clip_worker.py
+    - core/mixins/mixin_concurrency.py
+    - core/mixins/mixin_context_res10.py
+    - core/mixins/mixin_cube_mappers.py
+    - core/mixins/mixin_cube_super_wide.py
+    - core/mixins/mixin_cube_thematic.py
+    - core/mixins/mixin_introspection.py
+    - core/mixins/mixin_reduce_analytical.py
+    - core/mixins/mixin_reduce_renderers.py
+    - core/mixins/mixin_semantic_filter.py
+    - core/mixins/mixin_super_master.py
+    - core/mixins/mixin_valhalla_worker.py
+    - core/mixins/mixin_wide_lookups.py
+    - core/mixins/mixin_wide_res11.py
+    - executors/mixins/mixin_discovery.py
+    - executors/mixins/mixin_export_audit.py
+    - tools/audit_fractal_targets.py
+    - tools/gtfs_pruner.py
+    - tools/utils_audit_workspace.py
+    - tools/utils_export_codebase.py
+    - tools/utils_export_validate.py
+    - tools/utils_markdown.py
+    - tools/utils_night_auditor.py
+    - tools/utils_toggle_aliases.py
+    - tools/mixins/build_transit_baseline/gtfs_extract_queries.py
+    - tools/mixins/sync_headers/header_regex.py
+    - tools/mixins/sync_headers/header_sync.py
+    - tools/mixins/toggle_aliases/toggle_override_builder.py
+    - tools/mixins/night_auditor/night_cli_runner.py
+    - tools/mixins/night_auditor/night_contract.py
+    - tools/mixins/night_auditor/night_inbox.py
+    - tools/mixins/night_auditor/night_payload.py
+    - tools/mixins/night_auditor/night_settings.py
+    - config/night_missions.yaml
+    - config/contracts/contract_build_super_magnet_store.yaml
+    - tools/night_auditor.py
+    - tools/run_om_agy.py
+    - tools/run_patches.py
+    - tools/watch_patches_tuxedo1.sh
+    - tools/build_datalake.py
+    - core/utils/config/datalake_manifest_resolver.py
+    - makefiles/01_pipeline_devex.mk
+    - makefiles/02_infra_valhalla.mk
+    - makefiles/03_qa_release.mk
+    - config/ini/00_global.ini
+    - config/ini/01_global_routing_cube.ini
+    - config/ini/02_crossborder_perimeters.ini
+    - config/ini/00_infra_dag.ini
+    - config/ini/00_overture_dag.ini
+    - config/ini/ingest_overture_transit.ini
+    - config/ini/build_entity_store.ini
+    - config/ini/build_entity_clipped_store.ini
+    - config/ini/filter_entity_store.ini
+    - config/ini/build_division_store.ini
+    - config/ini/build_road_magnets_res12.ini
+    - config/ini/snap_facade_entities_res12.ini
+    - config/ini/compute_local_nuisances_res12.ini
+    - config/ini/build_daas_index_res12.ini
+    - config/ini/prep_origins_res11.ini
+    - config/ini/build_pyramid_poles_nms.ini
+    - config/ini/prep_targets_0d_point.ini
+    - config/ini/prep_targets_1d_line.ini
+    - config/ini/prep_targets_2d_single_street.ini
+    - config/ini/prep_targets_2d_multi_street.ini
+    - config/ini/route_valhalla_sparse_res11.ini
+    - config/ini/probe_regional_macro_routes.ini
+    - config/ini/backprop_tt_edges_res12.ini
+    - config/ini/compute_tt_matrix_res12.ini
+    - config/ini/build_wide_feature_table_res12.ini
+    - config/ini/iso_route_valhalla_sparse_res11.ini
+    - config/ini/iso_probe_regional_macro_routes.ini
+    - config/contracts/contract_route_valhalla_sparse_res11.yaml
+    - config/contracts/contract_probe_regional_macro_routes.yaml
+    - executors/exec_route_valhalla_sparse_res11.py
+    - executors/exec_probe_regional_macro_routes.py
+    - core/logic_route_valhalla_sparse_res11.py
+    - core/logic_probe_regional_macro_routes.py
+    - core/mixins/route_valhalla_sparse_res11/__init__.py
+    - core/mixins/route_valhalla_sparse_res11/mixin_valhalla_sparse_audit.py
+    - core/mixins/probe_regional_macro_routes/__init__.py
+    - core/mixins/probe_regional_macro_routes/mixin_macro_routes_audit.py
+    - core/sql/route_valhalla_sparse_res11/01_unify_targets_and_blocks.sql
+    - core/sql/route_valhalla_sparse_res11/02_finalize_sparse_edges.sql
+    - core/sql/probe_regional_macro_routes/01_macro_parents_and_targets.sql
+    - core/sql/probe_regional_macro_routes/02_finalize_macro_edges.sql
+    - docs/ssot/yaml/pipeline/route_valhalla_sparse_res11.yaml
+    - docs/ssot/yaml/pipeline/probe_regional_macro_routes.yaml
+    - config/ini/iso_prep_origins_res11.ini
+    - config/ini/iso_prep_targets_1d_line.ini
+    - config/ini/iso_prep_targets_2d_single_street.ini
+    - config/ini/iso_prep_targets_2d_multi_street.ini
+    - config/contracts/contract_prep_origins_res11.yaml
+    - config/contracts/contract_prep_targets_1d_line.yaml
+    - config/contracts/contract_prep_targets_2d_single_street.yaml
+    - config/contracts/contract_prep_targets_2d_multi_street.yaml
+    - executors/exec_prep_origins_res11.py
+    - executors/exec_prep_targets_1d_line.py
+    - executors/exec_prep_targets_2d_single_street.py
+    - executors/exec_prep_targets_2d_multi_street.py
+    - core/logic_prep_origins_res11.py
+    - core/logic_prep_targets_1d_line.py
+    - core/logic_prep_targets_2d_single_street.py
+    - core/logic_prep_targets_2d_multi_street.py
+    - core/mixins/prep_origins_res11/__init__.py
+    - core/mixins/prep_origins_res11/mixin_prep_origins_audit.py
+    - core/mixins/prep_targets_1d_line/__init__.py
+    - core/mixins/prep_targets_1d_line/mixin_prep_targets_1d_audit.py
+    - core/mixins/prep_targets_2d_single_street/__init__.py
+    - core/mixins/prep_targets_2d_single_street/mixin_prep_targets_2d_single_audit.py
+    - core/mixins/prep_targets_2d_multi_street/__init__.py
+    - core/mixins/prep_targets_2d_multi_street/mixin_prep_targets_2d_multi_audit.py
+    - core/sql/prep_origins_res11/01_origins_and_res12_map.sql
+    - core/sql/prep_targets_1d_line/01_targets_1d_onramps_and_intersections.sql
+    - core/sql/prep_targets_2d_single_street/01_poly_perimeter_candidates.sql
+    - core/sql/prep_targets_2d_single_street/02_single_street_tiers.sql
+    - core/sql/prep_targets_2d_multi_street/01_poly_perimeter_candidates.sql
+    - core/sql/prep_targets_2d_multi_street/02_multi_street_tiers.sql
+    - docs/ssot/yaml/pipeline/prep_origins_res11.yaml
+    - docs/ssot/yaml/pipeline/prep_targets_1d_line.yaml
+    - docs/ssot/yaml/pipeline/prep_targets_2d_single_street.yaml
+    - docs/ssot/yaml/pipeline/prep_targets_2d_multi_street.yaml
+    - config/ini/iso_ingest_overture_transit.ini
+    - config/ini/iso_build_entity_store.ini
+    - config/ini/iso_build_entity_clipped_store.ini
+    - config/ini/iso_filter_entity_store.ini
+    - config/ini/iso_build_road_magnets_res12.ini
+    - config/ini/iso_snap_facade_entities_res12.ini
+    - config/ini/iso_compute_local_nuisances_res12.ini
+    - config/contracts/contract_build_entity_store.yaml
+    - config/contracts/contract_build_entity_clipped_store.yaml
+    - config/contracts/contract_build_road_magnets_res12.yaml
+    - config/contracts/contract_snap_facade_entities_res12.yaml
+    - config/contracts/contract_compute_local_nuisances_res12.yaml
+    - config/csv/build_entity_store_cfg.csv
+    - executors/exec_ingest_overture_transit.py
+    - executors/exec_build_entity_store.py
+    - executors/exec_build_entity_clipped_store.py
+    - executors/exec_filter_entity_store.py
+    - executors/exec_build_road_magnets_res12.py
+    - executors/exec_snap_facade_entities_res12.py
+    - executors/exec_compute_local_nuisances_res12.py
+    - core/logic_ingest_overture_transit.py
+    - core/logic_build_entity_store.py
+    - core/logic_build_entity_clipped_store.py
+    - core/logic_filter_entity_store.py
+    - core/logic_build_road_magnets_res12.py
+    - core/logic_snap_facade_entities_res12.py
+    - core/logic_compute_local_nuisances_res12.py
+    - core/mixins/ingest_overture_transit/__init__.py
+    - core/mixins/ingest_overture_transit/mixin_ingest_audit_report.py
+    - core/mixins/ingest_overture_transit/mixin_ingest_rail_fallback.py
+    - core/mixins/ingest_overture_transit/mixin_ingest_safe_path.py
+    - core/mixins/build_entity_store/__init__.py
+    - core/mixins/build_entity_store/mixin_entity_store_audit.py
+    - core/mixins/build_entity_clipped_store/__init__.py
+    - core/mixins/build_entity_clipped_store/mixin_clip_worker.py
+    - core/mixins/build_entity_clipped_store/mixin_clipped_audit.py
+    - core/mixins/filter_entity_store/__init__.py
+    - core/mixins/filter_entity_store/mixin_filter_2d_audit.py
+    - core/mixins/build_road_magnets_res12/__init__.py
+    - core/mixins/build_road_magnets_res12/mixin_road_magnets_audit.py
+    - core/mixins/snap_facade_entities_res12/__init__.py
+    - core/mixins/snap_facade_entities_res12/mixin_facade_snapping_audit.py
+    - core/mixins/snap_facade_entities_res12/mixin_facade_snapping_links.py
+    - core/mixins/compute_local_nuisances_res12/__init__.py
+    - core/mixins/compute_local_nuisances_res12/mixin_local_nuisances_audit.py
+    - core/sql/ingest_overture_transit/01_standard_gauge_rail_fallback.sql
+    - core/sql/ingest_overture_transit/02_ingest_audit_probes.sql
+    - core/sql/build_entity_store/01_line_h3.sql
+    - core/sql/build_entity_store/02_entity_store_audit.sql
+    - core/sql/build_entity_clipped_store/01_clip_and_dump.sql
+    - core/sql/build_entity_clipped_store/02_clipped_audit.sql
+    - core/sql/filter_entity_store/01_dedup_points.sql
+    - core/sql/filter_entity_store/02_filter_2d_audit.sql
+    - core/sql/build_road_magnets_res12/01_road_topo_and_magnets.sql
+    - core/sql/build_road_magnets_res12/02_divisions_and_hw_targets.sql
+    - core/sql/compute_local_nuisances_res12/01_local_nuisances_and_perimeters.sql
+    - core/sql/snap_facade_entities_res12/01_transit_and_land_use_links.sql
+    - core/sql/snap_facade_entities_res12/02_buildings_addresses_pois_links.sql
+    - core/sql/snap_facade_entities_res12/03_bosa_3d_and_final_tables.sql
+    - docs/ssot/yaml/pipeline/ingest_overture_transit.yaml
+    - docs/ssot/yaml/pipeline/build_entity_store.yaml
+    - docs/ssot/yaml/pipeline/build_entity_clipped_store.yaml
+    - docs/ssot/yaml/pipeline/filter_entity_store.yaml
+    - docs/ssot/yaml/pipeline/build_road_magnets_res12.yaml
+    - docs/ssot/yaml/pipeline/snap_facade_entities_res12.yaml
+    - docs/ssot/yaml/pipeline/compute_local_nuisances_res12.yaml
+
+  tool_mixin_subdirs:
+    - tools/mixins/audit_fractal
+    - tools/mixins/audit_overture
+    - tools/mixins/audit_workspace
+    - tools/mixins/batch_scheduler
+    - tools/mixins/build_transit_baseline
+    - tools/mixins/build_valhalla_isochrones
+    - tools/mixins/capsule_widget
+    - tools/mixins/clean_datalake
+    - tools/mixins/datalake_cockpit
+    - tools/mixins/discover_sources
+    - tools/mixins/export_codebase
+    - tools/mixins/export_validate
+    - tools/mixins/generate_docs
+    - tools/mixins/impact_graph
+    - tools/mixins/inspect_capsule
+    - tools/mixins/manage_pins
+    - tools/mixins/metrics_forecast
+    - tools/mixins/migrate_infra_layout
+    - tools/mixins/om_manager
+    - tools/mixins/overture_admin
+    - tools/mixins/prepare_infra_sources
+    - tools/mixins/reproduce_script
+    - tools/mixins/sandbox_validator
+    - tools/mixins/sync_headers
+    - tools/mixins/toggle_aliases
+
+dead_refs:
+  tests_only_contract_mods:
+    - core/logic_wide_query.py
+    - core/audit/utils_assertions.py
+    - core/mixins/base_mapreduce/mixin_batch_concurrency.py
+    - core/mixins/base_mapreduce/mixin_thread_concurrency.py
+
+  tests_only_contract_defs:
+    - {file: core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py, def: _compute_continuous_bracket_time_scalar}
+    - {file: core/parquet_contracts.py, def: get_semantic_filter_mappings}
+    - {file: core/utils/execution/exec_progress_tracker.py, def: format_progress}
+    - {file: executors/mixins/base_executor/mixin_active_schemas.py, def: get_active_schemas}
+    - {file: tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py, def: inspect_cache_revisions}
+
+exception_sig:
+  forbidden_default_signatures:
+    - {file: core/udfs/udfs_polyfill_flat.py, func: polyfill_wkb_to_flat_arrow_table, args: ["target_res", "parent_res"]}
+    - {file: core/udfs/udfs_polyfill_flat.py, func: polyfill_divisions_to_flat_arrow_table, args: ["target_res", "parent_res"]}
+    - {file: tools/mixins/audit_workspace/mixin_line_header_auditor.py, func: collect_line_and_header_issues, args: ["max_tools", "max_conftest", "max_yaml_spec"]}
+    - {file: core/utils/geometry/toi_country_clip.py, func: build_effective_toi_polygon_wkt, args: ["halo_buffer_km", "metric_crs"]}
+    - {file: core/mixins/infra_prep_gtfs/mixin_infra_prep_gtfs_audit.py, func: _prune_and_patch_gtfs, args: ["config"]}
+    - {file: tools/mixins/build_transit_baseline/mixin_gtfs_pruner.py, func: _prune_and_patch_gtfs, args: ["config"]}
+    - {file: core/mixins/infra_build_isochrones_res9/mixin_iso_exporter.py, func: verify_multimodal_gtfs_coverage, args: ["min_ratio"]}
+    - {file: tools/mixins/discover_sources/mixin_gtfs_discovery.py, func: _probe_http_head, args: ["timeout_sec", "user_agent"]}
+    - {file: tools/mixins/discover_sources/mixin_gtfs_discovery.py, func: resolve_gtfs_portal_entry, args: ["timeout_sec", "user_agent"]}
+    - {file: tools/mixins/discover_sources/mixin_osm_geofabrik_discovery.py, func: fetch_geofabrik_md5_sidecar, args: ["timeout_sec", "user_agent"]}
+    - {file: tools/mixins/discover_sources/mixin_sources_fetch.py, func: _transfer_source_atomic, args: ["timeout_sec", "user_agent"]}
+    - {file: core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py, func: _compute_continuous_bracket_time_scalar, args: ["oneway_detour_factor", "min_origin_res", "max_delta_sec"]}
+    - {file: core/mixins/infra_build_routing_pillars/mixin_infra_pillars_routing.py, func: hydrate_wave_isochrone_reachability, args: ["include_transit_cap_min"]}
+
+  extra_contract_stems:
+    - telemetry
+    - metrics_registry
+    - valhalla_cache
+    - valhalla_isochrones_res9
+    - exp_commercial_packs
+
+  extra_contract_executors:
+    - ingest_overture_transit
+    - telemetry
+    - core.telemetry_docker
+    - metrics_registry
+    - core.utils.logging.metrics_registry_sink
+    - core.utils.logging.crescendo_matrix_store
+    - valhalla_cache
+    - core.utils.execution.exec_valhalla_cache
+    - valhalla_isochrones_res9
+    - tools.build_valhalla_isochrones
+    - exp_build_canonical_packs
+    - exp_build_rollups_and_gis
+
+make_help:
+  makefile_sections:
+    - {file: makefiles/00_helpers.mk, title: "HELPERS"}
+    - {file: makefiles/01_dag_overture.mk, title: "DAG: OVERTURE"}
+    - {file: makefiles/02_dag_infra.mk, title: "DAG: INFRA"}
+    - {file: makefiles/03_dag_iso.mk, title: "DAG: ISO"}
+    - {file: makefiles/04_dag_exports.mk, title: "DAG: EXPORTS"}
+    - {file: makefiles/05_batch.mk, title: "BATCH SCHEDULER"}
+
+  deprecated_wrappers:
+    - fetch-overture
+    - prep-transit
+    - check-valhalla
+    - build-valhalla
+    - start-valhalla
+    - build-valhalla-isochrones
+    - prune-valhalla-cache
+
+  underscore_aliases:
+    - audit_fractal
+    - export_validate
+    - export_validation
+
+  extra_excluded_aliases:
+    - activate
+    - etl-activate

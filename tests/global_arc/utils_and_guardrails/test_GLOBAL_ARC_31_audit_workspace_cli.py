@@ -3,11 +3,13 @@
 import contextlib
 import io
 from pathlib import Path
+import yaml
 
 from tests.base_test import BaseGeoETLTest
 from tools.audit_fractal import run_fractal_audit
-from tools.audit_workspace import AuditWorkspaceTool, EXPECTED_MIXIN_SUBDIRS, main as audit_workspace_main, run_workspace_audit
+from tools.audit_workspace import AuditWorkspaceTool, EXPECTED_MIXIN_SUBDIRS, LEGACY_FILES_TO_ELIMINATE, main as audit_workspace_main, run_workspace_audit
 from tools.mixins.audit_fractal import WorkspaceScannerMixin
+from tools.mixins.audit_workspace import FORBIDDEN_DEFAULT_SIGNATURES
 
 
 class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
@@ -184,3 +186,8 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         assert not t_line_e and not t_hdr_e
         assert any("core/sample.py" in e and fake_tag in e for e in AuditWorkspaceTool.collect_ssot_7layers_alignment_issues(ssot_sim))
         assert any("core/sample.py" in e and fake_tag in e for e in AuditWorkspaceTool.collect_traceability_graph_issues(ssot_sim))
+
+        audit_rules = yaml.safe_load(Path("config/audit_rules.yaml").read_text(encoding="utf-8"))
+        assert LEGACY_FILES_TO_ELIMINATE == tuple(audit_rules["stray_scanner"]["legacy_files_to_eliminate"]) and len(LEGACY_FILES_TO_ELIMINATE) > 0
+        assert set(audit_rules["stray_scanner"]["tool_mixin_subdirs"]).issubset(set(EXPECTED_MIXIN_SUBDIRS))
+        assert len(FORBIDDEN_DEFAULT_SIGNATURES) == len(audit_rules["exception_sig"]["forbidden_default_signatures"]) and len(FORBIDDEN_DEFAULT_SIGNATURES) > 0

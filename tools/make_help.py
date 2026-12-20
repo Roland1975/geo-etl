@@ -6,25 +6,17 @@ from pathlib import Path
 import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
+import yaml
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from tools.base_tool import BaseCLITool
 
-MAKEFILE_SECTIONS: Tuple[Tuple[str, str], ...] = (
-    ("makefiles/00_helpers.mk", "HELPERS"),
-    ("makefiles/01_dag_overture.mk", "DAG: OVERTURE"),
-    ("makefiles/02_dag_infra.mk", "DAG: INFRA"),
-    ("makefiles/03_dag_iso.mk", "DAG: ISO"),
-    ("makefiles/04_dag_exports.mk", "DAG: EXPORTS"),
-    ("makefiles/05_batch.mk", "BATCH SCHEDULER"),
-)
-DEPRECATED_WRAPPERS: Tuple[str, ...] = (
-    "fetch-overture", "prep-transit", "check-valhalla", "build-valhalla",
-    "start-valhalla", "build-valhalla-isochrones", "prune-valhalla-cache",
-)
-UNDERSCORE_ALIASES: Tuple[str, ...] = ("audit_fractal", "export_validate", "export_validation")
-EXCLUDED_DEPRECATED_AND_ALIASES: Tuple[str, ...] = (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES, "activate", "etl-activate")
+_HELP_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[1] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["make_help"]
+MAKEFILE_SECTIONS: Tuple[Tuple[str, str], ...] = tuple((str(s["file"]), str(s["title"])) for s in _HELP_RULES["makefile_sections"])
+DEPRECATED_WRAPPERS: Tuple[str, ...] = tuple(str(w) for w in _HELP_RULES["deprecated_wrappers"])
+UNDERSCORE_ALIASES: Tuple[str, ...] = tuple(str(a) for a in _HELP_RULES["underscore_aliases"])
+EXCLUDED_DEPRECATED_AND_ALIASES: Tuple[str, ...] = (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES, *(str(a) for a in _HELP_RULES["extra_excluded_aliases"]))
 TARGET_DEF_RE = re.compile(r"^([a-zA-Z0-9_-]+(?:\s+[a-zA-Z0-9_-]+)*)\s*:(?!=)")
 FRENCH_ACCENT_RE = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")
 FRENCH_TYPO_RE = re.compile(r"Usage\s+:|\b(?:Filtrage|mot-clé)\b")

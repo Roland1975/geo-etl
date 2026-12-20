@@ -2,39 +2,27 @@
 
 import ast, csv, re
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Any, Dict, List, Set, Tuple
+import yaml
 from core.utils.config.ssot_footprint_resolver import ALLOWED_METRIC_CRS
 
-_CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {"road_magnets_cfg.csv": ["build_daas_index_res12"], "wide_isochrone_tuples_cfg.csv": ["compute_tt_matrix_res12"], "gtfs_sources_cfg.csv": ["enrich_gtfs_layer_res12", "infra_prep_gtfs", "infra_build_transit_baseline"], "gtfs_route_types_cfg.csv": ["infra_build_transit_baseline"], "valhalla_routing_profiles_cfg.csv": ["build_wide_feature_table_res12", "infra_build_isochrones_res9"]}
-_CSV_EXTRA_FILES: Dict[str, List[str]] = {"routing_tuples_cfg.csv": ["core/base_processor.py", "core/mixins/base_processor/mixin_empty_contract.py", "core/mixins/base_processor/mixin_relation_introspection.py"], "valhalla_routing_profiles_cfg.csv": ["core/utils/execution/exec_valhalla_isochrone_mask.py"], "gtfs_profiles_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py", "core/utils/config/ssot_footprint_resolver.py"], "gtfs_prune_polygons_cfg.csv": ["core/utils/execution/exec_gtfs_profiles.py"], "gtfs_sources_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "core/utils/config/ssot_footprint_preflight.py", "core/utils/execution/exec_gtfs_catalog.py", "tools/mixins/prepare_infra_sources/mixin_infra_sources_gtfs.py"], "gtfs_route_types_cfg.csv": ["core/utils/config/ssot_footprint_preflight.py"], "perimeters_toi_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "core/utils/geometry/halo_envelope.py", "tools/mixins/toggle_aliases/mixin_cli_actions.py", "tools/mixins/toggle_aliases/mixin_override_builder.py"], "osm_sources_cfg.csv": ["core/utils/config/ssot_footprint_resolver.py", "core/utils/execution/exec_valhalla_cache.py", "core/logic_infra_build_valhalla_graph.py"], "school_holidays_cfg.csv": ["tools/prepare_infra_sources.py", "tools/mixins/prepare_infra_sources/mixin_infra_sources_calendar.py"]}
-_SIMPLE_FK_RULES: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = (
-    ("filter_entity_store_cfg.csv", "schema_key", "ingest_overture_transit_cfg.csv", "schema_key", (), "filter_entity_store_cfg.schema_key -> ingest"),
-    ("local_nuisances_cfg.csv", "dist_col_name", "daas_variables_cfg.csv", "var_name", (), "local_nuisances_cfg.dist_col_name -> daas_variables_cfg"),
-    ("targets_0d_hygiene_cfg.csv", "tuple_slug", "routing_tuples_cfg.csv", "tuple_slug", (), "targets_0d_hygiene_cfg.tuple_slug -> routing_tuples_cfg"),
-    ("wide_isochrone_tuples_cfg.csv", "macro_feature_group", "macro_feature_groups_cfg.csv", "macro_feature_group", ("NONE",), "wide_isochrone_tuples_cfg.macro_feature_group -> macro_feature_groups_cfg"),
-    ("gtfs_profiles_cfg.csv", "prune_polygon_scope", "gtfs_prune_polygons_cfg.csv", "prune_polygon_scope", (), "gtfs_profiles_cfg.prune_polygon_scope -> gtfs_prune_polygons_cfg"),
-    ("gtfs_profiles_cfg.csv", "osm_bundle_id", "osm_sources_cfg.csv", "osm_bundle_id", (), "gtfs_profiles_cfg.osm_bundle_id -> osm_sources_cfg"),
-    ("gtfs_sources_cfg.csv", "prune_polygon_scope", "gtfs_prune_polygons_cfg.csv", "prune_polygon_scope", ("INHERIT",), "gtfs_sources_cfg.prune_polygon_scope -> gtfs_prune_polygons_cfg"),
-    ("gtfs_sources_cfg.csv", "default_stop_label", "gtfs_route_types_cfg.csv", "stop_label", (), "gtfs_sources_cfg default labels -> gtfs_route_types_cfg"),
-    ("gtfs_sources_cfg.csv", "default_route_label", "gtfs_route_types_cfg.csv", "route_label", (), "gtfs_sources_cfg default labels -> gtfs_route_types_cfg"),
-    ("wide_daas_kpis_cfg.csv", "routing_mode", "valhalla_routing_profiles_cfg.csv", "mode", ("NONE", "local", "pedestrian_vs_auto", "transit_vs_auto", "pedestrian_vs_transit"), "wide_daas_kpis_cfg.routing_mode -> valhalla_routing_profiles_cfg"),
-    ("perimeters_toi_cfg.csv", "default_gtfs_profile", "gtfs_profiles_cfg.csv", "profile_id", (), "perimeters_toi_cfg.default_gtfs_profile -> gtfs_profiles_cfg"),
-    ("perimeters_toi_cfg.csv", "osm_bundle_id", "osm_sources_cfg.csv", "osm_bundle_id", (), "perimeters_toi_cfg.osm_bundle_id -> osm_sources_cfg"),
+_AUDIT_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[3] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["csv_sovereignty"]
+_CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {str(k): [str(v) for v in vs] for k, vs in _AUDIT_RULES["transverse_consumers"].items()}
+_CSV_EXTRA_FILES: Dict[str, List[str]] = {str(k): [str(v) for v in vs] for k, vs in _AUDIT_RULES["extra_files"].items()}
+_SIMPLE_FK_RULES: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = tuple(
+    (str(r["src_csv"]), str(r["src_col"]), str(r["tgt_csv"]), str(r["tgt_col"]), tuple(str(x) for x in r["extra"]), str(r["label"]))
+    for r in _AUDIT_RULES["simple_fk_rules"]
 )
-_ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = (
-    ("street_lexical_rules_cfg.csv", "rule_kind", {"PREFIX", "SUFFIX", "STOPWORD", "POSTCODE_CLEAN_RE", "HOUSE_NUM_STRIP_RE", "HOUSE_NUM_EXTRACT_RE", "BILINGUAL_SPLIT_SEP"}, False, "invalid rule_kind values"),
-    ("poi_to_building_cat_cfg.csv", "match_mode", {"EXACT", "SUFFIX", "DEFAULT"}, True, "invalid match_mode values"),
-    ("building_3d_rules_cfg.csv", "rule_family", {"UNIT_EXCLUDE_RE", "UNIT_HUNDRED_RE", "UNIT_PREFIX_RE", "FLOOR_BOUNDS", "DEFAULT_FLOORS_BY_CAT", "CONFIDENCE_SCORE", "MORPHOLOGY_PARAM"}, False, "invalid rule_family values"),
-    ("perimeters_toi_cfg.csv", "metric_crs", set(ALLOWED_METRIC_CRS), False, "invalid metric_crs values"),
-    ("perimeters_toi_cfg.csv", "scale_order", {"1", "2", "3", "4", "5", "6"}, False, "invalid scale_order values"),
-    ("school_holidays_cfg.csv", "holiday_kind", {"PUBLIC_HOLIDAY", "SCHOOL_HOLIDAY"}, False, "invalid holiday_kind values"),
+_ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = tuple(
+    (str(r["csv"]), str(r["col"]), set(ALLOWED_METRIC_CRS) if r["allowed"] == "ALLOWED_METRIC_CRS" else {str(x) for x in r["allowed"]}, bool(r["to_upper"]), str(r["msg"]))
+    for r in _AUDIT_RULES["enum_rules"]
 )
-_BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = (("targets_0d_hygiene_cfg.csv", ("allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12"), "invalid boolean value"),)
+_BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = tuple((str(r["csv"]), tuple(str(c) for c in r["cols"]), str(r["msg"])) for r in _AUDIT_RULES["bool_rules"])
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
 _CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row", "rows_by_pk"}
 _CSV_LOADERS = {"load_cfg_csv_to_temp_table", "DictReader", "load_ssot_csv_rows", "load_gtfs_sources_cfg", "load_gtfs_route_types_cfg", "load_gtfs_profiles_cfg", "load_gtfs_prune_polygons_cfg", "load_valhalla_routing_profiles_csv", "load_school_holidays_cfg", "resolve_toi_context", "load_perimeter_spec", "resolve_active_gtfs_profile", "resolve_toi_active_operators"}
 _UNIVERSAL_CSV_COLS = {"contract_ref", "code_entrypoint", "country_iso2", "enabled"}
-_FK_TRACEABILITY_COLS: Dict[str, Set[str]] = {"brands_affluence_cfg.csv": {"fallback_category"}}
+_FK_TRACEABILITY_COLS: Dict[str, Set[str]] = {str(k): {str(v) for v in vs} for k, vs in _AUDIT_RULES["fk_traceability_cols"].items()}
 _SQL_STR_HINT_RE = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|TRIM|CAST|GROUP\s+BY|ORDER\s+BY)\b", re.IGNORECASE)
 
 

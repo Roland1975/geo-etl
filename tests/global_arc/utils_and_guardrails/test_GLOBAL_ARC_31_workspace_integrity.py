@@ -4,6 +4,7 @@ import ast
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterator, List, Set, Tuple
 import pytest
+import yaml
 
 from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
@@ -206,5 +207,47 @@ class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
         if len(tools_in_core_scc) != _MAX_TOOLS_IN_CORE_SCC:
             kind = "NEW CYCLE LEAK" if len(tools_in_core_scc) > _MAX_TOOLS_IN_CORE_SCC else "STALE CEILING (decrement required)"
             violations.append(f"MAX_TOOLS_IN_CORE_SCC {kind}: actual={len(tools_in_core_scc)} expected={_MAX_TOOLS_IN_CORE_SCC} modules={tools_in_core_scc}")
+
+        rules_p = Path("config/audit_rules.yaml")
+        rules_schema: Dict[str, Tuple[str, ...]] = {
+            "csv_sovereignty": ("transverse_consumers", "extra_files", "simple_fk_rules", "enum_rules", "bool_rules", "fk_traceability_cols"),
+            "stray_scanner": ("legacy_files_to_eliminate", "tool_mixin_subdirs"),
+            "dead_refs": ("tests_only_contract_mods", "tests_only_contract_defs"),
+            "exception_sig": ("forbidden_default_signatures", "extra_contract_stems", "extra_contract_executors"),
+            "make_help": ("makefile_sections", "deprecated_wrappers", "underscore_aliases", "extra_excluded_aliases"),
+        }
+        if not rules_p.is_file():
+            violations.append("Missing declarative manifest: config/audit_rules.yaml")
+        else:
+            rules_doc = yaml.safe_load(rules_p.read_text(encoding="utf-8"))
+            if not isinstance(rules_doc, dict):
+                violations.append("config/audit_rules.yaml must parse as a YAML mapping")
+            else:
+                for sec, subkeys in rules_schema.items():
+                    s_val = rules_doc.get(sec)
+                    if not isinstance(s_val, dict):
+                        violations.append(f"config/audit_rules.yaml: missing/invalid section '{sec}'")
+                    else:
+                        for sk in subkeys:
+                            if not s_val.get(sk):
+                                violations.append(f"config/audit_rules.yaml: empty/missing '{sec}.{sk}'")
+                if isinstance(rules_doc.get("stray_scanner"), dict):
+                    for uk in ("legacy_files_to_eliminate", "tool_mixin_subdirs"):
+                        vals = rules_doc["stray_scanner"].get(uk, [])
+                        if isinstance(vals, list) and len(vals) != len(set(vals)):
+                            violations.append(f"config/audit_rules.yaml: duplicate entries in stray_scanner.{uk}")
+        for tool_rel, banned_lits in (
+            ("tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py", ("mixin_empty_contract.py", "HOUSE_NUM_EXTRACT_RE", "UNIT_EXCLUDE_RE", "PUBLIC_HOLIDAY", "allow_explicit_brand", "guard_in_tt_matrix", "invalid rule_kind values")),
+            ("tools/mixins/audit_workspace/mixin_stray_scanner.py", ("core/filters.py", "tools/night_auditor.py", "config/ini/00_global.ini", "tools/mixins/audit_workspace", "tools/mixins/batch_scheduler")),
+            ("tools/audit_dead_refs.py", ("core/logic_wide_query.py", "core/audit/utils_assertions.py", "_compute_continuous_bracket_time_scalar", "get_semantic_filter_mappings", "inspect_cache_revisions")),
+            ("tools/mixins/audit_workspace/mixin_exception_sig_auditor.py", ("core/udfs/udfs_polyfill_flat.py", "polyfill_wkb_to_flat_arrow_table", "_prune_and_patch_gtfs", "exp_commercial_packs", "core.telemetry_docker")),
+            ("tools/make_help.py", ("makefiles/00_helpers.mk", "DAG: OVERTURE", "BATCH SCHEDULER", "fetch-overture", "audit_fractal", "etl-activate")),
+        ):
+            t_strs = {n.value for n in ast.walk(ast.parse(Path(tool_rel).read_text(encoding="utf-8"), filename=tool_rel)) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+            if "config/audit_rules.yaml" not in t_strs:
+                violations.append(f"{tool_rel}: missing 'config/audit_rules.yaml' loader reference")
+            leaked = sorted(b for b in banned_lits if b in t_strs)
+            if leaked:
+                violations.append(f"{tool_rel}: externalized business literals reappeared: {leaked}")
         if violations:
             pytest.fail("[GLOBAL-ARC-31] Workspace integrity violation:\n  - " + "\n  - ".join(violations))

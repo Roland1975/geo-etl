@@ -2,7 +2,7 @@
 
 import argparse, ast, configparser, csv, re, sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 import yaml
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
@@ -12,17 +12,9 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.impact_graph.mixin_ssot_impact_resolver import SsotImpactResolverMixin
 
 _PY_ALLOWLIST = frozenset({"main", "run", "execute", "format", "filter", "emit", "close", "sql", "cleanup", "get"})
-_TESTS_ONLY_CONTRACT_MODS = frozenset({
-    "core/logic_wide_query.py", "core/audit/utils_assertions.py",
-    "core/mixins/base_mapreduce/mixin_batch_concurrency.py", "core/mixins/base_mapreduce/mixin_thread_concurrency.py",
-})
-_TESTS_ONLY_CONTRACT_DEFS = frozenset({
-    ("core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py", "_compute_continuous_bracket_time_scalar"),
-    ("core/parquet_contracts.py", "get_semantic_filter_mappings"),
-    ("core/utils/execution/exec_progress_tracker.py", "format_progress"),
-    ("executors/mixins/base_executor/mixin_active_schemas.py", "get_active_schemas"),
-    ("tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py", "inspect_cache_revisions"),
-})
+_DEAD_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[1] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["dead_refs"]
+_TESTS_ONLY_CONTRACT_MODS: FrozenSet[str] = frozenset(str(m) for m in _DEAD_RULES["tests_only_contract_mods"])
+_TESTS_ONLY_CONTRACT_DEFS: FrozenSet[Tuple[str, str]] = frozenset((str(d["file"]), str(d["def"])) for d in _DEAD_RULES["tests_only_contract_defs"])
 _INI_SKIP_SECTIONS = frozenset({"engine.profiles", "perimeters_toi", "perimeters_toi.typologies", "fractal_limits"})
 _INI_SKIP_KEYS = frozenset({"enabled", "executor", "depends_on", "execution_order", "export_ascii_reports"})
 _SQL_CREATE_TEMP_RE = re.compile(
