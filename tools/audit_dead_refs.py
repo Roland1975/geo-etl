@@ -6,16 +6,12 @@ from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 import yaml
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from config.settings import load_config
-from core.utils.utils_dag_routing import get_all_dag_stage_ids
 from tools.base_tool import BaseCLITool
 from tools.mixins.impact_graph.mixin_ssot_impact_resolver import SsotImpactResolverMixin
 
 _PY_ALLOWLIST = frozenset({"main", "run", "execute", "format", "filter", "emit", "close", "sql", "cleanup", "get"})
 _UTILS_FACADE_RE = re.compile(r"^core/utils/utils_[a-z0-9_]+\.py$")
-_DEAD_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[1] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["dead_refs"]
-_TESTS_ONLY_CONTRACT_MODS: FrozenSet[str] = frozenset(str(m) for m in _DEAD_RULES["tests_only_contract_mods"])
-_TESTS_ONLY_CONTRACT_DEFS: FrozenSet[Tuple[str, str]] = frozenset((str(d["file"]), str(d["def"])) for d in _DEAD_RULES["tests_only_contract_defs"])
+_DEFAULT_DEAD_RULES_CACHE: Optional[Tuple[FrozenSet[str], FrozenSet[Tuple[str, str]]]] = None
 _INI_SKIP_SECTIONS = frozenset({"engine.profiles", "perimeters_toi", "perimeters_toi.typologies", "fractal_limits"})
 _INI_SKIP_KEYS = frozenset({"enabled", "executor", "depends_on", "execution_order", "export_ascii_reports"})
 _SQL_CREATE_TEMP_RE = re.compile(r"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP|TEMPORARY)\s+(?:TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z_][a-zA-Z0-9_{}]*)", re.IGNORECASE)
@@ -29,20 +25,26 @@ class AuditDeadRefsTool(BaseCLITool):
         self.rules_path: Optional[Path] = Path(rules_path) if rules_path is not None else None
 
     def _load_dead_rules(self, rules_path: Optional[Path] = None) -> Tuple[FrozenSet[str], FrozenSet[Tuple[str, str]]]:
-        eff_rp = Path(rules_path) if rules_path is not None else self.rules_path
+        global _DEFAULT_DEAD_RULES_CACHE
+        eff_rp, use_default_cache = Path(rules_path) if rules_path is not None else self.rules_path, False
         if eff_rp is not None:
             if not eff_rp.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Audit rules file not found: {eff_rp}")
             target = eff_rp
+        elif (local_rp := self.root_dir / "config/audit_rules.yaml").is_file():
+            target = local_rp
         else:
-            target = self.root_dir / "config/audit_rules.yaml"
-            if not target.is_file(): return _TESTS_ONLY_CONTRACT_MODS, _TESTS_ONLY_CONTRACT_DEFS
+            if _DEFAULT_DEAD_RULES_CACHE is not None: return _DEFAULT_DEAD_RULES_CACHE
+            target, use_default_cache = Path(__file__).resolve().parents[1] / "config/audit_rules.yaml", True
+            if not target.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Default audit rules file not found: {target}")
         try:
             doc = yaml.safe_load(target.read_text(encoding="utf-8"))
             if not isinstance(doc, dict) or not isinstance(doc["dead_refs"], dict): raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid 'dead_refs' mapping in {target}")
             sec = doc["dead_refs"]
             mods, defs = sec["tests_only_contract_mods"], sec["tests_only_contract_defs"]
             if not isinstance(mods, list) or not isinstance(defs, list): raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid list fields in 'dead_refs' ({target})")
-            return frozenset(str(m) for m in mods), frozenset((str(d["file"]), str(d["def"])) for d in defs)
+            parsed = (frozenset(str(m) for m in mods), frozenset((str(d["file"]), str(d["def"])) for d in defs))
+            if use_default_cache: _DEFAULT_DEAD_RULES_CACHE = parsed
+            return parsed
         except (yaml.YAMLError, KeyError, TypeError) as exc:
             raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
 
@@ -116,6 +118,8 @@ class AuditDeadRefsTool(BaseCLITool):
     def _scan_dead_csv_rows(self) -> List[str]:
         csv_dir = self.root_dir / "config/csv"
         if not csv_dir.is_dir(): return []
+        from config.settings import load_config
+        from core.utils.utils_dag_routing import get_all_dag_stage_ids
         ini_dir, contracts_dir = self.root_dir / "config/ini", self.root_dir / "config/contracts"
         dag_ids = get_all_dag_stage_ids(load_config(ini_dir_name=ini_dir.resolve().as_posix(), apply_override=False)) if (ini_dir / "global_dags.ini").is_file() else get_all_dag_stage_ids(self.config)
         contract_ids: Set[str] = set()

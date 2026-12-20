@@ -17,7 +17,8 @@ specifications:
       exclusion des pure re-exporters [*/__init__.py & core/utils/utils_*.py sans def/class top-level] et des littéraux __all__ de ref_counts, section [DEAD_REEXPORT], reexp=N dans [SUMMARY] et clés dead_reexport/dead_reexport_strict/dead_reexport_tests_only ;
       allowlist entrypoints dynamiques, get_*_contract [2 alias redondants get_division_{contour,bridge}_contract purgés vers get_overture_division_*], *_udf/*_arrow_udf, classification (tests-only:contract) [contrats publics CQRS, harness, pools Map-Reduce, inspect_cache_revisions, SSOT/formules verrouillées via _TESTS_ONLY_CONTRACT_{MODS,DEFS}] vs (tests-only) candidats à revue), DEAD_INI_KEY
       (config/ini/*.ini hors sections/clés structurelles), DEAD_CSV_ROW (config/csv/*_cfg.csv : code_entrypoint,
-      source_stage, contract_ref et CSV orphelins sans .get()), DEAD_SQL_REL (tables/vues TEMP non lues en aval).
+      source_stage, contract_ref et CSV orphelins sans .get() avec import différé load_config/get_all_dag_stage_ids dans
+      _scan_dead_csv_rows et chargement paresseux de config/audit_rules.yaml dans _load_dead_rules), DEAD_SQL_REL (tables/vues TEMP non lues en aval).
       2) make audit-parquet-meta (tools/audit_parquet_meta.py, AuditParquetMetaTool) : audit strict O(1) [META-PARQUET-METADATA-ONLY]
       via parquet_file_metadata(), parquet_metadata(), parquet_schema() et parquet_kv_metadata() (0 SELECT */SUMMARIZE/read_parquet) sur
       capsule (--run/--dag iso|infra|overture|exports), dérivés Overture (--overture active|<rel> [--dataset]) ou --path (scan *.parquet
@@ -33,4 +34,4 @@ specifications:
       [NON_COMMERCIAL_NETWORK] PARCEL_LOCKER/EV_CHARGING/ATM_KIOSK/BETTING_GAMBLING) et diff ISO (--run-a/--run-b sur
       super_magnet_index, magnet_pyramid_scores_res12, elected_nms_poles_res11 avec [STRATUM_DRIFT_ALERT] > 2.0%, EXIT 2).
     implementation: "tools/audit_dead_refs.py, tools/audit_parquet_meta.py, tools/diff_brands_stratum.py, tools/base_tool.py & makefiles/00_helpers.mk"
-    test_binding: "test_TOOL_DEVEX_11_v3_diagnostics.py"
+    test_binding: "test_TOOL_DEVEX_11_v3_diagnostics.py, test_GLOBAL_ARC_31_lazy_cli_imports.py"

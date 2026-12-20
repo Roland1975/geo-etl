@@ -5,21 +5,63 @@ import argparse
 from pathlib import Path
 import re
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 import yaml
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from tools.base_tool import BaseCLITool
 
-_HELP_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[1] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["make_help"]
-MAKEFILE_SECTIONS: Tuple[Tuple[str, str], ...] = tuple((str(s["file"]), str(s["title"])) for s in _HELP_RULES["makefile_sections"])
-DEPRECATED_WRAPPERS: Tuple[str, ...] = tuple(str(w) for w in _HELP_RULES["deprecated_wrappers"])
-UNDERSCORE_ALIASES: Tuple[str, ...] = tuple(str(a) for a in _HELP_RULES["underscore_aliases"])
-EXCLUDED_DEPRECATED_AND_ALIASES: Tuple[str, ...] = (*DEPRECATED_WRAPPERS, *UNDERSCORE_ALIASES, *(str(a) for a in _HELP_RULES["extra_excluded_aliases"]))
+if TYPE_CHECKING:
+    MAKEFILE_SECTIONS: Tuple[Tuple[str, str], ...]
+    DEPRECATED_WRAPPERS: Tuple[str, ...]
+    UNDERSCORE_ALIASES: Tuple[str, ...]
+    EXCLUDED_DEPRECATED_AND_ALIASES: Tuple[str, ...]
+
+_DEFAULT_HELP_RULES_CACHE: Optional[Dict[str, Any]] = None
+_LAZY_EXPORTS = frozenset({"MAKEFILE_SECTIONS", "DEPRECATED_WRAPPERS", "UNDERSCORE_ALIASES", "EXCLUDED_DEPRECATED_AND_ALIASES"})
 TARGET_DEF_RE = re.compile(r"^([a-zA-Z0-9_-]+(?:\s+[a-zA-Z0-9_-]+)*)\s*:(?!=)")
 FRENCH_ACCENT_RE = re.compile(r"[àâäçéèêëîïôöùûüÿœæÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸŒÆ]")
 FRENCH_TYPO_RE = re.compile(r"Usage\s+:|\b(?:Filtrage|mot-clé)\b")
+
+
+def _parse_help_rules_file(target: Path) -> Dict[str, Any]:
+    if not target.is_file():
+        raise FileNotFoundError(f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] Audit rules file not found: {target}")
+    try:
+        doc = yaml.safe_load(target.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or not isinstance(doc["make_help"], dict):
+            raise ValueError(f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] Invalid 'make_help' mapping in {target}")
+        sec = doc["make_help"]
+        raw_secs, dep_w, und_a, ext_a = sec["makefile_sections"], sec["deprecated_wrappers"], sec["underscore_aliases"], sec["extra_excluded_aliases"]
+        if not all(isinstance(x, list) for x in (raw_secs, dep_w, und_a, ext_a)):
+            raise ValueError(f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] Invalid list fields in 'make_help' ({target})")
+        dep_t, und_t = tuple(str(w) for w in dep_w), tuple(str(a) for a in und_a)
+        return {
+            "MAKEFILE_SECTIONS": tuple((str(s["file"]), str(s["title"])) for s in raw_secs),
+            "DEPRECATED_WRAPPERS": dep_t,
+            "UNDERSCORE_ALIASES": und_t,
+            "EXCLUDED_DEPRECATED_AND_ALIASES": (*dep_t, *und_t, *(str(a) for a in ext_a)),
+        }
+    except (yaml.YAMLError, KeyError, TypeError) as exc:
+        raise ValueError(f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
+
+
+def _get_default_help_rules() -> Dict[str, Any]:
+    global _DEFAULT_HELP_RULES_CACHE
+    if _DEFAULT_HELP_RULES_CACHE is None:
+        _DEFAULT_HELP_RULES_CACHE = _parse_help_rules_file(Path(__file__).resolve().parents[1] / "config/audit_rules.yaml")
+    return _DEFAULT_HELP_RULES_CACHE
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_EXPORTS:
+        return _get_default_help_rules()[name]
+    raise AttributeError(f"[TOOL-DEVEX-01] [GLOBAL-ARC-31] module '{__name__}' has no attribute '{name}'")
+
+
+def __dir__() -> List[str]:
+    return sorted(set(globals()) | set(_LAZY_EXPORTS))
 
 
 class MakeHelpTool(BaseCLITool):
@@ -32,27 +74,12 @@ class MakeHelpTool(BaseCLITool):
     def _load_help_rules(self, rules_path: Optional[Path] = None) -> Tuple[Tuple[Tuple[str, str], ...], Tuple[str, ...]]:
         eff_rp = Path(rules_path) if rules_path is not None else self.rules_path
         if eff_rp is not None:
-            if not eff_rp.is_file():
-                raise FileNotFoundError(f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] Audit rules file not found: {eff_rp}")
-            target = eff_rp
+            parsed = _parse_help_rules_file(eff_rp)
+        elif (local_rp := self.root_dir / "config/audit_rules.yaml").is_file():
+            parsed = _parse_help_rules_file(local_rp)
         else:
-            local_rp = self.root_dir / "config/audit_rules.yaml"
-            if not local_rp.is_file():
-                return MAKEFILE_SECTIONS, EXCLUDED_DEPRECATED_AND_ALIASES
-            target = local_rp
-        try:
-            doc = yaml.safe_load(target.read_text(encoding="utf-8"))
-            if not isinstance(doc, dict) or not isinstance(doc["make_help"], dict):
-                raise ValueError(f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] Invalid 'make_help' mapping in {target}")
-            sec = doc["make_help"]
-            raw_secs, dep_w, und_a, ext_a = sec["makefile_sections"], sec["deprecated_wrappers"], sec["underscore_aliases"], sec["extra_excluded_aliases"]
-            if not all(isinstance(x, list) for x in (raw_secs, dep_w, und_a, ext_a)):
-                raise ValueError(f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] Invalid list fields in 'make_help' ({target})")
-            mk_secs = tuple((str(s["file"]), str(s["title"])) for s in raw_secs)
-            excl = (*tuple(str(w) for w in dep_w), *tuple(str(a) for a in und_a), *tuple(str(a) for a in ext_a))
-            return mk_secs, excl
-        except (yaml.YAMLError, KeyError, TypeError) as exc:
-            raise ValueError(f"[TOOL-DEVEX-01] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
+            parsed = _get_default_help_rules()
+        return parsed["MAKEFILE_SECTIONS"], parsed["EXCLUDED_DEPRECATED_AND_ALIASES"]
 
     def parse_makefiles(self, rules_path: Optional[Path] = None) -> Tuple[List[Tuple[str, List[Dict[str, Any]]]], List[str]]:
         mk_sections, excl_aliases = self._load_help_rules(rules_path=rules_path)

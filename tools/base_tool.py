@@ -3,13 +3,14 @@
 from datetime import datetime
 import hashlib, json, logging, os, re, subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from config.settings import CONFIG, StrictConfig
+if TYPE_CHECKING:
+    from config.settings import StrictConfig
 
 logger = logging.getLogger(__name__)
 BRUSSELS_TZ = ZoneInfo("Europe/Brussels")
@@ -143,11 +144,22 @@ class BaseCLITool:
             self.ssot_dir: Optional[Path] = cand_ssot
         else:
             self.ssot_dir = None
-        self.config: StrictConfig = (
-            config
-            if isinstance(config, StrictConfig)
-            else StrictConfig(config if config is not None else CONFIG)
-        )
+        self._config: Optional["StrictConfig"] = None
+        self._raw_config: Optional[Dict[str, Any]] = config
+
+    @property
+    def config(self) -> "StrictConfig":
+        if self._config is None:
+            from config.settings import CONFIG, StrictConfig
+            src = self._raw_config if self._raw_config is not None else CONFIG
+            self._config = src if isinstance(src, StrictConfig) else StrictConfig(src)
+            self._raw_config = None
+        return self._config
+
+    @config.setter
+    def config(self, value: Optional[Dict[str, Any]]) -> None:
+        self._config = None
+        self._raw_config = value
 
     def get_latest_version(self) -> str:
         return get_latest_doc_version(self.root_dir / "docs")
