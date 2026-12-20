@@ -12,7 +12,8 @@ import pytest
 
 from core.logic_infra_build_routing_pillars import InfraBuildRoutingPillarsProcessor
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.dag.infra_pillars_guard import compute_infra_routing_cfg_hash, resolve_infra_v3_table_expr, resolve_overture_v3_routing_path, verify_infra_v3_pillars_preflight
+from core.utils.dag.infra_pillars_guard import compute_infra_routing_cfg_hash, resolve_infra_v3_table_expr, verify_infra_v3_pillars_preflight
+from core.utils.utils_dag_routing import resolve_overture_v3_routing_path
 from core.utils.dag.infra_preflight_guard import verify_infra_preflight
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6

@@ -58,14 +58,7 @@ _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
     "ALLOWLIST_EXECUTORS_TO_TOOLS": frozenset(), "ALLOWLIST_EXP_TO_OTHER_DAGS": frozenset(), "ALLOWLIST_HARNESS_TO_DAGS": frozenset(),
     "ALLOWLIST_CONFIG_TO_CORE": frozenset(),
     "ALLOWLIST_EXT_TO_EXP_MIXINS": frozenset(),
-    "ALLOWLIST_CONSUMERS_TO_DAG_INTERNALS": frozenset({
-        ("tools/audit_parquet_meta.py", "core.utils.execution.exec_overture_locks"),
-        ("tools/capsule_audit.py", "core.logic_build_wide_feature_table_res12"),
-        ("tools/capsule_audit.py", "core.utils.dag.infra_pillars_guard"),
-        ("tools/mixins/datalake_cockpit/mixin_cockpit_coherence.py", "core.utils.execution.exec_valhalla_h3_partitions"),
-        ("tools/mixins/datalake_cockpit/mixin_cockpit_store_scanner.py", "core.utils.dag.infra_pillars_guard"),
-        ("tools/sql_probe.py", "core.utils.dag.infra_pillars_guard"),
-    }),
+    "ALLOWLIST_CONSUMERS_TO_DAG_INTERNALS": frozenset(),
     "ALLOWLIST_LINEAGE_TO_EXP": frozenset({
         ("core/utils/time_capsule/capsule_lineage.py", "core.utils.config.exports_catalog_loader"),
         ("core/utils/time_capsule/capsule_lineage.py", "core.utils.dag.exports_preflight_guard"),

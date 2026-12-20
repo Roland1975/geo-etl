@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
-from core.utils.execution.exec_overture_locks import resolve_active_overture_release
+from core.utils.utils_execution import resolve_active_overture_release
 from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.impact_graph.mixin_ssot_impact_resolver import SsotImpactResolverMixin

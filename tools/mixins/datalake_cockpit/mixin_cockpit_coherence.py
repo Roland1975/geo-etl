@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import hashlib, json
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Sequence, Set, Tuple
-from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions
+from core.utils.utils_execution import list_h3_res6_partitions
 from core.utils.time_capsule.capsule_lineage import compute_cache_res6_hash
 from tools.mixins.datalake_cockpit import CANONICAL_9_HASH_KEYS
 

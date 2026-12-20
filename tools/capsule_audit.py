@@ -6,10 +6,9 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
+from core.audit.utils_assertions import run_wide_res12_audit
 from core.engine import get_duckdb_connection
-from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
-from core.utils.dag.infra_pillars_guard import resolve_overture_v3_routing_path
-from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_derived_divisions_dir
+from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_derived_divisions_dir, resolve_overture_v3_routing_path
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
@@ -81,7 +80,7 @@ class CapsuleAuditTool(BaseCLITool):
         out_override: Optional[str] = None,
         runs_base_dir: Path = Path("data/runs"),
     ) -> Dict[str, Any]:
-        """2. Runs unified coverage/monotonicity + 5 blind-spot probes via WideFeatureTableRes12Processor."""
+        """2. Runs unified coverage/monotonicity + 5 blind-spot probes via run_wide_res12_audit."""
         inspector = InspectCapsuleTool(root_dir=self.root_dir, config=self.config)
         run_dir = inspector.resolve_run_dir(run_override, runs_base_dir=runs_base_dir, dag_name="iso")
         inp = self._discover_run_audit_inputs(run_dir)
@@ -93,25 +92,13 @@ class CapsuleAuditTool(BaseCLITool):
 
         conn = get_duckdb_connection(self.config, context_id="capsule_audit")
         try:
-            proc = WideFeatureTableRes12Processor(conn, config=self.config)
-            cov_pq, cov_txt = proc.generate_wide_res12_audit_report(
-                out_dir=out_dir,
-                out_count_table=str(inp["count_expr"]),
-            )
-            audit_pq, report_html, payload = proc.generate_wide_res12_blind_spots_audit(
+            cov_pq, cov_txt, audit_pq, report_html, payload = run_wide_res12_audit(
+                conn=conn,
+                config=self.config,
                 out_dir=out_dir,
                 bool_expr=str(inp["bool_expr"]),
                 count_expr=str(inp["count_expr"]),
-                magnet_index_expr=inp["magnet_index_expr"],
-                origins_res11_expr=inp["origins_res11_expr"],
-                targets_0d_expr=inp["targets_0d_expr"],
-                targets_1d_expr=inp["targets_1d_expr"],
-                targets_2d_s1_expr=inp["targets_2d_s1_expr"],
-                targets_2d_sn_expr=inp["targets_2d_sn_expr"],
-                tt_edges_expr=inp["tt_edges_expr"],
-                division_lookup_expr=inp["division_lookup_expr"],
-                div_bridge_expr=inp["div_bridge_expr"],
-                div_contours_expr=inp["div_contours_expr"],
+                optional_exprs=inp,
                 out_html_override=out_html_ov,
                 run_label=run_dir.name,
             )

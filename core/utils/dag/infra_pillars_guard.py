@@ -9,19 +9,11 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from core.utils.dag.dag_stage_paths import resolve_overture_v3_routing_path
 from core.utils.dag.overture_v3_guard import compute_csv_content_sha256
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6, parse_pinned_res6_scope
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions, resolve_partition_parquet_expr
 from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cache_paths
-
-__all__ = [
-    "compute_infra_routing_cfg_hash",
-    "resolve_infra_v3_table_expr",
-    "resolve_overture_v3_routing_path",
-    "verify_infra_v3_pillars_preflight",
-]
 
 logger = logging.getLogger(__name__)
 _STAGE50_ID = "infra_build_routing_pillars"

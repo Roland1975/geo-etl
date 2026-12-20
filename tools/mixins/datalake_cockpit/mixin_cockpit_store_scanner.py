@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from core.utils.dag.infra_pillars_guard import compute_infra_routing_cfg_hash
+from core.utils.utils_dag_routing import compute_infra_routing_cfg_hash
 from tools.mixins.datalake_cockpit import CANONICAL_9_HASH_KEYS, OVERTURE_DERIVED_MANIFEST_SPECS
 
 logger = logging.getLogger(__name__)

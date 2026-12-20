@@ -7,8 +7,7 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.base_processor import BaseProcessor
 from core.engine import get_duckdb_connection
 from core.parquet_contracts import ParquetContractValidator
-from core.utils.dag.infra_pillars_guard import resolve_overture_v3_routing_path
-from core.utils.utils_dag_routing import get_all_dag_stage_ids
+from core.utils.utils_dag_routing import get_all_dag_stage_ids, resolve_overture_v3_routing_path
 from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
 
