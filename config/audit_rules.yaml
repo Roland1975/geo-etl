@@ -270,6 +270,7 @@ stray_scanner:
     - docs/ssot/yaml/pipeline/build_road_magnets_res12.yaml
     - docs/ssot/yaml/pipeline/snap_facade_entities_res12.yaml
     - docs/ssot/yaml/pipeline/compute_local_nuisances_res12.yaml
+    - core/utils/execution/exec_valhalla_probe_cache.py
 
   tool_mixin_subdirs:
     - tools/mixins/audit_fractal

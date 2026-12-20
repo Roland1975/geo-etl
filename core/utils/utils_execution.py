@@ -50,10 +50,7 @@ from core.utils.execution.exec_valhalla_cache import (
     write_valhalla_cache_manifest,
 )
 from core.utils.execution.exec_valhalla_cache_sql import (
-    bind_cached_edges_view,
     coalesce_valhalla_r7_tasks,
-    split_edge_cache_delta,
-    upsert_edge_cache_atomic,
 )
 from core.utils.execution.exec_valhalla_h3_coverage import (
     compute_profile_required_h3_res6,
@@ -74,7 +71,6 @@ from core.utils.execution.exec_valhalla_habitable_index import (
     terminate_spawn_pool_workers,
 )
 from core.utils.execution.exec_valhalla_isochrone_mask import (
-    apply_sparse_isochrone_prefilter,
     build_sparse_delta_items_from_view,
     load_valhalla_routing_profiles_csv,
     resolve_isochrones_res9_mask_info,
@@ -83,10 +79,6 @@ from core.utils.execution.exec_valhalla_manifest_refs import (
     format_h3_res6_partition_filename,
     resolve_protected_valhalla_tiles_hashes,
     resolve_valhalla_cache_dir_names,
-)
-from core.utils.execution.exec_valhalla_probe_cache import (
-    split_probe_cache_delta,
-    upsert_probe_cache_atomic,
 )
 from core.utils.execution.exec_valhalla_v3_layout import (
     compute_osm_graph_fingerprint,
@@ -134,10 +126,7 @@ __all__ = [
     "format_h3_res6_partition_filename",
     "resolve_protected_valhalla_tiles_hashes",
     "resolve_valhalla_cache_dir_names",
-    "split_edge_cache_delta",
     "coalesce_valhalla_r7_tasks",
-    "upsert_edge_cache_atomic",
-    "bind_cached_edges_view",
     "resolve_profile_polygon_wkt",
     "compute_profile_required_h3_res6",
     "compute_toi_required_h3_res6",
@@ -152,10 +141,7 @@ __all__ = [
     "terminate_spawn_pool_workers",
     "load_valhalla_routing_profiles_csv",
     "resolve_isochrones_res9_mask_info",
-    "apply_sparse_isochrone_prefilter",
     "build_sparse_delta_items_from_view",
-    "split_probe_cache_delta",
-    "upsert_probe_cache_atomic",
     "compute_osm_graph_fingerprint",
     "resolve_valhalla_v3_cache_paths",
     "format_h3_res6_v3_partition_filename",

@@ -19,8 +19,8 @@ from core.utils.execution.exec_valhalla_v3_layout import (
 from core.utils.utils_dag_routing import get_dag_spec, list_registered_dags, resolve_stage_dag
 from core.utils.utils_execution import (
     compute_gtfs_bundle_fingerprint, compute_valhalla_graph_fingerprint,
-    infra_swap_lock, resolve_infra_swap_lock_path, resolve_valhalla_cache_paths, upsert_edge_cache_atomic,
-    upsert_probe_cache_atomic, valhalla_cache_write_lock, write_valhalla_cache_manifest,
+    infra_swap_lock, resolve_infra_swap_lock_path, resolve_valhalla_cache_paths,
+    valhalla_cache_write_lock, write_valhalla_cache_manifest,
 )
 from tests.base_test import BaseValhallaTest
 from tools.build_transit_baseline import TransitBaselineTool
@@ -97,19 +97,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
             with pytest.raises(TimeoutError, match=r"\[GLOBAL-ARC-52\]"):
                 with valhalla_cache_write_lock(cache_info["cache_dir"], timeout_sec=0.15):
                     pass
-        self.given_table(
-            "v_delta_lock_test",
-            ParquetContractValidator.get_valhalla_edges_res11_cache_contract(),
-            [{"origin_res11": "10::BIGINT", "target_res11": "20::BIGINT", "mode": "'auto'", "travel_time_sec": "42::SMALLINT", "network_dist_m": "300::INTEGER"}],
-        )
-        assert upsert_edge_cache_atomic(
-            self.db, cache_info["edges_res11_path"], "v_delta_lock_test", "origin_res11", 1000,
-            ParquetContractValidator.get_valhalla_edges_res11_cache_contract(), 32000,
-        ) == 1
-        assert upsert_probe_cache_atomic(
-            self.db, cache_info["transit_probes_res9_path"], [(100, 200, 600, 300, 2.0, 5000)], 1000,
-            ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract(), 32000,
-        ) == 1
+        cache_info["profile_cache_dir"].mkdir(parents=True, exist_ok=True)
         cm_written = write_valhalla_cache_manifest(cache_info, {"edges_res11_cache": {"rows": 1}})
         assert cm_written.is_file() and json.loads(cm_written.read_text(encoding="utf-8"))["schema_version"] == "infra_v3"
 

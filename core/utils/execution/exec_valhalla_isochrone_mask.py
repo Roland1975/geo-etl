@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import duckdb
 
-from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
 from core.udfs.udfs_spatial import _H3_PARENT_MACRO_SQL
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
 from core.utils.execution.exec_valhalla_h3_coverage import compute_profile_required_h3_res6, parse_pinned_res6_scope
@@ -189,73 +188,6 @@ def resolve_isochrones_res9_mask_info(
     if not mode_res_map:
         tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-12] Empty offline isochrones coverage for active modes {list(active_modes)} at {src_label}."; logger.error(tagged_msg); raise RuntimeError(tagged_msg)
     return iso_expr, mode_res_map
-
-
-def apply_sparse_isochrone_prefilter(
-    conn: duckdb.DuckDBPyConnection, config: Dict[str, Any], cand_view_name: str, origin_col: str, ring_k: int,
-) -> Tuple[int, int, float]:
-    """[REG-VAL-05], [REG-VAL-07], [REG-VAL-09], [REG-VAL-10] & [REG-VAL-12] Prunes barrier-blocked sparse margin candidates via Res 9 isochrone SEMI JOIN."""
-    cnt_row = conn.execute(f"SELECT COUNT(*), COUNT(*) FILTER (WHERE COALESCE(is_knn_core, FALSE)) FROM {cand_view_name}").fetchone()
-    n_before, n_core = (int(cnt_row[0]) if (cnt_row and cnt_row[0]) else 0), (int(cnt_row[1]) if (cnt_row and cnt_row[1]) else 0)
-    if n_before == 0: return 0, 0, 0.0
-    if n_before - n_core == 0:
-        logger.info(f"[REG-VAL-07] [REG-VAL-09] [REG-VAL-12] Sparse isochrone prefilter (ring_k={ring_k}): kept={n_before:,}/{n_before:,} (knn_core_exempt={n_core:,}), pruned=0 (0.0%).")
-        return n_before, 0, 0.0
-    tc_trigger_s = int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_trigger_sec"])
-    tc_max_c = int(config["route_valhalla_sparse_res11.isochrone_prefilter_tc_max_contour_min"])
-    profiles = load_valhalla_routing_profiles_csv(config)
-    active_modes = tuple(p["mode"] for p in profiles if p["is_isochrone_enabled"])
-    iso_expr, mode_res_map = resolve_isochrones_res9_mask_info(conn, config, active_modes, "tmp_sparse_origins", "h3_res9", "block_res8")
-    routed_modes = [p["mode"] for p in profiles if p["is_matrix_routable"] and p["mode"] in mode_res_map]
-    if iso_expr is None or not routed_modes: return n_before, 0, 0.0
-    unique_t9 = [int(r[0]) for r in conn.execute("SELECT DISTINCT h3_to_parent_macro(target_res11, 9)::BIGINT FROM tmp_unique_target_anchors_res11 WHERE target_res11 > 0").fetchall() if r[0]]
-    if not unique_t9: return n_before, 0, 0.0
-    rings_tbl = expand_h3_grid_rings_to_flat_arrow_table(unique_t9, k=max(0, int(ring_k)), include_center=True)
-    conn.register("v_sparse_iso_t9_rings_arr", rings_tbl)
-    try:
-        conn.execute("CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_t9_rings AS SELECT center_cell::BIGINT AS target_res9, neighbor_cell::BIGINT AS ring_res9 FROM v_sparse_iso_t9_rings_arr")
-    finally:
-        conn.unregister("v_sparse_iso_t9_rings_arr")
-    conn.execute("CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_t11_meta AS SELECT target_res11::BIGINT AS target_res11, h3_to_parent_macro(target_res11, 9)::BIGINT AS target_res9, tc_max_s::INTEGER AS tc_max_s FROM tmp_unique_target_anchors_res11 WHERE target_res11 > 0")
-    o_h3_expr = "CASE " + " ".join(f"WHEN c.mode = '{m}' THEN {'c.block_res8' if mode_res_map[m] == 8 else 'o.h3_res9'}" for m in routed_modes) + " ELSE o.h3_res9 END"
-    routed_in = ", ".join(f"'{m}'" for m in routed_modes)
-    conn.execute(
-        f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_cand_r9 AS SELECT c.mode::VARCHAR AS mode, ({o_h3_expr})::BIGINT AS origin_h3, o.h3_res9::BIGINT AS origin_res9, "
-        f"tm.target_res9::BIGINT AS target_res9, BOOL_OR(tm.tc_max_s > {tc_trigger_s}) AS need_tc FROM {cand_view_name} c JOIN tmp_sparse_origins o ON c.{origin_col} = o.origin_res11 "
-        f"JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11 WHERE NOT COALESCE(c.is_knn_core, FALSE) GROUP BY 1, 2, 3, 4"
-    )
-    conn.execute(
-        f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_cov_o AS SELECT DISTINCT i.mode::VARCHAR AS mode, i.origin_h3::BIGINT AS origin_h3 FROM {iso_expr} i "
-        f"SEMI JOIN tmp_sparse_iso_cand_r9 c ON i.mode = c.mode AND i.origin_h3 = c.origin_h3 WHERE i.mode IN ({routed_in})"
-    )
-    tc_union = ""
-    if "transit" in mode_res_map:
-        tc_res = mode_res_map["transit"]
-        tc_union = (
-            f" UNION SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c JOIN tmp_sparse_iso_t9_rings r ON c.target_res9 = r.target_res9 "
-            f"SEMI JOIN {iso_expr} i ON i.mode = 'transit' AND i.origin_res = {tc_res} AND i.min_contour_min <= {tc_max_c} AND i.origin_h3 = c.origin_res9 AND i.target_res9 = r.ring_res9 WHERE c.mode = 'pedestrian' AND c.need_tc"
-        )
-    conn.execute(
-        f"CREATE OR REPLACE TEMP TABLE tmp_sparse_iso_keep_r9 AS SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c "
-        f"ANTI JOIN tmp_sparse_iso_cov_o cov ON c.mode = cov.mode AND c.origin_h3 = cov.origin_h3 UNION "
-        f"SELECT c.mode, c.origin_h3, c.target_res9 FROM tmp_sparse_iso_cand_r9 c JOIN tmp_sparse_iso_t9_rings r ON c.target_res9 = r.target_res9 "
-        f"SEMI JOIN {iso_expr} i ON i.mode = c.mode AND i.origin_h3 = c.origin_h3 AND i.target_res9 = r.ring_res9 WHERE c.mode IN ({routed_in}){tc_union}"
-    )
-    kept_tbl = f"tmp_sparse_iso_kept_{origin_col}"
-    conn.execute(
-        f"CREATE OR REPLACE TEMP TABLE {kept_tbl} AS SELECT c.block_res8, c.{origin_col}, c.s_lon, c.s_lat, c.target_res11, c.t_lon, c.t_lat, c.mode FROM {cand_view_name} c WHERE COALESCE(c.is_knn_core, FALSE) "
-        f"UNION ALL SELECT ce.block_res8, ce.{origin_col}, ce.s_lon, ce.s_lat, ce.target_res11, ce.t_lon, ce.t_lat, ce.mode FROM ("
-        f"SELECT c.block_res8, c.{origin_col}, c.s_lon, c.s_lat, c.target_res11, c.t_lon, c.t_lat, c.mode, ({o_h3_expr})::BIGINT AS origin_h3, tm.target_res9::BIGINT AS target_res9 "
-        f"FROM {cand_view_name} c JOIN tmp_sparse_origins o ON c.{origin_col} = o.origin_res11 JOIN tmp_sparse_iso_t11_meta tm ON c.target_res11 = tm.target_res11 WHERE NOT COALESCE(c.is_knn_core, FALSE)) ce "
-        f"SEMI JOIN tmp_sparse_iso_keep_r9 k ON ce.mode = k.mode AND ce.origin_h3 = k.origin_h3 AND ce.target_res9 = k.target_res9"
-    )
-    conn.execute(f"CREATE OR REPLACE TEMP VIEW {cand_view_name} AS SELECT * FROM {kept_tbl}")
-    conn.execute("DROP TABLE IF EXISTS tmp_sparse_iso_t9_rings; DROP TABLE IF EXISTS tmp_sparse_iso_t11_meta; DROP TABLE IF EXISTS tmp_sparse_iso_cand_r9; DROP TABLE IF EXISTS tmp_sparse_iso_cov_o; DROP TABLE IF EXISTS tmp_sparse_iso_keep_r9;")
-    n_after = int((conn.execute(f"SELECT COUNT(*) FROM {kept_tbl}").fetchone() or (0,))[0])
-    n_pruned = max(0, n_before - n_after)
-    pruned_pct = round(n_pruned * 100.0 / max(1, n_before), 2)
-    logger.info(f"[REG-VAL-07] [REG-VAL-09] [REG-VAL-12] Sparse isochrone prefilter (ring_k={ring_k}): kept={n_after:,}/{n_before:,} (knn_core_exempt={n_core:,}), pruned={n_pruned:,} ({pruned_pct:.1f}%).")
-    return n_after, n_pruned, pruned_pct
 
 
 def build_sparse_delta_items_from_view(conn: duckdb.DuckDBPyConnection, view_name: str, origin_col: str) -> List[Tuple[int, str, List[Any], List[Tuple[int, float, float]]]]:

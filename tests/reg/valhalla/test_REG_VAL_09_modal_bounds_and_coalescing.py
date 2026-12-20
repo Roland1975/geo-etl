@@ -10,15 +10,11 @@ import requests
 
 from config.settings import load_config
 from core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest import InfraProbesAndManifestMixin
-from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_matrix import _h3_int_to_parent
-from core.udfs.udfs_spatial import register_core_spatial_udfs
 import core.utils.execution.exec_batch_runner as exec_batch_runner
 from core.utils.utils_execution import (
     call_valhalla_matrix_batch,
     coalesce_valhalla_r7_tasks,
-    resolve_valhalla_cache_paths,
-    split_edge_cache_delta,
 )
 from tests.base_test import BaseValhallaTest
 
@@ -26,7 +22,7 @@ from tests.base_test import BaseValhallaTest
 class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
     """
     [REG-VAL-09] Validates modal Euclidean reachability bounds (INFRA Stage 50), H3 Res 7 matrix coalescing,
-    post-matrix allowed_tgts filtering, eff_src_step cap, and sparse isochrone prefilter.
+    post-matrix allowed_tgts filtering, eff_src_step cap, Dual-Valhalla least-in-flight LB, and fail_on_exhausted.
     """
 
     def test_REG_VAL_09_modal_euclid_bounds_and_matrix_coalescing(self) -> None:
@@ -94,56 +90,6 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
         coal_tasks = coalesce_valhalla_r7_tasks(coal_items, src_step=40, tgt_step=60, parent_res=7, max_eff_src_step=80)
         assert sorted((len(t[1]) for t in coal_tasks), reverse=True) == [70, 35]
         assert all(len(t[1]) <= 80 for t in coal_tasks)
-
-        # split_edge_cache_delta + apply_sparse_isochrone_prefilter (direct temp tables via given_table)
-        register_core_spatial_udfs(self.db)
-        cfg = dict(self.config)
-        cfg["global.valhalla_cache_dir"] = (self.tmp_path / "val_iso_cache").as_posix()
-        cfg["route_valhalla_sparse_res11.use_isochrones_prefilter"] = True
-        cfg["route_valhalla_sparse_res11.isochrone_prefilter_ring_k"] = 1
-        cfg["route_valhalla_sparse_res11.isochrone_prefilter_tc_trigger_sec"] = 900
-        cfg["route_valhalla_sparse_res11.isochrone_prefilter_tc_max_contour_min"] = 30
-        iso_path = resolve_valhalla_cache_paths(cfg)["isochrones_res9_path"]
-        iso_path.parent.mkdir(parents=True, exist_ok=True)
-        c11_mid_margin = int(h3_int.latlng_to_cell(50.8520, 4.4120, 11))
-        c9_mid_margin_ring1 = int(next(iter(h3_int.grid_ring(_h3_int_to_parent(c11_mid_margin, 9), 1))))
-        c11_orig_uncov = int(h3_int.latlng_to_cell(50.8250, 4.3750, 11))
-        c9_uncov, c8_uncov = _h3_int_to_parent(c11_orig_uncov, 9), _h3_int_to_parent(c11_orig_uncov, 8)
-        self.given_table(
-            "mock_val09_iso",
-            ParquetContractValidator.get_valhalla_isochrones_res9_contract(),
-            [
-                {"origin_h3": f"{c9_par}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_par}::BIGINT", "mode": "'pedestrian'", "min_contour_min": "5::SMALLINT"},
-                {"origin_h3": f"{c9_par}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_mid_margin_ring1}::BIGINT", "mode": "'bicycle'", "min_contour_min": "10::SMALLINT"},
-                {"origin_h3": f"{c8_blk}::BIGINT", "origin_res": "8::SMALLINT", "target_res9": f"{c9_par}::BIGINT", "mode": "'auto'", "min_contour_min": "5::SMALLINT"},
-                {"origin_h3": f"{c9_par}::BIGINT", "origin_res": "9::SMALLINT", "target_res9": f"{c9_par}::BIGINT", "mode": "'transit'", "min_contour_min": "15::SMALLINT"},
-            ],
-        )
-        self.db.execute(f"COPY mock_val09_iso TO '{iso_path.as_posix()}' (FORMAT PARQUET)")
-        self.given_table("tmp_sparse_origins", {"origin_res11": "BIGINT", "h3_res9": "BIGINT", "block_res8": "BIGINT"}, [
-            {"origin_res11": c11_orig, "h3_res9": c9_par, "block_res8": c8_blk},
-            {"origin_res11": c11_orig_uncov, "h3_res9": c9_uncov, "block_res8": c8_uncov},
-        ])
-        self.given_table("tmp_unique_target_anchors_res11", {"target_res11": "BIGINT", "tc_max_s": "INTEGER"}, [
-            {"target_res11": c11_mid, "tc_max_s": 0},
-            {"target_res11": c11_mid_margin, "tc_max_s": 0},
-        ])
-        self.given_table("tmp_sparse_block_srcs_flat", {"block_res8": "BIGINT", "origin_res11": "BIGINT", "lon": "DOUBLE", "lat": "DOUBLE"}, [
-            {"block_res8": c8_blk, "origin_res11": c11_orig, "lon": 4.3550, "lat": 50.8120},
-            {"block_res8": c8_uncov, "origin_res11": c11_orig_uncov, "lon": 4.3750, "lat": 50.8250},
-        ])
-        tgts_schema = {"block_res8": "BIGINT", "target_res11": "BIGINT", "lon": "DOUBLE", "lat": "DOUBLE", "elig_walk": "BOOLEAN", "elig_bike": "BOOLEAN", "elig_auto": "BOOLEAN", "is_knn_core_walk": "BOOLEAN", "is_knn_core_bike": "BOOLEAN", "is_knn_core_auto": "BOOLEAN"}
-        self.given_table("tmp_sparse_block_tgts_flat", tgts_schema, [
-            {"block_res8": c8_blk, "target_res11": c11_mid, "lon": 4.4100, "lat": 50.8500, "elig_walk": False, "elig_bike": True, "elig_auto": True, "is_knn_core_walk": False, "is_knn_core_bike": True, "is_knn_core_auto": True},
-            {"block_res8": c8_blk, "target_res11": c11_mid_margin, "lon": 4.4120, "lat": 50.8520, "elig_walk": False, "elig_bike": True, "elig_auto": True, "is_knn_core_walk": False, "is_knn_core_bike": False, "is_knn_core_auto": False},
-            {"block_res8": c8_uncov, "target_res11": c11_mid_margin, "lon": 4.4120, "lat": 50.8520, "elig_walk": False, "elig_bike": True, "elig_auto": True, "is_knn_core_walk": False, "is_knn_core_bike": False, "is_knn_core_auto": False},
-        ])
-        _, _, pf_items = split_edge_cache_delta(self.db, None, "origin_res11", "tmp_sparse_block_srcs_flat", "tmp_sparse_block_tgts_flat", True, iso_prefilter_cfg=cfg)
-        kept_pairs = {(s[0], t_id, m) for _, m, s_list, _ in pf_items for s in s_list for t_id in s[3]}
-        assert (c11_orig, c11_mid, "auto") in kept_pairs
-        assert (c11_orig, c11_mid_margin, "auto") not in kept_pairs
-        assert (c11_orig, c11_mid, "bicycle") in kept_pairs and (c11_orig, c11_mid_margin, "bicycle") in kept_pairs
-        assert c8_uncov != c8_blk and (c11_orig_uncov, c11_mid_margin, "auto") in kept_pairs
 
         # Dynamic Dual-Valhalla least-in-flight LB: (a) sequential Round-Robin parity, (b) concurrent routing, (c) failover
         exec_batch_runner._URL_IN_FLIGHT.clear()

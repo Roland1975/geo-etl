@@ -9,13 +9,9 @@ import pytest
 import main as etl_main
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.lineage_pinning_guard import verify_lineage_pinning
-from core.utils.execution.exec_valhalla_cache_sql import (
-    bind_cached_edges_view, split_edge_cache_delta, upsert_edge_cache_atomic,
-)
 from core.utils.execution.exec_valhalla_h3_coverage import compute_toi_required_h3_res6, parse_pinned_res6_scope
 from core.utils.execution.exec_valhalla_h3_partitions import resolve_partition_parquet_expr
 from core.utils.execution.exec_valhalla_isochrone_mask import resolve_isochrones_res9_mask_info
-from core.utils.execution.exec_valhalla_probe_cache import split_probe_cache_delta, upsert_probe_cache_atomic
 from core.utils.utils_execution import format_h3_res6_partition_filename, resolve_valhalla_cache_paths
 from tests.base_test import BaseValhallaTest
 
@@ -125,7 +121,7 @@ class TestGlobalArc14LineagePinningGuard(BaseValhallaTest):
                 etl_main.main(dag_name="iso", config=bad_main_cfg)
             assert mock_exec.call_count == 0
 
-        # 6) Strict H3 Res 6 cache isolation (reads & writes: edges, probes & isochrones)
+        # 6) Strict H3 Res 6 cache isolation (reads: edges & isochrones)
         edge_contract = ParquetContractValidator.get_valhalla_edges_res11_cache_contract()
         edges_dir = ci["edges_res11_dir"]
         edges_dir.mkdir(parents=True, exist_ok=True)
@@ -138,45 +134,6 @@ class TestGlobalArc14LineagePinningGuard(BaseValhallaTest):
         (edges_dir / format_h3_res6_partition_filename(tile_b, "edges_res11", tiles_hash)).write_bytes(b"corrupted_out_of_scope")
         expr_pin, matched_pin = resolve_partition_parquet_expr(edges_dir, required_tiles=[tile_a, tile_b], pinned_scope=[tile_a])
         assert expr_pin is not None and len(matched_pin) == 1 and tile_a in matched_pin[0].name
-
-        self.given_table(
-            "mock_srcs_pin", {"block_res8": "BIGINT", "origin_res11": "BIGINT", "lon": "DOUBLE", "lat": "DOUBLE"},
-            [{"block_res8": c8_a, "origin_res11": c11_a, "lon": 4.355, "lat": 50.812}, {"block_res8": c8_a, "origin_res11": c11_b, "lon": 4.867, "lat": 50.466}],
-        )
-        self.given_table(
-            "mock_tgts_pin",
-            {"block_res8": "BIGINT", "target_res11": "BIGINT", "lon": "DOUBLE", "lat": "DOUBLE", "elig_walk": "BOOLEAN", "elig_bike": "BOOLEAN", "elig_auto": "BOOLEAN"},
-            [{"block_res8": c8_a, "target_res11": c11_b, "lon": 4.867, "lat": 50.466, "elig_walk": True, "elig_bike": False, "elig_auto": False}],
-        )
-        n_hits, n_delta, _ = split_edge_cache_delta(self.db, edges_dir, "origin_res11", "mock_srcs_pin", "mock_tgts_pin", True, pinned_scope=[tile_a])
-        assert n_hits == 1 and n_delta == 0
-        bind_cached_edges_view(self.db, "v_pin_edges", edges_dir, "origin_res11", pinned_scope=[tile_a])
-        assert int((self.db.execute("SELECT COUNT(*) FROM v_pin_edges").fetchone() or (0,))[0]) == 1
-
-        self.given_table("mock_delta_ok", edge_contract, [{"origin_res11": c11_a, "target_res11": c11_b, "mode": "'pedestrian'", "travel_time_sec": 110, "network_dist_m": 140}])
-        assert upsert_edge_cache_atomic(self.db, edges_dir, "mock_delta_ok", "origin_res11", 50000, edge_contract, 32000, pinned_scope=[tile_a]) >= 1
-        edge_b_p = edges_dir / format_h3_res6_partition_filename(tile_b, "edges_res11", tiles_hash)
-        edge_b_p.unlink()
-        self.given_table("mock_delta_oob", edge_contract, [{"origin_res11": c11_b, "target_res11": c11_a, "mode": "'pedestrian'", "travel_time_sec": 90, "network_dist_m": 120}])
-        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
-            upsert_edge_cache_atomic(self.db, edges_dir, "mock_delta_oob", "origin_res11", 50000, edge_contract, 32000, pinned_scope=[tile_a])
-        assert not edge_b_p.exists()
-
-        probe_contract = ParquetContractValidator.get_valhalla_transit_probes_res9_cache_contract()
-        probes_dir = ci["transit_probes_res9_dir"]
-        probes_dir.mkdir(parents=True, exist_ok=True)
-        probe_a_pq = self.given_parquet(
-            "mock_probe_a", probe_contract,
-            [{"parent_res9": f"{c9_a}::BIGINT", "hub_res11": f"{c11_a}::BIGINT", "tt_transit_hub_s": "600::SMALLINT", "tt_auto_hub_s": "300::SMALLINT", "tc_vs_car_ratio": "2.0::DOUBLE", "d_auto_m": "5000::INTEGER"}],
-            filename="probe_a.parquet", compression="ZSTD",
-        )
-        (probes_dir / format_h3_res6_partition_filename(tile_a, "transit_probes_res9", bundle_hash)).write_bytes(probe_a_pq.read_bytes())
-        (probes_dir / format_h3_res6_partition_filename(tile_b, "transit_probes_res9", bundle_hash)).write_bytes(b"corrupted_probe_oob")
-        p_hits, p_miss = split_probe_cache_delta(self.db, probes_dir, [(c9_a, 4.355, 50.812), (c9_b, 4.867, 50.466)], {c9_a: (c11_a, 50.812, 4.355), c9_b: (c11_a, 50.812, 4.355)}, 50.812, 4.355, pinned_scope=[tile_a])
-        assert len(p_hits) == 1 and len(p_miss) == 1
-        assert upsert_probe_cache_atomic(self.db, probes_dir, [(c9_a, c11_a, 580, 290, 2.0, 4900)], 50000, probe_contract, 32000, pinned_scope=[tile_a]) >= 1
-        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
-            upsert_probe_cache_atomic(self.db, probes_dir, [(c9_b, c11_a, 700, 350, 2.0, 6000)], 50000, probe_contract, 32000, pinned_scope=[tile_a])
 
         iso_contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
         iso_dir = ci["isochrones_res9_dir"]
