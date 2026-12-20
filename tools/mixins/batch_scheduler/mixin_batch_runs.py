@@ -25,7 +25,7 @@ class BatchRunsMixin:
         if m := _DAG_TRIPLET_RE.match(run_dir.name):
             release, rem = m.group(1).strip(), m.group(2).strip()
             known_tois: Set[str] = set(csv_slugs)
-            for cand_ini in (root_dir / "config/ini/global_routing_cube.ini", root_dir / "config/ini/global_crossborder_perimeters.ini", root_dir / "config/ini/01_global_routing_cube.ini", root_dir / "config/ini/02_crossborder_perimeters.ini", run_dir / "settings.ini"):
+            for cand_ini in (root_dir / "config/ini/global_routing_cube.ini", root_dir / "config/ini/global_crossborder_perimeters.ini", run_dir / "settings.ini"):
                 if cand_ini.is_file():
                     known_tois.update(re.findall(r"^\s*toi_([a-z0-9_]+)\s*=", cand_ini.read_text(encoding="utf-8", errors="replace"), re.MULTILINE))
             for k_toi in sorted(known_tois, key=len, reverse=True):
@@ -65,34 +65,24 @@ class BatchRunsMixin:
         if not toi or not dataset:
             cfg_toi = g_cp["global"]["active_toi"].strip() if (g_cp is not None and g_cp.has_option("global", "active_toi")) else ""
             cfg_ds = g_cp["global"]["overture_source_dataset"].strip() if (g_cp is not None and g_cp.has_option("global", "overture_source_dataset")) else ""
-            if not cfg_toi:
-                try: cfg_toi = str(CONFIG["global.active_toi"]).strip()
-                except KeyError: pass
+            if not cfg_toi and "global.active_toi" in CONFIG: cfg_toi = str(CONFIG["global.active_toi"]).strip()
             cfg_toi = cfg_toi or next(iter(sorted(csv_slugs)), "")
-            if not cfg_ds and "global.overture_source_dataset" in CONFIG:
-                cfg_ds = str(CONFIG["global.overture_source_dataset"]).strip()
+            if not cfg_ds and "global.overture_source_dataset" in CONFIG: cfg_ds = str(CONFIG["global.overture_source_dataset"]).strip()
             toi, dataset = toi or cfg_toi, dataset or cfg_ds or (toi or cfg_toi)
         return release or "active", dataset, toi
 
     def resolve_target_runs(self: Any, runs_str: Optional[str] = None) -> List[Dict[str, str]]:
-        runs_base = self.root_dir / "data/runs"
-        cfg = getattr(self, "config", None) or CONFIG
+        runs_base, cfg = self.root_dir / "data/runs", getattr(self, "config", None) or CONFIG
         resolved_dirs: List[Path] = []
         seen: Set[str] = set()
         if runs_str is not None and runs_str.strip():
             tokens = [t.strip().rstrip("/") for t in runs_str.split(",") if t.strip()]
-            if not tokens:
-                raise ValueError("[TOOL-DEVEX-04] --runs must specify at least one valid registered DAG run directory.")
+            if not tokens: raise ValueError("[TOOL-DEVEX-04] --runs must specify at least one valid registered DAG run directory.")
             for tok in tokens:
-                try:
-                    matched = resolve_run_dir(cfg, run_override=tok, runs_base_dir=runs_base, root_dir=self.root_dir)
-                except FileNotFoundError as exc:
-                    raise ValueError(f"[TOOL-DEVEX-04] Target run '{tok}' not found in {runs_base.as_posix()}.") from exc
-                if infer_run_dag(cfg, matched.name) is None:
-                    raise ValueError(f"[TOOL-DEVEX-04] Target run '{tok}' does not match any registered DAG prefix.")
-                if matched.name not in seen:
-                    seen.add(matched.name)
-                    resolved_dirs.append(matched)
+                try: matched = resolve_run_dir(cfg, run_override=tok, runs_base_dir=runs_base, root_dir=self.root_dir)
+                except FileNotFoundError as exc: raise ValueError(f"[TOOL-DEVEX-04] Target run '{tok}' not found in {runs_base.as_posix()}.") from exc
+                if infer_run_dag(cfg, matched.name) is None: raise ValueError(f"[TOOL-DEVEX-04] Target run '{tok}' does not match any registered DAG prefix.")
+                if matched.name not in seen: seen.add(matched.name); resolved_dirs.append(matched)
         elif runs_base.is_dir():
             default_dag = str(get_dag_spec(cfg)["name"])
             default_runs = iter_dag_run_dirs(cfg, runs_base_dir=runs_base, dag_name=default_dag)
@@ -132,15 +122,12 @@ class BatchRunsMixin:
             lines.append("- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Mode `READ_ONLY_PLAN` (0 mutation Git, 0 ETL en phase parent ; propager un run de référence valide dans `validation_cmd` des sous-lots `WRITE_COMMIT`).")
         else:
             _, fb_ds, fb_toi = BatchRunsMixin.extract_run_triplet(root_dir / "__no_run__", root_dir)
-            lines.append(
-                f'- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (résolu depuis `config/ini/global_routing_cube.ini` / `config/csv/perimeters_toi_cfg.csv`, si code pipeline modifié) : `make iso-activate stages="0-100" toi={fb_toi} dataset={fb_ds} && make etl` suivi de `make capsule-inspect`.'
-            )
+            lines.append(f'- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (résolu depuis `config/ini/global_routing_cube.ini` / `config/csv/perimeters_toi_cfg.csv`, si code pipeline modifié) : `make iso-activate stages="0-100" toi={fb_toi} dataset={fb_ds} && make etl` suivi de `make capsule-inspect`.')
         lines.append(TARGET_RUNS_END_MARKER)
         block = "\n".join(lines)
         if TARGET_RUNS_START_MARKER in raw_md and TARGET_RUNS_END_MARKER in raw_md:
             s_idx = raw_md.index(TARGET_RUNS_START_MARKER)
-            e_idx = raw_md.index(TARGET_RUNS_END_MARKER, s_idx) + len(TARGET_RUNS_END_MARKER)
-            return raw_md[:s_idx] + block + raw_md[e_idx:]
+            return raw_md[:s_idx] + block + raw_md[raw_md.index(TARGET_RUNS_END_MARKER, s_idx) + len(TARGET_RUNS_END_MARKER):]
         return raw_md.rstrip() + "\n\n## Runs Cibles & Rejeu Iso-Périmètre (`[TOOL-DEVEX-04]`)\n" + block + "\n"
 
     def render_run_batch_script(self: Any, batch_dir: Path, version: str, queue: List[Tuple[str, str, str, Path]], model: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, timeout: Optional[float] = None, idle_timeout: Optional[float] = None) -> Path:

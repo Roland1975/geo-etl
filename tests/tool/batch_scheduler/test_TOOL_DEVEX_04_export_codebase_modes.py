@@ -11,8 +11,7 @@ from tools.export_codebase import (
     ExportCodebaseTool,
     build_active_exclusions,
     export_codebase,
-    is_dynamically_excluded,
-    is_dynamically_included,
+    should_skip_export_file,
 )
 from tools.mixins.export_codebase import ExportAstSummarizerMixin, ExportStructuredSummarizerMixin
 from tools.sync_headers import VERSION_LINE_RE, validate_file_header
@@ -23,25 +22,25 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
 
     def test_TOOL_DEVEX_04_export_codebase_modes_and_header_validation(self) -> None:
         lean_excl = build_active_exclusions("", include_yaml=False, include_all=False)
-        assert is_dynamically_excluded("tools/templates/pipeline.html.j2", lean_excl) is True
-        assert is_dynamically_excluded("README.md", lean_excl) is True
-        assert is_dynamically_excluded("docs/guides/infra/bare_metal_and_dood.md", lean_excl) is True
-        assert is_dynamically_excluded("docs/v1.21/yaml/specs/global_arc/GLOBAL_ARC_01.yaml", lean_excl) is True
-        assert is_dynamically_excluded("config/contracts/contract_build_daas_index_res12.yaml", lean_excl) is True
-        assert is_dynamically_excluded("core/engine.py", lean_excl) is False
+        assert should_skip_export_file("tools/templates/pipeline.html.j2", [], lean_excl, []) is True
+        assert should_skip_export_file("README.md", [], lean_excl, []) is True
+        assert should_skip_export_file("docs/guides/infra/bare_metal_and_dood.md", [], lean_excl, []) is True
+        assert should_skip_export_file("docs/v1.21/yaml/specs/global_arc/GLOBAL_ARC_01.yaml", [], lean_excl, []) is True
+        assert should_skip_export_file("config/contracts/contract_build_daas_index_res12.yaml", [], lean_excl, []) is True
+        assert should_skip_export_file("core/engine.py", [], lean_excl, []) is False
 
         yaml_excl = build_active_exclusions("", include_yaml=True, include_all=False)
-        assert is_dynamically_excluded("tools/templates/pipeline.html.j2", yaml_excl) is True
-        assert is_dynamically_excluded("docs/v1.21/yaml/specs/global_arc/GLOBAL_ARC_01.yaml", yaml_excl) is False
+        assert should_skip_export_file("tools/templates/pipeline.html.j2", [], yaml_excl, []) is True
+        assert should_skip_export_file("docs/v1.21/yaml/specs/global_arc/GLOBAL_ARC_01.yaml", [], yaml_excl, []) is False
 
         all_excl = build_active_exclusions("", include_yaml=False, include_all=True)
-        assert is_dynamically_excluded("tools/templates/pipeline.html.j2", all_excl) is False
-        assert is_dynamically_excluded("README.md", all_excl) is False
+        assert should_skip_export_file("tools/templates/pipeline.html.j2", [], all_excl, []) is False
+        assert should_skip_export_file("README.md", [], all_excl, []) is False
 
         inc_pats = ["core/engine.py", "tests/reg/*"]
-        assert is_dynamically_included("core/engine.py", inc_pats) is True
-        assert is_dynamically_included("tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py", inc_pats) is True
-        assert is_dynamically_included("executors/base_executor.py", inc_pats) is False
+        assert ExportCodebaseTool._matches_any_pattern("core/engine.py", inc_pats) is True and should_skip_export_file("core/engine.py", inc_pats, lean_excl, []) is False
+        assert ExportCodebaseTool._matches_any_pattern("tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py", inc_pats) is True and should_skip_export_file("tests/reg/wide_tables/test_REG_WIDE_01_wide_res12_and_query.py", inc_pats, lean_excl, []) is False
+        assert ExportCodebaseTool._matches_any_pattern("executors/base_executor.py", inc_pats) is False and should_skip_export_file("executors/base_executor.py", inc_pats, lean_excl, []) is True
 
         with pytest.raises(ValueError, match="Fail-Fast Header Violation"):
             validate_file_header("core/dummy.py", "import os\nprint('missing header')\n")

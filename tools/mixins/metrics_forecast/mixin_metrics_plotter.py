@@ -25,7 +25,7 @@ class MetricsPlotterMixin:
         spatial_pts: List[Dict[str, Any]] = [{"run_id": str(r["run_id"]), "active_toi": str(r["active_toi"]).strip(), "res6_tiles_count": int(r["res6_tiles_count"]), "wall_duration_s": float(r["wall_duration_s"]), "cpu_time_s": float(r["cpu_time_s"]), "max_rss_mb": float(r["max_rss_mb"]), "valhalla_max_rss_mb": float(r["valhalla_max_rss_mb"]), "disk_output_mb": float(r["disk_output_mb"])} for r in iso_ok]
         slope, target_tiles = float(summary["metrics"]["cost_iso_s_per_res6"]["median"]), int(target_info["tiles_count"])
         max_x = max([int(p["res6_tiles_count"]) for p in spatial_pts] + [target_tiles, 1])
-        matrix = MetricsForecasterMixin.build_four_scenarios_matrix(target_tiles, summary, scenario_filter="all")
+        matrix = MetricsForecasterMixin.build_four_scenarios_matrix(target_tiles, summary, max_timeout_sec=float(self.config["batch.max_timeout_sec"]), scenario_filter="all")
         scenarios: List[Dict[str, Any]] = [{"scenario": str(row["scenario"]), "total_s": float(row["total_s"]), "total_h": float(row["total_h"]), "delta_vs_full_pct": float(row["delta_vs_full_pct"]), "buckets": {bkt: float(row["components"][ck]) for bkt, ck, _ in _BUCKET_STYLES}} for row in matrix]
         border_raw: List[Dict[str, Any]] = [{"k": int(it["k"]), "run_id": str(it["run_id"] if "run_id" in it else f"k{int(it['k'])}"), "exact_match_pct": float(it["exact_match_pct"]), "max_abs_diff": float(it["max_abs_diff"]), "worst_col": str(it["worst_col"] if "worst_col" in it else "-")} for it in (border_data or [])]
         border_pts = sorted(border_raw, key=lambda d: int(d["k"]))

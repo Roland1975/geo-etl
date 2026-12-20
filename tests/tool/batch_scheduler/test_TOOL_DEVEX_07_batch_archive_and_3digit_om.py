@@ -1,27 +1,18 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_archive_and_3digit_om.py
 
-import gzip, json, os, subprocess
+import gzip, os, subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-import yaml
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
-from tools.batch_scheduler import (
-    BATCH_QUEUE_SCHEMA,
-    BATCH_STATE_SCHEMA,
-    DEFAULT_AGY_INV_MODEL,
-    DEFAULT_AGY_RUN_MODEL,
-    BatchSchedulerTool,
-    main as batch_main,
-)
+from tools.batch_scheduler import BatchSchedulerTool, main as batch_main
 
 
 class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
-    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates make batch-archive (multi-status, dry-run, strict docs/missions/ immutability) & 3-digit OM migration."""
+    """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates make batch-archive (multi-status, dry-run, strict docs/missions/ immutability) & 3-digit OM resolution."""
 
     def test_TOOL_DEVEX_07_batch_archive_and_3digit_om(self, capsys: pytest.CaptureFixture[str]) -> None:
         sim_root = self.tmp_path / "archive_3d_repo"
@@ -36,16 +27,7 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         (sim_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\n", encoding="utf-8")
         tool = BatchSchedulerTool(root_dir=sim_root)
 
-        # 1. parse_lot_selection valid syntaxes & Fail-Fast rejections
-        assert tool.parse_lot_selection("1-5") == [1, 2, 3, 4, 5]
-        assert tool.parse_lot_selection("10,12,15-17") == [10, 12, 15, 16, 17]
-        assert tool.parse_lot_selection("lot01-lot03") == [1, 2, 3]
-        assert tool.parse_lot_selection("_lot1-_lot2, lot4, 2") == [1, 2, 4]
-        for bad_q in ("", "  ", "0", "-1", "5-2", "1-2-3", "lot0", "abc", "1,,2"):
-            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
-                tool.parse_lot_selection(bad_q)
-
-        # 2. 3-digit resolve_mission_queue accepting 1..999 CLI tokens ("1,94,100" -> 001, 094, 100)
+        # 1. 3-digit resolve_mission_queue accepting 1..999 CLI tokens ("1,94,100" -> 001, 094, 100)
         expected_missions = {fn: render_canonical_om(f"docs/missions/{fn}", fn[:3], title=fn[4:-3]) for fn in ("001_alpha_one.md", "094_beta_ninetyfour.md", "100_gamma_hundred.md")}
         for fn, content in expected_missions.items():
             (sim_root / "docs/missions" / fn).write_text(content, encoding="utf-8")
@@ -134,45 +116,7 @@ class TestToolDevex07BatchArchiveAnd3DigitOm(BaseGeoETLTest):
         assert all((sim_root / "docs/missions" / fn).read_text(encoding="utf-8") == c for fn, c in expected_missions.items())
         assert tool.detect_next_lot_number() == 7
 
-        # 7. Idempotent 2->3 digit migration + skip_active_lot=True protection
-        mig_root = self.tmp_path / "mig_repo"
-        (mig_root / "docs/missions").mkdir(parents=True)
-        (mig_root / "data/batches").mkdir(parents=True)
-        (mig_root / "docs/missions/07_old_audit.md").write_text("# docs/missions/07_old_audit.md\n# M07\n", encoding="utf-8")
-        (mig_root / "docs/missions/95_local_om.md").write_text("# docs/missions/95_local_om.md\n# M95\n", encoding="utf-8")
-        b_hist = mig_root / "data/batches/ISO_20261124_100000_lot11"
-        b_live = mig_root / "data/batches/ISO_20261125_194616_lot61"
-        (b_hist / "01__07_old_audit").mkdir(parents=True)
-        (b_live / "01__95_local_om").mkdir(parents=True)
-        (b_live / "batch.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
-        (b_hist / "batch_plan.yaml").write_text(yaml.safe_dump({"batch_id": b_hist.name, "lot": 11, "launch_command": 'make batch-plan ids="07"', "missions": [{"seq": "01", "source_id": "07", "slug": "old_audit", "step_dir": "01__07_old_audit", "source_file": "docs/missions/07_old_audit.md", "prompt_file": f"data/batches/{b_hist.name}/01__07_old_audit/prompt_initio.txt", "report_file": f"data/batches/{b_hist.name}/01__07_old_audit/final_report.md"}]}, sort_keys=False), encoding="utf-8")
-        (b_hist / "batch_plan_command.txt").write_text('make batch-plan ids="07"\n', encoding="utf-8")
-        (b_hist / "run_batch.sh").write_text('#!/usr/bin/env bash\nSTEP_DIR="01__07_old_audit"\n', encoding="utf-8")
-        os.chmod(b_hist / "run_batch.sh", 0o755)
-        (b_hist / "meta.json").write_text(json.dumps({"source_id": "07", "step": "01__07_old_audit"}), encoding="utf-8")
-        pq.write_table(pa.Table.from_pylist([{"seq": "01", "source_id": "07", "slug": "old_audit", "status": "DONE", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "started_at": "", "ended_at": "", "duration_s": 1.0, "commit_sha": "abc", "exit_code": 0, "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"'}], schema=BATCH_STATE_SCHEMA), b_hist / "batch_state.parquet", compression="ZSTD")
-        pq.write_table(pa.Table.from_pylist([
-            {"batch_id": b_hist.name, "lot": 11, "status": "DONE", "missions_count": 1, "mission_ids": "07", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 1.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_hist.name}", "launch_command": 'make batch-plan ids="07"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": "", "commit_sha": "abc", "build_id": "b1-lot11.0"},
-            {"batch_id": b_live.name, "lot": 61, "status": "RUNNING", "missions_count": 1, "mission_ids": "95", "inv_model": DEFAULT_AGY_INV_MODEL, "run_model": DEFAULT_AGY_RUN_MODEL, "queued_at": "", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": os.getpid(), "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{b_live.name}", "launch_command": 'make batch-plan ids="95"', "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": "", "commit_sha": "", "build_id": "b2-lot61.0"},
-        ], schema=BATCH_QUEUE_SCHEMA), mig_root / "data/batches/batch_queue.parquet", compression="ZSTD")
-        assert len(pq.read_table(mig_root / "data/batches/batch_queue.parquet").schema) == 29
-
-        mig_tool = BatchSchedulerTool(root_dir=mig_root)
-        m1 = mig_tool.migrate_om_ids_to_3_digits(dry_run=False, skip_active_lot=True)
-        assert m1 == {"missions_renamed": 2, "step_dirs_renamed": 1, "plans_updated": 1, "state_parquets_updated": 1, "queue_rows_updated": 2, "skipped_active_lots": [b_live.name]}
-        assert (mig_root / "docs/missions/007_old_audit.md").read_text(encoding="utf-8").startswith("# docs/missions/007_old_audit.md\n")
-        assert (b_hist / "01__007_old_audit").is_dir() and (b_live / "01__95_local_om").is_dir()
-        assert os.access(b_hist / "run_batch.sh", os.X_OK) and "01__007_old_audit" in (b_hist / "run_batch.sh").read_text(encoding="utf-8")
-        assert json.loads((b_hist / "meta.json").read_text(encoding="utf-8")) == {"source_id": "007", "step": "01__007_old_audit"}
-        assert pq.read_table(b_hist / "batch_state.parquet").to_pylist()[0]["source_id"] == "007"
-        q_mig_tbl = pq.read_table(mig_root / "data/batches/batch_queue.parquet")
-        assert len(q_mig_tbl.schema) == 29 and {r["lot"]: (r["mission_ids"], r["commit_sha"], r["build_id"]) for r in q_mig_tbl.to_pylist()} == {11: ("007", "abc", "b1-lot11.0"), 61: ("095", "", "b2-lot61.0")}
-
-        # Second pass is strictly idempotent (0 changes)
-        m2 = mig_tool.migrate_om_ids_to_3_digits(dry_run=False, skip_active_lot=True)
-        assert m2 == {"missions_renamed": 0, "step_dirs_renamed": 0, "plans_updated": 0, "state_parquets_updated": 0, "queue_rows_updated": 0, "skipped_active_lots": [b_live.name]}
-
-        # 8. Open-ended lot=<N>, archiving parity + Makefile dry-run CLI surface
+        # 7. Open-ended lot=<N>, archiving parity + Makefile dry-run CLI surface
         with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
             d7, d8, d9, d10 = [tool.plan_batch("1", lot_override=n, auto_start=False, materialize=True) for n in (7, 8, 9, 10)]
         for ld in (d7, d8, d9, d10):

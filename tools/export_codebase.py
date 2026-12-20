@@ -60,14 +60,6 @@ collect_filtered_files = ExportCodebaseTool.collect_filtered_files
 summarize_repo_file_ast = ExportCodebaseTool.summarize_repo_file_ast
 
 
-def is_dynamically_excluded(filepath: str, excl_patterns: List[str]) -> bool:
-    return bool(excl_patterns) and ExportCodebaseTool._matches_any_pattern(filepath, excl_patterns)
-
-
-def is_dynamically_included(filepath: str, inc_patterns: List[str]) -> bool:
-    return (not inc_patterns) or ExportCodebaseTool._matches_any_pattern(filepath, inc_patterns)
-
-
 def export_codebase(
     version: Optional[str] = None,
     excl_str: str = "",
@@ -127,8 +119,6 @@ __all__ = [
     "EXCLUDED_FILES",
     "DEFAULT_STATIC_EXCLUSIONS",
     "ExportCodebaseTool",
-    "is_dynamically_excluded",
-    "is_dynamically_included",
     "get_physical_files",
     "build_active_exclusions",
     "should_skip_export_file",

@@ -328,6 +328,8 @@ exception_sig:
     - {file: tools/mixins/discover_sources/mixin_sources_fetch.py, func: _transfer_source_atomic, args: ["timeout_sec", "user_agent"]}
     - {file: core/mixins/build_wide_feature_table_res12/mixin_wide_res12_radial_offset.py, func: _compute_continuous_bracket_time_scalar, args: ["oneway_detour_factor", "min_origin_res", "max_delta_sec"]}
     - {file: core/mixins/infra_build_routing_pillars/mixin_infra_pillars_routing.py, func: hydrate_wave_isochrone_reachability, args: ["include_transit_cap_min"]}
+    - {file: tools/mixins/metrics_forecast/mixin_metrics_forecaster.py, func: estimate_scenario_costs, args: ["max_timeout_sec"]}
+    - {file: tools/mixins/metrics_forecast/mixin_metrics_forecaster.py, func: build_four_scenarios_matrix, args: ["max_timeout_sec"]}
 
   extra_contract_stems:
     - telemetry

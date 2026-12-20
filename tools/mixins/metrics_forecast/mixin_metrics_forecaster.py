@@ -18,7 +18,6 @@ FORECAST_SCENARIOS: Tuple[str, ...] = (
 VALID_SCENARIO_FILTERS: Tuple[str, ...] = ("all", *FORECAST_SCENARIOS)
 OPS_TIMEOUT_QA_MULTIPLIER: float = 1.35
 OPS_TIMEOUT_GUARD_RATIO: float = 0.60
-DEFAULT_BATCH_MAX_TIMEOUT_SEC: float = 43200.0
 TILES_HASH_GTFS_COUPLING_NOTE = (
     "[REG-VAL-11] h3_res6_v3 (osm_graph_hash decouples shared from profile): "
     "gtfs_only rebuilds S45+S55+5%S50 (S40 preserved), overture_only runs 12% S50/S55 delta (S40/S45 preserved), ISO=0 HTTP."
@@ -78,9 +77,9 @@ class MetricsForecasterMixin:
         scenario: str,
         target_tiles: int,
         summary: Mapping[str, Any],
+        max_timeout_sec: float,
         cache_mode: str = "cold",
         priors: Optional[Mapping[str, float]] = None,
-        max_timeout_sec: float = DEFAULT_BATCH_MAX_TIMEOUT_SEC,
     ) -> Dict[str, Any]:
         if scenario not in FORECAST_SCENARIOS:
             raise ValueError(
@@ -125,10 +124,10 @@ class MetricsForecasterMixin:
     def build_four_scenarios_matrix(
         target_tiles: int,
         summary: Mapping[str, Any],
+        max_timeout_sec: float,
         scenario_filter: str = "all",
         cache_mode: str = "cold",
         priors: Optional[Mapping[str, float]] = None,
-        max_timeout_sec: float = DEFAULT_BATCH_MAX_TIMEOUT_SEC,
     ) -> List[Dict[str, Any]]:
         norm_filter = str(scenario_filter).strip().lower()
         if norm_filter not in VALID_SCENARIO_FILTERS:
@@ -169,7 +168,7 @@ class MetricsForecasterMixin:
             limit_s = float(matrix[0]["timeout_guard_limit_s"])
             max_t = round(limit_s / OPS_TIMEOUT_GUARD_RATIO, 2)
         else:
-            max_t, limit_s = DEFAULT_BATCH_MAX_TIMEOUT_SEC, round(DEFAULT_BATCH_MAX_TIMEOUT_SEC * OPS_TIMEOUT_GUARD_RATIO, 2)
+            raise ValueError("[TOOL-DEVEX-09] [GLOBAL-ARC-25] Missing mandatory max_timeout_sec (and matrix lacks timeout_guard_limit_s).")
         lines: List[str] = [
             "=== [TOOL-DEVEX-09] H3 RES 6 SCALING FORECAST (4 RENEWAL SCENARIOS) ===",
             f"Target: {target_info['scope_label']} | N={tiles_count} H3 Res 6 tiles | Est. h3_res12={est_res12:,} | CacheMode={cache_mode}{prior_tag}",

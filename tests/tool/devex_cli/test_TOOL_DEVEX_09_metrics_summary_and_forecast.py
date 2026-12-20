@@ -12,7 +12,7 @@ from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.make_help import MakeHelpTool
 from tools.metrics_forecast import FORECAST_SCENARIOS, VALID_CACHE_MODES, MetricsForecastTool, main as metrics_main
 from tools.mixins.audit_workspace.mixin_stray_scanner import TOOL_MIXIN_SUBDIRS
-from tools.mixins.metrics_forecast import MetricsAggregatorMixin, MetricsColdWarmMixin, MetricsForecasterMixin
+from tools.mixins.metrics_forecast import MetricsAggregatorMixin, MetricsColdWarmMixin, MetricsForecasterMixin, mixin_metrics_forecaster
 
 
 class TestToolDevex09MetricsSummaryAndForecast(DevexCliSuiteMixin, BaseGeoETLTest):
@@ -146,16 +146,21 @@ class TestToolDevex09MetricsSummaryAndForecast(DevexCliSuiteMixin, BaseGeoETLTes
         eff_c = tool.resolve_effective_unit_costs(cw_sum, cache_mode="cold", priors=priors)
         assert eff_c["rates"]["pillars_s_per_tile"] == pytest.approx(4.0) and eff_c["sources"]["pillars_s_per_tile"] == "empirical_cold"
         assert eff_c["rates"]["iso_shared_s_per_tile"] == pytest.approx(priors["prior_iso_shared_s_per_tile"]) and eff_c["sources"]["iso_shared_s_per_tile"] == "prior"
-        mat_cold = tool.build_four_scenarios_matrix(100, cw_sum, cache_mode="cold", priors=priors)
-        mat_warm = tool.build_four_scenarios_matrix(100, cw_sum, cache_mode="warm", priors=priors)
+        max_to = float(cfg["batch.max_timeout_sec"])
+        mat_cold = tool.build_four_scenarios_matrix(100, cw_sum, max_timeout_sec=max_to, cache_mode="cold", priors=priors)
+        mat_warm = tool.build_four_scenarios_matrix(100, cw_sum, max_timeout_sec=max_to, cache_mode="warm", priors=priors)
         assert mat_cold[0]["total_s"] > mat_warm[0]["total_s"] and mat_warm[0]["cache_mode"] == "warm"
 
         pp_sum = tool.compute_unit_cost_summary([{**base_r, "run_id": "iso_only", "dag_name": "iso", "res6_tiles_count": 28, "res6_tiles_computed": 0, "cost_iso_s_per_res6": 1.0}], [])
-        pp_mat = tool.build_four_scenarios_matrix(28, pp_sum, cache_mode="cold", priors=priors)
+        pp_mat = tool.build_four_scenarios_matrix(28, pp_sum, max_timeout_sec=max_to, cache_mode="cold", priors=priors)
         assert all(r["total_s"] > 0.0 for r in pp_mat) and "prior" in pp_mat[0]["sources"].values()
         assert "PriorsFallback=" in tool.render_metrics_forecast({"tiles_count": 28, "scope_label": "toi=brussels"}, pp_mat, pp_sum, cache_mode="cold")
 
         # 7. Fail-Fast validation errors [TOOL-DEVEX-09] & [OPS-TIMEOUT-GUARD]
+        assert not hasattr(mixin_metrics_forecaster, "DEFAULT_BATCH_MAX_TIMEOUT_SEC")
+        with pytest.raises(TypeError): tool.estimate_scenario_costs("full_rebuild", 10, res_sum["summary"])  # type: ignore[call-arg]
+        with pytest.raises(TypeError): tool.build_four_scenarios_matrix(10, res_sum["summary"])  # type: ignore[call-arg]
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\].*\[GLOBAL-ARC-25\]"): tool.render_metrics_forecast({"tiles_count": 10, "scope_label": "explicit_tiles(10)"}, [], res_sum["summary"])
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"): tool.execute(mode="summary", dag_filter="invalid_dag")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"): tool.execute(mode="forecast", tiles_override=0)
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"): tool.execute(mode="forecast", tiles_override=10, scenario="bogus_scenario")
@@ -163,6 +168,7 @@ class TestToolDevex09MetricsSummaryAndForecast(DevexCliSuiteMixin, BaseGeoETLTes
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"): tool.estimate_scenario_costs("full_rebuild", 10, res_sum["summary"], max_timeout_sec=0.0)
         cfg_no_to = {k: v for k, v in cfg.items() if k != "batch.max_timeout_sec"}
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*batch\.max_timeout_sec"): MetricsForecastTool(root_dir=Path("."), config=cfg_no_to).execute(mode="forecast", tiles_override=10)
+        with pytest.raises(KeyError, match=r"batch\.max_timeout_sec"): MetricsForecastTool(root_dir=Path("."), config=cfg_no_to).build_chart_series([], [], res_sum["summary"], {"tiles_count": 10, "scope_label": "explicit_tiles(10)"})
 
         # 8. CLI main(), Makefile dry-runs, make help & direct execution without PYTHONPATH
         assert metrics_main(["--summary", "--metrics-dir", metrics_dir.as_posix()]) == 0
