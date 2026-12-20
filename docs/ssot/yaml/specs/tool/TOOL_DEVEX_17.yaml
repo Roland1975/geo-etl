@@ -17,6 +17,11 @@ specifications:
       auto_spawn_read_only_contract (max_spawn_depth, max_non_doc_files_normative, max_non_doc_files_fail_fast,
       manifest_markers, yaml_template) dans config/agent_harness_contract.yaml (lecture Fail-Fast 0 .get() dans
       AgyPromptContractMixin.build_consolidated_prompt(), pointeur agent_harness_contract dans meta_prompt.yaml).
+      Paramétrage portable root_dir: Optional[Path] = None et contract_path: Optional[Path] = None de
+      AgyPromptContractMixin.build_consolidated_prompt() (<= 208 L, def=4/4, 0 .get(), Fail-Fast FileNotFoundError
+      [TOOL-DEVEX-07] sur contract_path explicite absent sans repli, préservation du repli si None, tests isolés
+      TemporaryDirectory hors docs/prompts, gel intégral mixin_batch_telemetry.py/mixin_batch_kv_telemetry.py et
+      invariance 6/6 pfx_hash).
       2) Invariance de préfixe KV-cache sur les 6 prompts spécialisés docs/prompts/{inv,run}_{read,plan,write}.txt :
       empreintes pfx_hash via BatchKvTelemetryMixin.compute_prefix_fingerprint() stables (ratio statique > 85 % ; bloc dynamique
       BUILD= en suffixe terminal ; rendu AUTO_PLAN_BLOCK octet-pour-octet inchangé).

@@ -1,12 +1,18 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py
 """[TOOL-DEVEX-17] Validates conservative meta_prompt.yaml deflation, TOOL_DEVEX_17 SSOT spec, KV-cache prefix invariance, and YAML_SPEC <= 24 KB watch."""
 
+import ast
+import json
+import os
 from pathlib import Path
+import tempfile
+from unittest.mock import patch
 import pytest
 import yaml
 
 from tests.base_test import BaseGeoETLTest
 from tools.agy_run import build_consolidated_prompt
+from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
 from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import BatchKvTelemetryMixin
 
@@ -123,3 +129,96 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
         assert len(all_specs) >= 90
         oversized = [(p.relative_to(repo_root).as_posix(), p.stat().st_size) for p in all_specs if p.stat().st_size > _YAML_SPEC_MAX_BYTES]
         assert oversized == [], f"[TOOL-DEVEX-17] YAML_SPEC > 24 KB detected: {oversized}"
+
+        # 5. Isolated root_dir & contract_path portability, Fail-Fast contract guards, budgets & telemetry freeze
+        with tempfile.TemporaryDirectory(prefix="agy_contract_ext_") as ext_tmp:
+            ext_root = Path(ext_tmp)
+            assert not ext_root.resolve().is_relative_to(repo_root.resolve())
+            custom_tpls = ext_root / "custom_tpls"
+            custom_tpls.mkdir(parents=True)
+            (custom_tpls / "inv_plan.txt").write_text("INV_EXT|B={BUILD_ID}|S={OM_SLUG}|L={LOG_FILE}|P={PROMPT_FILE}\n{AUTO_PLAN_BLOCK}\n{DRAFT_CONTENT}", encoding="utf-8")
+            (custom_tpls / "run_plan.txt").write_text("RUN_EXT|B={BUILD_ID}|S={OM_SLUG}|L={LOG_FILE}|P={PROMPT_FILE}|R={REPORT_FILE}\n{AUTO_PLAN_BLOCK}", encoding="utf-8")
+            ext_batch = ext_root / "data/batches/ISO_20261220_100000_lot77.0"
+            ext_step = ext_batch / "01__777_ext_plan"
+            ext_step.mkdir(parents=True)
+            (ext_batch / "batch_plan.yaml").write_text("build_id: b777-lot77.0\n", encoding="utf-8")
+            ext_draft = ext_step / "draft.md"
+            ext_draft.write_text("<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\nExternal draft.\n", encoding="utf-8")
+            ext_prompt_rel = f"data/batches/{ext_batch.name}/{ext_step.name}/prompt_initio.txt"
+            ext_log_rel = f"data/batches/{ext_batch.name}/{ext_step.name}/run_thinking.log"
+            custom_contract_yaml = (
+                "auto_spawn_read_only_contract:\n"
+                "  max_spawn_depth: 2\n"
+                "  max_non_doc_files_normative: 9\n"
+                "  max_non_doc_files_fail_fast: 11\n"
+                "  manifest_markers:\n"
+                f"    start: '{AUTO_PLAN_START_MARKER}'\n"
+                f"    end: '{AUTO_PLAN_END_MARKER}'\n"
+                "  yaml_template: |\n"
+                "    mode: WRITE_COMMIT\n"
+                "    sentinel_tpl: ext_contract_v1\n"
+            )
+            custom_c_abs = ext_root / "contracts/custom_harness.yaml"
+            custom_c_abs.parent.mkdir(parents=True)
+            custom_c_abs.write_text(custom_contract_yaml, encoding="utf-8")
+
+            with patch.dict(os.environ, {"GEO_ETL_BUILD_ID": ""}, clear=False):
+                # 5a. Explicit root_dir + contract_path (absolute & relative) in inv and run modes with build_id=None
+                for c_arg in (custom_c_abs, Path("contracts/custom_harness.yaml")):
+                    inv_ext = build_consolidated_prompt("inv", "ssot", "ext_plan", ext_log_rel, draft_file=ext_draft, prompts_dir=custom_tpls, prompt_file_rel=ext_prompt_rel, root_dir=ext_root, contract_path=c_arg)
+                    run_ext = build_consolidated_prompt("run", "ssot", "ext_plan", ext_log_rel, prompts_dir=custom_tpls, prompt_file_rel=ext_prompt_rel, root_dir=ext_root, contract_path=c_arg)
+                    for rendered_ext in (inv_ext, run_ext):
+                        assert all(tok in rendered_ext for tok in ("B=b777-lot77.0", "depth=2", "<= 9", ">11", "sentinel_tpl: ext_contract_v1"))
+
+                # 5b. root_dir + contract_path=None: local ext_root/config/agent_harness_contract.yaml priority then /app fallback + byte parity
+                local_c = ext_root / "config/agent_harness_contract.yaml"
+                local_c.parent.mkdir(parents=True)
+                local_c.write_text(custom_contract_yaml.replace("ext_contract_v1", "local_ext_priority"), encoding="utf-8")
+                run_local = build_consolidated_prompt("run", "ssot", "ext_plan", ext_log_rel, prompts_dir=custom_tpls, prompt_file_rel=ext_prompt_rel, root_dir=ext_root)
+                assert "sentinel_tpl: local_ext_priority" in run_local and "B=b777-lot77.0" in run_local
+                local_c.unlink()
+                run_fb = build_consolidated_prompt("run", "ssot", "ext_plan", ext_log_rel, prompts_dir=custom_tpls, prompt_file_rel=ext_prompt_rel, root_dir=ext_root)
+                assert all(tok in run_fb for tok in ("B=b777-lot77.0", "depth=1", "<= 12", ">15", str(auto_cfg["yaml_template"]).strip()))
+
+            parity_inv = build_consolidated_prompt(
+                "inv", "ssot", "kv_probe", "data/batches/ISO_20261219_000000_lot999.0/01__999_kv_probe/inv_thinking.log",
+                draft_file=draft_p, prompts_dir=repo_root / "docs/prompts",
+                prompt_file_rel="data/batches/ISO_20261219_000000_lot999.0/01__999_kv_probe/prompt_initio.txt",
+                build_id="b999-lot999.0", root_dir=repo_root, contract_path=repo_root / "config/agent_harness_contract.yaml",
+            )
+            assert parity_inv == rendered_inv_plan
+
+            # 5c. Fail-Fast explicit missing contract_path (absolute & relative -> 0 silent fallback to /app)
+            for missing_c in (ext_root / "missing_abs.yaml", Path("config/missing_rel.yaml")):
+                with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\].*Missing harness contract file"):
+                    build_consolidated_prompt("inv", "ssot", "ext_plan", ext_log_rel, draft_file=ext_draft, prompts_dir=custom_tpls, prompt_file_rel=ext_prompt_rel, build_id="b777-lot77.0", root_dir=ext_root, contract_path=missing_c)
+
+            # 5d. Fail-Fast explicit invalid contract_path (missing auto_spawn_read_only_contract)
+            bad_c = ext_root / "contracts/invalid_harness.yaml"
+            bad_c.write_text("incomplete: true\n", encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*auto_spawn_read_only_contract"):
+                build_consolidated_prompt("inv", "ssot", "ext_plan", ext_log_rel, draft_file=ext_draft, prompts_dir=custom_tpls, prompt_file_rel=ext_prompt_rel, build_id="b777-lot77.0", root_dir=ext_root, contract_path=bad_c)
+
+            # 5e. Budget & freeze locks (AST def=4/4, line ceilings, 0 .get(), 0 /app) + TemporaryDirectory telemetry smoke
+            c_src = (repo_root / "tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py").read_text(encoding="utf-8")
+            c_defs = [n.name for n in ast.walk(ast.parse(c_src)) if isinstance(n, ast.FunctionDef)]
+            assert len(c_src.splitlines()) <= 208 and len(c_defs) == 4 and "loaded_c.get(" not in c_src and "auto_cfg.get(" not in c_src
+            for rel_m, exp_lines in (("tools/mixins/batch_scheduler/mixin_batch_telemetry.py", 111), ("tools/mixins/batch_scheduler/mixin_batch_kv_telemetry.py", 198)):
+                m_src = (repo_root / rel_m).read_text(encoding="utf-8")
+                m_defs = [n.name for n in ast.walk(ast.parse(m_src)) if isinstance(n, ast.FunctionDef)]
+                assert len(m_src.splitlines()) == exp_lines and len(m_defs) == 4 and "/app" not in m_src
+            (ext_step / "run_thinking.log").write_text("hdr\n=================================\n● Ran echo ok\n--- [USAGE FIN] ---\n", encoding="utf-8")
+            assert BatchSchedulerTool(root_dir=ext_root).summarize_batch_telemetry(ext_batch)[0] == "1"
+            ext_brain = ext_root / "brain"
+            conv_logs = ext_brain / "conv-ext-1/.system_generated/logs"
+            conv_logs.mkdir(parents=True)
+            t_rows = [
+                json.dumps({"type": "USER_INPUT", "content": f"BUILD=b777-lot77.0 | LOG_FILE={ext_log_rel}"}),
+                json.dumps({"type": "PLANNER_RESPONSE", "input_tokens": 200, "cache_read_tokens": 800, "output_tokens": 50, "model": "gemini-4-neon-high"}),
+            ]
+            (conv_logs / "transcript_full.jsonl").write_text("\n".join(t_rows) + "\n", encoding="utf-8")
+            (conv_logs / "transcript.jsonl").write_text("\n".join(t_rows) + "\n", encoding="utf-8")
+            kv_out = BatchKvTelemetryMixin.capture_phase_kv_telemetry(ext_step, "run", "STATIC\n- BUILD=b777-lot77.0\n", ext_log_rel, build_id="b777-lot77.0", brain_dir=ext_brain)
+            assert kv_out is not None and kv_out.is_file()
+            kv_line = BatchKvTelemetryMixin().summarize_batch_kv_telemetry(ext_batch, detail=True)
+            assert kv_line is not None and "KV%=80%" in kv_line and "src=agy_transcript" in kv_line

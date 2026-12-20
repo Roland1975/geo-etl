@@ -68,6 +68,7 @@ class AgyPromptContractMixin:
         prompt_file_rel: Optional[str] = None,
         report_file_rel: Optional[str] = None,
         build_id: Optional[str] = None,
+        root_dir: Optional[Path] = None, contract_path: Optional[Path] = None,
     ) -> str:
         if mode not in ("inv", "run"):
             raise ValueError(f"[TOOL-DEVEX-04] Unsupported mode '{mode}'. Expected 'inv' or 'run'.")
@@ -98,7 +99,7 @@ class AgyPromptContractMixin:
             draft_content = draft_file.read_text(encoding="utf-8").strip()
             if not draft_content:
                 raise ValueError(f"[TOOL-DEVEX-04] Draft file is empty: {draft_file.as_posix()}")
-        base_root = prompts_dir.parent.parent if (prompts_dir.name == "prompts" and prompts_dir.parent.name == "docs") else Path(".")
+        base_root = Path(root_dir) if root_dir is not None else (prompts_dir.parent.parent if (prompts_dir.name == "prompts" and prompts_dir.parent.name == "docs") else Path("."))
         p_cand = Path(eff_prompt_rel) if Path(eff_prompt_rel).is_absolute() else (base_root / eff_prompt_rel)
         if mode == "inv":
             d_txt, p_txt = draft_content, ""
@@ -115,12 +116,13 @@ class AgyPromptContractMixin:
         auto_plan_block = ""
         if mission_mode == "READ_ONLY_PLAN":
             c_rel = "config/agent_harness_contract.yaml"
-            c_path = next((p for p in (base_root / c_rel, Path(__file__).resolve().parents[3] / c_rel) if p.is_file()), None)
+            c_cands = [Path(contract_path) if Path(contract_path).is_absolute() else (base_root / contract_path)] if contract_path is not None else [base_root / c_rel, Path(__file__).resolve().parents[3] / c_rel]
+            c_path = next((p for p in c_cands if p.is_file()), None)
             if c_path is None:
-                raise FileNotFoundError(f"[TOOL-DEVEX-07] Missing harness contract file: {c_rel}")
+                raise FileNotFoundError(f"[TOOL-DEVEX-07] Missing harness contract file: {c_cands[0].as_posix() if contract_path is not None else c_rel}")
             loaded_c = yaml.safe_load(c_path.read_text(encoding="utf-8"))
             if not isinstance(loaded_c, dict) or "auto_spawn_read_only_contract" not in loaded_c or not isinstance(loaded_c["auto_spawn_read_only_contract"], dict):
-                raise ValueError(f"[TOOL-DEVEX-07] Missing auto_spawn_read_only_contract in {c_rel}.")
+                raise ValueError(f"[TOOL-DEVEX-07] Missing auto_spawn_read_only_contract in {c_path.as_posix() if contract_path is not None else c_rel}.")
             auto_cfg: Dict[str, Any] = loaded_c["auto_spawn_read_only_contract"]
             markers, tpl_yaml = auto_cfg["manifest_markers"], str(auto_cfg["yaml_template"]).strip()
             auto_plan_block = (
