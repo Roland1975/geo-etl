@@ -15,6 +15,7 @@ from core.mixins.overture_fetch_raw.mixin_overture_downloader import OvertureDow
 from core.utils.dag.overture_v3_guard import inspect_and_collect_overture_derived
 from core.utils.execution.exec_overture_locks import overture_swap_lock, resolve_active_overture_release, resolve_overture_manifest_path
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
+from core.utils.time_capsule.capsule_traceability import resolve_run_traceability
 
 logger = logging.getLogger(__name__)
 _INI_RELEASE_RE = re.compile(r"^overture_release\s*=.*$", re.MULTILINE)
@@ -81,6 +82,12 @@ class OvertureBootstrapMixin:
         if not release_dir.is_dir():
             logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Cannot bootstrap: release directory missing at {release_dir.as_posix()}.")
             raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-14] Cannot bootstrap: release directory missing at {release_dir.as_posix()}.")
+        trace = resolve_run_traceability()
+        for _k in ("build_id", "git_commit"):
+            _v = str(trace[_k]).strip() if _k in trace and trace[_k] is not None else ""
+            if not _v or _v.lower() == "unknown":
+                logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability field '{_k}'='{_v}' in bootstrap.")
+                raise ValueError(f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability field '{_k}'='{_v}' in bootstrap.")
 
         csv_lines = [ln for ln in Path(str(config["global.ingest_overture_transit_cfg_csv"]).strip().strip('"').strip("'")).read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
         active_schemas = [str(r["schema_key"]).strip() for r in csv.DictReader(csv_lines) if str(r["source_kind"]).strip().upper() == "OVERTURE_RAW" and str(r["enabled"]).strip().lower() == "true"]
@@ -117,11 +124,11 @@ class OvertureBootstrapMixin:
                 "schema_version": ds_sv, "release": release, "dataset": ds_name,
                 "producer_run_id": "BOOTSTRAP", "contract_compatible": True, "diff_severity": "INFO",
                 "promotion_eligible": True, "schemas_present": sorted(files_map.keys()),
-                "files": files_map, "bootstrapped_at_utc": now_iso, **ds_extra,
+                "files": files_map, "bootstrapped_at_utc": now_iso, **trace, **ds_extra,
             }
             datasets_summary[ds_name] = {
                 "schema_version": ds_sv, "contract_compatible": True, "diff_severity": "INFO", "schemas_count": len(files_map),
-                "total_rows": total_rows, "dataset_manifest": (ds_dir / "dataset_manifest.json").as_posix(), **ds_extra,
+                "total_rows": total_rows, "dataset_manifest": (ds_dir / "dataset_manifest.json").as_posix(), **trace, **ds_extra,
             }
             ascii_rows.append((ds_name, str(len(files_map)), f"{total_rows:,}", "OK", "DRY_RUN" if dry_run else "WRITE"))
 
@@ -144,8 +151,9 @@ class OvertureBootstrapMixin:
             global_payload: Dict[str, Any] = {
                 "schema_version": top_sv, "active_release": release, "revision_id": rev_id,
                 "previous_revision_id": prev_rev, "producer_run_id": "BOOTSTRAP",
-                "updated_at_utc": now_iso, "datasets": datasets_summary,
+                "updated_at_utc": now_iso, **trace, "datasets": datasets_summary,
             }
+            cls._atomic_write_json_and_symlink(dict(global_payload, release=release, producer_action="bootstrap"), [release_dir / "release_manifest.json"])
             cls._atomic_write_json_and_symlink(global_payload, [rev_dir / f"{rev_id}.json", rel_dir / f"{release}.json", manifest_path], active_link=base_dir / "active", target_rel=release)
         return {
             "action": "bootstrap", "dry_run": False, "schema_version": top_sv, "release": release, "revision_id": rev_id,

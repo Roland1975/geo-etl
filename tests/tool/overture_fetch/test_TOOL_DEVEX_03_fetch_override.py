@@ -1,5 +1,6 @@
 # tests/tool/overture_fetch/test_TOOL_DEVEX_03_fetch_override.py
 
+import json
 from pathlib import Path
 import subprocess
 from typing import Any
@@ -17,10 +18,11 @@ from tools.fetch_overture import FetchOvertureTool, fetch_overture
 class TestToolDevex03FetchOverride(BaseGeoETLTest):
     """[TOOL-DEVEX-03] Validates OOP FetchOvertureTool, Data Lake/Lean modes, overrides, and typed Fail-Fast."""
 
-    @patch("subprocess.run")
+    @patch("core.utils.time_capsule.capsule_traceability.resolve_git_commit_sha", return_value="abc1234")
+    @patch("core.mixins.overture_fetch_raw.mixin_overture_downloader.subprocess.run")
     @patch("tools.fetch_overture.load_config")
     def test_TOOL_DEVEX_03_fetch_overture_override(
-        self, mock_load_config: MagicMock, mock_subprocess: MagicMock
+        self, mock_load_config: MagicMock, mock_subprocess: MagicMock, _mock_git_sha: MagicMock
     ) -> None:
         assert issubclass(FetchOvertureTool, BaseCLITool)
         tool_src = Path("tools/fetch_overture.py").read_text(encoding="utf-8")
@@ -59,6 +61,12 @@ class TestToolDevex03FetchOverride(BaseGeoETLTest):
         res_all = fetch_overture(dataset_override=None)
         assert mock_subprocess.call_count == expected_all_count
         assert res_all["status"] == "downloaded" and res_all["schemas_downloaded"] == expected_all_count
+        rel_man_10 = ov_base / "2026-10-21.0" / "release_manifest.json"
+        assert rel_man_10.is_file()
+        rm10 = json.loads(rel_man_10.read_text(encoding="utf-8"))
+        assert rm10["producer_action"] == "fetch_raw" and "uccle_churchill" in rm10["datasets"]
+        assert rm10["build_id"] and rm10["build_id"].lower() != "unknown"
+        assert rm10["git_commit"] and rm10["git_commit"].lower() != "unknown"
         mock_subprocess.reset_mock()
 
         # Idempotent skip when already fetched, then force_refetch=True re-runs lean schema
@@ -82,6 +90,15 @@ class TestToolDevex03FetchOverride(BaseGeoETLTest):
         args2 = mock_subprocess.call_args[0][0]
         assert "3.81,50.38,3.88,50.42" in args2 and "colfontaine_commune" in args2[9]
         assert "--release" in args2 and "2026-11-18.0" in args2
+        rel_man_11 = ov_base / "2026-11-18.0" / "release_manifest.json"
+        assert rel_man_11.is_file()
+        rm11 = json.loads(rel_man_11.read_text(encoding="utf-8"))
+        assert rm11["release"] == "2026-11-18.0" and "colfontaine_commune" in rm11["datasets"]
+        mock_subprocess.reset_mock()
+        res_merge = fetch_overture(dataset_override="colfontaine_commune", fetch_all=False, release_override="2026-10-21.0")
+        assert res_merge["status"] == "downloaded"
+        rm10_merged = json.loads(rel_man_10.read_text(encoding="utf-8"))
+        assert {"uccle_churchill", "colfontaine_commune"}.issubset(set(rm10_merged["datasets"].keys()))
         mock_subprocess.reset_mock()
 
         # Blank dataset override falls back to config, and release_override="active" resolves via active manifest

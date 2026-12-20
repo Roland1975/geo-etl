@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 from typing import Any, Dict
+from unittest.mock import patch
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -67,6 +68,13 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
         assert man_path.is_file() and (ov_root / rel1 / ds / "dataset_manifest.json").is_file()
         assert os.readlink(ov_root / "active") == rel1
         rev1 = boot_res["revision_id"]
+        rm_boot = json.loads((ov_root / rel1 / "release_manifest.json").read_text(encoding="utf-8"))
+        assert rm_boot["release"] == rel1 and rm_boot["producer_action"] == "bootstrap" and rm_boot["revision_id"] == rev1
+        assert ds in rm_boot["datasets"] and rm_boot["build_id"] and rm_boot["git_commit"]
+        for doc_p in (man_path, ov_root / rel1 / ds / "dataset_manifest.json"):
+            tdoc = json.loads(doc_p.read_text(encoding="utf-8"))
+            assert str(tdoc["build_id"]).strip().lower() not in ("", "unknown")
+            assert str(tdoc["git_commit"]).strip().lower() not in ("", "unknown")
 
         # 2. Status & Check (nominal + Fail-Fast on desync symlink)
         st = tool.execute(overture_status=True)
@@ -119,16 +127,23 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
         assert f"overture_release = {rel2}" in tmp_ini.read_text(encoding="utf-8")
         assert tmp_ini.with_name("ingest_overture_transit.ini.bak").is_file()
         rev2 = prom_warn["revision_id"]
+        rm_p2 = json.loads((ov_root / rel2 / "release_manifest.json").read_text(encoding="utf-8"))
+        assert rm_p2["release"] == rel2 and rm_p2["producer_action"] == "promote" and rm_p2["revision_id"] == rev2 and ds in rm_p2["datasets"]
+        assert rm_p2["build_id"] and rm_p2["git_commit"] and rm_p2["git_commit"].lower() != "unknown"
 
         # 5. Rollback implicit (previous_revision_id) & explicit (--rev OVERTURE_REV_*)
         rb_imp = tool.execute(overture_rollback=True, sync_ini=True, ini_path=tmp_ini)
         assert rb_imp["action"] == "rollback" and rb_imp["release"] == rel1 and rb_imp["rolled_back_to_revision"] == rev1
         assert os.readlink(ov_root / "active") == rel1
         assert f"overture_release = {rel1}" in tmp_ini.read_text(encoding="utf-8")
+        rm_rb1 = json.loads((ov_root / rel1 / "release_manifest.json").read_text(encoding="utf-8"))
+        assert rm_rb1["release"] == rel1 and rm_rb1["producer_action"] == "rollback" and rm_rb1["revision_id"] == rb_imp["revision_id"]
 
         rb_exp = tool.execute(overture_rollback=True, rev=rev2)
         assert rb_exp["release"] == rel2 and rb_exp["rolled_back_to_revision"] == rev2
         assert os.readlink(ov_root / "active") == rel2
+        rm_rb2 = json.loads((ov_root / rel2 / "release_manifest.json").read_text(encoding="utf-8"))
+        assert rm_rb2["release"] == rel2 and rm_rb2["producer_action"] == "rollback" and rm_rb2["revision_id"] == rb_exp["revision_id"]
 
         # 6. Zero hardcoded release literal in mixin_batch_runs.py & concrete release preservation
         repo_root = Path(__file__).resolve().parents[3]
@@ -194,6 +209,8 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
         ov_doc_v3 = json.loads(man_path.read_text(encoding="utf-8"))
         ds_doc_v3 = json.loads(ds2_man.read_text(encoding="utf-8"))
         assert ov_doc_v3["schema_version"] == "overture_v3" and ds_doc_v3["schema_version"] == "overture_v3" and len(ds_doc_v3["derived_profiles"]["artifacts"]) == 6
+        rm_p3 = json.loads((ov_root / rel2 / "release_manifest.json").read_text(encoding="utf-8"))
+        assert rm_p3["schema_version"] == "overture_v3" and rm_p3["producer_action"] == "promote" and rm_p3["revision_id"] == prom_v3["revision_id"]
         for sec in ("derived_divisions", "derived_profiles", "derived_morphology", "derived_routing"):
             assert sec in ds_doc_v3 and sec in ov_doc_v3["datasets"][ds]
         assert len(ds_doc_v3["overture_origins_hash"]) == 16 and len(ds_doc_v3["overture_targets_hash"]) == 16
@@ -203,3 +220,14 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
         assert boot_v3["schema_version"] == "overture_v3"
         rb_v2 = tool.execute(overture_rollback=True, rev=rev2)
         assert rb_v2["rolled_back_to_revision"] == rev2 and json.loads(man_path.read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
+
+        # 9. Fail-Fast traceability guard (empty build_id / unknown git_commit) on bootstrap, promote & rollback
+        bad_tr = {"build_id": "", "git_commit": "unknown", "lot_id": "manual", "batch_id": "manual"}
+        with patch("tools.mixins.overture_admin.mixin_overture_bootstrap.resolve_run_traceability", return_value=bad_tr):
+            with pytest.raises(ValueError, match=r"\[REG-DL-03\].*\[GLOBAL-ARC-27\]"):
+                tool.execute(overture_bootstrap=True, release=rel1, dry_run=True)
+        with patch("tools.mixins.overture_admin.mixin_overture_lifecycle.resolve_run_traceability", return_value=bad_tr):
+            with pytest.raises(ValueError, match=r"\[REG-DL-03\].*\[GLOBAL-ARC-27\]"):
+                tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=False)
+            with pytest.raises(ValueError, match=r"\[REG-DL-03\].*\[GLOBAL-ARC-27\]"):
+                tool.execute(overture_rollback=True, rev=rev2)

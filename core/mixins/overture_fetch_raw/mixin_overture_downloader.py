@@ -139,7 +139,20 @@ class OvertureDownloaderMixin:
         manifest_payload: Dict[str, Any],
         export_ascii_reports: bool,
     ) -> Tuple[Path, Optional[Path]]:
-        """[REG-DL-03] [TOOL-AUDIT-00] Atomically persists dataset_manifest.json and optional ASCII stage report."""
+        """[REG-DL-03] [TOOL-AUDIT-00] Atomically persists dataset_manifest.json, root release_manifest.json and optional ASCII stage report."""
+        for trace_key in ("build_id", "git_commit"):
+            trace_val = (
+                str(manifest_payload[trace_key]).strip()
+                if trace_key in manifest_payload and manifest_payload[trace_key] is not None
+                else ""
+            )
+            if not trace_val or trace_val.lower() == "unknown":
+                logger.error(
+                    f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability field '{trace_key}'='{trace_val}' in manifest_payload."
+                )
+                raise ValueError(
+                    f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability field '{trace_key}'='{trace_val}' in manifest_payload."
+                )
         target_dir.mkdir(parents=True, exist_ok=True)
         manifest_path = target_dir / "dataset_manifest.json"
         tmp_path = target_dir / f".dataset_manifest.json.tmp.{os.getpid()}"
@@ -156,12 +169,72 @@ class OvertureDownloaderMixin:
                 f"[REG-DL-03] [GLOBAL-ARC-27] Failed writing {manifest_path}: {exc}"
             ) from exc
 
+        release_manifest_path = target_dir.parent / "release_manifest.json"
+        existing_datasets: Dict[str, Any] = {}
+        if release_manifest_path.is_file():
+            try:
+                existing_doc = json.loads(release_manifest_path.read_text(encoding="utf-8"))
+                if not isinstance(existing_doc, dict):
+                    raise ValueError("[REG-DL-03] [GLOBAL-ARC-27] release_manifest.json root must be a JSON object")
+            except (OSError, ValueError) as exc:
+                logger.error(
+                    f"[REG-DL-03] [GLOBAL-ARC-27] Failed reading {release_manifest_path}: {exc}"
+                )
+                raise RuntimeError(
+                    f"[REG-DL-03] [GLOBAL-ARC-27] Failed reading {release_manifest_path}: {exc}"
+                ) from exc
+            if "datasets" in existing_doc and isinstance(existing_doc["datasets"], dict):
+                existing_datasets = dict(existing_doc["datasets"])
+
+        files_map = manifest_payload["files"]
+        total_rows = sum(int(info["rows"]) for info in files_map.values())
+        build_id_val = str(manifest_payload["build_id"]).strip()
+        git_commit_val = str(manifest_payload["git_commit"]).strip()
+        lot_id_val = str(manifest_payload["lot_id"]).strip() if "lot_id" in manifest_payload and manifest_payload["lot_id"] is not None else ""
+        batch_id_val = str(manifest_payload["batch_id"]).strip() if "batch_id" in manifest_payload and manifest_payload["batch_id"] is not None else ""
+        existing_datasets[str(manifest_payload["dataset"])] = {
+            "schema_version": str(manifest_payload["schema_version"]),
+            "dataset_manifest": manifest_path.as_posix(),
+            "schemas_count": len(manifest_payload["schemas_present"]),
+            "total_rows": total_rows,
+            "producer_run_id": str(manifest_payload["producer_run_id"]),
+            "updated_at_utc": str(manifest_payload["updated_at_utc"]),
+            "build_id": build_id_val,
+            "git_commit": git_commit_val,
+            "lot_id": lot_id_val,
+            "batch_id": batch_id_val,
+        }
+        release_payload: Dict[str, Any] = {
+            "schema_version": str(manifest_payload["schema_version"]),
+            "release": str(manifest_payload["release"]),
+            "build_id": build_id_val,
+            "git_commit": git_commit_val,
+            "lot_id": lot_id_val,
+            "batch_id": batch_id_val,
+            "updated_at_utc": str(manifest_payload["updated_at_utc"]),
+            "producer_action": "fetch_raw",
+            "producer_run_id": str(manifest_payload["producer_run_id"]),
+            "datasets": existing_datasets,
+        }
+        tmp_rel_path = target_dir.parent / f".release_manifest.json.tmp.{os.getpid()}"
+        try:
+            tmp_rel_path.write_text(
+                json.dumps(release_payload, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            os.replace(tmp_rel_path, release_manifest_path)
+        except Exception as exc:
+            tmp_rel_path.unlink(missing_ok=True)
+            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Failed writing {release_manifest_path}: {exc}")
+            raise RuntimeError(
+                f"[REG-DL-03] [GLOBAL-ARC-27] Failed writing {release_manifest_path}: {exc}"
+            ) from exc
+
         report_path: Optional[Path] = None
         if export_ascii_reports and out_dir is not None:
             reports_dir = out_dir / "reports"
             reports_dir.mkdir(parents=True, exist_ok=True)
             report_path = reports_dir / "01_report_overture_fetch_raw.txt"
-            files_map = manifest_payload["files"]
             summary_rows: List[Tuple[str, ...]] = [
                 ("release", str(manifest_payload["release"])),
                 ("dataset", str(manifest_payload["dataset"])),

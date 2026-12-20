@@ -19,9 +19,10 @@ from tests.base_test import BaseGeoETLTest
 class TestRegDl03OvertureFetchRawStaging(BaseGeoETLTest):
     """[REG-DL-03] Validates atomic staging, SNAPPY/NONE Bronze codecs, idempotence, cleanup & Fail-Fast."""
 
-    @patch("subprocess.run")
+    @patch("core.utils.time_capsule.capsule_traceability.resolve_git_commit_sha", return_value="abc1234")
+    @patch("core.mixins.overture_fetch_raw.mixin_overture_downloader.subprocess.run")
     def test_REG_DL_03_overture_fetch_raw_staging_idempotence_and_cleanup(
-        self, mock_subprocess: MagicMock
+        self, mock_subprocess: MagicMock, _mock_git_sha: MagicMock
     ) -> None:
         base_ssot = load_config(apply_override=False)
         ov_base = self.tmp_path / "overture_lake"
@@ -67,6 +68,15 @@ class TestRegDl03OvertureFetchRawStaging(BaseGeoETLTest):
         assert len(manifest["files"]["places_place"]["sha256"]) == 64
         assert len(manifest["files"]["places_place"]["schema_hash"]) == 64
         assert (target_dir / "raw_places_place_uccle_churchill.parquet.state").is_file()
+        for tk in ("build_id", "git_commit", "lot_id", "batch_id"):
+            assert str(manifest[tk]).strip() and str(manifest[tk]).strip().lower() != "unknown"
+        rel_man_path = ov_base / "2026-10-21.0" / "release_manifest.json"
+        assert rel_man_path.is_file()
+        rel_man = json.loads(rel_man_path.read_text(encoding="utf-8"))
+        assert rel_man["release"] == "2026-10-21.0" and rel_man["producer_action"] == "fetch_raw"
+        assert "uccle_churchill" in rel_man["datasets"]
+        for tk in ("build_id", "git_commit", "lot_id", "batch_id"):
+            assert str(rel_man[tk]).strip() and str(rel_man[tk]).strip().lower() != "unknown"
 
         stage_out_dir = get_stage_run_dir(cfg, run_dir, "overture_fetch_raw")
         report_path = stage_out_dir / "reports" / "01_report_overture_fetch_raw.txt"
@@ -75,12 +85,19 @@ class TestRegDl03OvertureFetchRawStaging(BaseGeoETLTest):
         assert not staging_root.exists() or not list(staging_root.iterdir())
         mock_subprocess.reset_mock()
 
-        # 2) Idempotence: 2nd call with force_refetch=False skips 100%
+        # 2) Idempotence: 2nd call with force_refetch=False skips 100% + regenerates missing release_manifest.json
+        rel_man_path.unlink()
         proc = OvertureFetchRawLogic(conn=None, config=cfg)
         res_skip = proc.process_fetch_raw(run_dir=run_dir, out_dir=stage_out_dir)
         assert mock_subprocess.call_count == 0
         assert res_skip["status"] == "skipped_idempotent"
         assert res_skip["schemas_skipped"] == 15 and res_skip["schemas_downloaded"] == 0
+        assert res_skip["release_manifest_path"] == rel_man_path.as_posix() and rel_man_path.is_file()
+
+        # 2b) Non-destructive merge of sibling dataset in release_manifest.json
+        seeded = json.loads(rel_man_path.read_text(encoding="utf-8"))
+        seeded["datasets"]["sibling_ds"] = {"schema_version": "overture_v1", "total_rows": 99}
+        rel_man_path.write_text(json.dumps(seeded), encoding="utf-8")
 
         # 3) Lean mode (6 active Stage 00 Overture schemas on SSOT INI) with force_refetch=True
         cfg_lean = StrictConfig(cfg)
@@ -91,6 +108,8 @@ class TestRegDl03OvertureFetchRawStaging(BaseGeoETLTest):
         )
         assert mock_subprocess.call_count == 6
         assert res_lean["status"] == "downloaded" and res_lean["schemas_downloaded"] == 6
+        merged_rel = json.loads(rel_man_path.read_text(encoding="utf-8"))
+        assert "sibling_ds" in merged_rel["datasets"] and "uccle_churchill" in merged_rel["datasets"]
         mock_subprocess.reset_mock()
 
         # 4) Guaranteed .staging/ cleanup on CalledProcessError without corrupting target_dir
@@ -121,3 +140,12 @@ class TestRegDl03OvertureFetchRawStaging(BaseGeoETLTest):
         cfg_bad_toi["overture_fetch_raw.candidate_dataset"] = "unknown_dataset_404"
         with pytest.raises(KeyError, match=r"\[GLOBAL-CFG-2\].*\[REG-DL-03\]"):
             OvertureFetchRawLogic(conn=None, config=cfg_bad_toi).process_fetch_raw(run_dir=run_dir)
+
+        # 7) Fail-Fast ValueError on empty build_id or unknown git_commit
+        for bad_trace in (
+            {"build_id": "", "git_commit": "abc1234", "lot_id": "lot1.0", "batch_id": "manual"},
+            {"build_id": "b649-lot286.1", "git_commit": "unknown", "lot_id": "lot286.1", "batch_id": "manual"},
+        ):
+            with patch("core.logic_overture_fetch_raw.resolve_run_traceability", return_value=bad_trace):
+                with pytest.raises(ValueError, match=r"\[REG-DL-03\].*\[GLOBAL-ARC-27\]"):
+                    OvertureFetchRawLogic(conn=None, config=cfg).process_fetch_raw(run_dir=run_dir)

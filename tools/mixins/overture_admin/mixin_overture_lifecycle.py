@@ -129,6 +129,9 @@ class OvertureLifecycleMixin:
             if not ds_names: logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] No datasets in {rel_dir.as_posix()}."); raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-14] No datasets in {rel_dir.as_posix()}.")
             datasets_summary: Dict[str, Dict[str, Any]] = {}
             trace = resolve_run_traceability()
+            for _k in ("build_id", "git_commit"):
+                _v = str(trace[_k]).strip() if _k in trace and trace[_k] is not None else ""
+                if not _v or _v.lower() == "unknown": logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability '{_k}'='{_v}'."); raise ValueError(f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability '{_k}'='{_v}'.")
             for ds_name in ds_names:
                 ds_dir, ds_man_p = rel_dir / ds_name, rel_dir / ds_name / "dataset_manifest.json"
                 if not ds_man_p.is_file(): logger.error(f"[REG-DL-03] [GLOBAL-ARC-14] Missing dataset_manifest.json: {ds_man_p.as_posix()}"); raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-14] Missing dataset_manifest.json: {ds_man_p.as_posix()}")
@@ -159,6 +162,7 @@ class OvertureLifecycleMixin:
             new_rev = base_rev
             while (rev_dir / f"{new_rev}.json").exists(): new_rev, seq = f"{base_rev}_{seq}", seq + 1
             ndoc: Dict[str, Any] = {"schema_version": top_sv, "active_release": rel, "revision_id": new_rev, "previous_revision_id": prev_rev, "promoted_with_force_warn": bool(force_warn), "updated_at_utc": now_utc.isoformat(), **trace, "datasets": datasets_summary}
+            cls._atomic_write_json_and_symlink(dict(ndoc, release=rel, producer_action="promote", producer_run_id=new_rev), [rel_dir / "release_manifest.json"])
             cls._atomic_write_json_and_symlink(ndoc, [rev_dir / f"{new_rev}.json", rel_man_dir / f"{rel}.json", manifest_path], active_link=base_dir / "active", target_rel=rel)
             if sync_ini: cls._sync_ingest_ini_release_atomic(rel, ini_path=ini_path)
         logger.info(f"[REG-DL-03] [GLOBAL-ARC-52] Promoted Overture release={rel} rev={new_rev} schema={top_sv} (sync_ini={sync_ini}).")
@@ -195,7 +199,12 @@ class OvertureLifecycleMixin:
             base_rev, seq = f"OVERTURE_REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{target_rel}", 1
             new_rev = base_rev
             while (rev_dir / f"{new_rev}.json").exists(): new_rev, seq = f"{base_rev}_{seq}", seq + 1
-            ndoc = dict(tdoc, schema_version=str(tdoc.get("schema_version") or "overture_v2"), active_release=target_rel, revision_id=new_rev, previous_revision_id=curr_rev, rolled_back_to_revision=target_rev, updated_at_utc=now_utc.isoformat(), **resolve_run_traceability())
+            trace = resolve_run_traceability()
+            for _k in ("build_id", "git_commit"):
+                _v = str(trace[_k]).strip() if _k in trace and trace[_k] is not None else ""
+                if not _v or _v.lower() == "unknown": logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability '{_k}'='{_v}'."); raise ValueError(f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability '{_k}'='{_v}'.")
+            ndoc = dict(tdoc, schema_version=str(tdoc.get("schema_version") or "overture_v2"), active_release=target_rel, revision_id=new_rev, previous_revision_id=curr_rev, rolled_back_to_revision=target_rev, updated_at_utc=now_utc.isoformat(), **trace)
+            cls._atomic_write_json_and_symlink(dict(ndoc, release=target_rel, producer_action="rollback", producer_run_id=new_rev), [base_dir / target_rel / "release_manifest.json"])
             cls._atomic_write_json_and_symlink(ndoc, [rev_dir / f"{new_rev}.json", rel_man_dir / f"{target_rel}.json", manifest_path], active_link=base_dir / "active", target_rel=target_rel)
             if sync_ini: cls._sync_ingest_ini_release_atomic(target_rel, ini_path=ini_path)
         logger.info(f"[REG-DL-03] [GLOBAL-ARC-52] Rolled back Overture to release={target_rel} (target_rev={target_rev}, new_rev={new_rev}).")

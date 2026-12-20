@@ -11,6 +11,7 @@ from core.base_processor import BaseProcessor
 from core.mixins.overture_fetch_raw import OvertureDownloaderMixin
 from core.utils.utils_execution import overture_swap_lock
 from core.utils.utils_geometry import compute_halo_bbox, load_perimeter_spec
+from core.utils.utils_time_capsule import resolve_run_traceability
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,16 @@ class OvertureFetchRawLogic(OvertureDownloaderMixin, BaseProcessor):
         out_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
         params = self._resolve_fetch_params()
+        trace = resolve_run_traceability()
+        for trace_key in ("build_id", "git_commit"):
+            trace_val = str(trace[trace_key]).strip() if trace_key in trace and trace[trace_key] is not None else ""
+            if not trace_val or trace_val.lower() == "unknown":
+                logger.error(
+                    f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability field '{trace_key}'='{trace_val}' in overture_fetch_raw."
+                )
+                raise ValueError(
+                    f"[REG-DL-03] [GLOBAL-ARC-27] Invalid traceability field '{trace_key}'='{trace_val}' in overture_fetch_raw."
+                )
         release = str(params["candidate_release"])
         dataset = str(params["candidate_dataset"])
         base_dir: Path = params["overture_base_dir"]
@@ -106,6 +117,7 @@ class OvertureFetchRawLogic(OvertureDownloaderMixin, BaseProcessor):
 
         producer_run_id = run_dir.name if run_dir is not None else "standalone_cli"
         manifest_path = target_dir / "dataset_manifest.json"
+        release_manifest_path = target_dir.parent / "release_manifest.json"
         report_path: Optional[Path] = None
 
         if to_download:
@@ -148,6 +160,7 @@ class OvertureFetchRawLogic(OvertureDownloaderMixin, BaseProcessor):
                         "lean_mode": lean_mode,
                         "producer_run_id": producer_run_id,
                         "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+                        **trace,
                         "schemas_present": sorted(files_meta.keys()),
                         "files": files_meta,
                     }
@@ -170,10 +183,11 @@ class OvertureFetchRawLogic(OvertureDownloaderMixin, BaseProcessor):
                 "lean_mode": lean_mode,
                 "producer_run_id": producer_run_id,
                 "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+                **trace,
                 "schemas_present": sorted(files_meta.keys()),
                 "files": files_meta,
             }
-            if not manifest_path.is_file() or (export_reports and out_dir is not None):
+            if not manifest_path.is_file() or not release_manifest_path.is_file() or (export_reports and out_dir is not None):
                 with overture_swap_lock(self.config, exclusive=True):
                     manifest_path, report_path = self.write_dataset_manifest_and_report(
                         out_dir=out_dir,
@@ -197,6 +211,7 @@ class OvertureFetchRawLogic(OvertureDownloaderMixin, BaseProcessor):
             "total_size_bytes": total_size_bytes,
             "target_dir": target_dir.as_posix(),
             "manifest_path": manifest_path.as_posix(),
+            "release_manifest_path": release_manifest_path.as_posix(),
             "report_path": report_path.as_posix() if report_path is not None else None,
             "files": files_meta,
         }

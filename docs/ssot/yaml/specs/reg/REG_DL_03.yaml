@@ -7,7 +7,7 @@ specifications:
       Enregistre le 3e DAG Bronze OVERTURE ([dags.overture], overture_dag.ini, 9 étapes 00..60) sous contrat strict
       overture_v2/overture_v3 (overture_manifest.json + dataset_manifest.json), verrou POSIX fcntl.flock (overture_swap_lock),
       résolution dynamique 'active' et activation découplée.
-      Étape 00 overture_fetch_raw : téléchargement isolé (.staging/), audit O(1) pyarrow, déplacement atomique, dataset_manifest.json.
+      Étape 00 overture_fetch_raw : téléchargement isolé (.staging/), audit O(1) pyarrow, déplacement atomique, dataset_manifest.json + manifeste racine release_manifest.json (fusion non destructive de datasets, traçabilité Fail-Fast build_id/git_commit/lot_id/batch_id 0 vide/'unknown' [GLOBAL-ARC-27]).
       Étape 10 overture_validate_contracts : audit O(1) 8 actifs/7 passifs, BBOX, dry-probe SQL LIMIT 0, fail_on_contract_break.
       Étape 20 overture_diff_and_audit : baseline active_release (ou BOOTSTRAP), diff Arrow O(1), deltas volume/BBOX, matrice INFO/WARN/BREAKING.
       Étape 30 overture_build_division_store : derived/divisions/ (L1..L5 16c, bridge_res9 15c, country_envelopes 4c, divisions_manifest.json SHA-256).
@@ -24,8 +24,8 @@ specifications:
       Étape 60 overture_build_routing_targets : connexion DuckDB fraîche sur les origines Stage 58 produisant 6 Parquets Overture-only (cibles 0D/1D [HASH_JOIN 9-paires inline (n_gx, n_gy), 0 CROSS_PRODUCT]/2D [pré-filtrage tmp_2d_cand_ids SEMI JOIN avant ST_Transform/ST_Union_Agg, WKB QGIS < 5 MB sur ov_targets_2d_*, DROP intermédiaires 2D avant ov_nms_poles], 4 strates NMS pures Overture, overture_n3_cell_masses_res9 7c) + publication unifiée 8/8 routing_manifest.json SHA-256 (cascade brands_affluence_cfg.csv -> overture_targets_hash : S60 -> overture-promote sans sync_ini=1 -> INFRA S50 delta).
       Promotion atomique overture_v2/overture_v3 (tools/overture_admin.py, core/utils/dag/overture_v3_guard.py) : vérifie
       derived/{divisions,profiles[6/6 en overture_v3 via _REQ_PROF_V3_KEYS/_SCALAR_V3_KEYS dont poi_brand_catalog_full obligatoire],morphology 9/9,routing 8/8}/ (SHA-256, double garde WKB QGIS O(1) dont _REQ_MORPH_KEYS 9/9 & _SCALAR_V3_KEYS incluant ov_road_canopy_res9 et poi_brand_catalog_full,
-      empreintes 16-hex overture_{origins,targets}_hash, Fail-Fast V3 partiel, rétro-compat overture_v2 5/5 multi-datasets, SANS sync_ini=1) et publie dataset_manifest.json &
-      overture_manifest.json (9/9 derived_morphology + traçabilité build_id/lot_id/git_commit) ; garde pré-vol O(1) overture_preflight_guard.py (stages="0-60") + overture_v3_guard.py (6/6 profiles + 9/9 morphologie + 8/8 routage) sur Stages ISO.
+      empreintes 16-hex overture_{origins,targets}_hash, Fail-Fast V3 partiel, rétro-compat overture_v2 5/5 multi-datasets, SANS sync_ini=1) et publie dataset_manifest.json,
+      release_manifest.json racine (<release>/release_manifest.json sur bootstrap/promote/rollback) & overture_manifest.json (9/9 derived_morphology + traçabilité Fail-Fast build_id/lot_id/batch_id/git_commit 0 vide/'unknown') ; garde pré-vol O(1) overture_preflight_guard.py (stages="0-60") + overture_v3_guard.py (6/6 profiles + 9/9 morphologie + 8/8 routage) sur Stages ISO.
       Pré-vol distant make overture-schema-check (mixin_overture_preflight_schema.py) : STAC + footer Parquet S3 anonyme + diff Arrow + dry-probe
       DuckDB LIMIT 0 (EXIT 0/2, support dataset datalake/regional_datalake, couplé bloquant sur make overture-activate, opt-out skip_schema_check=1).
       Bascule overture_v2/v3 2026-11-18.0 : exécuter make overture-diff STRICTEMENT AVANT make overture-promote et re-promouvoir SANS sync_ini=1

@@ -1,7 +1,7 @@
 # docs/ssot/yaml/pipeline/overture_fetch_raw.yaml
 document:
   title: "GEO ETL OVERTURE Pipeline - Fetch Raw Bronze"
-  description: "Téléchargement atomique en zone de staging isolée (.staging/) des GeoParquet bruts Overture Maps (15 schémas Data Lake ou 8 schémas actifs en lean_mode), validation O(1) métadonnées/codecs natifs SNAPPY et NONE (0-row), idempotence force_refetch, publication sous overture_swap_lock et génération de dataset_manifest.json [REG-DL-03] [GLOBAL-ARC-52]."
+  description: "Téléchargement atomique en zone de staging isolée (.staging/) des GeoParquet bruts Overture Maps (15 schémas Data Lake ou 8 schémas actifs en lean_mode), validation O(1) métadonnées/codecs natifs SNAPPY et NONE (0-row), idempotence force_refetch, publication sous overture_swap_lock et génération atomique de dataset_manifest.json et release_manifest.json racine avec traçabilité Fail-Fast build_id/git_commit/lot_id/batch_id [REG-DL-03] [GLOBAL-ARC-27] [GLOBAL-ARC-52]."
 
 steps:
   - id: "overture_fetch_raw"
@@ -44,7 +44,7 @@ steps:
         description: "Gabarit déclaratif du répertoire cible persistant pour toggle_aliases."
     data_flow:
       read: "Catalogue distant Overture Maps via CLI overturemaps download (BBOX résolue depuis global.toi_<candidate_dataset> et étendue via compute_halo_bbox selon global.halo_buffer_km / perimeters_toi_cfg.csv [REG-DL-02])."
-      write: "GeoParquet bruts raw_<schema>_<dataset>.parquet, sidecars .parquet.state et dataset_manifest.json (schéma brut Bronze schema_version = 'overture_v1' du socle promu overture_v3 / overture_manifest.json schema_version = 'overture_v3') dans <overture_base_dir>/<release>/<dataset>/."
+      write: "GeoParquet bruts raw_<schema>_<dataset>.parquet, sidecars .parquet.state, dataset_manifest.json dans <overture_base_dir>/<release>/<dataset>/ et manifeste racine release_manifest.json dans <overture_base_dir>/<release>/ (schéma brut Bronze schema_version = 'overture_v1' avec build_id/git_commit/lot_id/batch_id non vides != 'unknown', fusion non destructive de datasets, du socle promu overture_v3 / overture_manifest.json schema_version = 'overture_v3')."
     tasks:
       - id: "1"
         name: "Halo-Aware BBOX Resolution, Schema Selection & Idempotent Metadata Inspection [REG-DL-02] [REG-DL-03]"
@@ -53,6 +53,6 @@ steps:
       - id: "2"
         name: "Isolated Staging Download, Atomic Lock Swap & Manifest Publish [REG-DL-03] [GLOBAL-ARC-52]"
         details:
-          - "Download missing or forced schemas into <overture_base_dir>/.staging/<release>/<dataset>_<pid>/, validate metadata/sha256/schema_hash, move atomically under overture_swap_lock(exclusive=True) with guaranteed finally cleanup, and write dataset_manifest.json plus optional ASCII report."
+          - "Download missing or forced schemas into <overture_base_dir>/.staging/<release>/<dataset>_<pid>/, validate metadata/sha256/schema_hash and Fail-Fast traceability (build_id/git_commit/lot_id/batch_id non-empty != 'unknown'), move atomically under overture_swap_lock(exclusive=True) with guaranteed finally cleanup, and atomically write dataset_manifest.json, root release_manifest.json (non-destructive datasets merge) plus optional ASCII report."
     business_logic: >
-      L'étape `overture_fetch_raw` sécurise l'ingestion Bronze Overture Maps [REG-DL-03] en résolvant la BBOX étendue `TOI + halo_buffer_km` via `compute_halo_bbox(...)` (`[REG-DL-02]`, identité exacte quand `halo_buffer_km == 0.0` et préservation des datasets plus larges), par staging atomique sous `.staging/`, validation O(1) `pyarrow.parquet` acceptant les codecs natifs `SNAPPY` et `NONE` (schémas vides `0` row groups comme `base_bathymetry` sans jamais exiger `ZSTD`), bascule protégée sous `overture_swap_lock(exclusive=True)` et publication de `dataset_manifest.json` (schéma brut Bronze `schema_version = "overture_v1"` du socle promu `overture_v3` / `overture_manifest.json` `schema_version = "overture_v3"`).
+      L'étape `overture_fetch_raw` sécurise l'ingestion Bronze Overture Maps [REG-DL-03] en résolvant la BBOX étendue `TOI + halo_buffer_km` via `compute_halo_bbox(...)` (`[REG-DL-02]`, identité exacte quand `halo_buffer_km == 0.0` et préservation des datasets plus larges), par staging atomique sous `.staging/`, validation O(1) `pyarrow.parquet` acceptant les codecs natifs `SNAPPY` et `NONE` (schémas vides `0` row groups comme `base_bathymetry` sans jamais exiger `ZSTD`), contrôle Fail-Fast de traçabilité (`build_id`/`git_commit`/`lot_id`/`batch_id` non vides `!= "unknown"` `[GLOBAL-ARC-27]`), bascule protégée sous `overture_swap_lock(exclusive=True)` et publication atomique de `dataset_manifest.json` et `release_manifest.json` racine (fusion non destructive de `datasets`, schéma brut Bronze `schema_version = "overture_v1"` du socle promu `overture_v3` / `overture_manifest.json` `schema_version = "overture_v3"`).
