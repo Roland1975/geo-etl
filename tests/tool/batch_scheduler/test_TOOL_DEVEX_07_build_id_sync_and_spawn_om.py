@@ -201,7 +201,7 @@ class TestToolDevex07BuildIdSyncAndSpawnOm(BaseGeoETLTest):
         for mid, spec in zip(sp_dry["mission_ids"], parsed_ok["missions"]):
             md_txt = tool.render_spawned_mission_markdown(mid, spec, d200_0.name, f"data/batches/{d200_0.name}/01__009_audit_plan/final_report.md")
             assert om_linter.lint_mission_text(f"docs/missions/{mid}_{spec['slug']}.md", md_txt, preflight=True) == []
-        asc = yaml.safe_load((repo_root / "meta_prompt.yaml").read_text(encoding="utf-8"))["auto_spawn_read_only_contract"]
+        asc = yaml.safe_load((repo_root / "config/agent_harness_contract.yaml").read_text(encoding="utf-8"))["auto_spawn_read_only_contract"]
         assert "placeholder_hygiene_rule" in asc and "{stage}" in asc["placeholder_hygiene_rule"] and "{stage}" in asc["split_1_to_n_rule"] and "{slug}" in asc["split_1_to_n_rule"]
         rop_prompt = AgyPromptContractMixin.build_consolidated_prompt("run", "ssot", "audit_plan", f"data/batches/{d200_0.name}/01__009_audit_plan/run_thinking.log", draft_file=d200_0 / "01__009_audit_plan/draft.md", prompts_dir=repo_root / "docs/prompts", prompt_file_rel=f"data/batches/{d200_0.name}/01__009_audit_plan/prompt_initio.txt")
         assert "{stage}" in rop_prompt and "{slug}" in rop_prompt and "chevrons" in rop_prompt

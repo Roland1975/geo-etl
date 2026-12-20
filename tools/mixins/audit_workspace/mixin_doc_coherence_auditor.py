@@ -49,7 +49,8 @@ _PURGED_MISSION_REFS = (
     "data/exports/active", "docs/business_sql/", "docs/portal/routes/",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG:(?:3812|4326)\b", re.IGNORECASE)
-_META_PROMPT_MAX_BYTES = 42000
+_META_PROMPT_MAX_BYTES = 20000
+_AGENTS_MD_MAX_BYTES = 8000
 _STRUCTURED_MISSION_NAME_RE = re.compile(r"^(\d{3})_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
 _FILENAME_MODE_MAP = {"read": "READ_ONLY", "plan": "READ_ONLY_PLAN", "write": "WRITE_COMMIT"}
 _GUIDE_CATEGORIES = frozenset({"infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports", "devex_batch"})
@@ -162,7 +163,7 @@ class DocCoherenceAuditorMixin:
         issues: List[str] = []
         targets = [
             root_dir / p
-            for p in ("meta_prompt.yaml", "README.md", "docs/ssot/prompt_initio.txt")
+            for p in ("meta_prompt.yaml", "AGENTS.md", "README.md", "docs/ssot/prompt_initio.txt")
             if (root_dir / p).is_file()
         ] + [
             f
@@ -177,6 +178,12 @@ class DocCoherenceAuditorMixin:
                 if size_b > _META_PROMPT_MAX_BYTES:
                     issues.append(
                         f"{rel}: size {size_b} B exceeds _META_PROMPT_MAX_BYTES={_META_PROMPT_MAX_BYTES} B (single read_file <= 46080 B)"
+                    )
+            elif rel == "AGENTS.md":
+                size_b = tf.stat().st_size
+                if size_b > _AGENTS_MD_MAX_BYTES:
+                    issues.append(
+                        f"{rel}: size {size_b} B exceeds _AGENTS_MD_MAX_BYTES={_AGENTS_MD_MAX_BYTES} B"
                     )
             issues.extend(
                 f"{rel}: obsolete version path '{m}' (expected 'docs/ssot/')"

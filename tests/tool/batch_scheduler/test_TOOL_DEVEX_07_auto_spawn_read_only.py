@@ -185,8 +185,8 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         tool.delete_batch(parent_dir.name)
         assert [r["batch_id"] for r in tool.read_queue_rows(ensure_exists=True)] == expected_df[1:]
         meta_lines = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8").splitlines()
-        auto_c = yaml.safe_load("\n".join(meta_lines))["auto_spawn_read_only_contract"]
-        assert len(meta_lines) <= 240 and auto_c["max_non_doc_files_fail_fast"] == MAX_NON_DOC_TARGET_FILES and set(auto_c["mission_modes"].keys()) == {"READ_ONLY", "READ_ONLY_PLAN", "WRITE_COMMIT"}
+        auto_c = yaml.safe_load((repo_root / "config/agent_harness_contract.yaml").read_text(encoding="utf-8"))["auto_spawn_read_only_contract"]
+        assert len(meta_lines) <= 135 and auto_c["max_non_doc_files_fail_fast"] == MAX_NON_DOC_TARGET_FILES and set(auto_c["mission_modes"].keys()) == {"READ_ONLY", "READ_ONLY_PLAN", "WRITE_COMMIT"}
         for prompt_rel in ("docs/prompts/inv.txt", "docs/prompts/run.txt"):
             p_txt = (repo_root / prompt_rel).read_text(encoding="utf-8")
             assert "{AUTO_PLAN_BLOCK}" in p_txt and "READ_ONLY_PLAN" in p_txt and "requires_etl_replay: true" not in p_txt

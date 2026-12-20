@@ -1,0 +1,41 @@
+# config/agent_harness_contract.yaml
+
+auto_spawn_read_only_contract:
+  spec_id: TOOL-DEVEX-07
+  enforcer_module: tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py
+  mission_modes:
+    READ_ONLY: "Audit monophase (inv_read->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, 0 manifeste)."
+    READ_ONLY_PLAN: "Plan monophase (inv_plan->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, Fail-Fast si absent)."
+    WRITE_COMMIT: "Remédiation in-place (MUTATIONS: ALLOWED, 0 injection, priorité draft.md)."
+  mission_catalog_conventions:
+    generic_range: "001..049 (Git, pérennes, DocCoherenceAuditorMixin ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"
+    generic_modes: "22/24 READ_ONLY_PLAN (001-005, 007-023) + 006 WRITE_COMMIT + 024 READ_ONLY"
+    oneshot_range: "050..999 (gitignorées, manuelles/auto-spawn WRITE_COMMIT depth=1)"
+    archive_dir: "docs/missions/_archive/ (exemptée) ; guides: docs/guides/{infra,theory,ssot_csv,pipeline_iso,qa_and_exports,devex_batch}/{snake_case}.md"
+  max_spawn_depth: 1
+  max_non_doc_files_normative: 12
+  max_non_doc_files_fail_fast: 15
+  split_1_to_n_rule: "Cible <=12 fichiers hors docs/, 0 OVER, 1 axe/sous-lot WRITE_COMMIT ; scinder >12 Depth-First (depth=1). Fail-Fast [TOOL-DEVEX-07] si >15. 0 placeholder entre chevrons dans title/context_source/validation_cmd/objectives ({stage}, {slug})."
+  fractal_header_3_lines:
+    line_1: "# docs/missions/<id>_<slug>.md"
+    line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
+    line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
+    line_4: "<!-- OM_TEMPLATE: om_write --> (+ 6 sections OM make om-lint == 0 ; unicité slug Fail-Fast)"
+  iso_replay_rule: "requires_etl_replay: true strict [TOOL-DEVEX-07] ; 4 jetons validation_cmd (make iso-activate, make etl, make capsule-inspect, compare=) ; 0 directive RO."
+  placeholder_hygiene_rule: "0 chevrons <...> dans title/context_source/validation_cmd/objectives ({stage}, {slug} ; Fail-Fast [TOOL-DEVEX-07])."
+  manifest_markers:
+    start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
+    end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
+  yaml_template: |
+    mode: WRITE_COMMIT
+    # inv_model: "gemini-4-neon-high"  # opt
+    # run_model: "gemini-4-neon-medium"  # opt
+    missions:
+      - slug: "<lot_slug_snake_case>"
+        title: "<Titre concis 1 axe>"
+        context_source: "<Audit source>"
+        objectives: ["<Objectif 1>"]
+        target_files: ["<fichier_1>"]
+        ssot_specs: ["<SPEC-ID-XX>"]
+        requires_etl_replay: true
+        validation_cmd: "python tools/sync_headers.py && make tree && make budget && make check-q && make iso-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=<ref_run_id>"

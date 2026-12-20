@@ -191,7 +191,8 @@ class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
         assert len((repo_root / "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py").read_text(encoding="utf-8").splitlines()) <= 300
         spec07, mp_txt = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").read_text(encoding="utf-8"), (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         mp_doc = yaml.safe_load(mp_txt)
+        ahc_doc = yaml.safe_load((repo_root / "config/agent_harness_contract.yaml").read_text(encoding="utf-8"))
         assert len(spec07.splitlines()) <= 45 and "test_TOOL_DEVEX_07_monophase_om_read.py" in spec07 and "19)" in spec07 and "21)" in spec07
-        assert len(mp_txt.splitlines()) <= 220 and len(mp_txt.encode("utf-8")) <= 32000
-        assert all("[SKIP RUN MONOPHASE]" in mp_doc["auto_spawn_read_only_contract"]["mission_modes"][m] for m in ("READ_ONLY", "READ_ONLY_PLAN")) and "conditionnel en run_plan" in mp_doc["ast_symbol_tree_guide"]["usage_protocol"]
+        assert len(mp_txt.splitlines()) <= 135 and len(mp_txt.encode("utf-8")) <= 20000
+        assert all("[SKIP RUN MONOPHASE]" in ahc_doc["auto_spawn_read_only_contract"]["mission_modes"][m] for m in ("READ_ONLY", "READ_ONLY_PLAN")) and "conditionnel en run_plan" in mp_doc["ast_symbol_tree_guide"]["usage_protocol"]
         assert "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py" in mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["transverse_files"]

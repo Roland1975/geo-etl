@@ -167,8 +167,9 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         assert "meta_prompt.yaml" in inv_txt and "yaml/specs/tool/" in inv_txt
         mp_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         mp_doc = yaml.safe_load(mp_txt)
-        assert len(mp_txt.splitlines()) <= 220 and "make doc &&" not in mp_doc["auto_spawn_read_only_contract"]["yaml_template"]
-        assert "make iso-activate" in mp_doc["auto_spawn_read_only_contract"]["yaml_template"] and "make iso-activate" in mp_doc["auto_spawn_read_only_contract"]["iso_replay_rule"]
+        ahc_doc = yaml.safe_load((repo_root / "config/agent_harness_contract.yaml").read_text(encoding="utf-8"))
+        assert len(mp_txt.splitlines()) <= 135 and "make doc &&" not in ahc_doc["auto_spawn_read_only_contract"]["yaml_template"]
+        assert "make iso-activate" in ahc_doc["auto_spawn_read_only_contract"]["yaml_template"] and "make iso-activate" in ahc_doc["auto_spawn_read_only_contract"]["iso_replay_rule"]
         cli_routing_txt = " ".join(str(v) for v in mp_doc["cli_investigation_routing"].values())
         for cli_cmd in ("capsule-audit", "sql-probe", "metrics-summary", "metrics-forecast", "sources-discover", "overture-schema-check", "budget", "impact", "schema-probe", "capsule-inspect", "check-fast"):
             assert cli_cmd in cli_routing_txt, f"Missing '{cli_cmd}' in cli_investigation_routing"
@@ -181,7 +182,7 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         u_proto = mp_doc["ast_symbol_tree_guide"]["usage_protocol"]
         assert "EOF" in u_proto and "1001..1200" not in u_proto
         assert {"TOOL-DEVEX-09", "TOOL-DEVEX-10"}.issubset(set(mp_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["specs"]))
-        mcc = mp_doc["auto_spawn_read_only_contract"]["mission_catalog_conventions"]
+        mcc = ahc_doc["auto_spawn_read_only_contract"]["mission_catalog_conventions"]
         assert {"generic_range", "generic_modes", "oneshot_range"}.issubset(mcc.keys())
         sample_run = {"run_id": "ISO_20261202T231318_2026-10-21.0_brussels_brussels", "run_dir": "data/runs/iso/ISO_20261202T231318_2026-10-21.0_brussels_brussels", "release": "2026-10-21.0", "dataset": "brussels", "toi": "brussels"}
         wc_md = "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\nProse <!-- MODE: READ_ONLY_PLAN -->\n"

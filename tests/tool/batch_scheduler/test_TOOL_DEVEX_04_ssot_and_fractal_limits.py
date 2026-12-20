@@ -15,7 +15,7 @@ from tools.agy_run import (
     clean_ansi, detect_latest_version, extract_clean_turn_lines, install_sighup_shield,
     resolve_idle_timeout, resolve_max_timeout, resolve_model_and_effort, resolve_phase_models, run_pty_session,
 )
-from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin, _META_PROMPT_MAX_BYTES
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin, _AGENTS_MD_MAX_BYTES, _META_PROMPT_MAX_BYTES
 from tools.mixins.batch_scheduler import AgyPtyFilterMixin, AgySettingsMixin
 
 
@@ -27,12 +27,16 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         for obsolete_rel in ("config/night_missions.yaml", "config/nights_missions", "tools/utils_night_auditor.py", "tools/night_auditor.py", "tools/run_om_agy.py", "tools/run_patches.py", "tools/watch_patches_tuxedo1.sh", "tools/mixins/night_auditor", "tools/mixins/run_patches"):
             assert not Path(obsolete_rel).exists(), f"Obsolete DevEx artifact still present: {obsolete_rel}"
         meta_raw = Path("meta_prompt.yaml").read_text(encoding="utf-8")
-        assert len(meta_raw.splitlines()) <= 220 and _META_PROMPT_MAX_BYTES == 42000 and len(meta_raw.encode("utf-8")) <= 32000 <= _META_PROMPT_MAX_BYTES and len(Path("meta_prompt.yaml").read_bytes()) <= 32000
+        assert len(meta_raw.splitlines()) <= 135 and _META_PROMPT_MAX_BYTES == 20000 and _AGENTS_MD_MAX_BYTES == 8000 and len(meta_raw.encode("utf-8")) <= _META_PROMPT_MAX_BYTES and len(Path("AGENTS.md").read_bytes()) <= _AGENTS_MD_MAX_BYTES
         sim_mp = self.tmp_path / "sim_meta_bytes"; sim_mp.mkdir(parents=True, exist_ok=True)
         (sim_mp / "meta_prompt.yaml").write_bytes(b"# meta_prompt.yaml\n" + b"a" * (_META_PROMPT_MAX_BYTES - 19))
+        (sim_mp / "AGENTS.md").write_bytes(b"# AGENTS.md\n" + b"a" * (_AGENTS_MD_MAX_BYTES - 12))
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_mp) == []
         (sim_mp / "meta_prompt.yaml").write_bytes(b"# meta_prompt.yaml\n" + b"a" * (_META_PROMPT_MAX_BYTES - 18))
-        assert any("meta_prompt.yaml" in e and f"_META_PROMPT_MAX_BYTES={_META_PROMPT_MAX_BYTES}" in e for e in DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_mp))
+        (sim_mp / "AGENTS.md").write_bytes(b"# AGENTS.md\n" + b"a" * (_AGENTS_MD_MAX_BYTES - 11))
+        sim_issues = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_mp)
+        assert any("meta_prompt.yaml" in e and f"_META_PROMPT_MAX_BYTES={_META_PROMPT_MAX_BYTES}" in e for e in sim_issues)
+        assert any("AGENTS.md" in e and f"_AGENTS_MD_MAX_BYTES={_AGENTS_MD_MAX_BYTES}" in e for e in sim_issues)
         meta_doc = yaml.safe_load(meta_raw)
         assert all(k in meta_doc for k in ("ast_symbol_tree_guide", "spec_routing_index", "run_audit_protocol", "known_pitfalls")) and len(meta_doc["known_pitfalls"]) >= 10
         meth_map = {e["id"]: e["rule"] for e in meta_doc["ai_directives"]["methodology_and_memory_limits"]}

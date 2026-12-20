@@ -114,15 +114,14 @@ class AgyPromptContractMixin:
             raise FileNotFoundError(f"[TOOL-DEVEX-04] Prompt template not found: {tpl_path.as_posix()}")
         auto_plan_block = ""
         if mission_mode == "READ_ONLY_PLAN":
-            auto_cfg: Optional[Dict[str, Any]] = None
-            for meta_cand in (base_root / "meta_prompt.yaml", Path(__file__).resolve().parents[3] / "meta_prompt.yaml"):
-                if meta_cand.is_file():
-                    loaded_meta = yaml.safe_load(meta_cand.read_text(encoding="utf-8"))
-                    if isinstance(loaded_meta, dict) and isinstance(loaded_meta.get("auto_spawn_read_only_contract"), dict):
-                        auto_cfg = loaded_meta["auto_spawn_read_only_contract"]
-                        break
-            if auto_cfg is None:
-                raise ValueError("[TOOL-DEVEX-07] Missing auto_spawn_read_only_contract in meta_prompt.yaml.")
+            c_rel = "config/agent_harness_contract.yaml"
+            c_path = next((p for p in (base_root / c_rel, Path(__file__).resolve().parents[3] / c_rel) if p.is_file()), None)
+            if c_path is None:
+                raise FileNotFoundError(f"[TOOL-DEVEX-07] Missing harness contract file: {c_rel}")
+            loaded_c = yaml.safe_load(c_path.read_text(encoding="utf-8"))
+            if not isinstance(loaded_c, dict) or "auto_spawn_read_only_contract" not in loaded_c or not isinstance(loaded_c["auto_spawn_read_only_contract"], dict):
+                raise ValueError(f"[TOOL-DEVEX-07] Missing auto_spawn_read_only_contract in {c_rel}.")
+            auto_cfg: Dict[str, Any] = loaded_c["auto_spawn_read_only_contract"]
             markers, tpl_yaml = auto_cfg["manifest_markers"], str(auto_cfg["yaml_template"]).strip()
             auto_plan_block = (
                 f"Contrat `AUTO_PLAN_MANIFEST` (`READ_ONLY_PLAN`->`WRITE_COMMIT`, depth={auto_cfg['max_spawn_depth']}, Fail-Fast `[TOOL-DEVEX-07]`):\n"
