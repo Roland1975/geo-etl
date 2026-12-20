@@ -4,7 +4,6 @@ from datetime import datetime
 import json
 import logging
 from pathlib import Path
-import subprocess
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -33,46 +32,12 @@ class PinOriginIndexMixin:
         build_id: Optional[str] = None,
         git_commit: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """[TOOL-DEVEX-14] Resolves provenance metadata for a pinned target without mutating the target itself."""
-        source_run_id = resolved_target.name
-        if resolved_target.is_file() and resolved_target.suffix == ".json":
-            source_run_id = resolved_target.stem
-            try:
-                doc = json.loads(resolved_target.read_text(encoding="utf-8"))
-                if isinstance(doc, dict) and "producer_run_id" in doc:
-                    prod_id = str(doc["producer_run_id"] or "").strip()
-                    if prod_id:
-                        source_run_id = prod_id
-            except (OSError, json.JSONDecodeError) as exc:
-                logger.warning("WARN [TOOL-DEVEX-14] Unreadable JSON pin target '%s': %s", resolved_target.as_posix(), exc)
-
-        eff_build_id = str(build_id).strip() if (build_id is not None and str(build_id).strip()) else ""
-        if not eff_build_id:
-            try:
-                eff_build_id = str(self.get_current_build_id()).strip()
-            except (OSError, ValueError, RuntimeError, KeyError) as exc:
-                logger.warning("WARN [TOOL-DEVEX-14] Unable to resolve current build_id: %s", exc)
-                eff_build_id = ""
-        if not eff_build_id:
-            eff_build_id = "unknown"
-
-        eff_git_commit = str(git_commit).strip() if (git_commit is not None and str(git_commit).strip()) else ""
-        if not eff_git_commit:
-            try:
-                proc = subprocess.run(
-                    ["git", "rev-parse", "--short", "HEAD"],
-                    cwd=str(self.root_dir),
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    check=False,
-                )
-                if proc.returncode == 0 and proc.stdout.strip():
-                    eff_git_commit = proc.stdout.strip()
-            except (OSError, subprocess.SubprocessError) as exc:
-                logger.warning("WARN [TOOL-DEVEX-14] Unable to resolve git commit: %s", exc)
-        if not eff_git_commit:
-            eff_git_commit = "unknown"
+        """[TOOL-DEVEX-14] Resolves strict provenance metadata for a pinned target without mutating the target itself."""
+        raw_source_run_id, manifest_bid, manifest_git = self.extract_target_manifest_provenance(dag, resolved_target, data_dir)
+        ctx = f"{dag}/{alias} -> {resolved_target.name}"
+        source_run_id = self.validate_provenance_field("source_run_id", raw_source_run_id, context=ctx)
+        eff_build_id = self.validate_provenance_field("build_id", build_id if build_id is not None else manifest_bid, context=ctx)
+        eff_git_commit = self.validate_provenance_field("git_commit", git_commit if git_commit is not None else manifest_git, context=ctx)
 
         pinned_at = datetime.now(PIN_INDEX_TZ).isoformat(timespec="seconds")
         target_rel = resolved_target.relative_to(data_dir.resolve()).as_posix()

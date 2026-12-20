@@ -13,14 +13,14 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.utils.dag.pin_resolver import VALID_PIN_DAGS, list_all_pins, validate_pin_alias
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
-from tools.mixins.manage_pins import PinBackfillMixin, PinOriginIndexMixin
+from tools.mixins.manage_pins import PinBackfillMixin, PinOriginIndexMixin, PinProvenanceMixin
 
 logger = logging.getLogger(__name__)
 PINS_ASCII_MAX_BYTES: int = 4096
 PINS_COMPACT_SOURCE_MAX_CHARS: int = 32
 
 
-class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
+class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, PinProvenanceMixin, BaseCLITool):
     """[TOOL-DEVEX-14] [GLOBAL-ARC-27] CLI manager for relative symlink pins under data/pins/{overture,infra,iso,exports}."""
 
     def _resolve_data_dir(self, data_dir: Optional[Union[str, Path]] = None) -> Path:
@@ -79,7 +79,6 @@ class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
         eff_data = self._resolve_data_dir(data_dir)
         resolved_target = self._resolve_pin_target(clean_dag, target, eff_data)
         pin_dir = eff_data / "pins" / clean_dag
-        pin_dir.mkdir(parents=True, exist_ok=True)
         pin_path = pin_dir / clean_alias
         if (pin_path.is_symlink() or pin_path.exists()) and not force:
             logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin '%s/%s' already exists.", clean_dag, clean_alias)
@@ -87,6 +86,8 @@ class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
         if pin_path.exists() and not pin_path.is_symlink():
             logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Non-symlink path at '%s'.", pin_path.as_posix())
             raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to overwrite non-symlink path '{pin_path.as_posix()}'.")
+        origin = self.resolve_pin_origin_context(clean_dag, clean_alias, resolved_target, eff_data, build_id=build_id, git_commit=git_commit)
+        pin_dir.mkdir(parents=True, exist_ok=True)
         had_existing, prev_target = pin_path.is_symlink(), "-"
         if had_existing:
             prev_raw, prev_res = os.readlink(pin_path), pin_path.resolve()
@@ -101,7 +102,6 @@ class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool):
             tmp_link.unlink(missing_ok=True)
             logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic pin failed '%s': %s", pin_path.as_posix(), exc)
             raise RuntimeError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic pin creation failed '{pin_path.as_posix()}': {exc}") from exc
-        origin = self.resolve_pin_origin_context(clean_dag, clean_alias, resolved_target, eff_data, build_id=build_id, git_commit=git_commit)
         origin_path, index_path = self.sync_pin_origin_and_index(eff_data, "re-pin" if had_existing else "pin", clean_dag, clean_alias, origin=origin, prev_target=prev_target)
         return {
             "action": "pin", "dag": clean_dag, "alias": clean_alias, "pin_path": pin_path.as_posix(), "raw_target": rel_target,

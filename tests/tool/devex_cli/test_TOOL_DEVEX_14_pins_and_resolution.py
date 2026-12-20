@@ -75,12 +75,16 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         ov_rel_dir = data_dir / "in" / "overture" / "2026-11-18.0"
         ov_rel_dir.mkdir(parents=True)
         (ov_rel_dir / "stub.bin").write_bytes(b"0" * 128)
+        (ov_rel_dir / "release_manifest.json").write_text(
+            json.dumps({"release": "2026-11-18.0", "build_id": "b649-lot286.1", "git_commit": "80c8a8ce"}), encoding="utf-8"
+        )
         os.symlink("2026-11-18.0", data_dir / "in" / "overture" / "active")
         rev_dir = data_dir / "infra" / "manifests" / "revisions"
         rev_dir.mkdir(parents=True)
         rev_file = rev_dir / "REV_20261212_01.json"
         rev_file.write_text(json.dumps({
             "revision_id": "REV_20261212_01", "producer_run_id": "INFRA_20261212T010000_be",
+            "build_id": "b550-lot252.1", "git_commit": "1111aaaa",
             "overture_release": "2026-11-18.0", "drop_date": "2026-12-01",
             "tiles_hash": "aaaa1111bbbb2222", "osm_bundle_id": "benelux_fr_de",
             "osm_graph_hash": "cccc3333dddd4444", "gtfs_bundle_hash": "eeee5555ffff6666",
@@ -89,6 +93,7 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         iso_run = data_dir / "runs" / "iso" / "ISO_20261212T120000_2026-11-18.0_brussels_brussels"
         iso_run.mkdir(parents=True)
         (iso_run / "lineage_manifest.json").write_text(json.dumps({
+            "run_id": iso_run.name, "build_id": "b551-lot253.0", "git_commit": "2222bbbb",
             "active_toi": "brussels", "overture_dataset": "brussels", "overture_release": "2026-11-18.0",
             "profile": "benelux_fr_de__gtfs_peak", "drop_date": "2026-12-01", "tiles_hash": "aaaa1111bbbb2222",
             "valhalla_graph_hash": "aaaa1111bbbb2222", "osm_bundle_id": "benelux_fr_de",
@@ -96,7 +101,10 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         }), encoding="utf-8")
         exp_run = data_dir / "runs" / "exports" / "EXP_20261212T150000_v1"
         exp_run.mkdir(parents=True)
-        (exp_run / "lineage_manifest.json").write_text(json.dumps({"parent_iso_run_id": iso_run.name}), encoding="utf-8")
+        (exp_run / "lineage_manifest.json").write_text(
+            json.dumps({"run_id": exp_run.name, "build_id": "b552-lot254.0", "git_commit": "3333cccc", "parent_iso_run_id": iso_run.name}),
+            encoding="utf-8",
+        )
         outside = self.tmp_path / "outside_target"
         outside.mkdir()
 

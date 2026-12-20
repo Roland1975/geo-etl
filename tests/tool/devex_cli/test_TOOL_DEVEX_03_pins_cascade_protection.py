@@ -107,7 +107,10 @@ class TestToolDevex03PinsCascadeProtection(BaseGeoETLTest):
             "tiles_hash": "pin_tiles_111111", "osm_bundle_id": "benelux_fr_de__osm",
             "osm_graph_hash": "pin_osm_22222222", "gtfs_bundle_hash": "pin_gtfs_3333333",
         }), encoding="utf-8")
-        (data_dir / "runs/exports/EXP_PIN/lineage_manifest.json").write_text(json.dumps({"parent_iso_run_id": "ISO_PIN"}), encoding="utf-8")
+        (data_dir / "runs/exports/EXP_PIN/lineage_manifest.json").write_text(
+            json.dumps({"run_id": "EXP_PIN", "build_id": "b550-lot252.3", "git_commit": "e5c79abf", "parent_iso_run_id": "ISO_PIN"}),
+            encoding="utf-8",
+        )
 
         cfg: Dict[str, Any] = {
             **self.config, "global.output_base_dir": (data_dir / "runs").as_posix(), "global.overture_base_dir": ov_base.as_posix(),

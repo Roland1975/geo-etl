@@ -47,6 +47,9 @@ class TestToolDevex14PinBackfill(BaseGeoETLTest):
         (ov_rel / "brussels" / "dataset_manifest.json").write_text(
             json.dumps({"build_id": "b346-lot188.3", "git_commit": "b05f5594"}), encoding="utf-8"
         )
+        (ov_rel / "release_manifest.json").write_text(
+            json.dumps({"release": "2026-11-18.0", "build_id": "b385-lot199.2", "git_commit": "ef73fc33"}), encoding="utf-8"
+        )
         ov_single = data_dir / "in" / "overture" / "2026-12-01.0"
         (ov_single / "brussels").mkdir(parents=True)
         (ov_single / "brussels" / "dataset_manifest.json").write_text(
@@ -108,7 +111,7 @@ class TestToolDevex14PinBackfill(BaseGeoETLTest):
         assert res1["skipped_broken"] == 1 and res1["index_updated"] is True
 
         m_ov_multi = json.loads((data_dir / "pins" / PIN_META_DIRNAME / "overture" / "baseline_multi" / PIN_ORIGIN_FILENAME).read_text(encoding="utf-8"))
-        assert m_ov_multi["source_run_id"] == "2026-11-18.0" and m_ov_multi["build_id"] == "unknown" and m_ov_multi["git_commit"] == "unknown"
+        assert m_ov_multi["source_run_id"] == "2026-11-18.0" and m_ov_multi["build_id"] == "b385-lot199.2" and m_ov_multi["git_commit"] == "ef73fc33"
 
         m_ov_single = json.loads((data_dir / "pins" / PIN_META_DIRNAME / "overture" / "baseline_single" / PIN_ORIGIN_FILENAME).read_text(encoding="utf-8"))
         assert m_ov_single["source_run_id"] == "2026-12-01.0" and m_ov_single["build_id"] == "b400-lot205.0" and m_ov_single["git_commit"] == "1111aaaa"
@@ -135,6 +138,21 @@ class TestToolDevex14PinBackfill(BaseGeoETLTest):
         res2 = tool.backfill_pins_metadata(data_dir=data_dir, dry_run=False)
         assert res2["written_count"] == 0 and res2["skipped_existing"] == 5 and res2["skipped_broken"] == 1 and res2["index_updated"] is False
         assert index_path.read_text(encoding="utf-8") == idx1
+
+        # (e2) Repair legacy "unknown" pin_origin.json idempotently & Fail-Fast on target without valid manifest
+        ov_meta_p = data_dir / "pins" / PIN_META_DIRNAME / "overture" / "baseline_multi" / PIN_ORIGIN_FILENAME
+        ov_meta_p.write_text(json.dumps({**m_ov_multi, "build_id": "unknown", "git_commit": "unknown"}), encoding="utf-8")
+        rep = tool.backfill_pins_metadata(data_dir=data_dir, dry_run=False)
+        assert rep["written_count"] == 1 and rep["skipped_existing"] == 4 and rep["index_updated"] is True
+        assert json.loads(ov_meta_p.read_text(encoding="utf-8"))["build_id"] == "b385-lot199.2"
+        assert tool.backfill_pins_metadata(data_dir=data_dir, dry_run=False)["written_count"] == 0
+        ov_no_meta = data_dir / "in" / "overture" / "2026-12-09.0"
+        ov_no_meta.mkdir(parents=True)
+        bad_pin = data_dir / "pins" / "overture" / "missing_manifest"
+        os.symlink("../../in/overture/2026-12-09.0", bad_pin)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+            tool.backfill_pins_metadata(data_dir=data_dir, dry_run=False)
+        bad_pin.unlink()
 
         # (f) CLI main(["backfill", ...]) ASCII & JSON + make -n pins-backfill
         assert manage_pins_main(["backfill", "--data-dir", data_dir.as_posix(), "--dry-run"]) == 0

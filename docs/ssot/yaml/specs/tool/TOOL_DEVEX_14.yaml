@@ -13,19 +13,21 @@ specifications:
       resolve_pin_path (pin:<alias>, pin:<dag>/<alias>, alias nu O(1), Fail-Fast [TOOL-DEVEX-14]),
       list_all_pins (OK/BROKEN, lignage, GiB) et collect_pinned_cascade_whitelist (8 buckets + WARN [BROKEN_PIN]).
       2) core/utils/dag/dag_run_paths.py (4/4 defs) branche resolve_pin_path dans resolve_run_dir.
-      3) tools/manage_pins.py (ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, BaseCLITool), sans
-      PYTHONPATH) et make pin/unpin/pins/pins-backfill (makefiles/00_helpers.mk) gèrent création atomique
-      (.tmp.<pid> + os.replace), inventaire ASCII compact Stop-Loss (<= 4096 B par défaut via
-      format_pins_ascii_table() sur 8 col. avec Source Run middle-ellipsis <= 32c, Pinned At YYYY-MM-DD et
-      troncature progressive ; opt-out --full / make pins full=1 sur 10 col. Target & Lineage Chain ; --json
-      intact), suppression et backfill idempotent depuis le disque ; tools/mixins/manage_pins/mixin_pin_origin_index.py
-      (PinOriginIndexMixin, 0 base, 4 defs) et mixin_pin_backfill.py (PinBackfillMixin, 0 base, 3 defs)
-      maintiennent atomiquement data/pins/_meta/<dag>/<alias>/pin_origin.json et data/pins/INDEX.md (vue
-      courante + historique idempotent PIN_HISTORY_START/END) sans jamais muter les symlinks ni leurs cibles.
+      3) tools/manage_pins.py (ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, PinProvenanceMixin,
+      BaseCLITool), sans PYTHONPATH) et make pin/unpin/pins/pins-backfill (makefiles/00_helpers.mk) gèrent
+      création atomique (.tmp.<pid> + os.replace, validation provenance Fail-Fast AVANT symlink), inventaire
+      ASCII compact Stop-Loss (<= 4096 B par défaut via format_pins_ascii_table() sur 8 col. ; opt-out --full
+      sur 10 col. ; --json intact), suppression et backfill idempotent avec réparation atomique in-place des
+      pin_origin.json et lignes backfill legacy "unknown" ; tools/mixins/manage_pins/mixin_pin_provenance.py
+      (PinProvenanceMixin, 0 base, 3 defs) lit les manifestes sur les 4 DAGs (ordre overture : release_manifest.json
+      > manifests/releases/<rel>.json > lineage_manifest.json > */dataset_manifest.json unanime), préserve build_id
+      et interdit Fail-Fast tout token unknown/vide/substitut nul ; mixin_pin_origin_index.py (0 base, 4 defs) et
+      mixin_pin_backfill.py (0 base, 3 defs) maintiennent data/pins/_meta/<dag>/<alias>/pin_origin.json et
+      data/pins/INDEX.md (PIN_HISTORY_START/END) sans jamais muter les symlinks ni leurs cibles.
       4) tools/mixins/toggle_aliases/mixin_parent_pin_resolver.py (ParentPinResolverMixin, 0 base, 3 defs)
       dans tools/toggle_aliases.py résout pin:{alias} (--baseline-run/--parent-run), injecte parent_iso_run
       et hérite les 6 paramètres parent ISO depuis <parent_iso_run>/lineage_manifest.json.
       5) 4 pins canoniques (overture/infra/iso baseline_benelux_fr_de + exports/commercial_v1_0) et
       protection cascade 100% data/pins/ dans CleanWhitelistMixin._collect_whitelist().
-    implementation: "core/utils/dag/pin_resolver.py, core/utils/dag/__init__.py, core/utils/utils_dag_routing.py, core/utils/dag/dag_run_paths.py, tools/manage_pins.py, tools/mixins/manage_pins/mixin_pin_origin_index.py, tools/mixins/manage_pins/mixin_pin_backfill.py, tools/mixins/manage_pins/__init__.py, tools/mixins/toggle_aliases/mixin_parent_pin_resolver.py, tools/mixins/toggle_aliases/__init__.py, tools/toggle_aliases.py, tools/mixins/clean_datalake/mixin_clean_whitelist.py & makefiles/00_helpers.mk"
-    test_binding: "test_TOOL_DEVEX_14_pins_and_resolution.py, test_TOOL_DEVEX_14_pin_origin_and_index.py, test_TOOL_DEVEX_14_pin_backfill.py"
+    implementation: "core/utils/dag/pin_resolver.py, core/utils/dag/__init__.py, core/utils/utils_dag_routing.py, core/utils/dag/dag_run_paths.py, tools/manage_pins.py, tools/mixins/manage_pins/mixin_pin_provenance.py, tools/mixins/manage_pins/mixin_pin_origin_index.py, tools/mixins/manage_pins/mixin_pin_backfill.py, tools/mixins/manage_pins/__init__.py, tools/mixins/toggle_aliases/mixin_parent_pin_resolver.py, tools/mixins/toggle_aliases/__init__.py, tools/toggle_aliases.py, tools/mixins/clean_datalake/mixin_clean_whitelist.py & makefiles/00_helpers.mk"
+    test_binding: "test_TOOL_DEVEX_14_pins_and_resolution.py, test_TOOL_DEVEX_14_pin_origin_and_index.py, test_TOOL_DEVEX_14_pin_backfill.py, test_TOOL_DEVEX_14_pin_provenance_fail_fast.py"

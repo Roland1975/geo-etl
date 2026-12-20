@@ -71,10 +71,22 @@ class TestToolDevex14PinOriginAndIndex(BaseGeoETLTest):
 
         r_exp = tool.pin("exports", "kit_v1", exp_run.name, build_id="b568-lot259.0", git_commit="abc1234")
         assert r_exp["origin"]["source_run_id"] == exp_run.name
-        r_inf = tool.pin("infra", "rev_v1", "REV_20261217_01", build_id="b568-lot259.0")
+        # Missing git_commit in REV_*.json must Fail-Fast before creating any symlink
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+            tool.pin("infra", "rev_v1", "REV_20261217_01", build_id="b568-lot259.0")
+        assert not (data_dir / "pins" / "infra" / "rev_v1").exists()
+        rev_file.write_text(
+            json.dumps({
+                "revision_id": "REV_20261217_01",
+                "producer_run_id": "INFRA_20261217T080000_be",
+                "build_id": "b568-lot259.0",
+                "git_commit": "777beef",
+            }),
+            encoding="utf-8",
+        )
+        r_inf = tool.pin("infra", "rev_v1", "REV_20261217_01")
         assert r_inf["origin"]["source_run_id"] == "INFRA_20261217T080000_be"
-        # (e) Non-Git root_dir fallback -> git_commit == "unknown"
-        assert r_inf["origin"]["git_commit"] == "unknown"
+        assert r_inf["origin"]["build_id"] == "b568-lot259.0" and r_inf["origin"]["git_commit"] == "777beef"
         assert (data_dir / "pins" / PIN_META_DIRNAME / "infra" / "rev_v1" / PIN_ORIGIN_FILENAME).is_file()
 
         # (c) Re-pin force=True updates pin_origin.json, preserves history, and is idempotent on identical re-pin
