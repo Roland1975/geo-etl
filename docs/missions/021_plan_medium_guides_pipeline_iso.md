@@ -10,15 +10,15 @@
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make audit-workspace && make audit-parquet-meta dag=iso`.
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L`.
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative).
 - **Critère d'arrêt fermé & report des cotes** : Croiser les `8` guides `docs/guides/pipeline_iso/` avec `config/ini/global_dags.ini`, `config/contracts/contract_*.yaml`, `core/sql/` et `core/mixins/build_wide_feature_table_res12/*.py` ; reporter les constats et cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
 
 ## Objectif & Invariants
-- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict du layout `docs/guides/{category}/{slug}.md` (`[GLOBAL-ARC-30]`), des contrats `OGC:CRS84` (`0` WKB sur Res 12) et des plafonds fractals `0 NEAR`.
-- **Livrable** : la matrice d'alignement des `8` guides `pipeline_iso/` face aux `7` étapes ISO v3 dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
+- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict du layout `docs/guides/{category}/{slug}.md` (`[GLOBAL-ARC-30]`), des contrats `OGC:CRS84` (`0` WKB sur Res 12) et des plafonds fractals `0 OVER` (`NEAR >= 85%` informatif).
+- **Livrable** : la matrice d'alignement des `8` guides `pipeline_iso/` face aux `7` étapes ISO v3 dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `config/agent_harness_contract.yaml`, `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 
 ## Pistes d'Exploration
 1. **Grille H3, Contrats 1NF, Scoring NMS & Cibles 0D/1D/2D (`docs/guides/pipeline_iso/`)** :

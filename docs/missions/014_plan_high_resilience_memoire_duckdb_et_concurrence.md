@@ -10,15 +10,15 @@
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make capsule-inspect && make sql-probe stage=all` (+ requête DuckDB ciblée sur `logs/telemetry_heartbeats.parquet` `29` col. pour pics `etl_ram_mb`, `valhalla1_ram_mb`, `valhalla2_ram_mb`, `etl_pids`, `temp_spill_mb` et `tmp_dir_mb`).
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L`.
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative).
 - **Critère d'arrêt fermé & report des cotes** : N'ouvrir un processeur, mixin ou script SQL que sur pic RAM/spill, `Spill_MB > 0`, alerte `[WARN-TMP-DIR-GROWTH]`, risque `sql-probe` ou module listé ci-dessous ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
 
 ## Objectif & Invariants
-- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des plafonds fractals `0 NEAR` (`config/ini/global_dags.ini`) et des garde-fous `[OPS-VALHALLA-MEM]` / `[OPS-CONCURRENCY-GUARD]`.
-- **Livrable** : le diagnostic de résilience dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
+- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des plafonds fractals `0 OVER` (`NEAR >= 85%` informatif, `config/ini/global_dags.ini`) et des garde-fous `[OPS-VALHALLA-MEM]` / `[OPS-CONCURRENCY-GUARD]`.
+- **Livrable** : le diagnostic de résilience dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `config/agent_harness_contract.yaml`, `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 - **Règle modèles enfants** : Déclarer `inv_model: "gemini-4-neon-high"` et `run_model: "gemini-4-neon-medium"` dans le manifeste si un sous-lot touche `core/sql/` ou un mixin `core/` à marge `< 10 L`.
 
 ## Pistes d'Exploration

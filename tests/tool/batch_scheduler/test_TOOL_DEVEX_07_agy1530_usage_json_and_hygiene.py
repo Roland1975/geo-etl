@@ -207,7 +207,7 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
         assert r_hi["count_scope"] == "conversations_db" and r_hi["conversations_count"] == 260 and r_hi["brain_dirs_count"] == 300 and r_hi["orphan_brain_dirs"] == 40 and r_hi["needs_clean"] is True and r_hi["warning"] == "🧹 [BRAIN HYGIENE] 260 AGY convs (>250); run: make batch-agy-clean"
         spec_txt, meta_txt = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").read_text(encoding="utf-8"), (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         assert len(spec_txt.splitlines()) <= 45 and "make batch-agy-clean" in spec_txt
-        assert len(meta_txt.splitlines()) <= 220 and len(meta_txt.encode("utf-8")) <= 32000 and "make batch-agy-clean" in meta_txt
+        assert len(meta_txt.splitlines()) <= 175 and len(meta_txt.encode("utf-8")) <= 20000 and (repo_root / "AGENTS.md").stat().st_size <= 8000 and "make batch-agy-clean" in meta_txt
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
         assert len((repo_root / "tools/agy_run.py").read_text(encoding="utf-8").splitlines()) <= 250
 

@@ -5,7 +5,7 @@
 
 ## Contexte
 - **Finalité** : Audit diagnostique rapide monophase (`[SKIP RUN MONOPHASE]`, `COMMIT_SHA=READ_ONLY`, `0` mutation Git, `0` ETL, **`0` `AUTO_PLAN_MANIFEST` / `0` auto-spawn**) couvrant les `6` catégories de `docs/guides/` (`infra`, `theory`, `ssot_csv`, `pipeline_iso`, `qa_and_exports`, `devex_batch`) afin de dresser la cartographie factuelle de couverture, de fraîcheur et d'hygiène du corpus documentaire.
-- **Vérité disque SSOT de référence** : `4` DAGs / `29` étapes actives (`7` `iso`, `9` `infra`, `9` `overture`, `4` `exports`), `28` CSV SSOT (`config/csv/*_cfg.csv`), `90` specs (`docs/ssot/yaml/specs/`), `6` modules `makefiles/*.mk` et `28` guides répartis sous `docs/guides/{infra,theory,ssot_csv,pipeline_iso,qa_and_exports,devex_batch}/{slug}.md`.
+- **Vérité disque SSOT de référence** : `4` DAGs / `29` étapes actives (`7` `iso`, `9` `infra`, `9` `overture`, `4` `exports`), `28` CSV SSOT (`config/csv/*_cfg.csv`), `91` specs (`docs/ssot/yaml/specs/`), `6` modules `makefiles/*.mk` et `28` guides répartis sous `docs/guides/{infra,theory,ssot_csv,pipeline_iso,qa_and_exports,devex_batch}/{slug}.md`.
 - **Frontières explicites** : Diagnostic pur sans spawn automatique ; les plans de remédiation par catégorie relèvent des missions `om-plan` `019`..`023`.
 
 ## Faits & Mesures
@@ -20,8 +20,8 @@
 - **Livrable** : Produire dans `${STEP_DIR}/final_report.md` une matrice couverture/fraîcheur des `6` catégories `docs/guides/`, la vérification de conformité `snake_case` / `0` fichier à plat / `0` lien cassé (`[GLOBAL-ARC-30]`) et des recommandations priorisées (renvoyant vers `019`..`023` pour action).
 
 ## Pistes d'Exploration
-1. **Matrice de Couverture `docs/guides/` vs Topologie Dépôt (`4` DAGs / `29` Étapes / `28` CSV / `90` Specs / `6` `makefiles/*.mk`)** :
-   - Mesurer la couverture de chaque catégorie (`infra`, `theory`, `ssot_csv`, `pipeline_iso`, `qa_and_exports`, `devex_batch`) face aux `4` DAGs, `29` étapes, `28` CSV SSOT, `90` specs et `6` `makefiles/*.mk` ; identifier les zones sous-documentées ou redondantes.
+1. **Matrice de Couverture `docs/guides/` vs Topologie Dépôt (`4` DAGs / `29` Étapes / `28` CSV / `91` Specs / `6` `makefiles/*.mk`)** :
+   - Mesurer la couverture de chaque catégorie (`infra`, `theory`, `ssot_csv`, `pipeline_iso`, `qa_and_exports`, `devex_batch`) face aux `4` DAGs, `29` étapes, `28` CSV SSOT, `91` specs et `6` `makefiles/*.mk` ; identifier les zones sous-documentées ou redondantes.
 2. **Fraîcheur Factuelle & Détection de Liens Cassés (`make audit-workspace`)** :
    - Contrôler les références vers `core/`, `tools/`, `config/`, `tests/` et `docs/guides/` via `make audit-workspace` (`DocCoherenceAuditorMixin`) et relever tout écart factuel (compteurs, architecture v3, options CLI).
 3. **Conformité Structurelle `snake_case` & Recommandations Priorisées (`0` Auto-Spawn)** :

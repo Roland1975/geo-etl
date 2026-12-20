@@ -159,7 +159,7 @@ class TestToolDevex07ModePromptRouting(BaseGeoETLTest):
 
         # 5. SSOT capitalization & fractal ceilings
         mp_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
-        assert len(mp_txt.splitlines()) <= 199 and len(mp_txt.encode("utf-8")) <= 28500
+        assert len(mp_txt.splitlines()) <= 175 and len(mp_txt.encode("utf-8")) <= 20000 and (repo_root / "AGENTS.md").stat().st_size <= 8000
         mp_doc = yaml.safe_load(mp_txt)
         sync_bounds = " ".join(mp_doc["ast_symbol_tree_guide"]["synchronization_bounds"])
         u_proto = mp_doc["ast_symbol_tree_guide"]["usage_protocol"]

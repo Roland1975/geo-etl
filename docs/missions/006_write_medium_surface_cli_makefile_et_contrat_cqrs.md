@@ -4,19 +4,19 @@
 <!-- OM_TEMPLATE: om_write -->
 
 ## Contexte
-- **Finalité** : Maintenir de façon homogène, résiliente et rétrocompatible la surface opérationnelle exposée à l'opérateur (`Makefile`, les `6` modules `makefiles/00_helpers.mk`, `makefiles/01_dag_overture.mk`, `makefiles/02_dag_infra.mk`, `makefiles/03_dag_iso.mk`, `makefiles/04_dag_exports.mk`, `makefiles/05_batch.mk`, et `tools/*.py`) couvrant les `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet et `90` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..16`), la complétude autonome des Time Capsules (`[GLOBAL-ARC-4]`) et la stabilité du contrat analytique CQRS (`[GLOBAL-ARC-34]`) consommé par `geo-etl-qa`.
+- **Finalité** : Maintenir de façon homogène, résiliente et rétrocompatible la surface opérationnelle exposée à l'opérateur (`Makefile`, les `6` modules `makefiles/00_helpers.mk`, `makefiles/01_dag_overture.mk`, `makefiles/02_dag_infra.mk`, `makefiles/03_dag_iso.mk`, `makefiles/04_dag_exports.mk`, `makefiles/05_batch.mk`, et `tools/*.py`) couvrant les `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet et `91` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..17`), la complétude autonome des Time Capsules (`[GLOBAL-ARC-4]`) et la stabilité du contrat analytique CQRS (`[GLOBAL-ARC-34]`) consommé par `geo-etl-qa`.
 - **Frontières explicites** : Distinct de `013_plan_medium_regles_tool.md` (audit normatif exhaustif du répertoire `docs/ssot/yaml/specs/tool/TOOL_*.yaml` et des `test_binding` `tests/tool/**`).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make help && make budget && make check-footprint && make infra-sources-status && make infra-status && make infra-cache-status && make overture-status && make batch-status && make pins && make audit-dead-refs exclude_tests_only=1` (+ contrôle atomique `[SKIP QA STAMP]` de `tools/check_qa.py` et `tmp/.check_qa_stamp.json`).
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L`.
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative).
 - **Critère d'arrêt fermé & report des cotes** : N'ouvrir un module `makefiles/*.mk` ou `tools/*.py` que sur dérive détectée par les sondes ci-dessus ou écart de parité ; reporter les cotes exactes `[NL/MAXL | def=N/MAX]` dans `prompt_initio.txt` avant remédiation.
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
 
 ## Objectif & Invariants
-- **Remédiation directe bornée (`MODE: WRITE_COMMIT`, sans manifeste)** : Corriger directement *in-place* les écarts détectés sur une portée bornée strictement à `<= 12` fichiers hors `docs/`, en garantissant `0 OVER`, `0 NEAR` (`PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L`, `1 <= count(def) <= 4` par mixin).
+- **Remédiation directe bornée (`MODE: WRITE_COMMIT`, sans manifeste)** : Corriger directement *in-place* les écarts détectés sur une portée bornée strictement à `<= 12` fichiers hors `docs/`, en garantissant `0 OVER` (`PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L`, `NEAR >= 85%` en vigie informative, `1 <= count(def) <= 4` par mixin).
 - **Invariants de parité & tollgate `4/4 OK`** : Garantir la parité complète `Makefile` / `6` `makefiles/*.mk` / `tools/make_help.py` / `tools/*.py`, l'intégrité `lineage_v1`, la rétrocompatibilité CQRS, la validation `4/4 OK` et persister le bilan structuré dans `${STEP_DIR}/final_report.md` (en-tête `<!-- ${STEP_DIR}/final_report.md -->`).
 
 ## Pistes d'Exploration

@@ -9,15 +9,15 @@
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make infra-sources-status && make infra-status && make infra-cache-status && make overture-status && make pins && make check-footprint && make audit-parquet-meta overture=active && make audit-parquet-meta dag=exports`.
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L`.
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative).
 - **Critère d'arrêt fermé & report des cotes** : Croiser la sonde CLI, les manifestes actifs (`data/infra/manifests/infra_manifest.json`, `overture_v3`, `data/pins/`, `data/pins/exports/commercial_v1_0`), les `28` CSV SSOT et les `29` contrats Parquet ; n'ouvrir un garde ou outil que sur anomalie ou liste fermée ci-dessous, et reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
 
 ## Objectif & Invariants
-- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, `0` mutation sous `data/`, respect strict des plafonds fractals `0 NEAR` (`config/ini/global_dags.ini`) et de `[OPS-VALHALLA-MEM]`.
-- **Livrable** : le bilan de santé infra/overture/exports et la matrice Multi-DAG dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
+- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, `0` mutation sous `data/`, respect strict des plafonds fractals `0 OVER` (`NEAR >= 85%` informatif, `config/ini/global_dags.ini`) et de `[OPS-VALHALLA-MEM]`.
+- **Livrable** : le bilan de santé infra/overture/exports et la matrice Multi-DAG dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `config/agent_harness_contract.yaml`, `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 
 ## Pistes d'Exploration
 1. **Immuabilité Bronze `overture_v3`, Socle Préparé `infra_prepared_v1` & Double Garde WKB (`[GLOBAL-ARC-32]`, `[REG-DL-03]`, `[TOOL-DEVEX-10]`, `[TOOL-DEVEX-11]`)** :

@@ -172,16 +172,16 @@ class TestToolDevex16Tier2SelfHealAndObservability(BaseGeoETLTest):
         ro_dirty_line = next(ln for ln in sh_lines if "READ_ONLY mission mutated workspace" in ln)
         assert "batch_scheduler.py heal" not in ro_dirty_line and "exit 1" in ro_dirty_line
 
-        # 9. SSOT coherence: TOOL_DEVEX_16.yaml (<=35L), meta_prompt.yaml (<=220L & <=32000B), AGENTS.md, 05_batch.mk (11 .PHONY English), guide
+        # 9. SSOT coherence: TOOL_DEVEX_16.yaml (<=35L), meta_prompt.yaml (<=175L & <=20000B), AGENTS.md (<=8000B), 05_batch.mk (11 .PHONY English), guide
         repo_root = Path(__file__).resolve().parents[3]
         spec_txt = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml").read_text(encoding="utf-8")
         spec_doc = yaml.safe_load(spec_txt)["specifications"][0]
         assert len(spec_txt.splitlines()) <= 35 and "test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py" in spec_doc["test_binding"] and "mixin_batch_self_heal_runner.py" in spec_doc["implementation"]
         mp_path = repo_root / "meta_prompt.yaml"
         mp_txt = mp_path.read_text(encoding="utf-8")
-        assert len(mp_txt.splitlines()) <= 220 and mp_path.stat().st_size <= 32000 and "TOOL-DEVEX-16" in mp_txt and "BATCH_HARNESS_TWO_TIER_SELF_HEALING" in mp_txt
+        assert len(mp_txt.splitlines()) <= 175 and mp_path.stat().st_size <= 20000 and "TOOL-DEVEX-16" in mp_txt and "BATCH_HARNESS_TWO_TIER_SELF_HEALING" in mp_txt
         agents_txt = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
-        assert "[TOOL-DEVEX-16]" in agents_txt and "TOOL_DEVEX_16.yaml" in agents_txt and "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md" in agents_txt
+        assert (repo_root / "AGENTS.md").stat().st_size <= 8000 and "[TOOL-DEVEX-16]" in agents_txt and "TOOL_DEVEX_16.yaml" in agents_txt and "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md" in agents_txt
         mk_txt = (repo_root / "makefiles/05_batch.mk").read_text(encoding="utf-8")
         phony_line = next(ln for ln in mk_txt.splitlines() if ln.startswith(".PHONY:"))
         assert len(phony_line.split(":", 1)[1].split()) == 11 and "TOOL-DEVEX-04/07/16" in mk_txt and "SELF-HEAL T1/T2" in mk_txt

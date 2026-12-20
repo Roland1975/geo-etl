@@ -26,6 +26,13 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         assert mode_counts == {"plan": 22, "write": 1, "read": 1}, f"Unexpected mode split: {mode_counts}"
         assert generic_missions[5].name.startswith("006_write_") and generic_missions[23].name.startswith("024_read_")
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
+        m001_txt = (root / "docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md").read_text(encoding="utf-8")
+        m016_txt = (root / "docs/missions/016_plan_medium_ergonomie_agents_outils_et_empreinte_tokens.md").read_text(encoding="utf-8")
+        m018_txt = (root / "docs/missions/018_plan_medium_synchronisation_missions_generiques.md").read_text(encoding="utf-8")
+        assert all(tok in m001_txt for tok in ("hebdomadaire", "bilan net négatif", "audit-dead-refs"))
+        for m_txt_chk in (m016_txt, m018_txt):
+            assert all(tok in m_txt_chk for tok in ("AGENTS.md", "config/agent_harness_contract.yaml"))
+        assert all(tok in m018_txt for tok in ("91", "247", "test_*.py"))
         om_tool = OmManagerTool(root_dir=root)
         for mf in generic_missions:
             m_txt = mf.read_text(encoding="utf-8")
@@ -44,7 +51,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         (sim_ok / "docs/missions/001_plan_medium_valid.md").write_text(
             "# docs/missions/001_plan_medium_valid.md\n# Mission 001 [READ_ONLY_PLAN] — Valid Read-Only Plan Mission\n"
             "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: om_plan -->\n\n"
-            "## Contexte\n- Use `docs/ssot/`, `overture_v3`, `EPSG:3035`, `core/engine.py` and `docs/guides/infra/valid_guide.md`.\n\n"
+            "## Contexte\n- Use `docs/ssot/`, `overture_v3`, `EPSG:3035`, `core/engine.py`, `max_stored_tt_sec = 32000` and `docs/guides/infra/valid_guide.md`.\n\n"
             "## Faits & Mesures\n- Baseline checks verified.\n\n## Rapports Sources\n- N/A\n\n"
             "## Objectif & Invariants\n- Keep SSOT coherent.\n\n## Pistes d'Exploration\n- Inspect `core/engine.py`.\n\n"
             "## Validation\n- Run `make check-q`.\n\n## Runs Cibles\n<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n",
@@ -101,7 +108,8 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "Paths: docs/v1.62/yaml/ and v1.61.\nLegacy INIs: 00_global.ini, 01_global_routing_cube.ini.\n"
             f"Purged refs: tools/build_datalake.py, `make datalake-status`, data/datalake/, datalake_v1, `make update-paths`, data/exports/active, docs/business_sql/, docs/portal/routes/, {banned_rb1}, {banned_rb2}.\n"
             f"Banned CRS: {banned_crs_be} and {banned_crs_wgs}.\nGhost target: `make ghost-target`.\n"
-            "Legacy CLI: `make activate aliases=0-100`.\nDangling paths: core/ghost_missing_module.py, docs/guides/infra/ghost_guide.md.\n",
+            "Legacy CLI: `make activate aliases=0-100`.\nDangling paths: core/ghost_missing_module.py, docs/guides/infra/ghost_guide.md.\n"
+            "Obsolete mission counters: 0 NEAR, TEST<=212L, `90` specs, `17` specs `TOOL_*.yaml`, 28 500 B, 32 000 B, `238` fichiers `test_*.py`.\n",
             encoding="utf-8",
         )
         (sim_bad / "docs/missions/005_bad_etl_activate.md").write_text(
@@ -137,7 +145,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         for d in ("docs/guides/bad_cat", "docs/guides/infra/sub"):
             (sim_bad / d).mkdir(parents=True)
         (sim_bad / "docs/guides/01_bad_counts.md").write_text(
-            "# docs/guides/01_bad_counts.md\nObsolete counts: 14 étapes ISO, 14 stages ISO, 19 stages ISO, 19 étapes ISO, 21 dossiers SQL, `14` étapes ISO, `19` stages ISO, `21` dossiers SQL.\n",
+            "# docs/guides/01_bad_counts.md\nObsolete counts: 14 étapes ISO, 14 stages ISO, 19 stages ISO, 19 étapes ISO, 21 dossiers SQL, `14` étapes ISO, `19` stages ISO, `21` dossiers SQL, 0 NEAR, TEST<=212L, `90` specs, `17` specs `TOOL_*.yaml`, 28 500 B, 32 000 B, `238` fichiers `test_*.py`.\n",
             encoding="utf-8",
         )
         for gp in ("docs/guides/bad_cat/foo.md", "docs/guides/infra/BadCase.md", "docs/guides/infra/01_prefixed.md", "docs/guides/infra/sub/deep.md"):
@@ -162,6 +170,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "004_bad_content.md: unknown Makefile target 'make ghost-target'",
             "004_bad_content.md: dangling file path 'core/ghost_missing_module.py'",
             "004_bad_content.md: dangling file path 'docs/guides/infra/ghost_guide.md'",
+            *(f"004_bad_content.md: obsolete counter '{c}'" for c in ("0 NEAR", "TEST<=212L", "`90` specs", "`17` specs `TOOL", "28 500 B", "32 000 B", "`238` fichiers `test_*.py")),
             "005_bad_etl_activate.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
             "006_bad_sections_and_l4.md: missing or invalid L4 OM_TEMPLATE marker",
             "006_bad_sections_and_l4.md: missing required section(s):",
@@ -169,7 +178,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "007_bad_tpl_mismatch.md: inconsistent OM_TEMPLATE 'om_write' for mode 'READ_ONLY_PLAN'",
             "008_plan_ultra_bad_tier.md: invalid structured generic mission filename",
             "009_read_medium_mode_mismatch.md: inconsistent filename mode prefix 'read' vs L3 MODE 'READ_ONLY_PLAN'",
-            *(f"01_bad_counts.md: obsolete counter '{c}'" for c in ("14 étapes ISO", "14 stages ISO", "19 stages ISO", "19 étapes ISO", "21 dossiers SQL", "`14` étapes ISO", "`19` stages ISO", "`21` dossiers SQL")),
+            *(f"01_bad_counts.md: obsolete counter '{c}'" for c in ("14 étapes ISO", "14 stages ISO", "19 stages ISO", "19 étapes ISO", "21 dossiers SQL", "`14` étapes ISO", "`19` stages ISO", "`21` dossiers SQL", "0 NEAR", "TEST<=212L", "`90` specs", "`17` specs `TOOL", "28 500 B", "32 000 B", "`238` fichiers `test_*.py")),
             "docs/guides/01_bad_counts.md: flat file forbidden in docs/guides/",
             "docs/guides/bad_cat: invalid guide category 'bad_cat'",
             "docs/guides/infra/BadCase.md: invalid guide filename 'BadCase.md'",

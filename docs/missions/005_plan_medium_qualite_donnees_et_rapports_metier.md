@@ -4,20 +4,20 @@
 <!-- OM_TEMPLATE: om_plan -->
 
 ## Contexte
-- **Finalité** : Contrôler la validité géographique, topologique et statistique des sorties produites dans les Time Capsules (`data/runs/iso/ISO_*` et `data/runs/exports/EXP_*`) et sur les socles actifs (`overture_v3`, `infra_v3`, `infra_prepared_v1`, `h3_res6_v3`, `data/pins/exports/commercial_v1_0`) couvrant les `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet, `6` `makefiles/*.mk` et `90` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..16`), afin de détecter toute dérive silencieuse (perte au clipping, discontinuité administrative, biais de snapping, colonne morte/saturée, violation de monotonie, dérive d'enseignes, violation `INT32`/`INT64` ou `OGC:CRS84`) et planifier la remédiation métier.
+- **Finalité** : Contrôler la validité géographique, topologique et statistique des sorties produites dans les Time Capsules (`data/runs/iso/ISO_*` et `data/runs/exports/EXP_*`) et sur les socles actifs (`overture_v3`, `infra_v3`, `infra_prepared_v1`, `h3_res6_v3`, `data/pins/exports/commercial_v1_0`) couvrant les `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet, `6` `makefiles/*.mk` et `91` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..17`), afin de détecter toute dérive silencieuse (perte au clipping, discontinuité administrative, biais de snapping, colonne morte/saturée, violation de monotonie, dérive d'enseignes, violation `INT32`/`INT64` ou `OGC:CRS84`) et planifier la remédiation métier.
 - **Frontières explicites** : Distinct de `002_plan_medium_performance_run_et_telemetrie.md` (latence, CPU/RAM et plans SQL) et de `010_plan_medium_regles_reg_overture_et_entites.md`, `011_plan_medium_regles_reg_valhalla_gtfs_et_wide.md` et `012_plan_medium_regles_reg_exports_commerciaux.md` (audit normatif exhaustif des spécifications `REG-*`).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make capsule-inspect && make capsule-audit && make audit-parquet-meta overture=active && make audit-parquet-meta dag=exports && make diff-brands-stratum` (+ `make schema-probe stage=<stage_id>` et `make sandbox-validate` en lecture/vérification si capsule `EXP_*` ciblée).
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`) & discipline Parquet** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L` ; interroger en DuckDB uniquement `reports/audit_*.parquet`, `reports/*.txt`, `audit_schema_*.txt` et `parquet_metadata()` sur les GeoParquet de données (`[META-TELEMETRY-FIRST]`, `[META-PARQUET-METADATA-ONLY]`, `[META-NO-SAMPLES-TXT-SCAN]`).
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`) & discipline Parquet** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative) ; interroger en DuckDB uniquement `reports/audit_*.parquet`, `reports/*.txt`, `audit_schema_*.txt` et `parquet_metadata()` sur les GeoParquet de données (`[META-TELEMETRY-FIRST]`, `[META-PARQUET-METADATA-ONLY]`, `[META-NO-SAMPLES-TXT-SCAN]`).
 - **Critère d'arrêt fermé & report des cotes** : N'ouvrir un mixin d'audit ou script SQL que si une sonde ci-dessus ou un rapport `reports/*.txt` remonte une alerte (`WARN`/`FAIL`/`[STRATUM_DRIFT_ALERT]`) ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
 
 ## Objectif & Invariants
-- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des contrats Parquet (`overture_v3`, `infra_v3`, `REG-EXP-01..04`) et des plafonds fractals `0 NEAR`.
-- **Livrable** : le bilan scientifique chiffré dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
+- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des contrats Parquet (`overture_v3`, `infra_v3`, `REG-EXP-01..04`) et des plafonds fractals `0 OVER` (`NEAR >= 85%` informatif).
+- **Livrable** : le bilan scientifique chiffré dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `config/agent_harness_contract.yaml`, `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 - **Règle modèles enfants** : Déclarer `inv_model: "gemini-4-neon-high"` et `run_model: "gemini-4-neon-medium"` si un correctif touche `core/sql/` ou un mixin `core/` à marge `< 10 L`.
 
 ## Pistes d'Exploration

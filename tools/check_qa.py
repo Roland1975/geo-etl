@@ -27,6 +27,8 @@ _NON_PY_SSOT_RULES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
     ("docs/missions/0", ".md", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py",)),
     ("docs/prompts/", ".txt", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py")),
     ("meta_prompt.yaml", "", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py")),
+    ("config/agent_harness_contract.yaml", "", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_auto_spawn_read_only.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py")),
+    ("AGENTS.md", "", ("tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_16_batch_resume_and_auto_recovery.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py")),
 )
 
 

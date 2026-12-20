@@ -4,27 +4,27 @@
 <!-- OM_TEMPLATE: om_plan -->
 
 ## Contexte
-- **Finalité** : Auditer les `244` fichiers `test_*.py` (`251` cas `pytest`) (`tests/{global_arc,reg,tool}/**`) sous quatre angles — hermétisme & indépendance d'ordre, conformité Anti-Blind Mocks & fractales, discriminance des assertions et vélocité d'exécution — afin de planifier des lots atomiques de durcissement et d'accélération.
-- **Couverture Multi-DAG, Exports & DevEx** : Intègre `tests/reg/exports/` (`REG-EXP-01..04`, `tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py`), `tests/tool/` (`TOOL-DEVEX-11..16`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py`), `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py`, `make om-lint` (`tools/om_manager.py`) et le court-circuit `[SKIP QA STAMP]` (`tools/check_qa.py`, `tmp/.check_qa_stamp.json`).
+- **Finalité** : Auditer les `247` fichiers `test_*.py` (`tests/{global_arc,reg,tool}/**`) sous quatre angles — hermétisme & indépendance d'ordre, conformité Anti-Blind Mocks & fractales, discriminance des assertions et vélocité d'exécution — afin de planifier des lots atomiques de durcissement et d'accélération.
+- **Couverture Multi-DAG, Exports & DevEx** : Intègre `tests/reg/exports/` (`REG-EXP-01..04`, `tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py`), `tests/tool/` (`TOOL-DEVEX-11..17`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py`), `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py`, `make om-lint` (`tools/om_manager.py`) et le court-circuit `[SKIP QA STAMP]` (`tools/check_qa.py`, `tmp/.check_qa_stamp.json`).
 - **Frontières explicites** : Distinct de `001_plan_medium_hygiene_dette_technique_et_fractales.md` (hygiène globale du code de production) et de `008_plan_medium_regles_global_arc_socle_et_dags.md`..`013_plan_medium_regles_tool.md` (alignement normatif des specs YAML).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make om-lint && pytest -p no:sugar -q --durations=15 tests/`.
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L`.
-- **Critère d'arrêt fermé & report des cotes** : N'ouvrir un fichier de test que s'il figure dans le top `15` `--durations=15`, approche `TEST<=212L` / `conftest<=50L` ou présente une faille d'hermétisme/discriminance ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative à `255L` pour `TEST`).
+- **Critère d'arrêt fermé & report des cotes** : N'ouvrir un fichier de test que s'il figure dans le top `15` `--durations=15`, approche `TEST<=300L` (`NEAR >= 85%` à `255L`) / `conftest<=60L` ou présente une faille d'hermétisme/discriminance ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
 
 ## Objectif & Invariants
-- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des plafonds `0 NEAR` (`TEST<=212L`, `conftest<=50L`) et de `[GLOBAL-ARC-28]` (`1` `def test_*`/fichier).
-- **Livrable** : le profilage `--durations=15` et les constats d'isolation dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
+- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des plafonds `0 OVER` (`TEST<=300L`, `NEAR >= 85%` à `255L`, `conftest<=60L`) et de `[GLOBAL-ARC-28]` (`1` `def test_*`/fichier).
+- **Livrable** : le profilage `--durations=15` et les constats d'isolation dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `config/agent_harness_contract.yaml`, `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 
 ## Pistes d'Exploration
 1. **Hermétisme & Indépendance d'Ordre (`[GLOBAL-ARC-28]`)** :
    - Vérifier l'usage exclusif de `tmp_path`, l'isolation batch (`GEO_ETL_BATCH_ROOT`, `_isolated_batch_env` dans `tests/tool/batch_scheduler/mixin_batch_scheduler.py`, garde-fou `collect_unisolated_batch_make_calls`), la réinitialisation télémétrie (`reset_telemetry_singletons` dans `tests/base_test.py`) et l'absence de tout appel réseau réel ou écriture dans `data/`, `config/`, `override/` ou `tmp/`.
 2. **Anti-Blind Mocks, Garde-Fous Exports/DevEx & Architecture Fractale (`[GLOBAL-ARC-28]`, `[GLOBAL-ARC-30]`, `[GLOBAL-ARC-31]`, `[REG-EXP-04]`, `[TOOL-DEVEX-16]`)** :
-   - Contrôler l'absence de `CREATE TABLE` / `COPY` SQL brut dans `tests/**/*.py`, la règle stricte d'`1` `def test_*` par fichier, la liaison `test_binding` sur les `90` specs et les plafonds `TEST<=212L` / `conftest<=50L`.
+   - Contrôler l'absence de `CREATE TABLE` / `COPY` SQL brut dans `tests/**/*.py`, la règle stricte d'`1` `def test_*` par fichier, la liaison `test_binding` sur les `91` specs et les plafonds `TEST<=300L` (`NEAR >= 85%` à `255L`) / `conftest<=60L`.
    - Auditer la robustesse des tests de gouvernance : `tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py`, `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py` et `make om-lint`.
 3. **Discriminance, Vélocité & Court-Circuit `[SKIP QA STAMP]` (`[GLOBAL-ARC-10]`, `[GLOBAL-ARC-50]`, `[TOOL-DEVEX-01]`)** :
    - Vérifier la discriminance des assertions (CRS métrique unique `EPSG:3035`, `OGC:CRS84`, tris Z-Order, exceptions taguées), profiler les `15` tests les plus lents via `pytest -p no:sugar -q --durations=15 tests/`, et contrôler l'efficacité du ciblage `make check-fast` et du cache atomique `[SKIP QA STAMP]` (`tools/check_qa.py`, `tmp/.check_qa_stamp.json`).

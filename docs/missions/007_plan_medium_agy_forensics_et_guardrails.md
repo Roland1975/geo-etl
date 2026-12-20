@@ -4,20 +4,20 @@
 <!-- OM_TEMPLATE: om_plan -->
 
 ## Contexte
-- **Finalité** : Auditer la fiabilité opérationnelle, l'isolation des capsules et les garde-fous de l'orchestration AGY/batch (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-16]`) à partir des traces réelles (`data/batches/`, `LOT_CONTEXT.md`, `data/batches/batch_queue.parquet`, `batch_state.parquet`, `self_heal_events.jsonl`, `*_thinking.log`, `tmp/last_error_report.txt`, `tmp/.check_qa_stamp.json`) sur le socle `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet, `6` `makefiles/*.mk` et `90` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..16`), afin de planifier le durcissement PTY, self-healing 2 niveaux, pré-vol OM et auto-spawn.
+- **Finalité** : Auditer la fiabilité opérationnelle, l'isolation des capsules et les garde-fous de l'orchestration AGY/batch (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-16]`) à partir des traces réelles (`data/batches/`, `LOT_CONTEXT.md`, `data/batches/batch_queue.parquet`, `batch_state.parquet`, `self_heal_events.jsonl`, `*_thinking.log`, `tmp/last_error_report.txt`, `tmp/.check_qa_stamp.json`) sur le socle `4` DAGs / `29` étapes, `28` CSV SSOT, `29` contrats Parquet, `6` `makefiles/*.mk` et `91` specs (`REG-EXP-01..04`, `TOOL-DEVEX-12..17`), afin de planifier le durcissement PTY, self-healing 2 niveaux, pré-vol OM et auto-spawn.
 - **Frontières explicites** : Distinct de `016_plan_medium_ergonomie_agents_outils_et_empreinte_tokens.md` (FinOps empirique, `Δ5h`, budget bootstrap, matrice ROI & Stop-Loss) et de `013_plan_medium_regles_tool.md` (audit normatif exhaustif des specs `TOOL_*.yaml`).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make batch-status && make budget && make om-lint` (+ lecture ciblée des `15` derniers lots de `data/batches/batch_queue.parquet`, des `self_heal_events.jsonl` récents et de `tmp/last_error_report.txt`).
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L` ; vigilance particulière sur `tools/agy_run.py`, `tools/batch_scheduler.py`, `tools/om_manager.py` et `tools/check_qa.py`.
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative) ; vigilance particulière sur `tools/agy_run.py`, `tools/batch_scheduler.py`, `tools/om_manager.py` et `tools/check_qa.py`.
 - **Critère d'arrêt fermé & report des cotes** : Borner les lectures de code à la liste fermée des `15` modules cibles ci-dessous (et aux traces d'incidents effectifs) ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
 
 ## Objectif & Invariants
-- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict du contrat Single-Writer sur `run_thinking.log` et des plafonds fractals `0 NEAR`.
-- **Livrable** : le diagnostic forensique dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
+- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict du contrat Single-Writer sur `run_thinking.log` et des plafonds fractals `0 OVER` (`NEAR >= 85%` informatif).
+- **Livrable** : le diagnostic forensique dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `config/agent_harness_contract.yaml`, `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 
 ## Pistes d'Exploration
 1. **PTY & Self-Healing 2 Niveaux (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-16]`)** :

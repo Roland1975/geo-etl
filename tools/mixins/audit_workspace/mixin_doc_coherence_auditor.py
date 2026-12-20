@@ -24,10 +24,12 @@ _BANNED_OFF_RE = re.compile(r"(?:`OFF`|\"OFF\"|'OFF'|OFF\|OFF)")
 _OBSOLETE_COUNT_RE = re.compile(
     r"(?:\b(?:23/23|23\s+CSV|26(?:[\s-]+|/26\s+)CSV|FK\s+26/26|25\s+guides?|26\s+guides?|01\.\.25"
     r"|21\s+(?:Stages?|[ée]tapes?)|30\s+(?:stages?|[ée]tapes?)\s+multi-DAG"
-    r"|(?:14|19)\s+(?:stages?|[ée]tapes?)\s+ISO|21\s+dossiers?\s+SQL)\b"
-    r"|`21`\s+(?:Stages?|[ée]tapes?)\b"
-    r"|`(?:14|19)`\s+(?:stages?|[ée]tapes?)\s+ISO\b"
-    r"|`21`\s+dossiers?\s+SQL\b)",
+    r"|(?:14|19)\s+(?:stages?|[ée]tapes?)\s+ISO|21\s+dossiers?\s+SQL"
+    r"|0\s+NEAR|TEST\s*<=\s*212L?|90\s+specs?)\b"
+    r"|\b17\s+specs?\s+`?TOOL|\b238\s+fichiers?\s+`?test_\*\.py"
+    r"|`21`\s+(?:Stages?|[ée]tapes?)\b|`(?:14|19)`\s+(?:stages?|[ée]tapes?)\s+ISO\b|`21`\s+dossiers?\s+SQL\b"
+    r"|`0\s+NEAR`|`TEST<=212L`|`90`\s+specs?\b|`17`\s+specs?\s+`?TOOL|`238`\s+fichiers?\s+`?test_\*\.py"
+    r"|(?:28[\s_]500|32[\s_]000|40[\s_]000|42[\s_]000)\s*B\b)",
     re.IGNORECASE,
 )
 _LEGACY_ACTIVATE_RE = re.compile(r"\bmake\s+(?:(?:etl-)?activate\b|[a-z-]+-activate\b[^\n`]*\baliases=)")
@@ -142,6 +144,7 @@ class DocCoherenceAuditorMixin:
             issues.extend(f"{rel}: legacy INI filename '{m}' forbidden in generic mission" for m in sorted(set(_LEGACY_INI_RE.findall(txt))))
             issues.extend(f"{rel}: purged tool/reference '{b}' forbidden in generic mission" for b in _FORBIDDEN_DOC_REFS + _PURGED_MISSION_REFS if b in txt)
             issues.extend(f"{rel}: banned CRS '{m}' forbidden in generic mission" for m in sorted(set(_BANNED_CRS_RE.findall(txt))))
+            issues.extend(f"{rel}: obsolete counter '{m}'" for m in sorted(set(_OBSOLETE_COUNT_RE.findall(txt))))
             if any(_LEGACY_ACTIVATE_RE.search(ln) for ln in txt.splitlines() if "alias silencieux" not in ln.lower()):
                 issues.append(f"{rel}: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax forbidden in generic mission")
             if mk_targets:
@@ -173,18 +176,10 @@ class DocCoherenceAuditorMixin:
         ]
         for tf in targets:
             rel, txt = tf.relative_to(root_dir).as_posix(), tf.read_text(encoding="utf-8", errors="replace")
-            if rel == "meta_prompt.yaml":
-                size_b = tf.stat().st_size
-                if size_b > _META_PROMPT_MAX_BYTES:
-                    issues.append(
-                        f"{rel}: size {size_b} B exceeds _META_PROMPT_MAX_BYTES={_META_PROMPT_MAX_BYTES} B (single read_file <= 46080 B)"
-                    )
-            elif rel == "AGENTS.md":
-                size_b = tf.stat().st_size
-                if size_b > _AGENTS_MD_MAX_BYTES:
-                    issues.append(
-                        f"{rel}: size {size_b} B exceeds _AGENTS_MD_MAX_BYTES={_AGENTS_MD_MAX_BYTES} B"
-                    )
+            if rel == "meta_prompt.yaml" and (size_b := tf.stat().st_size) > _META_PROMPT_MAX_BYTES:
+                issues.append(f"{rel}: size {size_b} B exceeds _META_PROMPT_MAX_BYTES={_META_PROMPT_MAX_BYTES} B (single read_file <= 46080 B)")
+            elif rel == "AGENTS.md" and (size_b := tf.stat().st_size) > _AGENTS_MD_MAX_BYTES:
+                issues.append(f"{rel}: size {size_b} B exceeds _AGENTS_MD_MAX_BYTES={_AGENTS_MD_MAX_BYTES} B")
             issues.extend(
                 f"{rel}: obsolete version path '{m}' (expected 'docs/ssot/')"
                 for m in sorted(set(_VERSIONED_DOCS_PATH_RE.findall(txt)))

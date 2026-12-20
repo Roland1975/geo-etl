@@ -4,21 +4,21 @@
 <!-- OM_TEMPLATE: om_plan -->
 
 ## Contexte
-- **Finalité** : Profiler les temps d'exécution, débits, consommations CPU/RAM et plans SQL à partir de la télémétrie réelle des Time Capsules sur les `4` DAGs / `29` étapes (`data/runs/iso/ISO_*`, `data/runs/infra/INFRA_*`, `data/runs/overture/OVERTURE_*`, `data/runs/exports/EXP_*` stages `10/20/30/40`, `28` CSV SSOT, `29` contrats Parquet, `6` `makefiles/*.mk`, `90` specs `REG-EXP-01..04` & `TOOL-DEVEX-12..16`) afin d'identifier les goulots d'étranglement et planifier des optimisations à parité stricte (`Delta_Rows = +0`) sur les périmètres `config/csv/perimeters_toi_cfg.csv`.
+- **Finalité** : Profiler les temps d'exécution, débits, consommations CPU/RAM et plans SQL à partir de la télémétrie réelle des Time Capsules sur les `4` DAGs / `29` étapes (`data/runs/iso/ISO_*`, `data/runs/infra/INFRA_*`, `data/runs/overture/OVERTURE_*`, `data/runs/exports/EXP_*` stages `10/20/30/40`, `28` CSV SSOT, `29` contrats Parquet, `6` `makefiles/*.mk`, `91` specs `REG-EXP-01..04` & `TOOL-DEVEX-12..17`) afin d'identifier les goulots d'étranglement et planifier des optimisations à parité stricte (`Delta_Rows = +0`) sur les périmètres `config/csv/perimeters_toi_cfg.csv`.
 - **Séparation ISO v3 vs INFRA v3** : Distinguer explicitement **ISO v3** (`7` étapes `15/21/25/31/37/38/52`, Valhalla OFF, `V1_RAM=0`, `V2_RAM=0`, `0` appel HTTP, Stage 21 `0` raw Overture, Stage 52 consommation pyramide `h3_res6_v3` + streaming ZSTD frontière `radial_offset` + Option C `make capsule-audit`) et **INFRA v3** (`9` étapes dont `40/45/50/55`, Dual-Valhalla `2x12` actif uniquement en INFRA).
 - **Frontières explicites** : Distinct de `014_plan_high_resilience_memoire_duckdb_et_concurrence.md` (résilience Zero-OOM, fuites de connexions/spill/tmp, concurrence `spawn`) et de `017_plan_medium_sante_infra_et_frontieres_multi_dag.md` (santé disque/manifestes `data/infra/`, `data/in/overture/` & `data/pins/exports/commercial_v1_0`, frontières Multi-DAG).
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make capsule-inspect && make metrics-summary && make metrics-matrix && make sql-probe stage=all` (+ requêtes DuckDB ciblées sur `logs/telemetry_heartbeats.parquet` `29` col. et `logs/telemetry_events.parquet`, `[META-TELEMETRY-FIRST]`).
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`) & calibrage `[OPS-TIMEOUT-GUARD]`** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L` ; durées nominales + `+35%` QA via `make metrics-forecast` strictement `<= 60%` de `batch.max_timeout_sec` ; `[META-PARQUET-METADATA-ONLY]` et `[META-NO-SAMPLES-TXT-SCAN]`.
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`) & calibrage `[OPS-TIMEOUT-GUARD]`** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative) ; durées nominales + `+35%` QA via `make metrics-forecast` strictement `<= 60%` de `batch.max_timeout_sec` ; `[META-PARQUET-METADATA-ONLY]` et `[META-NO-SAMPLES-TXT-SCAN]`.
 - **Critère d'arrêt fermé & report des cotes** : N'ouvrir que les étapes du top-3 durée/RAM/spill ou les scripts en alerte `EXPLAIN` (`make sql-probe stage=all`) ; reporter directement les cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
 
 ## Objectif & Invariants
-- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des plafonds fractals `0 NEAR` et de la parité métier (`Delta_Rows = +0`).
-- **Livrable** : le classement chiffré et les plans `EXPLAIN` dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
+- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des plafonds fractals `0 OVER` (`NEAR >= 85%` informatif) et de la parité métier (`Delta_Rows = +0`).
+- **Livrable** : le classement chiffré et les plans `EXPLAIN` dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `config/agent_harness_contract.yaml`, `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 - **Règle modèles enfants** : Déclarer `inv_model: "gemini-4-neon-high"` et `run_model: "gemini-4-neon-medium"` pour tout sous-lot d'optimisation SQL/UDF ou touchant un mixin proche plafond.
 
 ## Pistes d'Exploration

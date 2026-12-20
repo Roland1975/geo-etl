@@ -10,6 +10,7 @@ from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import init_batch_sandbox_repo, make_heal_event, read_self_heal_events, run_isolated_make, write_exec_script
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool
+from tools.check_qa import CheckQaTool
 from tools.make_help import MakeHelpTool
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 from tools.mixins.batch_scheduler import AUTO_RESUME_ACTIVE_ENV, MAX_AUTO_RESUME_ENV, RESUME_CONTEXT_FILENAME, SELF_HEAL_EVENTS_FILENAME, AgyPromptContractMixin, BatchKvTelemetryMixin, BatchResumeRecoveryMixin
@@ -182,6 +183,8 @@ class TestToolDevex16BatchResumeAndAutoRecovery(BaseGeoETLTest):
         assert "--bg" in out_pol and all(f not in out_pol for f in ("--id", "--reinv", "--fg", "--timeout", "--idle-timeout", "--model", "99.9", "88.8"))
         mh = MakeHelpTool(root_dir=repo_root)
         assert mh.validate_makefile_docs() == [] and "make batch-resume" in mh.render_help(show_examples=True) and DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
-        for rel_p, max_l, max_b in (("docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml", 45, 0), ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml", 35, 0), ("docs/guides/devex_batch/agy_batch_debugging_and_recovery.md", 400, 0), ("AGENTS.md", 60, 0), ("meta_prompt.yaml", 199, 28500)):
+        for rel_p, max_l, max_b in (("docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml", 45, 0), ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml", 35, 0), ("docs/guides/devex_batch/agy_batch_debugging_and_recovery.md", 400, 0), ("AGENTS.md", 60, 8000), ("meta_prompt.yaml", 175, 20000)):
             fp_d = repo_root / rel_p; txt_d = fp_d.read_text(encoding="utf-8")
             assert len(txt_d.splitlines()) <= max_l and (not max_b or fp_d.stat().st_size <= max_b) and all(k in txt_d for k in ("make batch-resume", "resume_context.md", "max_auto_resume"))
+        assert "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py" in CheckQaTool.resolve_impacted_tests(repo_root, ["config/agent_harness_contract.yaml"])
+        assert {"tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_16_batch_resume_and_auto_recovery.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py"}.issubset(set(CheckQaTool.resolve_impacted_tests(repo_root, ["AGENTS.md"])))

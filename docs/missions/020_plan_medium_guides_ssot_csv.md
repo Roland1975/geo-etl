@@ -10,15 +10,15 @@
 
 ## Faits & Mesures
 - **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make audit-workspace && make check-footprint`.
-- **Seuils effectifs `0 NEAR` (`< 85%` de `[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=297L`, `SQL<=101L`, `TOOL<=212L`, `TEST<=212L`, `INI<=118L`, `YAML_SPEC<=38L`, `conftest<=50L`.
+- **Seuils bloquants `0 OVER` (`[fractal_limits]` / `[global]` dans `config/ini/global_dags.ini`)** : `PROD<=350L`, `SQL<=120L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L` (`NEAR >= 85%` en vigie informative).
 - **Critère d'arrêt fermé & report des cotes** : Croiser les `7` guides `docs/guides/ssot_csv/` avec les `28` CSV `config/csv/*_cfg.csv`, `tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py`, `core/utils/config/ssot_footprint_resolver.py` et `core/utils/config/exports_catalog_loader.py` ; reporter les constats et cotes exactes `[NL/MAXL | def=N/MAX]` dans `${STEP_DIR}/final_report.md` en passe unique `om-plan` monophase (`[SKIP RUN MONOPHASE]`).
 
 ## Rapports Sources
 - N/A (mission générique récurrente — consulter les derniers rapports sous `data/batches/` via `make batch-status` ou `make batch-export-reports`).
 
 ## Objectif & Invariants
-- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des sentinelles canoniques (`NONE`/`*`/`INHERIT`/`ALL_DAY`), du layout `docs/guides/{category}/{slug}.md` (`[GLOBAL-ARC-30]`) et des plafonds fractals `0 NEAR`.
-- **Livrable** : la matrice de couverture des `28` CSV SSOT par les `7` guides `ssot_csv/` dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
+- **Mode strict `READ_ONLY_PLAN` (`[TOOL-DEVEX-07]`)** : `0` mutation Git, `0` exécution `make etl`, respect strict des sentinelles canoniques (`NONE`/`*`/`INHERIT`/`ALL_DAY`), du layout `docs/guides/{category}/{slug}.md` (`[GLOBAL-ARC-30]`) et des plafonds fractals `0 OVER` (`NEAR >= 85%` informatif).
+- **Livrable** : la matrice de couverture des `28` CSV SSOT par les `7` guides `ssot_csv/` dans `${STEP_DIR}/final_report.md` (SSOT `auto_spawn_read_only_contract` : `config/agent_harness_contract.yaml`, `meta_prompt.yaml`, `docs/prompts/inv_plan.txt`).
 
 ## Pistes d'Exploration
 1. **Cartographie Globale & Lacune des `3` CSV Commerciaux (`25` historique vs `28` SSOT)** :
