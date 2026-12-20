@@ -59,10 +59,7 @@ _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
     "ALLOWLIST_CONFIG_TO_CORE": frozenset(),
     "ALLOWLIST_EXT_TO_EXP_MIXINS": frozenset(),
     "ALLOWLIST_CONSUMERS_TO_DAG_INTERNALS": frozenset(),
-    "ALLOWLIST_LINEAGE_TO_EXP": frozenset({
-        ("core/utils/time_capsule/capsule_lineage.py", "core.utils.config.exports_catalog_loader"),
-        ("core/utils/time_capsule/capsule_lineage.py", "core.utils.dag.exports_preflight_guard"),
-    }),
+    "ALLOWLIST_LINEAGE_TO_EXP": frozenset(),
     "ALLOWLIST_BATCH_RUNS_TO_CORE_DOMAIN": frozenset(),
 }
 _ALLOWLIST_HARNESS_4UTILS_ONLY: FrozenSet[str] = frozenset()

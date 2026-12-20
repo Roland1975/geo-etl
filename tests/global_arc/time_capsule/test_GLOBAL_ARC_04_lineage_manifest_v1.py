@@ -1,9 +1,11 @@
 # tests/global_arc/time_capsule/test_GLOBAL_ARC_04_lineage_manifest_v1.py
 
+import ast
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any, Dict
 from unittest.mock import patch
 import yaml
@@ -181,3 +183,28 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
         assert h_other["overture_origins_hash"] == "" and h_other["overture_targets_hash"] == ""
         h_match = resolve_v3_lineage_hashes(cfg_iso, overture_release="2026-11-18.0", overture_dataset="uccle_churchill")
         assert h_match["overture_origins_hash"] == "aaaa000011112222" and h_match["overture_targets_hash"] == "bbbb000011112222"
+
+        # 6. Decoupled exports lineage (standalone CSV defaults, explicit CSV overrides, non-ISO parent rejection, AST guard)
+        cfg_exp_base = {k: v for k, v in cfg.items() if not k.startswith("exp_build_canonical_packs.commercial_")}
+        m_exp_std = build_lineage_manifest(self.make_run_dir("EXP_STD_CHECK"), cfg_exp_base, dag_name="exports")
+        assert len(m_exp_std) == 32
+        assert re.fullmatch(r"[0-9a-f]{64}", m_exp_std["territories_cfg_sha256"]) and re.fullmatch(r"[0-9a-f]{64}", m_exp_std["commercial_catalog_sha256"])
+        ovr_dir = self.tmp_path / "exp_csv_override"
+        ovr_dir.mkdir(parents=True, exist_ok=True)
+        for fn, body in (("t.csv", "territory_slug\ncustom_a\n"), ("r.csv", "route_id\nr_a\n"), ("c.csv", "col_name\nc_a\n")):
+            (ovr_dir / fn).write_text(body, encoding="utf-8")
+        cfg_exp_ovr = dict(cfg_exp_base, **{
+            "exp_build_canonical_packs.commercial_territories_cfg_csv": (ovr_dir / "t.csv").as_posix(),
+            "exp_build_canonical_packs.commercial_portal_routing_cfg_csv": (ovr_dir / "r.csv").as_posix(),
+            "exp_build_canonical_packs.commercial_columns_cfg_csv": (ovr_dir / "c.csv").as_posix(),
+        })
+        m_exp_ovr = build_lineage_manifest(self.make_run_dir("EXP_OVR_CHECK"), cfg_exp_ovr, dag_name="exports")
+        assert m_exp_ovr["territories_cfg_sha256"] != m_exp_std["territories_cfg_sha256"]
+        assert m_exp_ovr["commercial_catalog_sha256"] != m_exp_std["commercial_catalog_sha256"]
+        bad_infra = self.make_run_dir("INFRA_20261219T000000_NON_ISO")
+        (bad_infra / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "dag_name": "infra", "overture_dataset": "contaminated_ds", "active_toi": "contaminated_toi"}), encoding="utf-8")
+        m_exp_bad = build_lineage_manifest(self.make_run_dir("EXP_BAD_PARENT"), dict(cfg_exp_base, **{"exp_build_canonical_packs.parent_iso_run": bad_infra.as_posix()}), dag_name="exports")
+        assert m_exp_bad["parent_iso_run_id"] == bad_infra.name and m_exp_bad["overture_dataset"] == "uccle_churchill" and m_exp_bad["active_toi"] == "uccle_churchill"
+        lin_ast = ast.parse(Path("core/utils/time_capsule/capsule_lineage.py").read_text(encoding="utf-8"))
+        lin_imps = {n.module or "" for n in ast.walk(lin_ast) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(lin_ast) if isinstance(n, ast.Import) for a in n.names}
+        assert not any("exports_catalog_loader" in m or "exports_preflight_guard" in m for m in lin_imps)

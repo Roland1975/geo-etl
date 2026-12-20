@@ -7,10 +7,9 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from core.utils.config.exports_catalog_loader import COMMERCIAL_COLUMNS_CSV, COMMERCIAL_PORTAL_ROUTING_CSV, COMMERCIAL_TERRITORIES_CSV
 from core.utils.config.infra_prepared_resolver import load_infra_prepared_manifest
 from core.utils.dag.dag_registry import get_dag_spec
-from core.utils.dag.exports_preflight_guard import resolve_parent_iso_run_dir
+from core.utils.dag.dag_run_paths import resolve_run_dir
 from core.utils.dag.overture_v3_guard import compute_csv_content_sha256
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
@@ -20,6 +19,10 @@ from core.utils.execution.exec_valhalla_v3_layout import resolve_valhalla_v3_cac
 from core.utils.time_capsule.capsule_traceability import resolve_run_traceability, resolve_v3_lineage_hashes
 
 logger = logging.getLogger(__name__)
+
+_DEFAULT_COMMERCIAL_TERRITORIES_CSV: str = "config/csv/commercial_territories_cfg.csv"
+_DEFAULT_COMMERCIAL_PORTAL_ROUTING_CSV: str = "config/csv/commercial_portal_routing_cfg.csv"
+_DEFAULT_COMMERCIAL_COLUMNS_CSV: str = "config/csv/commercial_columns_cfg.csv"
 
 
 def compute_valhalla_graph_hash(tiles_hash: str, osm_pbf_hash: str, gtfs_bundle_hash: str, compiled_h3_res6_tiles: Sequence[str]) -> str:
@@ -201,27 +204,39 @@ def build_lineage_manifest(
     }
     if active_dag == "exports":
         raw_parent = str(config["exp_build_canonical_packs.parent_iso_run"]).strip().strip('"').strip("'") if "exp_build_canonical_packs.parent_iso_run" in config and str(config["exp_build_canonical_packs.parent_iso_run"]).strip() else (str(config["global.parent_iso_run"]).strip().strip('"').strip("'") if "global.parent_iso_run" in config and str(config["global.parent_iso_run"]).strip() else "")
-        parent_iso_run_id, parent_dir = "", None
+        parent_iso_run_id = ""
+        parent_dir: Optional[Path] = None
+        p_lin: Optional[Dict[str, Any]] = None
         if raw_parent:
             try:
-                parent_dir = resolve_parent_iso_run_dir(config, parent_ref_override=raw_parent)
-                parent_iso_run_id = parent_dir.name
+                cand_dir = resolve_run_dir(config, run_override=raw_parent, dag_name="iso", error_tag="[GLOBAL-ARC-4] [REG-EXP-01]")
+                cand_dag: Optional[str] = None
+                lin_file = cand_dir / "lineage_manifest.json"
+                if lin_file.is_file():
+                    try:
+                        loaded_lin = json.loads(lin_file.read_text(encoding="utf-8"))
+                        if isinstance(loaded_lin, dict):
+                            p_lin = loaded_lin
+                            if p_lin.get("dag_name") is not None:
+                                cand_dag = str(p_lin["dag_name"]).strip()
+                    except (OSError, ValueError) as exc:
+                        logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Ignoring unreadable parent ISO lineage '%s': %s", cand_dir.as_posix(), exc)
+                if (cand_dag is not None and cand_dag != "iso") or (not cand_dir.name.startswith("ISO_") and cand_dag != "iso"):
+                    logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Ignoring non-ISO parent capsule '%s' (dag_name=%r); falling back to raw parent_iso_run_id.", cand_dir.name, cand_dag)
+                    parent_dir, p_lin, parent_iso_run_id = None, None, Path(raw_parent).name
+                else:
+                    parent_dir, parent_iso_run_id = cand_dir, cand_dir.name
             except (FileNotFoundError, KeyError, ValueError) as exc:
                 logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Falling back to raw parent_iso_run_id for '%s': %s", raw_parent, exc)
                 parent_iso_run_id = Path(raw_parent).name
-        if parent_dir is not None and (parent_dir / "lineage_manifest.json").is_file():
-            try:
-                p_lin = json.loads((parent_dir / "lineage_manifest.json").read_text(encoding="utf-8"))
-                if isinstance(p_lin, dict):
-                    for k in ("overture_release", "overture_dataset", "drop_date", "osm_bundle_id", "osm_pbf_hash", "gtfs_bundle_hash", "tiles_hash", "valhalla_graph_hash", "cache_res6_hash", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash", "profile", "active_toi"):
-                        if str(p_lin.get(k) or "").strip(): manifest[k] = str(p_lin[k]).strip()
-                    if isinstance(p_lin.get("res6_scope"), list) and p_lin["res6_scope"]: manifest["res6_scope"] = [str(t).strip().lower() for t in p_lin["res6_scope"] if str(t).strip()]
-            except (OSError, ValueError) as exc:
-                logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Ignoring unreadable parent ISO lineage '%s': %s", parent_dir.as_posix(), exc)
+        if parent_dir is not None and isinstance(p_lin, dict):
+            for k in ("overture_release", "overture_dataset", "drop_date", "osm_bundle_id", "osm_pbf_hash", "gtfs_bundle_hash", "tiles_hash", "valhalla_graph_hash", "cache_res6_hash", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash", "profile", "active_toi"):
+                if str(p_lin.get(k) or "").strip(): manifest[k] = str(p_lin[k]).strip()
+            if isinstance(p_lin.get("res6_scope"), list) and p_lin["res6_scope"]: manifest["res6_scope"] = [str(t).strip().lower() for t in p_lin["res6_scope"] if str(t).strip()]
         catalog_version = str(config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'") if "exp_build_canonical_packs.catalog_version" in config and str(config["exp_build_canonical_packs.catalog_version"]).strip() else (str(config["global.catalog_version"]).strip().strip('"').strip("'") if "global.catalog_version" in config and str(config["global.catalog_version"]).strip() else "")
-        terr_p = Path(str(config["exp_build_canonical_packs.commercial_territories_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_territories_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_territories_cfg_csv"]).strip() else Path(COMMERCIAL_TERRITORIES_CSV)
-        routes_p = Path(str(config["exp_build_canonical_packs.commercial_portal_routing_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_portal_routing_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_portal_routing_cfg_csv"]).strip() else Path(COMMERCIAL_PORTAL_ROUTING_CSV)
-        cols_p = Path(str(config["exp_build_canonical_packs.commercial_columns_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_columns_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_columns_cfg_csv"]).strip() else Path(COMMERCIAL_COLUMNS_CSV)
+        terr_p = Path(str(config["exp_build_canonical_packs.commercial_territories_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_territories_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_territories_cfg_csv"]).strip() else Path(_DEFAULT_COMMERCIAL_TERRITORIES_CSV)
+        routes_p = Path(str(config["exp_build_canonical_packs.commercial_portal_routing_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_portal_routing_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_portal_routing_cfg_csv"]).strip() else Path(_DEFAULT_COMMERCIAL_PORTAL_ROUTING_CSV)
+        cols_p = Path(str(config["exp_build_canonical_packs.commercial_columns_cfg_csv"]).strip().strip('"').strip("'")) if "exp_build_canonical_packs.commercial_columns_cfg_csv" in config and str(config["exp_build_canonical_packs.commercial_columns_cfg_csv"]).strip() else Path(_DEFAULT_COMMERCIAL_COLUMNS_CSV)
         terr_sha = compute_csv_content_sha256(terr_p) if terr_p.is_file() else ""
         if not terr_sha: logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Missing territories CSV for lineage hash: %s", terr_p.as_posix())
         commercial_catalog_sha256 = ""
