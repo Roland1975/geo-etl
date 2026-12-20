@@ -66,7 +66,13 @@ class SsotImpactResolverMixin:
         return {"sql": sorted(sql_files), "contracts": sorted(contracts), "ini": sorted(ini_files), "csv": sorted(csv_files), "stage_code": sorted(stage_code)}
 
     @staticmethod
-    def resolve_ssot_specs_and_pipeline(root_dir: Path, version: str, tokens: Dict[str, Any], corpus: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
+    def resolve_ssot_specs_and_pipeline(
+        root_dir: Path,
+        version: str,
+        tokens: Dict[str, Any],
+        corpus: Optional[Dict[str, Any]] = None,
+        ssot_dir: Optional[Path] = None,
+    ) -> Dict[str, List[str]]:
         all_files, stage_ids, tags, is_tag_kind = set(tokens["all_files"]), set(tokens["stage_ids"]), set(tokens["tags"]), tokens["kind"] == "tag"
         primary_specs: List[str] = []
         secondary_specs: List[str] = []
@@ -75,20 +81,29 @@ class SsotImpactResolverMixin:
             specs_entries: List[Tuple[str, str, List[str], List[str], Set[str]]] = corpus["specs"]
             pipelines = [rel_y for rel_y in corpus["pipelines"] if Path(rel_y).stem in stage_ids or rel_y in all_files]
         else:
-            ver_dir = version if (version == "ssot" or version.startswith("v")) else (f"v{version}" if version and version[0].isdigit() else "")
-            ssot_dir = (root_dir / "docs" / ver_dir) if (ver_dir and (root_dir / "docs" / ver_dir).is_dir()) else resolve_ssot_dir(root_dir)
-            specs_dir, pipe_dir = ssot_dir / "yaml/specs", ssot_dir / "yaml/pipeline"
+            if ssot_dir is not None:
+                eff_ssot = resolve_ssot_dir(root_dir, ssot_dir=ssot_dir)
+            else:
+                ver_dir = version if (version == "ssot" or version.startswith("v")) else (f"v{version}" if version and version[0].isdigit() else "")
+                eff_ssot = (root_dir / "docs" / ver_dir) if (ver_dir and (root_dir / "docs" / ver_dir).is_dir()) else resolve_ssot_dir(root_dir)
+            specs_dir, pipe_dir = eff_ssot / "yaml/specs", eff_ssot / "yaml/pipeline"
+            root_res = root_dir.resolve()
             specs_entries = []
             if specs_dir.is_dir():
                 for sf in sorted(specs_dir.rglob("*.yaml")):
                     if sf.name == "00_document.yaml":
                         continue
-                    rel_s = sf.relative_to(root_dir).as_posix()
+                    rel_s = sf.relative_to(root_dir).as_posix() if sf.is_relative_to(root_dir) else (sf.resolve().relative_to(root_res).as_posix() if sf.resolve().is_relative_to(root_res) else sf.as_posix())
                     data = yaml.safe_load(sf.read_text(encoding="utf-8", errors="replace")) or {}
                     for sp in data.get("specifications", []):
                         if isinstance(sp, dict):
                             specs_entries.append((str(sp.get("id", "")).strip(), rel_s, [tok.strip() for tok in re.split(r"[,&]", str(sp.get("implementation", ""))) if tok.strip()], _TEST_FILE_RE.findall(str(sp.get("test_binding", ""))), {str(p).strip() for p in sp.get("perimeters", [])}))
-            pipelines = [rel_y for yf in (sorted(pipe_dir.glob("*.yaml")) if pipe_dir.is_dir() else []) for rel_y in (yf.relative_to(root_dir).as_posix(),) if yf.stem in stage_ids or rel_y in all_files]
+            pipelines = [
+                rel_y
+                for yf in (sorted(pipe_dir.glob("*.yaml")) if pipe_dir.is_dir() else [])
+                for rel_y in (yf.relative_to(root_dir).as_posix() if yf.is_relative_to(root_dir) else (yf.resolve().relative_to(root_res).as_posix() if yf.resolve().is_relative_to(root_res) else yf.as_posix()),)
+                if yf.stem in stage_ids or rel_y in all_files
+            ]
         for sp_id, rel_s, impl_pats, tb_files, perims in specs_entries:
             is_primary = sp_id in tags or str(tokens["canonical"]) == sp_id
             if is_primary or bool(perims & stage_ids) or any(Path(f).name in tb_files for f in all_files) or any(f == pat or fnmatch.fnmatch(f, pat) or (pat.endswith("/") and f.startswith(pat)) for f in all_files for pat in impl_pats):
@@ -111,7 +126,8 @@ class SsotImpactResolverMixin:
         direct_tests: Set[str] = {by_name[bn] for bn in spec_test_bindings if bn in by_name}
         caller_tests: Set[str] = {pc for pc in py_callers if pc.startswith("tests/") and Path(pc).name.startswith("test_")}
         matched: Set[str] = set(direct_tests) | caller_tests
-        norm_tags, stem_keys = {t.replace("-", "_") for t in tokens["tags"]}, set(tokens["stems"]) | set(tokens["stage_ids"])
+        norm_tags = {t.replace("-", "_") for t in tokens["tags"]}
+        stem_keys = set(tokens["stems"]) | set(tokens["stage_ids"]) | {Path(f).parent.name for f in tokens["all_files"] if f.startswith("tools/mixins/") and len(Path(f).parts) >= 4}
         match_keys, sym_only, is_tag_kind = stem_keys | norm_tags, tokens["kind"] == "symbol", tokens["kind"] == "tag"
         for rel_t, _t_name, t_stem in all_test_rows:
             if any(nt and len(nt) >= 4 and nt in t_stem for nt in norm_tags):

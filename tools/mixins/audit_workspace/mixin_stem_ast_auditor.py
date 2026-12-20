@@ -3,15 +3,12 @@
 import ast
 from pathlib import Path
 import re
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 import yaml
 
 from core.utils.utils_dag_routing import get_all_dag_stage_ids, resolve_stage_ini_path
 from core.utils.utils_logging_cli import resolve_ssot_dir
-from tools.mixins.audit_workspace.mixin_stray_scanner import (
-    EXPECTED_MIXIN_SUBDIRS,
-    StrayScannerMixin,
-)
+from tools.mixins.audit_workspace.mixin_stray_scanner import StrayScannerMixin
 
 _TAG_7L_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]")
 _FUTURE_MISSION_RE = re.compile(r"^(?:0[5-9][0-9]|[1-9][0-9]{2})_.*\.md$")
@@ -54,7 +51,7 @@ class StemAstAuditorMixin:
 
     @classmethod
     def collect_stem_and_mixin_ast_issues(
-        cls, root_dir: Path, prod_py: List[Path]
+        cls, root_dir: Path, prod_py: List[Path], rules_path: Optional[Path] = None
     ) -> Tuple[Dict[str, List[str]], Dict[str, List[str]], List[str], List[Path], List[str]]:
         stem_map: Dict[str, List[str]] = {}
         for py_f in prod_py:
@@ -70,8 +67,8 @@ class StemAstAuditorMixin:
             if has_local_ini
             else CONFIG
         )
-        expected_subdirs = (
-            StrayScannerMixin.resolve_expected_mixin_subdirs(local_cfg) if has_local_ini else EXPECTED_MIXIN_SUBDIRS
+        expected_subdirs = StrayScannerMixin.resolve_expected_mixin_subdirs(
+            local_cfg, root_dir=root_dir, rules_path=rules_path
         )
         missing_subdirs = [d for d in expected_subdirs if not ((root_dir / d).is_dir() and (root_dir / d / "__init__.py").exists())]
         mixin_micro_files = [

@@ -26,6 +26,10 @@ class SyncHeadersTool(
     """[GLOBAL-ARC-31] OOP 1-line relative-path header synchronization tool (forbids obsolete VERSION ID headers)."""
 
     def execute(self, target_version: Optional[str] = None, sync_tree: bool = True) -> int:
+        if not Path(self.root_dir).is_dir():
+            raise FileNotFoundError(
+                f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Root directory does not exist: '{self.root_dir}'."
+            )
         updated = self.sync_all_headers(root_dir=self.root_dir, target_version=target_version)
         if sync_tree:
             from tools.export_codebase import sync_repo_tree
@@ -55,8 +59,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument("--no-tree", action="store_true", help="Skip tmp/repo_tree.txt regeneration (fast header-only sync).")
     parser.add_argument("--version", type=str, default=None, help="Optional target documentation version.")
+    parser.add_argument("--root-dir", type=str, default=None, help="Target repository root directory (default: current directory).")
     args = parser.parse_args(argv)
-    SyncHeadersTool().execute(target_version=args.version, sync_tree=not args.no_tree)
+    SyncHeadersTool(root_dir=Path(args.root_dir) if args.root_dir else Path(".")).execute(
+        target_version=args.version, sync_tree=not args.no_tree
+    )
     return 0
 
 

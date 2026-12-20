@@ -36,6 +36,10 @@ class AuditFractalTool(
         dirty_only: bool = False,
         files_filter: Optional[List[str]] = None,
     ) -> List[Tuple[str, str, int, int, int, int, str, str]]:
+        if not Path(self.root_dir).is_dir():
+            raise FileNotFoundError(
+                f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Root directory does not exist: '{self.root_dir}'."
+            )
         ini_ceilings, sim_ceilings = self.resolve_ini_and_sim_ceilings(
             prod_sim=prod_sim,
             sql_sim=sql_sim,
@@ -89,9 +93,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--dirty", action="store_true")
     parser.add_argument("--files", type=str, default=None)
+    parser.add_argument("--root-dir", type=str, default=None)
     args = parser.parse_args(argv)
     files_list = [f.strip() for f in re.split(r"[\s,]+", str(args.files).strip()) if f.strip()] if args.files else None
     rows = run_fractal_audit(
+        root_dir=Path(args.root_dir) if args.root_dir else Path("."),
         prod_sim=args.prod,
         sql_sim=args.sql,
         tool_sim=args.tool,

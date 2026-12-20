@@ -46,12 +46,19 @@ def get_latest_doc_version(docs_dir: Path = Path("docs")) -> str:
     return versions[-1] if versions else "v0.00"
 
 
-def resolve_ssot_dir(root_dir: Path = Path(".")) -> Path:
-    """[GLOBAL-ARC-31] Resolves the SSOT documentation directory under root_dir/docs."""
+def resolve_ssot_dir(root_dir: Path = Path("."), ssot_dir: Optional[Path] = None) -> Path:
+    """[GLOBAL-ARC-31] [GLOBAL-ARC-27] Resolves the SSOT documentation directory from explicit ssot_dir or root_dir/docs."""
+    if ssot_dir is not None:
+        cand = Path(ssot_dir)
+        if not cand.is_dir():
+            raise FileNotFoundError(
+                f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Explicit ssot_dir does not exist: '{cand}'."
+            )
+        return (cand / "docs/ssot") if (cand / "docs/ssot").is_dir() else cand
     docs_dir = Path(root_dir) / "docs"
-    ssot_dir = docs_dir / "ssot"
-    if ssot_dir.is_dir():
-        return ssot_dir
+    ssot_path = docs_dir / "ssot"
+    if ssot_path.is_dir():
+        return ssot_path
     if docs_dir.is_dir():
         versions = sorted(
             [d.name for d in docs_dir.iterdir() if d.is_dir() and _DOC_VER_RE.match(d.name)],
@@ -59,7 +66,7 @@ def resolve_ssot_dir(root_dir: Path = Path(".")) -> Path:
         )
         if versions:
             return docs_dir / versions[-1]
-    return ssot_dir
+    return ssot_path
 
 
 def resolve_current_build_id(root_dir: Path = Path("."), batch_dir: Optional[Path] = None) -> str:
@@ -124,8 +131,18 @@ class BaseCLITool:
         self,
         root_dir: Path = Path("."),
         config: Optional[Dict[str, Any]] = None,
+        ssot_dir: Optional[Path] = None,
     ) -> None:
-        self.root_dir: Path = root_dir
+        self.root_dir: Path = Path(root_dir)
+        if ssot_dir is not None:
+            cand_ssot = Path(ssot_dir)
+            if not cand_ssot.is_dir():
+                raise FileNotFoundError(
+                    f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Explicit ssot_dir does not exist: '{cand_ssot}'."
+                )
+            self.ssot_dir: Optional[Path] = cand_ssot
+        else:
+            self.ssot_dir = None
         self.config: StrictConfig = (
             config
             if isinstance(config, StrictConfig)
@@ -136,7 +153,7 @@ class BaseCLITool:
         return get_latest_doc_version(self.root_dir / "docs")
 
     def resolve_ssot_dir(self) -> Path:
-        return resolve_ssot_dir(self.root_dir)
+        return resolve_ssot_dir(self.root_dir, ssot_dir=self.ssot_dir)
 
     def get_current_build_id(self, batch_dir: Optional[Path] = None) -> str:
         return resolve_current_build_id(self.root_dir, batch_dir=batch_dir)

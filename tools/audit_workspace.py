@@ -13,27 +13,14 @@ from tools.base_tool import BaseCLITool, format_ascii_table
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.audit_fractal import WorkspaceScannerMixin
 from tools.mixins.audit_workspace import (
-    EXPECTED_MIXIN_SUBDIRS,
-    LEGACY_FILES_TO_ELIMINATE,
-    CsvFootprintAuditorMixin,
-    CsvSovereigntyAuditorMixin,
-    DocCoherenceAuditorMixin,
-    ExceptionAndSignatureAuditorMixin,
-    LineHeaderAuditorMixin,
-    StemAstAuditorMixin,
-    StrayScannerMixin,
+    EXPECTED_MIXIN_SUBDIRS, LEGACY_FILES_TO_ELIMINATE, CsvFootprintAuditorMixin, CsvSovereigntyAuditorMixin,
+    DocCoherenceAuditorMixin, ExceptionAndSignatureAuditorMixin, LineHeaderAuditorMixin, StemAstAuditorMixin, StrayScannerMixin,
 )
 
 
 class AuditWorkspaceTool(
-    CsvFootprintAuditorMixin,
-    CsvSovereigntyAuditorMixin,
-    DocCoherenceAuditorMixin,
-    ExceptionAndSignatureAuditorMixin,
-    LineHeaderAuditorMixin,
-    StemAstAuditorMixin,
-    StrayScannerMixin,
-    BaseCLITool,
+    CsvFootprintAuditorMixin, CsvSovereigntyAuditorMixin, DocCoherenceAuditorMixin, ExceptionAndSignatureAuditorMixin,
+    LineHeaderAuditorMixin, StemAstAuditorMixin, StrayScannerMixin, BaseCLITool,
 ):
     """[GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace Integrity Auditor."""
 
@@ -123,7 +110,7 @@ class AuditWorkspaceTool(
             ]
         )
         stem_map, dup_stems, miss_sub, mixin_f, ast_err = self.collect_stem_and_mixin_ast_issues(
-            self.root_dir, prod_py
+            self.root_dir, prod_py, rules_path=rules_path
         )
         line_err, hdr_targets, hdr_err = self.collect_line_and_header_issues(
             self.root_dir, prod_py, max_prod, max_sql, max_test, max_tools, max_conftest, max_yaml_spec
@@ -141,7 +128,11 @@ class AuditWorkspaceTool(
         csv_sov_err = self.collect_csv_column_coverage_and_fk_issues(self.root_dir, rules_path=rules_path)
         csv_fb_err = self.collect_csv_silent_fallback_issues(self.root_dir)
         doc_coh_err = self.collect_doc_coherence_issues(self.root_dir)
-        tot_leg, tot_sub = len(self._load_stray_rules(self.root_dir, rules_path=rules_path)[0]), len(EXPECTED_MIXIN_SUBDIRS)
+        from config.settings import load_config
+        has_local_ini = any((self.root_dir / "config/ini" / n).exists() for n in ("global_dags.ini", "00_global.ini"))
+        sub_cfg = load_config(ini_dir_name=(self.root_dir.resolve() / "config/ini").as_posix(), apply_override=False) if has_local_ini else self.config
+        tot_leg = len(self._load_stray_rules(self.root_dir, rules_path=rules_path)[0])
+        tot_sub = len(self.resolve_expected_mixin_subdirs(sub_cfg, root_dir=self.root_dir, rules_path=rules_path))
         rows: List[Tuple[str, ...]] = [
             ("1. Legacy / Flat Mixins Eliminated", f"{tot_leg - len(stray_f)}/{tot_leg} purged", "OK" if not stray_f else f"FAIL ({len(stray_f)})"),
             ("2. Duplicate Module Stems", f"{len(stem_map)} unique stems", "OK" if not dup_stems else f"FAIL ({len(dup_stems)})"),
