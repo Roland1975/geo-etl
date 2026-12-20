@@ -1,6 +1,6 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_11_v3_diagnostics.py
 
-import contextlib, io, os, subprocess, sys
+import contextlib, io, os, subprocess, sys, tempfile
 from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -10,7 +10,7 @@ from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
-from tools.audit_dead_refs import AuditDeadRefsTool
+from tools.audit_dead_refs import AuditDeadRefsTool, main as audit_dead_refs_main
 from tools.audit_parquet_meta import AuditParquetMetaTool
 from tools.base_tool import BaseCLITool
 from tools.diff_brands_stratum import DiffBrandsStratumTool
@@ -38,29 +38,16 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
             encoding="utf-8",
         )
         (mini / "tests/test_mini.py").write_text("from core.logic_mock_stage import tests_only_helper\n", encoding="utf-8")
-        (mini / "config/ini/mock.ini").write_text(
-            "[mock_stage]\nenabled = true\nused_key = 1\norphan_ini_key = 99\n", encoding="utf-8"
-        )
+        (mini / "config/ini/mock.ini").write_text("[mock_stage]\nenabled = true\nused_key = 1\norphan_ini_key = 99\n", encoding="utf-8")
         (mini / "tools/consumer.py").write_text("K = 'used_key'\nC = 'valid_cfg.csv'\n", encoding="utf-8")
         (mini / "config/contracts/contract_mock.yaml").write_text("contracts:\n  - contract_id: 'valid_c'\n", encoding="utf-8")
-        (mini / "config/csv/valid_cfg.csv").write_text(
-            "# header\npk,enabled,code_entrypoint,source_stage,contract_ref\n"
-            "r1,true,core/logic_mock_stage.py,prep_targets_0d_point,valid_c\n"
-            "r2,true,core/missing_ep.py,unknown_stg_xyz,bad_contract_xyz\n"
-            "r3,false,core/ignored_disabled.py,unknown_disabled,bad_disabled\n",
-            encoding="utf-8",
-        )
+        (mini / "config/csv/valid_cfg.csv").write_text("# header\npk,enabled,code_entrypoint,source_stage,contract_ref\nr1,true,core/logic_mock_stage.py,prep_targets_0d_point,valid_c\nr2,true,core/missing_ep.py,unknown_stg_xyz,bad_contract_xyz\nr3,false,core/ignored_disabled.py,unknown_disabled,bad_disabled\n", encoding="utf-8")
         (mini / "config/csv/orphan_cfg.csv").write_text("pk,enabled\nx1,true\n", encoding="utf-8")
         sql_kw = "CREA" + "TE TEMP TAB" + "LE"
-        (mini / "core/sql/mock_stage/01_step.sql").write_text(
-            f"{sql_kw} tmp_used AS SELECT 1;\n{sql_kw} tmp_dead_rel AS SELECT 2;\nSELECT * FROM tmp_used;\n",
-            encoding="utf-8",
-        )
+        (mini / "core/sql/mock_stage/01_step.sql").write_text(f"{sql_kw} tmp_used AS SELECT 1;\n{sql_kw} tmp_dead_rel AS SELECT 2;\nSELECT * FROM tmp_used;\n", encoding="utf-8")
         dead_tool = AuditDeadRefsTool(root_dir=mini, config=self.config)
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
-            dead_tool.execute(max_bytes=128)
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"):
-            dead_tool.execute(scope="invalid_scope")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"): dead_tool.execute(max_bytes=128)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"): dead_tool.execute(scope="invalid_scope")
         with contextlib.redirect_stdout(io.StringIO()):
             res_d0 = dead_tool.execute(scope="all", fail_on_dead=False)
             res_d2 = dead_tool.execute(scope="all", fail_on_dead=True)
@@ -240,3 +227,22 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
         assert no_arg.returncode != 0 and "❌ Usage: make diff-brands-stratum" in no_arg.stdout and "Traceback" not in no_arg.stderr
         dry_ex = subprocess.run(["make", "-n", "audit-dead-refs", "exclude_tests_only=1", "fail_on_dead=1"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "--exclude-tests-only" in dry_ex.stdout and "--fail-on-dead" in dry_ex.stdout
+
+        # 5. Portable root_dir / rules_path resolution outside cwd=/app & Fail-Fast guards
+        with tempfile.TemporaryDirectory() as ext_tmp:
+            ext_r = Path(ext_tmp)
+            for sub in ("core", "tests", "config"): (ext_r / sub).mkdir(parents=True, exist_ok=True)
+            (ext_r / "core/custom_mod.py").write_text("def custom_fn():\n    return 1\n", encoding="utf-8")
+            (ext_r / "tests/test_custom.py").write_text("from core.custom_mod import custom_fn\ncustom_fn()\n", encoding="utf-8")
+            local_rules, alt_rules, bad_rules = ext_r / "config/audit_rules.yaml", ext_r / "alt_rules.yaml", ext_r / "bad_rules.yaml"
+            local_rules.write_text("dead_refs:\n  tests_only_contract_mods: ['core/custom_mod.py']\n  tests_only_contract_defs: []\n", encoding="utf-8")
+            alt_rules.write_text("dead_refs:\n  tests_only_contract_mods: []\n  tests_only_contract_defs:\n    - {file: 'core/other.py', def: 'other_fn'}\n", encoding="utf-8")
+            bad_rules.write_text("dead_refs:\n  tests_only_contract_mods: 'not_a_list'\n  tests_only_contract_defs: []\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                r_loc = AuditDeadRefsTool(root_dir=ext_r, config=self.config).execute(scope="py", fail_on_dead=True)
+                r_alt = AuditDeadRefsTool(root_dir=ext_r, config=self.config, rules_path=alt_rules).execute(scope="py", fail_on_dead=True)
+                assert audit_dead_refs_main(["--scope", "py", "--root-dir", ext_r.as_posix(), "--rules-path", alt_rules.as_posix(), "--exclude-tests-only", "--fail-on-dead"]) == 0
+            assert r_loc["tests_only_contract"] == 1 and any("custom_fn (tests-only:contract)" in x for x in r_loc["dead_py"]) and r_alt["tests_only_contract"] == 0 and any("custom_fn (tests-only)" in x for x in r_alt["dead_py"])
+            assert "contract=1" in subprocess.run([sys.executable, (repo_root / "tools/audit_dead_refs.py").as_posix(), "--scope", "py", "--root-dir", ext_r.as_posix(), "--rules-path", local_rules.as_posix(), "--exclude-tests-only", "--fail-on-dead"], cwd=ext_tmp, env=clean_env, capture_output=True, text=True, check=True).stdout
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-11\]"): AuditDeadRefsTool(root_dir=ext_r, config=self.config, rules_path=ext_r / "missing.yaml").execute(scope="sql")
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-11\]"): AuditDeadRefsTool(root_dir=ext_r, config=self.config, rules_path=bad_rules).execute(scope="sql")

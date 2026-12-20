@@ -1,6 +1,6 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py
 
-import contextlib, io, json, os, subprocess, sys, time
+import contextlib, io, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
@@ -11,7 +11,7 @@ from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.base_tool import BaseCLITool
 from tools.build_transit_baseline import TransitBaselineTool
 from tools.check_qa import QA_STAMP_REL_PATH, CheckQaTool, main as check_qa_main
-from tools.make_help import MakeHelpTool
+from tools.make_help import MakeHelpTool, main as make_help_main
 from tools.mixins.export_validate.mixin_run_resolver import ValidationRunResolverMixin
 import tools.mixins.sync_headers as sync_headers_pkg, tools.sync_headers as sync_headers_mod
 from tools.qa_viewer import h3_to_geojson, main as qa_viewer_main
@@ -209,3 +209,30 @@ class TestToolDevex01CheckQa(DevexCliSuiteMixin, BaseGeoETLTest):
         (ini_dir / "00_global.ini").write_text("[global]\ntoi_uccle_commune = [4.31, 50.76, 4.40, 50.83]\nhalo_buffer_km = 0.0\noutput_base_dir = data/runs\n", encoding="utf-8")
         with patch("tools.mixins.toggle_aliases.mixin_stage_resolver.CONFIG", {}), pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*\[GLOBAL-CFG-2\]"):
             ToggleAliasesTool.generate_override_file({"ingest_overture_transit"}, self.EXECUTION_ORDER, ini_dir_name=ini_dir.as_posix(), override_dir=self.tmp_path / "ov", runs_base_dir=runs_dir)
+
+        # 8. Portable MakeHelpTool root_dir / rules_path outside cwd=/app & Fail-Fast guards
+        with tempfile.TemporaryDirectory() as ext_tmp:
+            ext_mk = Path(ext_tmp)
+            (ext_mk / "makefiles").mkdir(parents=True); (ext_mk / "config").mkdir(parents=True)
+            (ext_mk / "makefiles/custom.mk").write_text(
+                ".PHONY: demo-cmd\n# Purpose: Run custom demo\n# Examples:\n#   make demo-cmd\n#   make demo-cmd arg=1\ndemo-cmd:\n\t@true\nlegacy-alias:\n\t@true\n",
+                encoding="utf-8",
+            )
+            loc_hr = ext_mk / "config/audit_rules.yaml"
+            loc_hr.write_text("make_help:\n  makefile_sections:\n    - {file: 'makefiles/custom.mk', title: 'CUSTOM'}\n  deprecated_wrappers: ['legacy-alias']\n  underscore_aliases: []\n  extra_excluded_aliases: []\n", encoding="utf-8")
+            alt_hr = ext_mk / "alt_help.yaml"
+            alt_hr.write_text("make_help:\n  makefile_sections:\n    - {file: 'makefiles/custom.mk', title: 'CUSTOM'}\n  deprecated_wrappers: []\n  underscore_aliases: []\n  extra_excluded_aliases: []\n", encoding="utf-8")
+            bad_hr = ext_mk / "bad_help.yaml"
+            bad_hr.write_text("make_help:\n  makefile_sections: 'invalid'\n  deprecated_wrappers: []\n  underscore_aliases: []\n  extra_excluded_aliases: []\n", encoding="utf-8")
+            mh_ext = MakeHelpTool(root_dir=ext_mk)
+            assert mh_ext.validate_makefile_docs() == [] and "[CUSTOM]" in mh_ext.render_help() and "make demo-cmd" in mh_ext.render_help()
+            assert any("legacy-alias" in i for i in mh_ext.validate_makefile_docs(rules_path=alt_hr))
+            with contextlib.redirect_stdout(io.StringIO()):
+                assert make_help_main(["--check", "--root-dir", ext_mk.as_posix(), "--rules-path", loc_hr.as_posix()]) == 0
+                assert make_help_main(["--check", "--root-dir", ext_mk.as_posix(), "--rules-path", alt_hr.as_posix()]) == 1
+            cli_mh = real_run([sys.executable, (repo_root / "tools/make_help.py").as_posix(), "--check", "--root-dir", ext_mk.as_posix(), "--rules-path", loc_hr.as_posix()], cwd=ext_tmp, env=no_pypath_env, capture_output=True, text=True)
+            assert cli_mh.returncode == 0
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-01\]"):
+                mh_ext.validate_makefile_docs(rules_path=ext_mk / "missing.yaml")
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-01\]"):
+                mh_ext.render_help(rules_path=bad_hr)

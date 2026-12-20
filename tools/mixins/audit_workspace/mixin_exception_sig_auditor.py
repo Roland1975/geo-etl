@@ -1,19 +1,12 @@
 # tools/mixins/audit_workspace/mixin_exception_sig_auditor.py
 
-import ast
-import csv
+import ast, csv, re
 from pathlib import Path
-import re
-from typing import Any, Dict, FrozenSet, List, Set, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 import yaml
 
 from config.settings import CONFIG, load_config
-from core.utils.utils_dag_routing import (
-    get_all_dag_stage_ids,
-    get_dag_spec,
-    list_registered_dags,
-    resolve_stage_ini_path,
-)
+from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags, resolve_stage_ini_path
 from core.utils.utils_logging_cli import resolve_ssot_dir
 
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
@@ -23,16 +16,33 @@ _ALL_STAGE_ALT = "|".join(sorted(re.escape(s) for s in get_all_dag_stage_ids(CON
 _HARDCODED_STAGE_IDX_RE = re.compile(rf"^(?:\d{{2}}_(?:{_ALL_STAGE_ALT})|stage_\d{{2}})$")
 
 _EXC_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[3] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["exception_sig"]
-FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {
-    (str(e["file"]), str(e["func"])): tuple(str(a) for a in e["args"])
-    for e in _EXC_RULES["forbidden_default_signatures"]
-}
+FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {(str(e["file"]), str(e["func"])): tuple(str(a) for a in e["args"]) for e in _EXC_RULES["forbidden_default_signatures"]}
 _EXTRA_CONTRACT_STEMS: FrozenSet[str] = frozenset(str(s) for s in _EXC_RULES["extra_contract_stems"])
 _EXTRA_CONTRACT_EXECUTORS: FrozenSet[str] = frozenset(str(e) for e in _EXC_RULES["extra_contract_executors"])
 
 
 class ExceptionAndSignatureAuditorMixin:
     """[GLOBAL-ARC-25], [GLOBAL-ARC-27] & [GLOBAL-ARC-31] Audits INI modularity/tags, exceptions, signature defaults, and inline SQL strings."""
+
+    @staticmethod
+    def _load_exception_sig_rules(root_dir: Optional[Path] = None, rules_path: Optional[Path] = None) -> Tuple[Dict[Tuple[str, str], Tuple[str, ...]], FrozenSet[str], FrozenSet[str]]:
+        if rules_path is not None:
+            target = Path(rules_path)
+            if not target.is_file(): raise FileNotFoundError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Audit rules file not found: {target}")
+        else:
+            local_rp = (Path(root_dir) / "config/audit_rules.yaml") if root_dir is not None else None
+            if local_rp is None or not local_rp.is_file(): return FORBIDDEN_DEFAULT_SIGNATURES, _EXTRA_CONTRACT_STEMS, _EXTRA_CONTRACT_EXECUTORS
+            target = local_rp
+        try:
+            doc = yaml.safe_load(target.read_text(encoding="utf-8"))
+            if not isinstance(doc, dict) or not isinstance(doc["exception_sig"], dict): raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid 'exception_sig' mapping in {target}")
+            sec = doc["exception_sig"]
+            raw_sigs, raw_stems, raw_execs = sec["forbidden_default_signatures"], sec["extra_contract_stems"], sec["extra_contract_executors"]
+            if not all(isinstance(x, list) for x in (raw_sigs, raw_stems, raw_execs)) or any(not isinstance(e, dict) or not isinstance(e["args"], list) for e in raw_sigs):
+                raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid list fields in 'exception_sig' ({target})")
+            return {(str(e["file"]), str(e["func"])): tuple(str(a) for a in e["args"]) for e in raw_sigs}, frozenset(str(s) for s in raw_stems), frozenset(str(e) for e in raw_execs)
+        except (yaml.YAMLError, KeyError, TypeError) as exc:
+            raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
 
     @staticmethod
     def collect_ini_hygiene_issues(root_dir: Path, max_ini_lines: int) -> List[str]:
@@ -49,7 +59,10 @@ class ExceptionAndSignatureAuditorMixin:
         return issues
 
     @staticmethod
-    def collect_untagged_raises_and_defaults(root_dir: Path, prod_py: List[Path]) -> Tuple[List[str], List[str]]:
+    def collect_untagged_raises_and_defaults(
+        root_dir: Path, prod_py: List[Path], rules_path: Optional[Path] = None
+    ) -> Tuple[List[str], List[str]]:
+        forbidden_sigs, _, _ = ExceptionAndSignatureAuditorMixin._load_exception_sig_rules(root_dir=root_dir, rules_path=rules_path)
         raise_issues: List[str] = []
         sig_issues: List[str] = []
         for py_file in prod_py:
@@ -67,10 +80,10 @@ class ExceptionAndSignatureAuditorMixin:
                             raise_issues.append(f"{rel}:{node.lineno}: exception raised without [TAG] -> {unparsed}")
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     key = (rel, node.name)
-                    if key in FORBIDDEN_DEFAULT_SIGNATURES:
+                    if key in forbidden_sigs:
                         arg_names, num_defs = [a.arg for a in node.args.args], len(node.args.defaults)
                         defaulted = set(arg_names[-num_defs:]) if num_defs > 0 else set()
-                        bad = sorted(set(FORBIDDEN_DEFAULT_SIGNATURES[key]) & defaulted)
+                        bad = sorted(set(forbidden_sigs[key]) & defaulted)
                         if bad:
                             sig_issues.append(f"{rel}:{node.lineno}: forbidden hardcoded default on {node.name}({', '.join(bad)})")
                 elif isinstance(node, (ast.Constant, ast.JoinedStr)):
@@ -87,7 +100,8 @@ class ExceptionAndSignatureAuditorMixin:
         return raise_issues, sig_issues
 
     @staticmethod
-    def collect_traceability_graph_issues(root_dir: Path) -> List[str]:
+    def collect_traceability_graph_issues(root_dir: Path, rules_path: Optional[Path] = None) -> List[str]:
+        _, extra_stems, extra_executors = ExceptionAndSignatureAuditorMixin._load_exception_sig_rules(root_dir=root_dir, rules_path=rules_path)
         if not any((root_dir / "config/ini" / n).exists() for n in ("global_dags.ini", "00_global.ini")) or not (root_dir / "Makefile").exists():
             return []
         issues: List[str] = []
@@ -101,7 +115,7 @@ class ExceptionAndSignatureAuditorMixin:
             for cf in sorted(contracts_dir.rglob("*.yaml")):
                 if cf.parent == contracts_dir and cf.name.startswith("contract_"):
                     c_stem = cf.stem.removeprefix("contract_")
-                    if c_stem not in all_dag_ids and c_stem not in _EXTRA_CONTRACT_STEMS:
+                    if c_stem not in all_dag_ids and c_stem not in extra_stems:
                         issues.append(f"{cf.relative_to(root_dir).as_posix()}: stem '{c_stem}' not in registered DAGs")
                 data = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
                 for c_blk in data.get("contracts", []):
@@ -111,7 +125,7 @@ class ExceptionAndSignatureAuditorMixin:
                             issues.append(f"{cf.name}: duplicate contract_id '{cid}'")
                         contract_ids.add(cid)
                     ex_sid = str(c_blk.get("executor", "")).removeprefix("exec_")
-                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in _EXTRA_CONTRACT_EXECUTORS:
+                    if ex_sid and ex_sid not in all_dag_ids and ex_sid not in extra_executors:
                         issues.append(f"{cf.name}: executor 'exec_{ex_sid}' not in registered DAGs")
                     fp = str(c_blk.get("file_pattern", "")).split("/")[-1]
                     if fp and "*" not in fp and "{" not in fp and ex_sid in all_dag_ids:

@@ -1,6 +1,7 @@
 # tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py
 
 from pathlib import Path
+import tempfile
 import pytest
 
 from core.base_processor import BaseProcessor
@@ -209,3 +210,38 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert len(hyg_rows) == 6 and "HYG_HOSPITAL_BE" in hyg_rows and "HYG_HOSPITAL_FR" not in hyg_rows and "HYG_TOWN_HALL_DE" not in hyg_rows and "HYG_GROCERY_LU" not in hyg_rows
         assert len(mg_rows) == 9 and "macro_cat_highway_access" in mg_rows and "macro_cat_urban_core" in mg_rows
         self.verify_dynamic_csv_footprint_scenarios()
+
+        # 8) Portable CsvSovereigntyAuditorMixin root_dir / rules_path outside cwd=/app & Fail-Fast guards
+        with tempfile.TemporaryDirectory() as ext_tmp:
+            ext_c = Path(ext_tmp)
+            for sub in ("config/csv", "core"): (ext_c / sub).mkdir(parents=True, exist_ok=True)
+            (ext_c / "core/src_reader.py").write_text("COLS = ('ref_id', 'kind', 'crs', 'flag')\n", encoding="utf-8")
+            (ext_c / "config/csv/tgt_cfg.csv").write_text("id,enabled,contract_ref,code_entrypoint\nok,true,NONE,NONE\n", encoding="utf-8")
+            (ext_c / "config/csv/src_cfg.csv").write_text(
+                "ref_id,kind,crs,flag,trace_col,enabled,contract_ref,code_entrypoint\n"
+                "ghost,Z,EPSG:9999,maybe,t1,true,NONE,NONE\n",
+                encoding="utf-8",
+            )
+            (ext_c / "config/audit_rules.yaml").write_text(
+                "csv_sovereignty:\n  transverse_consumers: {}\n  extra_files:\n    src_cfg.csv: ['core/src_reader.py']\n"
+                "  simple_fk_rules:\n    - {src_csv: 'src_cfg.csv', src_col: 'ref_id', tgt_csv: 'tgt_cfg.csv', tgt_col: 'id', extra: [], label: 'src->tgt'}\n"
+                "  enum_rules:\n    - {csv: 'src_cfg.csv', col: 'kind', allowed: ['A', 'B'], to_upper: true, msg: 'bad kind'}\n"
+                "    - {csv: 'src_cfg.csv', col: 'crs', allowed: 'ALLOWED_METRIC_CRS', to_upper: false, msg: 'bad crs'}\n"
+                "  bool_rules:\n    - {csv: 'src_cfg.csv', cols: ['flag'], msg: 'bad flag'}\n"
+                "  fk_traceability_cols:\n    src_cfg.csv: ['trace_col']\n",
+                encoding="utf-8",
+            )
+            alt_cr = ext_c / "alt_csv_rules.yaml"
+            alt_cr.write_text("csv_sovereignty:\n  transverse_consumers: {}\n  extra_files:\n    src_cfg.csv: ['core/src_reader.py']\n  simple_fk_rules: []\n  enum_rules: []\n  bool_rules: []\n  fk_traceability_cols: {}\n", encoding="utf-8")
+            bad_cr = ext_c / "bad_csv_rules.yaml"
+            bad_cr.write_text("csv_sovereignty:\n  transverse_consumers: 'bad'\n  extra_files: {}\n  simple_fk_rules: []\n  enum_rules: []\n  bool_rules: []\n  fk_traceability_cols: {}\n", encoding="utf-8")
+            loc_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(ext_c)
+            assert any("FK violation src->tgt" in e for e in loc_errs) and any("bad kind" in e for e in loc_errs)
+            assert any("bad crs" in e for e in loc_errs) and any("bad flag" in e for e in loc_errs)
+            assert not any("src_cfg.csv: dead CSV columns" in e for e in loc_errs)
+            alt_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(ext_c, rules_path=alt_cr)
+            assert any("src_cfg.csv: dead CSV columns ['trace_col']" in e for e in alt_errs) and not any("FK violation src->tgt" in e for e in alt_errs)
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-30\]"):
+                CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(ext_c / "empty_sub", rules_path=ext_c / "missing.yaml")
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-30\]"):
+                CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(ext_c, rules_path=bad_cr)

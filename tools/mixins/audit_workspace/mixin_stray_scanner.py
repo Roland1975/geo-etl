@@ -21,18 +21,46 @@ class StrayScannerMixin:
     """[GLOBAL-ARC-31] & [GLOBAL-ARC-52] Detects and purges legacy files and empty deleted package directories."""
 
     @staticmethod
-    def resolve_expected_mixin_subdirs(config: Optional[Mapping[str, Any]] = None) -> Tuple[str, ...]:
+    def _load_stray_rules(root_dir: Optional[Path] = None, rules_path: Optional[Path] = None) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+        if rules_path is not None:
+            rp = Path(rules_path)
+            if not rp.is_file():
+                raise FileNotFoundError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Audit rules file not found: {rp}")
+            target = rp
+        else:
+            local_rp = (Path(root_dir) / "config/audit_rules.yaml") if root_dir is not None else None
+            if local_rp is None or not local_rp.is_file():
+                return LEGACY_FILES_TO_ELIMINATE, TOOL_MIXIN_SUBDIRS
+            target = local_rp
+        try:
+            doc = yaml.safe_load(target.read_text(encoding="utf-8"))
+            if not isinstance(doc, dict) or not isinstance(doc["stray_scanner"], dict):
+                raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid 'stray_scanner' mapping in {target}")
+            sec = doc["stray_scanner"]
+            leg, t_subs = sec["legacy_files_to_eliminate"], sec["tool_mixin_subdirs"]
+            if not isinstance(leg, list) or not isinstance(t_subs, list):
+                raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid list fields in 'stray_scanner' ({target})")
+            return tuple(str(p) for p in leg), tuple(str(d) for d in t_subs)
+        except (yaml.YAMLError, KeyError, TypeError) as exc:
+            raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
+
+    @staticmethod
+    def resolve_expected_mixin_subdirs(
+        config: Optional[Mapping[str, Any]] = None, root_dir: Optional[Path] = None, rules_path: Optional[Path] = None
+    ) -> Tuple[str, ...]:
         from config.settings import CONFIG
         from core.utils.utils_dag_routing import get_all_dag_stage_ids
 
+        _, tool_subdirs = StrayScannerMixin._load_stray_rules(root_dir=root_dir, rules_path=rules_path)
         active_cfg = config if config is not None else CONFIG
         stage_dirs = tuple(f"core/mixins/{sid}" for sid in sorted(get_all_dag_stage_ids(active_cfg)))
-        return BASE_MIXIN_SUBDIRS + stage_dirs + TOOL_MIXIN_SUBDIRS
+        return BASE_MIXIN_SUBDIRS + stage_dirs + tool_subdirs
 
     @staticmethod
     def collect_stray_files(
-        root_dir: Path, clean_stray: bool = False
+        root_dir: Path, clean_stray: bool = False, rules_path: Optional[Path] = None
     ) -> Tuple[List[Path], List[str]]:
+        legacy_files, _ = StrayScannerMixin._load_stray_rules(root_dir=root_dir, rules_path=rules_path)
         for rel_pkg in ("core", "executors", "tools", "tests"):
             pkg_root = root_dir / rel_pkg
             if not pkg_root.exists():
@@ -45,7 +73,7 @@ class StrayScannerMixin:
                         sub.rmdir()
 
         stray: List[Path] = [
-            root_dir / p for p in LEGACY_FILES_TO_ELIMINATE if (root_dir / p).exists()
+            root_dir / p for p in legacy_files if (root_dir / p).exists()
         ]
         for m_rel in ("core/mixins", "executors/mixins", "tools/mixins"):
             m_root = root_dir / m_rel

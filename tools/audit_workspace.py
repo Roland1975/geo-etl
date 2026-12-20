@@ -38,7 +38,7 @@ class AuditWorkspaceTool(
     """[GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace Integrity Auditor."""
 
     def _execute_targeted(
-        self, ceilings: Dict[str, int], dirty_only: bool, files_filter: Optional[List[str]]
+        self, ceilings: Dict[str, int], dirty_only: bool, files_filter: Optional[List[str]], rules_path: Optional[Path] = None
     ) -> int:
         if files_filter:
             rel_targets = list(dict.fromkeys(f.strip().replace("\\", "/").lstrip("./") for f in files_filter if f.strip()))
@@ -83,7 +83,7 @@ class AuditWorkspaceTool(
         target_all_py = target_prod_py + [p for p, rel in target_rels if p.suffix == ".py" and rel.startswith("tests/")]
         target_inis = {rel for p, rel in target_rels if p.suffix == ".ini" and rel.startswith("config/ini/")}
         ini_err = [e for e in self.collect_ini_hygiene_issues(self.root_dir, ceilings["INI"]) if e.split(":", 1)[0] in target_inis] if target_inis else []
-        raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, target_prod_py)
+        raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, target_prod_py, rules_path=rules_path)
         imp_err = self.collect_ast_unused_imports_issues(self.root_dir, target_all_py)
         issues = (
             [f"[MIXIN AST] {e}" for e in ast_err] + [f"[LINE CEILING] {e}" for e in line_err]
@@ -98,7 +98,7 @@ class AuditWorkspaceTool(
         return 0
 
     def execute(
-        self, clean_stray: bool = False, dirty_only: bool = False, files_filter: Optional[List[str]] = None
+        self, clean_stray: bool = False, dirty_only: bool = False, files_filter: Optional[List[str]] = None, rules_path: Optional[Path] = None
     ) -> int:
         max_prod = int(self.config["global.fractal_max_lines_prod"])
         max_sql = int(self.config["global.fractal_max_lines_sql_and_helpers"])
@@ -112,8 +112,8 @@ class AuditWorkspaceTool(
             "INI": max_ini, "CONFTEST": max_conftest, "YAML_SPEC": max_yaml_spec,
         }
         if dirty_only or files_filter is not None:
-            return self._execute_targeted(ceilings, dirty_only=dirty_only, files_filter=files_filter)
-        stray_f, cleaned_f = self.collect_stray_files(self.root_dir, clean_stray=clean_stray)
+            return self._execute_targeted(ceilings, dirty_only=dirty_only, files_filter=files_filter, rules_path=rules_path)
+        stray_f, cleaned_f = self.collect_stray_files(self.root_dir, clean_stray=clean_stray, rules_path=rules_path)
         prod_py: List[Path] = (
             ([self.root_dir / "main.py"] if (self.root_dir / "main.py").exists() else [])
             + [
@@ -133,15 +133,15 @@ class AuditWorkspaceTool(
             sync_repo_tree(self.root_dir)
             tree_err = self.collect_repo_tree_drift_issues(self.root_dir)
         ini_err = self.collect_ini_hygiene_issues(self.root_dir, max_ini_lines=max_ini)
-        raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, prod_py)
+        raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, prod_py, rules_path=rules_path)
         all_py = prod_py + (sorted((self.root_dir / "tests").rglob("*.py")) if (self.root_dir / "tests").exists() else [])
         imp_err = self.collect_ast_unused_imports_issues(self.root_dir, all_py)
-        graph_err = self.collect_traceability_graph_issues(self.root_dir)
+        graph_err = self.collect_traceability_graph_issues(self.root_dir, rules_path=rules_path)
         ssot7_err = self.collect_ssot_7layers_alignment_issues(self.root_dir)
-        csv_sov_err = self.collect_csv_column_coverage_and_fk_issues(self.root_dir)
+        csv_sov_err = self.collect_csv_column_coverage_and_fk_issues(self.root_dir, rules_path=rules_path)
         csv_fb_err = self.collect_csv_silent_fallback_issues(self.root_dir)
         doc_coh_err = self.collect_doc_coherence_issues(self.root_dir)
-        tot_leg, tot_sub = len(LEGACY_FILES_TO_ELIMINATE), len(EXPECTED_MIXIN_SUBDIRS)
+        tot_leg, tot_sub = len(self._load_stray_rules(self.root_dir, rules_path=rules_path)[0]), len(EXPECTED_MIXIN_SUBDIRS)
         rows: List[Tuple[str, ...]] = [
             ("1. Legacy / Flat Mixins Eliminated", f"{tot_leg - len(stray_f)}/{tot_leg} purged", "OK" if not stray_f else f"FAIL ({len(stray_f)})"),
             ("2. Duplicate Module Stems", f"{len(stem_map)} unique stems", "OK" if not dup_stems else f"FAIL ({len(dup_stems)})"),
@@ -180,9 +180,10 @@ def run_workspace_audit(
     clean_stray: bool = False,
     dirty_only: bool = False,
     files_filter: Optional[List[str]] = None,
+    rules_path: Optional[Path] = None,
 ) -> int:
     return AuditWorkspaceTool(root_dir=root_dir).execute(
-        clean_stray=clean_stray, dirty_only=dirty_only, files_filter=files_filter
+        clean_stray=clean_stray, dirty_only=dirty_only, files_filter=files_filter, rules_path=rules_path
     )
 
 
@@ -191,9 +192,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--dirty", action="store_true")
     parser.add_argument("--files", type=str, default=None)
+    parser.add_argument("--root-dir", type=str, default=None)
+    parser.add_argument("--rules-path", type=str, default=None)
     args = parser.parse_args(argv)
     files_list = [f.strip() for f in re.split(r"[\s,]+", str(args.files).strip()) if f.strip()] if args.files else None
-    return run_workspace_audit(clean_stray=bool(args.clean), dirty_only=bool(args.dirty), files_filter=files_list)
+    return run_workspace_audit(
+        root_dir=Path(args.root_dir) if args.root_dir else Path("."),
+        clean_stray=bool(args.clean),
+        dirty_only=bool(args.dirty),
+        files_filter=files_list,
+        rules_path=Path(args.rules_path) if args.rules_path else None,
+    )
 
 
 __all__ = ["AuditWorkspaceTool", "LEGACY_FILES_TO_ELIMINATE", "EXPECTED_MIXIN_SUBDIRS", "run_workspace_audit", "main"]

@@ -2,21 +2,15 @@
 
 import ast, csv, re
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 import yaml
 from core.utils.config.ssot_footprint_resolver import ALLOWED_METRIC_CRS
 
 _AUDIT_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[3] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["csv_sovereignty"]
 _CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {str(k): [str(v) for v in vs] for k, vs in _AUDIT_RULES["transverse_consumers"].items()}
 _CSV_EXTRA_FILES: Dict[str, List[str]] = {str(k): [str(v) for v in vs] for k, vs in _AUDIT_RULES["extra_files"].items()}
-_SIMPLE_FK_RULES: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = tuple(
-    (str(r["src_csv"]), str(r["src_col"]), str(r["tgt_csv"]), str(r["tgt_col"]), tuple(str(x) for x in r["extra"]), str(r["label"]))
-    for r in _AUDIT_RULES["simple_fk_rules"]
-)
-_ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = tuple(
-    (str(r["csv"]), str(r["col"]), set(ALLOWED_METRIC_CRS) if r["allowed"] == "ALLOWED_METRIC_CRS" else {str(x) for x in r["allowed"]}, bool(r["to_upper"]), str(r["msg"]))
-    for r in _AUDIT_RULES["enum_rules"]
-)
+_SIMPLE_FK_RULES: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = tuple((str(r["src_csv"]), str(r["src_col"]), str(r["tgt_csv"]), str(r["tgt_col"]), tuple(str(x) for x in r["extra"]), str(r["label"])) for r in _AUDIT_RULES["simple_fk_rules"])
+_ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = tuple((str(r["csv"]), str(r["col"]), set(ALLOWED_METRIC_CRS) if r["allowed"] == "ALLOWED_METRIC_CRS" else {str(x) for x in r["allowed"]}, bool(r["to_upper"]), str(r["msg"])) for r in _AUDIT_RULES["enum_rules"])
 _BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = tuple((str(r["csv"]), tuple(str(c) for c in r["cols"]), str(r["msg"])) for r in _AUDIT_RULES["bool_rules"])
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
 _CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row", "rows_by_pk"}
@@ -30,7 +24,27 @@ class CsvSovereigntyAuditorMixin:
     """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 25-CSV FK graph & AST/SQL silent-fallback audit."""
 
     @staticmethod
-    def _collect_csv_fk_issues(root_dir: Path, csv_rows: Dict[str, List[Dict[str, str]]]) -> List[str]:
+    def _load_csv_sovereignty_rules(root_dir: Optional[Path] = None, rules_path: Optional[Path] = None) -> Tuple[Dict[str, List[str]], Dict[str, List[str]], Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...], Tuple[Tuple[str, str, Set[str], bool, str], ...], Tuple[Tuple[str, Tuple[str, ...], str], ...], Dict[str, Set[str]]]:
+        if rules_path is not None:
+            target = Path(rules_path)
+            if not target.is_file(): raise FileNotFoundError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Audit rules file not found: {target}")
+        else:
+            local_rp = (Path(root_dir) / "config/audit_rules.yaml") if root_dir is not None else None
+            if local_rp is None or not local_rp.is_file(): return _CSV_TRANSVERSE_CONSUMERS, _CSV_EXTRA_FILES, _SIMPLE_FK_RULES, _ENUM_RULES, _BOOL_RULES, _FK_TRACEABILITY_COLS
+            target = local_rp
+        try:
+            doc = yaml.safe_load(target.read_text(encoding="utf-8"))
+            if not isinstance(doc, dict) or not isinstance(doc["csv_sovereignty"], dict): raise ValueError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Invalid 'csv_sovereignty' mapping in {target}")
+            sec = doc["csv_sovereignty"]
+            tc, ef, fk_tr, sfk, enr, br = sec["transverse_consumers"], sec["extra_files"], sec["fk_traceability_cols"], sec["simple_fk_rules"], sec["enum_rules"], sec["bool_rules"]
+            if not all(isinstance(x, dict) for x in (tc, ef, fk_tr)) or not all(isinstance(x, list) for x in (sfk, enr, br)) or any(not isinstance(vs, list) for d in (tc, ef, fk_tr) for vs in d.values()): raise ValueError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Invalid field types in 'csv_sovereignty' ({target})")
+            if any(not isinstance(r, dict) or not isinstance(r["extra"], list) for r in sfk) or any(not isinstance(r, dict) or (r["allowed"] != "ALLOWED_METRIC_CRS" and not isinstance(r["allowed"], list)) for r in enr) or any(not isinstance(r, dict) or not isinstance(r["cols"], list) for r in br): raise ValueError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Invalid rule entries in 'csv_sovereignty' ({target})")
+            return ({str(k): [str(v) for v in vs] for k, vs in tc.items()}, {str(k): [str(v) for v in vs] for k, vs in ef.items()}, tuple((str(r["src_csv"]), str(r["src_col"]), str(r["tgt_csv"]), str(r["tgt_col"]), tuple(str(x) for x in r["extra"]), str(r["label"])) for r in sfk), tuple((str(r["csv"]), str(r["col"]), set(ALLOWED_METRIC_CRS) if r["allowed"] == "ALLOWED_METRIC_CRS" else {str(x) for x in r["allowed"]}, bool(r["to_upper"]), str(r["msg"])) for r in enr), tuple((str(r["csv"]), tuple(str(c) for c in r["cols"]), str(r["msg"])) for r in br), {str(k): {str(v) for v in vs} for k, vs in fk_tr.items()})
+        except (yaml.YAMLError, KeyError, TypeError) as exc: raise ValueError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
+
+    @staticmethod
+    def _collect_csv_fk_issues(root_dir: Path, csv_rows: Dict[str, List[Dict[str, str]]], rules_path: Optional[Path] = None) -> List[str]:
+        _, _, simple_fk_rules, enum_rules, bool_rules, _ = CsvSovereigntyAuditorMixin._load_csv_sovereignty_rules(root_dir=root_dir, rules_path=rules_path)
         issues: List[str] = []
         if (root_dir / "config/contracts").is_dir() and "daas_variables_cfg.csv" in csv_rows:
             from core.parquet_contracts import ParquetContractValidator
@@ -40,10 +54,8 @@ class CsvSovereigntyAuditorMixin:
         if "routing_tuples_cfg.csv" in csv_rows and "wide_isochrone_tuples_cfg.csv" in csv_rows:
             sh = ("entity_role", "primary_cat", "secondary_cat", "routing_stratum", "quota_group_slug")
             if {r["tuple_slug"].strip(): tuple(r[k].strip() for k in sh if k in r) for r in csv_rows["routing_tuples_cfg.csv"]} != {r["tuple_slug"].strip(): tuple(r[k].strip() for k in sh if k in r) for r in csv_rows["wide_isochrone_tuples_cfg.csv"]}: issues.append("routing_tuples_cfg.csv != wide_isochrone_tuples_cfg.csv 5-col bijection mismatch")
-        for src_c, s_col, tgt_c, t_col, extra, label in _SIMPLE_FK_RULES:
-            if src_c in csv_rows and tgt_c in csv_rows:
-                bad = sorted({r[s_col].strip() for r in csv_rows[src_c]} - ({r[t_col].strip() for r in csv_rows[tgt_c]} | set(extra)))
-                if bad: issues.append(f"FK violation {label}: {bad}")
+        for src_c, s_col, tgt_c, t_col, extra, label in simple_fk_rules:
+            if src_c in csv_rows and tgt_c in csv_rows and (bad := sorted({r[s_col].strip() for r in csv_rows[src_c]} - ({r[t_col].strip() for r in csv_rows[tgt_c]} | set(extra)))): issues.append(f"FK violation {label}: {bad}")
         if "filter_entity_store_cfg.csv" in csv_rows:
             flt_sk = {r["schema_key"].strip(): r for r in csv_rows["filter_entity_store_cfg.csv"]}
             if "brands_affluence_cfg.csv" in csv_rows and "places_place" in flt_sk and csv_rows["brands_affluence_cfg.csv"] and "fallback_basic_category" in csv_rows["brands_affluence_cfg.csv"][0]:
@@ -102,7 +114,7 @@ class CsvSovereigntyAuditorMixin:
                 bad_c = sorted({r["country_iso2"].strip() for r in rows if not re.fullmatch(r"\*|[A-Z]{2}", r["country_iso2"].strip())})
                 if bad_c: issues.append(f"{cname}: invalid country_iso2 values {bad_c}")
             if "enabled" not in rows[0] or any(r["enabled"].strip().lower() not in ("true", "false") for r in rows): issues.append(f"{cname}: invalid enabled boolean")
-        for cname, col, allowed, to_upper, msg in _ENUM_RULES:
+        for cname, col, allowed, to_upper, msg in enum_rules:
             if cname in csv_rows:
                 bad_e = sorted({(r[col].strip().upper() if to_upper else r[col].strip()) for r in csv_rows[cname]} - allowed)
                 if bad_e: issues.append(f"{cname}: {msg} {bad_e}")
@@ -112,12 +124,13 @@ class CsvSovereigntyAuditorMixin:
         if "building_3d_rules_cfg.csv" in csv_rows and any("regex_or_cats_pipe" in r and r["regex_or_cats_pipe"].strip().upper() == "DEFAULT" for r in csv_rows["building_3d_rules_cfg.csv"]): issues.append("building_3d_rules_cfg.csv: forbidden DEFAULT sentinel in regex_or_cats_pipe (use '*')")
         for cname in ("wide_isochrone_tuples_cfg.csv", "macro_feature_groups_cfg.csv"):
             if cname in csv_rows and any(r[k].strip().upper() == "OFF" for r in csv_rows[cname] for k in ("walk_contours_min_m", "bike_contours_min_m", "tc_contours_min_m", "auto_contours_min_m") if k in r): issues.append(f"{cname}: forbidden OFF contour sentinel (use NONE)")
-        for cname, cols_b, msg in _BOOL_RULES:
+        for cname, cols_b, msg in bool_rules:
             if cname in csv_rows and any(r[k].strip().lower() not in ("true", "false") for r in csv_rows[cname] for k in cols_b): issues.append(f"{cname}: {msg}")
         return issues
 
     @classmethod
-    def collect_csv_column_coverage_and_fk_issues(cls, root_dir: Path) -> List[str]:
+    def collect_csv_column_coverage_and_fk_issues(cls, root_dir: Path, rules_path: Optional[Path] = None) -> List[str]:
+        trans_cons, extra_files, _, _, _, fk_trace = cls._load_csv_sovereignty_rules(root_dir=root_dir, rules_path=rules_path)
         if not (csv_dir := root_dir / "config/csv").is_dir(): return []
         issues: List[str] = []
         csv_rows: Dict[str, List[Dict[str, str]]] = {cf.name: list(csv.DictReader([ln for ln in cf.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")])) for cf in sorted(csv_dir.glob("*.csv"))}
@@ -129,8 +142,8 @@ class CsvSovereigntyAuditorMixin:
         for cname, rows in csv_rows.items():
             cols = list(rows[0].keys()) if rows else []
             if "contract_ref" not in cols or "code_entrypoint" not in cols: issues.append(f"{cname}: missing contract_ref or code_entrypoint")
-            stages = set(ini_consumers.get(cname, set())) | set(_CSV_TRANSVERSE_CONSUMERS.get(cname, []))
-            scoped: Set[Path] = {root_dir / p for p in _CSV_EXTRA_FILES.get(cname, []) if (root_dir / p).is_file()}
+            stages = (set(ini_consumers[cname]) if cname in ini_consumers else set()) | (set(trans_cons[cname]) if cname in trans_cons else set())
+            scoped: Set[Path] = {root_dir / p for p in (extra_files[cname] if cname in extra_files else []) if (root_dir / p).is_file()}
             for ep in {(r.get("code_entrypoint") or "").strip() for r in rows if (r.get("code_entrypoint") or "").strip()}:
                 if (root_dir / ep).is_file(): scoped.add(root_dir / ep)
                 if ep.startswith("tools/") and (root_dir / "tools/mixins" / Path(ep).stem).is_dir(): scoped.update((root_dir / "tools/mixins" / Path(ep).stem).glob("*.py"))
@@ -152,9 +165,9 @@ class CsvSovereigntyAuditorMixin:
                             if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", sv): exact_keys.add(sv)
                             elif _SQL_STR_HINT_RE.search(sv): sql_chunks.append(sv)
             sql_blob = "\n".join(sql_chunks)
-            dead = [c for c in cols if c not in _UNIVERSAL_CSV_COLS and c not in _FK_TRACEABILITY_COLS.get(cname, set()) and c not in exact_keys and not re.search(rf"\b{re.escape(c)}\b", sql_blob)]
+            dead = [c for c in cols if c not in _UNIVERSAL_CSV_COLS and c not in (fk_trace[cname] if cname in fk_trace else set()) and c not in exact_keys and not re.search(rf"\b{re.escape(c)}\b", sql_blob)]
             if dead: issues.append(f"{cname}: dead CSV columns {dead} (scoped stages={sorted(stages)})")
-        return issues + cls._collect_csv_fk_issues(root_dir, csv_rows)
+        return issues + cls._collect_csv_fk_issues(root_dir, csv_rows, rules_path=rules_path)
 
     @staticmethod
     def collect_csv_silent_fallback_issues(root_dir: Path) -> List[str]:

@@ -18,14 +18,33 @@ _TESTS_ONLY_CONTRACT_MODS: FrozenSet[str] = frozenset(str(m) for m in _DEAD_RULE
 _TESTS_ONLY_CONTRACT_DEFS: FrozenSet[Tuple[str, str]] = frozenset((str(d["file"]), str(d["def"])) for d in _DEAD_RULES["tests_only_contract_defs"])
 _INI_SKIP_SECTIONS = frozenset({"engine.profiles", "perimeters_toi", "perimeters_toi.typologies", "fractal_limits"})
 _INI_SKIP_KEYS = frozenset({"enabled", "executor", "depends_on", "execution_order", "export_ascii_reports"})
-_SQL_CREATE_TEMP_RE = re.compile(
-    r"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP|TEMPORARY)\s+(?:TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z_][a-zA-Z0-9_{}]*)",
-    re.IGNORECASE,
-)
+_SQL_CREATE_TEMP_RE = re.compile(r"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP|TEMPORARY)\s+(?:TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z_][a-zA-Z0-9_{}]*)", re.IGNORECASE)
 
 
 class AuditDeadRefsTool(BaseCLITool):
     """[TOOL-DEVEX-11] Read-only static dead-reference auditor across Python AST, INI, CSV, and SQL (<= 4096 B)."""
+
+    def __init__(self, root_dir: Path = Path("."), config: Optional[Dict[str, Any]] = None, rules_path: Optional[Path] = None) -> None:
+        super().__init__(root_dir=root_dir, config=config)
+        self.rules_path: Optional[Path] = Path(rules_path) if rules_path is not None else None
+
+    def _load_dead_rules(self, rules_path: Optional[Path] = None) -> Tuple[FrozenSet[str], FrozenSet[Tuple[str, str]]]:
+        eff_rp = Path(rules_path) if rules_path is not None else self.rules_path
+        if eff_rp is not None:
+            if not eff_rp.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Audit rules file not found: {eff_rp}")
+            target = eff_rp
+        else:
+            target = self.root_dir / "config/audit_rules.yaml"
+            if not target.is_file(): return _TESTS_ONLY_CONTRACT_MODS, _TESTS_ONLY_CONTRACT_DEFS
+        try:
+            doc = yaml.safe_load(target.read_text(encoding="utf-8"))
+            if not isinstance(doc, dict) or not isinstance(doc["dead_refs"], dict): raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid 'dead_refs' mapping in {target}")
+            sec = doc["dead_refs"]
+            mods, defs = sec["tests_only_contract_mods"], sec["tests_only_contract_defs"]
+            if not isinstance(mods, list) or not isinstance(defs, list): raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid list fields in 'dead_refs' ({target})")
+            return frozenset(str(m) for m in mods), frozenset((str(d["file"]), str(d["def"])) for d in defs)
+        except (yaml.YAMLError, KeyError, TypeError) as exc:
+            raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
 
     def _collect_text_corpus(self, dirs_exts: Tuple[Tuple[str, Tuple[str, ...]], ...], include_main: bool = False) -> str:
         chunks: List[str] = [(self.root_dir / "main.py").read_text(encoding="utf-8", errors="replace")] if (include_main and (self.root_dir / "main.py").is_file()) else []
@@ -34,38 +53,31 @@ class AuditDeadRefsTool(BaseCLITool):
                 chunks.extend(f.read_text(encoding="utf-8", errors="replace") for f in sorted((self.root_dir / base).rglob("*")) if f.is_file() and f.suffix in exts and "__pycache__" not in f.parts)
         return "\n".join(chunks)
 
-    def _scan_dead_py_defs(self) -> Tuple[List[str], List[str]]:
+    def _scan_dead_py_defs(self, rules_path: Optional[Path] = None) -> Tuple[List[str], List[str]]:
+        contract_mods, contract_defs = self._load_dead_rules(rules_path=rules_path)
         ref_counts: Dict[str, int] = {}
         defs_to_check: List[Tuple[str, int, str, int]] = []
         reexp_to_check: List[Tuple[str, int, str]] = []
         py_files: List[Path] = [p for p in (self.root_dir / "main.py",) if p.is_file()]
         for sub in ("config", "core", "executors", "tools"):
-            if (self.root_dir / sub).is_dir():
-                py_files.extend(p for p in sorted((self.root_dir / sub).rglob("*.py")) if "__pycache__" not in p.parts)
+            if (self.root_dir / sub).is_dir(): py_files.extend(p for p in sorted((self.root_dir / sub).rglob("*.py")) if "__pycache__" not in p.parts)
         for pf in py_files:
             rel = pf.relative_to(self.root_dir).as_posix()
             try: tree = ast.parse(pf.read_text(encoding="utf-8", errors="replace"), filename=rel)
             except SyntaxError: continue
             has_top_defs = any(isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for st in tree.body)
-            is_pure_reexporter = (rel.endswith("/__init__.py") or bool(_UTILS_FACADE_RE.match(rel))) and not has_top_defs
-            if is_pure_reexporter:
+            if (rel.endswith("/__init__.py") or bool(_UTILS_FACADE_RE.match(rel))) and not has_top_defs:
                 for st in tree.body:
                     if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets):
-                        for s in ast.walk(st.value):
-                            if isinstance(s, ast.Constant) and isinstance(s.value, str):
-                                reexp_to_check.append((rel, s.lineno, s.value))
+                        reexp_to_check.extend((rel, s.lineno, s.value) for s in ast.walk(st.value) if isinstance(s, ast.Constant) and isinstance(s.value, str))
                 continue
             for st in tree.body:
-                if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets):
-                    continue
+                if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets): continue
                 for node in ast.walk(st):
-                    if isinstance(node, ast.Name):
-                        ref_counts[node.id] = (ref_counts[node.id] if node.id in ref_counts else 0) + 1
-                    elif isinstance(node, ast.Attribute):
-                        ref_counts[node.attr] = (ref_counts[node.attr] if node.attr in ref_counts else 0) + 1
+                    if isinstance(node, ast.Name): ref_counts[node.id] = (ref_counts[node.id] if node.id in ref_counts else 0) + 1
+                    elif isinstance(node, ast.Attribute): ref_counts[node.attr] = (ref_counts[node.attr] if node.attr in ref_counts else 0) + 1
                     elif isinstance(node, ast.ImportFrom):
-                        for al in node.names:
-                            ref_counts[al.name] = (ref_counts[al.name] if al.name in ref_counts else 0) + 1
+                        for al in node.names: ref_counts[al.name] = (ref_counts[al.name] if al.name in ref_counts else 0) + 1
             if not rel.startswith(("core/", "executors/", "tools/")): continue
             for node in ast.walk(tree):
                 if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)): continue
@@ -74,16 +86,15 @@ class AuditDeadRefsTool(BaseCLITool):
                 self_refs = sum(1 for s in ast.walk(node) if (isinstance(s, ast.Name) and s.id == fn) or (isinstance(s, ast.Attribute) and s.attr == fn))
                 defs_to_check.append((rel, node.lineno, fn, self_refs))
         test_refs: Set[str] = set()
-        if (self.root_dir / "tests").is_dir():
-            for tf in sorted((self.root_dir / "tests").rglob("*.py")):
-                if "__pycache__" in tf.parts: continue
-                try: t_tree = ast.parse(tf.read_text(encoding="utf-8", errors="replace"), filename=tf.as_posix())
-                except SyntaxError: continue
-                for n in ast.walk(t_tree):
-                    if isinstance(n, ast.Name): test_refs.add(n.id)
-                    elif isinstance(n, ast.Attribute): test_refs.add(n.attr)
-                    elif isinstance(n, ast.ImportFrom): test_refs.update(al.name for al in n.names)
-        dead_defs = [f"{rel}:{lineno} {fn}{(' (tests-only:contract)' if (rel in _TESTS_ONLY_CONTRACT_MODS or (rel, fn) in _TESTS_ONLY_CONTRACT_DEFS) else ' (tests-only)') if fn in test_refs else ''}" for rel, lineno, fn, self_refs in defs_to_check if (ref_counts[fn] if fn in ref_counts else 0) - self_refs <= 0]
+        for tf in sorted((self.root_dir / "tests").rglob("*.py")) if (self.root_dir / "tests").is_dir() else []:
+            if "__pycache__" in tf.parts: continue
+            try: t_tree = ast.parse(tf.read_text(encoding="utf-8", errors="replace"), filename=tf.as_posix())
+            except SyntaxError: continue
+            for n in ast.walk(t_tree):
+                if isinstance(n, ast.Name): test_refs.add(n.id)
+                elif isinstance(n, ast.Attribute): test_refs.add(n.attr)
+                elif isinstance(n, ast.ImportFrom): test_refs.update(al.name for al in n.names)
+        dead_defs = [f"{rel}:{lineno} {fn}{(' (tests-only:contract)' if (rel in contract_mods or (rel, fn) in contract_defs) else ' (tests-only)') if fn in test_refs else ''}" for rel, lineno, fn, self_refs in defs_to_check if (ref_counts[fn] if fn in ref_counts else 0) - self_refs <= 0]
         dead_reexp = [f"{rel}:{lineno} {sym}{' (tests-only)' if sym in test_refs else ''}" for rel, lineno, sym in reexp_to_check if (ref_counts[sym] if sym in ref_counts else 0) == 0]
         return dead_defs, dead_reexp
 
@@ -93,15 +104,13 @@ class AuditDeadRefsTool(BaseCLITool):
         corpus = self._collect_text_corpus((("config", (".py", ".yaml")), ("core", (".py", ".sql")), ("executors", (".py",)), ("tools", (".py",))), include_main=True)
         findings: List[str] = []
         for ini_path in sorted(ini_dir.glob("*.ini")):
-            parser = configparser.ConfigParser(interpolation=None)
-            parser.read(ini_path, encoding="utf-8")
+            parser = configparser.ConfigParser(interpolation=None); parser.read(ini_path, encoding="utf-8")
             rel = ini_path.relative_to(self.root_dir).as_posix()
             for sec in parser.sections():
                 if sec in _INI_SKIP_SECTIONS or sec.startswith("dags."): continue
                 for key in parser.options(sec):
                     if key in _INI_SKIP_KEYS or (key.startswith("load_") and key.endswith("_current_run")) or key.endswith("_cfg_csv"): continue
-                    if key not in corpus and f"{sec}.{key}" not in corpus:
-                        findings.append(f"{rel}: [{sec}] {key}")
+                    if key not in corpus and f"{sec}.{key}" not in corpus: findings.append(f"{rel}: [{sec}] {key}")
         return findings
 
     def _scan_dead_csv_rows(self) -> List[str]:
@@ -119,23 +128,17 @@ class AuditDeadRefsTool(BaseCLITool):
         findings: List[str] = []
         for cf in sorted(csv_dir.glob("*_cfg.csv")):
             rel = cf.relative_to(self.root_dir).as_posix()
-            if cf.name not in ref_corpus:
-                findings.append(f"{rel}: unreferenced CSV file")
-            raw_lines = [ln for ln in cf.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-            reader = csv.DictReader(raw_lines)
+            if cf.name not in ref_corpus: findings.append(f"{rel}: unreferenced CSV file")
+            reader = csv.DictReader([ln for ln in cf.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip() and not ln.lstrip().startswith("#")])
             fnames = list(reader.fieldnames or [])
             for row in reader:
                 if "enabled" in fnames and row["enabled"].strip().lower() != "true": continue
                 pk = row[fnames[0]].strip() if fnames else "?"
-                if "code_entrypoint" in fnames and row["code_entrypoint"].strip() and not (self.root_dir / row["code_entrypoint"].strip()).exists():
-                    findings.append(f"{rel} [{pk}]: missing code_entrypoint '{row['code_entrypoint'].strip()}'")
-                if "source_stage" in fnames and row["source_stage"].strip() and row["source_stage"].strip().upper() != "NONE" and row["source_stage"].strip() not in dag_ids:
-                    findings.append(f"{rel} [{pk}]: unknown source_stage '{row['source_stage'].strip()}'")
+                if "code_entrypoint" in fnames and row["code_entrypoint"].strip() and not (self.root_dir / row["code_entrypoint"].strip()).exists(): findings.append(f"{rel} [{pk}]: missing code_entrypoint '{row['code_entrypoint'].strip()}'")
+                if "source_stage" in fnames and row["source_stage"].strip() and row["source_stage"].strip().upper() != "NONE" and row["source_stage"].strip() not in dag_ids: findings.append(f"{rel} [{pk}]: unknown source_stage '{row['source_stage'].strip()}'")
                 if "contract_ref" in fnames and row["contract_ref"].strip() and row["contract_ref"].strip().upper() != "NONE":
-                    cref = row["contract_ref"].strip()
-                    c_clean = cref.split(":")[0].strip()
-                    if not ((self.root_dir / c_clean).exists() or (contracts_dir / c_clean).exists() or c_clean in contract_ids or cref in contract_ids):
-                        findings.append(f"{rel} [{pk}]: unknown contract_ref '{cref}'")
+                    cref = row["contract_ref"].strip(); c_clean = cref.split(":")[0].strip()
+                    if not ((self.root_dir / c_clean).exists() or (contracts_dir / c_clean).exists() or c_clean in contract_ids or cref in contract_ids): findings.append(f"{rel} [{pk}]: unknown contract_ref '{cref}'")
         return findings
 
     def _scan_dead_sql_rels(self) -> List[str]:
@@ -145,9 +148,7 @@ class AuditDeadRefsTool(BaseCLITool):
         for stg_dir in sorted(d for d in sql_root.iterdir() if d.is_dir()):
             stg = stg_dir.name
             cleaned_sql = {sf: "\n".join(re.sub(r"--.*$", "", ln) for ln in sf.read_text(encoding="utf-8", errors="replace").splitlines()) for sf in sorted(stg_dir.glob("*.sql"))}
-            py_cands = [self.root_dir / f"core/logic_{stg}.py", self.root_dir / f"executors/exec_{stg}.py"]
-            if (self.root_dir / f"core/mixins/{stg}").is_dir():
-                py_cands.extend(sorted((self.root_dir / f"core/mixins/{stg}").glob("*.py")))
+            py_cands = [self.root_dir / f"core/logic_{stg}.py", self.root_dir / f"executors/exec_{stg}.py"] + (sorted((self.root_dir / f"core/mixins/{stg}").glob("*.py")) if (self.root_dir / f"core/mixins/{stg}").is_dir() else [])
             py_blob = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in py_cands if p.is_file())
             for sf, clean_txt in cleaned_sql.items():
                 rel = sf.relative_to(self.root_dir).as_posix()
@@ -155,17 +156,16 @@ class AuditDeadRefsTool(BaseCLITool):
                     rel_name = m.group(1)
                     if "{" in rel_name or "}" in rel_name: continue
                     other_sql = "\n".join(txt for p, txt in cleaned_sql.items() if p != sf)
-                    if not re.search(rf"\b{re.escape(rel_name)}\b", f"{clean_txt[: m.start()]}{clean_txt[m.end() :]}\n{other_sql}\n{py_blob}"):
-                        findings.append(f"{rel}: unreferenced temp relation '{rel_name}'")
+                    if not re.search(rf"\b{re.escape(rel_name)}\b", f"{clean_txt[: m.start()]}{clean_txt[m.end() :]}\n{other_sql}\n{py_blob}"): findings.append(f"{rel}: unreferenced temp relation '{rel_name}'")
         return findings
 
-    def execute(self, scope: str = "all", fail_on_dead: bool = False, max_bytes: int = 4096, exclude_tests_only: bool = False) -> Dict[str, Any]:
+    def execute(self, scope: str = "all", fail_on_dead: bool = False, max_bytes: int = 4096, exclude_tests_only: bool = False, rules_path: Optional[Path] = None) -> Dict[str, Any]:
         clean_scope = scope.strip().lower()
-        if clean_scope not in ("all", "py", "ini", "csv", "sql"):
-            raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid scope '{scope}'. Expected all|py|ini|csv|sql.")
-        if max_bytes < 256:
-            raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
-        raw_dead_py, raw_dead_reexport = self._scan_dead_py_defs() if clean_scope in ("all", "py") else ([], [])
+        if clean_scope not in ("all", "py", "ini", "csv", "sql"): raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid scope '{scope}'. Expected all|py|ini|csv|sql.")
+        if max_bytes < 256: raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
+        eff_rp = rules_path if rules_path is not None else self.rules_path
+        self._load_dead_rules(rules_path=eff_rp)
+        raw_dead_py, raw_dead_reexport = self._scan_dead_py_defs(rules_path=eff_rp) if clean_scope in ("all", "py") else ([], [])
         dead_py_tests_only = [x for x in raw_dead_py if x.endswith((" (tests-only)", " (tests-only:contract)"))]
         dead_py_contract = [x for x in dead_py_tests_only if x.endswith(" (tests-only:contract)")]
         dead_py_strict = [x for x in raw_dead_py if not x.endswith((" (tests-only)", " (tests-only:contract)"))]
@@ -197,8 +197,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--exclude-tests-only", action="store_true", help="Exclude tests-only Python defs from DEAD_PY_DEF and fail-on-dead exit code.")
     parser.add_argument("--max-bytes", type=int, default=4096, help="Maximum UTF-8 output bytes (default: 4096).")
     parser.add_argument("--root-dir", type=str, default=None, help="Optional workspace root directory.")
+    parser.add_argument("--rules-path", type=str, default=None, help="Optional path to audit_rules.yaml.")
     args = parser.parse_args(argv)
-    return int(AuditDeadRefsTool(root_dir=Path(args.root_dir) if args.root_dir else Path(__file__).resolve().parent.parent).execute(scope=args.scope, fail_on_dead=args.fail_on_dead, max_bytes=args.max_bytes, exclude_tests_only=args.exclude_tests_only)["exit_code"])
+    return int(AuditDeadRefsTool(root_dir=Path(args.root_dir) if args.root_dir else Path(__file__).resolve().parent.parent, rules_path=Path(args.rules_path) if args.rules_path else None).execute(scope=args.scope, fail_on_dead=args.fail_on_dead, max_bytes=args.max_bytes, exclude_tests_only=args.exclude_tests_only)["exit_code"])
 
 
 __all__ = ["AuditDeadRefsTool", "main"]
