@@ -11,7 +11,7 @@ from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.make_help import MakeHelpTool
 from tools.metrics_forecast import FORECAST_SCENARIOS, VALID_CACHE_MODES, MetricsForecastTool, main as metrics_main
-from tools.mixins.audit_workspace.mixin_stray_scanner import TOOL_MIXIN_SUBDIRS
+from tools.mixins.audit_workspace import TOOL_MIXIN_SUBDIRS
 from tools.mixins.metrics_forecast import MetricsAggregatorMixin, MetricsColdWarmMixin, MetricsForecasterMixin, mixin_metrics_forecaster
 
 

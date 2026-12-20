@@ -2,21 +2,14 @@
 
 import ast, csv, re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 import yaml
-from core.utils.config.ssot_footprint_resolver import ALLOWED_METRIC_CRS
 
-_AUDIT_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[3] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["csv_sovereignty"]
-_CSV_TRANSVERSE_CONSUMERS: Dict[str, List[str]] = {str(k): [str(v) for v in vs] for k, vs in _AUDIT_RULES["transverse_consumers"].items()}
-_CSV_EXTRA_FILES: Dict[str, List[str]] = {str(k): [str(v) for v in vs] for k, vs in _AUDIT_RULES["extra_files"].items()}
-_SIMPLE_FK_RULES: Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...] = tuple((str(r["src_csv"]), str(r["src_col"]), str(r["tgt_csv"]), str(r["tgt_col"]), tuple(str(x) for x in r["extra"]), str(r["label"])) for r in _AUDIT_RULES["simple_fk_rules"])
-_ENUM_RULES: Tuple[Tuple[str, str, Set[str], bool, str], ...] = tuple((str(r["csv"]), str(r["col"]), set(ALLOWED_METRIC_CRS) if r["allowed"] == "ALLOWED_METRIC_CRS" else {str(x) for x in r["allowed"]}, bool(r["to_upper"]), str(r["msg"])) for r in _AUDIT_RULES["enum_rules"])
-_BOOL_RULES: Tuple[Tuple[str, Tuple[str, ...], str], ...] = tuple((str(r["csv"]), tuple(str(c) for c in r["cols"]), str(r["msg"])) for r in _AUDIT_RULES["bool_rules"])
+_DEFAULT_CSV_RULES_CACHE: Optional[Tuple[Dict[str, List[str]], Dict[str, List[str]], Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...], Tuple[Tuple[str, str, Set[str], bool, str], ...], Tuple[Tuple[str, Tuple[str, ...], str], ...], Dict[str, Set[str]]]] = None
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
 _CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row", "rows_by_pk"}
 _CSV_LOADERS = {"load_cfg_csv_to_temp_table", "DictReader", "load_ssot_csv_rows", "load_gtfs_sources_cfg", "load_gtfs_route_types_cfg", "load_gtfs_profiles_cfg", "load_gtfs_prune_polygons_cfg", "load_valhalla_routing_profiles_csv", "load_school_holidays_cfg", "resolve_toi_context", "load_perimeter_spec", "resolve_active_gtfs_profile", "resolve_toi_active_operators"}
 _UNIVERSAL_CSV_COLS = {"contract_ref", "code_entrypoint", "country_iso2", "enabled"}
-_FK_TRACEABILITY_COLS: Dict[str, Set[str]] = {str(k): {str(v) for v in vs} for k, vs in _AUDIT_RULES["fk_traceability_cols"].items()}
 _SQL_STR_HINT_RE = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|TRIM|CAST|GROUP\s+BY|ORDER\s+BY)\b", re.IGNORECASE)
 
 
@@ -25,13 +18,16 @@ class CsvSovereigntyAuditorMixin:
 
     @staticmethod
     def _load_csv_sovereignty_rules(root_dir: Optional[Path] = None, rules_path: Optional[Path] = None) -> Tuple[Dict[str, List[str]], Dict[str, List[str]], Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...], Tuple[Tuple[str, str, Set[str], bool, str], ...], Tuple[Tuple[str, Tuple[str, ...], str], ...], Dict[str, Set[str]]]:
+        global _DEFAULT_CSV_RULES_CACHE
+        use_default_cache = False
         if rules_path is not None:
-            target = Path(rules_path)
-            if not target.is_file(): raise FileNotFoundError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Audit rules file not found: {target}")
-        else:
-            local_rp = (Path(root_dir) / "config/audit_rules.yaml") if root_dir is not None else None
-            if local_rp is None or not local_rp.is_file(): return _CSV_TRANSVERSE_CONSUMERS, _CSV_EXTRA_FILES, _SIMPLE_FK_RULES, _ENUM_RULES, _BOOL_RULES, _FK_TRACEABILITY_COLS
+            if not (target := Path(rules_path)).is_file(): raise FileNotFoundError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Audit rules file not found: {target}")
+        elif (local_rp := (Path(root_dir) / "config/audit_rules.yaml") if root_dir is not None else None) is not None and local_rp.is_file():
             target = local_rp
+        else:
+            if _DEFAULT_CSV_RULES_CACHE is not None: return _DEFAULT_CSV_RULES_CACHE
+            if not (target := Path(__file__).resolve().parents[3] / "config/audit_rules.yaml").is_file(): raise FileNotFoundError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Default audit rules file not found: {target}")
+            use_default_cache = True
         try:
             doc = yaml.safe_load(target.read_text(encoding="utf-8"))
             if not isinstance(doc, dict) or not isinstance(doc["csv_sovereignty"], dict): raise ValueError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Invalid 'csv_sovereignty' mapping in {target}")
@@ -39,7 +35,13 @@ class CsvSovereigntyAuditorMixin:
             tc, ef, fk_tr, sfk, enr, br = sec["transverse_consumers"], sec["extra_files"], sec["fk_traceability_cols"], sec["simple_fk_rules"], sec["enum_rules"], sec["bool_rules"]
             if not all(isinstance(x, dict) for x in (tc, ef, fk_tr)) or not all(isinstance(x, list) for x in (sfk, enr, br)) or any(not isinstance(vs, list) for d in (tc, ef, fk_tr) for vs in d.values()): raise ValueError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Invalid field types in 'csv_sovereignty' ({target})")
             if any(not isinstance(r, dict) or not isinstance(r["extra"], list) for r in sfk) or any(not isinstance(r, dict) or (r["allowed"] != "ALLOWED_METRIC_CRS" and not isinstance(r["allowed"], list)) for r in enr) or any(not isinstance(r, dict) or not isinstance(r["cols"], list) for r in br): raise ValueError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Invalid rule entries in 'csv_sovereignty' ({target})")
-            return ({str(k): [str(v) for v in vs] for k, vs in tc.items()}, {str(k): [str(v) for v in vs] for k, vs in ef.items()}, tuple((str(r["src_csv"]), str(r["src_col"]), str(r["tgt_csv"]), str(r["tgt_col"]), tuple(str(x) for x in r["extra"]), str(r["label"])) for r in sfk), tuple((str(r["csv"]), str(r["col"]), set(ALLOWED_METRIC_CRS) if r["allowed"] == "ALLOWED_METRIC_CRS" else {str(x) for x in r["allowed"]}, bool(r["to_upper"]), str(r["msg"])) for r in enr), tuple((str(r["csv"]), tuple(str(c) for c in r["cols"]), str(r["msg"])) for r in br), {str(k): {str(v) for v in vs} for k, vs in fk_tr.items()})
+            metric_crs: Set[str] = set()
+            if any(r["allowed"] == "ALLOWED_METRIC_CRS" for r in enr):
+                from core.utils.config.ssot_footprint_resolver import ALLOWED_METRIC_CRS
+                metric_crs = set(ALLOWED_METRIC_CRS)
+            parsed = ({str(k): [str(v) for v in vs] for k, vs in tc.items()}, {str(k): [str(v) for v in vs] for k, vs in ef.items()}, tuple((str(r["src_csv"]), str(r["src_col"]), str(r["tgt_csv"]), str(r["tgt_col"]), tuple(str(x) for x in r["extra"]), str(r["label"])) for r in sfk), tuple((str(r["csv"]), str(r["col"]), set(metric_crs) if r["allowed"] == "ALLOWED_METRIC_CRS" else {str(x) for x in r["allowed"]}, bool(r["to_upper"]), str(r["msg"])) for r in enr), tuple((str(r["csv"]), tuple(str(c) for c in r["cols"]), str(r["msg"])) for r in br), {str(k): {str(v) for v in vs} for k, vs in fk_tr.items()})
+            if use_default_cache: _DEFAULT_CSV_RULES_CACHE = parsed
+            return parsed
         except (yaml.YAMLError, KeyError, TypeError) as exc: raise ValueError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
 
     @staticmethod
@@ -181,15 +183,13 @@ class CsvSovereigntyAuditorMixin:
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
                         fn = node.value.func.attr if isinstance(node.value.func, ast.Attribute) else (node.value.func.id if isinstance(node.value.func, ast.Name) else "")
-                        if fn in _CSV_LOADERS or (fn.startswith("get_") and fn.endswith("_cfg")):
-                            csv_vars.update(t.id for t in node.targets if isinstance(t, ast.Name))
+                        if fn in _CSV_LOADERS or (fn.startswith("get_") and fn.endswith("_cfg")): csv_vars.update(t.id for t in node.targets if isinstance(t, ast.Name))
                     elif isinstance(node, (ast.For, ast.comprehension)) and ((isinstance(node.iter, ast.Call) and isinstance(node.iter.func, ast.Attribute) and node.iter.func.attr in ("items", "values") and isinstance(node.iter.func.value, ast.Name) and node.iter.func.value.id in csv_vars) or (isinstance(node.iter, ast.Name) and node.iter.id in csv_vars)):
                         elts = node.target.elts if isinstance(node.target, ast.Tuple) else [node.target]
                         csv_vars.update(e.id for e in elts if isinstance(e, ast.Name) and e.id not in ("_", "idx", "k", "key", "pk", "col_name"))
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("get", "setdefault"):
-                        recv = node.func.value
-                        r_name = recv.id if isinstance(recv, ast.Name) else (recv.value.id if (isinstance(recv, ast.Subscript) and isinstance(recv.value, ast.Name)) else "")
+                        r_name = node.func.value.id if isinstance(node.func.value, ast.Name) else (node.func.value.value.id if (isinstance(node.func.value, ast.Subscript) and isinstance(node.func.value.value, ast.Name)) else "")
                         if r_name in csv_vars or r_name == "_STRATUM_TO_LEVEL_ID": issues.append(f"{rel}:{node.lineno}: forbidden .{node.func.attr}() on CSV dict '{r_name}'")
                     elif isinstance(node, ast.IfExp) and isinstance(node.test, ast.Compare) and any(isinstance(op, ast.In) for op in node.test.ops) and any(isinstance(c, ast.Name) and c.id in csv_vars for c in node.test.comparators): issues.append(f"{rel}:{node.lineno}: forbidden silent IfExp fallback on CSV dict")
                     elif isinstance(node, ast.Assign) and node.targets and all(isinstance(t, ast.Name) and t.id == "_" for t in node.targets) and any(isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in csv_vars for sub in ast.walk(node.value)): issues.append(f"{rel}:{node.lineno}: forbidden throwaway '_ = ...' read on CSV dict")

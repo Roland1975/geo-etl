@@ -14,7 +14,7 @@ from tests.base_test import BaseGeoETLTest
 from tools.base_tool import BaseCLITool
 from tools.live_status import LiveStatusTool
 from tools.make_help import MakeHelpTool
-from tools.mixins.audit_workspace.mixin_stray_scanner import EXPECTED_MIXIN_SUBDIRS
+from tools.mixins.audit_workspace import EXPECTED_MIXIN_SUBDIRS
 from tools.mixins.batch_scheduler.mixin_batch_queue import BATCH_QUEUE_SCHEMA
 from tools.batch_scheduler import BATCH_STATE_SCHEMA
 from tools.mixins.live_status import (

@@ -7,7 +7,7 @@ import pytest
 from core.base_processor import BaseProcessor
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
-from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import _CSV_EXTRA_FILES, _FK_TRACEABILITY_COLS, CsvSovereigntyAuditorMixin
+from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovereigntyAuditorMixin
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 
 
@@ -16,7 +16,8 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
 
     def test_GLOBAL_ARC_30_csv_sovereignty_and_doc_coherence(self) -> None:
         root = Path(".")
-        assert len(list((root / "config/csv").glob("*.csv"))) == 28 and "brands_affluence_cfg.csv" not in _CSV_EXTRA_FILES and _FK_TRACEABILITY_COLS == {"brands_affluence_cfg.csv": {"fallback_category"}}
+        _, csv_extra_files, _, _, _, fk_traceability_cols = CsvSovereigntyAuditorMixin._load_csv_sovereignty_rules(root_dir=root)
+        assert len(list((root / "config/csv").glob("*.csv"))) == 28 and "brands_affluence_cfg.csv" not in csv_extra_files and fk_traceability_cols == {"brands_affluence_cfg.csv": {"fallback_category"}}
         assert CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(root) == []
         assert CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(root) == []
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []

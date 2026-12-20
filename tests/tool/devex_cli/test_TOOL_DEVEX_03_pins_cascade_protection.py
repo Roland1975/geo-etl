@@ -14,7 +14,7 @@ import pytest
 from tests.base_test import BaseGeoETLTest
 from tools.clean_datalake import CleanDatalakeTool, main as clean_main
 from tools.manage_pins import ManagePinsTool
-from tools.mixins.audit_workspace.mixin_stray_scanner import EXPECTED_MIXIN_SUBDIRS
+from tools.mixins.audit_workspace import EXPECTED_MIXIN_SUBDIRS
 from tools.mixins.clean_datalake import CleanScannerMixin, CleanWhitelistMixin
 
 

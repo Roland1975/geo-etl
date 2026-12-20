@@ -6,8 +6,6 @@ import re
 from typing import Dict, List, Optional, Set, Tuple
 import yaml
 
-from core.utils.utils_dag_routing import get_all_dag_stage_ids, resolve_stage_ini_path
-from core.utils.utils_logging_cli import resolve_ssot_dir
 from tools.mixins.audit_workspace.mixin_stray_scanner import StrayScannerMixin
 
 _TAG_7L_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]")
@@ -61,6 +59,7 @@ class StemAstAuditorMixin:
 
         has_local_ini = any((root_dir / "config/ini" / n).exists() for n in ("global_dags.ini", "00_global.ini"))
         from config.settings import CONFIG, load_config
+        from core.utils.utils_dag_routing import get_all_dag_stage_ids
 
         local_cfg = (
             load_config(ini_dir_name=(root_dir.resolve() / "config/ini").as_posix(), apply_override=False)
@@ -152,6 +151,8 @@ class StemAstAuditorMixin:
         if not any((root_dir / "config/ini" / n).exists() for n in ("global_dags.ini", "00_global.ini")) or not (root_dir / "Makefile").exists():
             return []
         from config.settings import load_config
+        from core.utils.utils_dag_routing import get_all_dag_stage_ids, resolve_stage_ini_path
+        from core.utils.utils_logging_cli import resolve_ssot_dir
 
         issues: List[str] = []
         cfg = load_config(ini_dir_name=(root_dir.resolve() / "config/ini").as_posix(), apply_override=False)

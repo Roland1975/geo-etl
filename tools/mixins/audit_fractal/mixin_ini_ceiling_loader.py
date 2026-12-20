@@ -1,8 +1,11 @@
 # tools/mixins/audit_fractal/mixin_ini_ceiling_loader.py
 
-from typing import Dict, Optional, Tuple
+from __future__ import annotations
 
-from config.settings import StrictConfig
+from typing import TYPE_CHECKING, Dict, Optional, Tuple
+
+if TYPE_CHECKING:
+    from config.settings import StrictConfig
 
 
 class IniCeilingLoaderMixin:

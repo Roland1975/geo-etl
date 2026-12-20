@@ -1,11 +1,8 @@
 # tools/audit_workspace.py
 
-import argparse
-import ast
+import argparse, ast, re, sys
 from pathlib import Path
-import re
-import sys
-from typing import Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple
 import yaml
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
@@ -13,9 +10,17 @@ from tools.base_tool import BaseCLITool, format_ascii_table
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.audit_fractal import WorkspaceScannerMixin
 from tools.mixins.audit_workspace import (
-    EXPECTED_MIXIN_SUBDIRS, LEGACY_FILES_TO_ELIMINATE, CsvFootprintAuditorMixin, CsvSovereigntyAuditorMixin,
-    DocCoherenceAuditorMixin, ExceptionAndSignatureAuditorMixin, LineHeaderAuditorMixin, StemAstAuditorMixin, StrayScannerMixin,
+    CsvFootprintAuditorMixin, CsvSovereigntyAuditorMixin, DocCoherenceAuditorMixin,
+    ExceptionAndSignatureAuditorMixin, LineHeaderAuditorMixin, StemAstAuditorMixin, StrayScannerMixin,
 )
+
+if TYPE_CHECKING:
+    LEGACY_FILES_TO_ELIMINATE: Tuple[str, ...]
+    TOOL_MIXIN_SUBDIRS: Tuple[str, ...]
+    EXPECTED_MIXIN_SUBDIRS: Tuple[str, ...]
+    FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]]
+
+_LAZY_EXPORTS = frozenset({"LEGACY_FILES_TO_ELIMINATE", "TOOL_MIXIN_SUBDIRS", "EXPECTED_MIXIN_SUBDIRS", "FORBIDDEN_DEFAULT_SIGNATURES"})
 
 
 class AuditWorkspaceTool(
@@ -167,36 +172,38 @@ class AuditWorkspaceTool(
 
 
 def run_workspace_audit(
-    root_dir: Path = Path("."),
-    clean_stray: bool = False,
-    dirty_only: bool = False,
-    files_filter: Optional[List[str]] = None,
-    rules_path: Optional[Path] = None,
+    root_dir: Path = Path("."), clean_stray: bool = False, dirty_only: bool = False,
+    files_filter: Optional[List[str]] = None, rules_path: Optional[Path] = None,
 ) -> int:
-    return AuditWorkspaceTool(root_dir=root_dir).execute(
-        clean_stray=clean_stray, dirty_only=dirty_only, files_filter=files_filter, rules_path=rules_path
-    )
+    return AuditWorkspaceTool(root_dir=root_dir).execute(clean_stray=clean_stray, dirty_only=dirty_only, files_filter=files_filter, rules_path=rules_path)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Audit workspace headers, directories, and fractal limits.")
-    parser.add_argument("--clean", action="store_true")
-    parser.add_argument("--dirty", action="store_true")
-    parser.add_argument("--files", type=str, default=None)
-    parser.add_argument("--root-dir", type=str, default=None)
-    parser.add_argument("--rules-path", type=str, default=None)
+    for flg in ("--clean", "--dirty"):
+        parser.add_argument(flg, action="store_true")
+    for flg in ("--files", "--root-dir", "--rules-path"):
+        parser.add_argument(flg, type=str, default=None)
     args = parser.parse_args(argv)
     files_list = [f.strip() for f in re.split(r"[\s,]+", str(args.files).strip()) if f.strip()] if args.files else None
     return run_workspace_audit(
-        root_dir=Path(args.root_dir) if args.root_dir else Path("."),
-        clean_stray=bool(args.clean),
-        dirty_only=bool(args.dirty),
-        files_filter=files_list,
-        rules_path=Path(args.rules_path) if args.rules_path else None,
+        root_dir=Path(args.root_dir) if args.root_dir else Path("."), clean_stray=bool(args.clean),
+        dirty_only=bool(args.dirty), files_filter=files_list, rules_path=Path(args.rules_path) if args.rules_path else None,
     )
 
 
-__all__ = ["AuditWorkspaceTool", "LEGACY_FILES_TO_ELIMINATE", "EXPECTED_MIXIN_SUBDIRS", "run_workspace_audit", "main"]
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_EXPORTS:
+        import tools.mixins.audit_workspace as audit_workspace_pkg
+        return getattr(audit_workspace_pkg, name)
+    raise AttributeError(f"[GLOBAL-ARC-31] module '{__name__}' has no attribute '{name}'")
+
+
+def __dir__() -> List[str]:
+    return sorted(set(globals().keys()) | set(_LAZY_EXPORTS))
+
+
+__all__ = ["AuditWorkspaceTool", "LEGACY_FILES_TO_ELIMINATE", "TOOL_MIXIN_SUBDIRS", "EXPECTED_MIXIN_SUBDIRS", "FORBIDDEN_DEFAULT_SIGNATURES", "run_workspace_audit", "main"]
 
 
 if __name__ == "__main__":

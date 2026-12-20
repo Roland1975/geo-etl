@@ -2,23 +2,14 @@
 
 import ast, csv, re
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 import yaml
-
-from config.settings import CONFIG, load_config
-from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags, resolve_stage_ini_path
-from core.utils.utils_logging_cli import resolve_ssot_dir
 
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _TAG_ID_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]")
 _INLINE_SQL_RE = re.compile(r"\b(?:SELECT|WITH|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?(?:TABLE|VIEW|MACRO)|INSERT\s+INTO)\b", re.IGNORECASE)
-_ALL_STAGE_ALT = "|".join(sorted(re.escape(s) for s in get_all_dag_stage_ids(CONFIG)))
-_HARDCODED_STAGE_IDX_RE = re.compile(rf"^(?:\d{{2}}_(?:{_ALL_STAGE_ALT})|stage_\d{{2}})$")
-
-_EXC_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[3] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["exception_sig"]
-FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]] = {(str(e["file"]), str(e["func"])): tuple(str(a) for a in e["args"]) for e in _EXC_RULES["forbidden_default_signatures"]}
-_EXTRA_CONTRACT_STEMS: FrozenSet[str] = frozenset(str(s) for s in _EXC_RULES["extra_contract_stems"])
-_EXTRA_CONTRACT_EXECUTORS: FrozenSet[str] = frozenset(str(e) for e in _EXC_RULES["extra_contract_executors"])
+_HARDCODED_STAGE_IDX_RE: Optional[re.Pattern[str]] = None
+_DEFAULT_EXC_RULES_CACHE: Optional[Tuple[Dict[Tuple[str, str], Tuple[str, ...]], FrozenSet[str], FrozenSet[str]]] = None
 
 
 class ExceptionAndSignatureAuditorMixin:
@@ -26,77 +17,75 @@ class ExceptionAndSignatureAuditorMixin:
 
     @staticmethod
     def _load_exception_sig_rules(root_dir: Optional[Path] = None, rules_path: Optional[Path] = None) -> Tuple[Dict[Tuple[str, str], Tuple[str, ...]], FrozenSet[str], FrozenSet[str]]:
+        global _DEFAULT_EXC_RULES_CACHE
+        use_default_cache = False
         if rules_path is not None:
             target = Path(rules_path)
             if not target.is_file(): raise FileNotFoundError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Audit rules file not found: {target}")
-        else:
-            local_rp = (Path(root_dir) / "config/audit_rules.yaml") if root_dir is not None else None
-            if local_rp is None or not local_rp.is_file(): return FORBIDDEN_DEFAULT_SIGNATURES, _EXTRA_CONTRACT_STEMS, _EXTRA_CONTRACT_EXECUTORS
+        elif (local_rp := (Path(root_dir) / "config/audit_rules.yaml") if root_dir is not None else None) is not None and local_rp.is_file():
             target = local_rp
+        else:
+            if _DEFAULT_EXC_RULES_CACHE is not None: return _DEFAULT_EXC_RULES_CACHE
+            target = Path(__file__).resolve().parents[3] / "config/audit_rules.yaml"
+            if not target.is_file(): raise FileNotFoundError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Default audit rules file not found: {target}")
+            use_default_cache = True
         try:
             doc = yaml.safe_load(target.read_text(encoding="utf-8"))
             if not isinstance(doc, dict) or not isinstance(doc["exception_sig"], dict): raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid 'exception_sig' mapping in {target}")
             sec = doc["exception_sig"]
             raw_sigs, raw_stems, raw_execs = sec["forbidden_default_signatures"], sec["extra_contract_stems"], sec["extra_contract_executors"]
-            if not all(isinstance(x, list) for x in (raw_sigs, raw_stems, raw_execs)) or any(not isinstance(e, dict) or not isinstance(e["args"], list) for e in raw_sigs):
-                raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid list fields in 'exception_sig' ({target})")
-            return {(str(e["file"]), str(e["func"])): tuple(str(a) for a in e["args"]) for e in raw_sigs}, frozenset(str(s) for s in raw_stems), frozenset(str(e) for e in raw_execs)
-        except (yaml.YAMLError, KeyError, TypeError) as exc:
-            raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
+            if not all(isinstance(x, list) for x in (raw_sigs, raw_stems, raw_execs)) or any(not isinstance(e, dict) or not isinstance(e["args"], list) for e in raw_sigs): raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid list fields in 'exception_sig' ({target})")
+            parsed = ({(str(e["file"]), str(e["func"])): tuple(str(a) for a in e["args"]) for e in raw_sigs}, frozenset(str(s) for s in raw_stems), frozenset(str(e) for e in raw_execs))
+            if use_default_cache: _DEFAULT_EXC_RULES_CACHE = parsed
+            return parsed
+        except (yaml.YAMLError, KeyError, TypeError) as exc: raise ValueError(f"[GLOBAL-ARC-31] [GLOBAL-ARC-27] Invalid audit rules in {target}: {exc}") from exc
 
     @staticmethod
     def collect_ini_hygiene_issues(root_dir: Path, max_ini_lines: int) -> List[str]:
         ini_dir = root_dir / "config/ini"
-        if not ini_dir.exists():
-            return []
+        if not ini_dir.exists(): return []
         issues: List[str] = []
         for ini_path in sorted(ini_dir.glob("*.ini")):
             rel, lines = ini_path.relative_to(root_dir).as_posix(), ini_path.read_text(encoding="utf-8").splitlines()
-            if len(lines) > max_ini_lines:
-                issues.append(f"{rel}: {len(lines)} lines > max_ini_lines={max_ini_lines}")
-            if not any(_INI_TAG_COMMENT_RE.match(ln) for ln in lines):
-                issues.append(f"{rel}: missing '; [TAG]' architectural comment header")
+            if len(lines) > max_ini_lines: issues.append(f"{rel}: {len(lines)} lines > max_ini_lines={max_ini_lines}")
+            if not any(_INI_TAG_COMMENT_RE.match(ln) for ln in lines): issues.append(f"{rel}: missing '; [TAG]' architectural comment header")
         return issues
 
     @staticmethod
-    def collect_untagged_raises_and_defaults(
-        root_dir: Path, prod_py: List[Path], rules_path: Optional[Path] = None
-    ) -> Tuple[List[str], List[str]]:
+    def collect_untagged_raises_and_defaults(root_dir: Path, prod_py: List[Path], rules_path: Optional[Path] = None) -> Tuple[List[str], List[str]]:
+        global _HARDCODED_STAGE_IDX_RE
         forbidden_sigs, _, _ = ExceptionAndSignatureAuditorMixin._load_exception_sig_rules(root_dir=root_dir, rules_path=rules_path)
-        raise_issues: List[str] = []
-        sig_issues: List[str] = []
+        if not prod_py: return [], []
+        stage_idx_re = _HARDCODED_STAGE_IDX_RE
+        if stage_idx_re is None:
+            from config.settings import CONFIG
+            from core.utils.utils_dag_routing import get_all_dag_stage_ids
+            all_stage_alt = "|".join(sorted(re.escape(s) for s in get_all_dag_stage_ids(CONFIG)))
+            stage_idx_re = re.compile(rf"^(?:\d{{2}}_(?:{all_stage_alt})|stage_\d{{2}})$")
+            _HARDCODED_STAGE_IDX_RE = stage_idx_re
+        raise_issues, sig_issues = [], []
         for py_file in prod_py:
-            if not py_file.exists():
-                continue
+            if not py_file.exists(): continue
             rel = py_file.relative_to(root_dir).as_posix()
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Raise):
-                    if node.exc is None or isinstance(node.exc, ast.Name):
-                        raise_issues.append(f"{rel}:{node.lineno}: bare 'raise' or 'raise <var>' forbidden [GLOBAL-ARC-27]")
+                    if node.exc is None or isinstance(node.exc, ast.Name): raise_issues.append(f"{rel}:{node.lineno}: bare 'raise' or 'raise <var>' forbidden [GLOBAL-ARC-27]")
                     elif isinstance(node.exc, ast.Call):
                         unparsed = ast.unparse(node.exc)
-                        if not (_TAG_ID_RE.search(unparsed) or "rule_tag" in unparsed or "tagged_msg" in unparsed):
-                            raise_issues.append(f"{rel}:{node.lineno}: exception raised without [TAG] -> {unparsed}")
+                        if not (_TAG_ID_RE.search(unparsed) or "rule_tag" in unparsed or "tagged_msg" in unparsed): raise_issues.append(f"{rel}:{node.lineno}: exception raised without [TAG] -> {unparsed}")
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     key = (rel, node.name)
                     if key in forbidden_sigs:
                         arg_names, num_defs = [a.arg for a in node.args.args], len(node.args.defaults)
-                        defaulted = set(arg_names[-num_defs:]) if num_defs > 0 else set()
-                        bad = sorted(set(forbidden_sigs[key]) & defaulted)
-                        if bad:
-                            sig_issues.append(f"{rel}:{node.lineno}: forbidden hardcoded default on {node.name}({', '.join(bad)})")
+                        bad = sorted(set(forbidden_sigs[key]) & (set(arg_names[-num_defs:]) if num_defs > 0 else set()))
+                        if bad: sig_issues.append(f"{rel}:{node.lineno}: forbidden hardcoded default on {node.name}({', '.join(bad)})")
                 elif isinstance(node, (ast.Constant, ast.JoinedStr)):
-                    if isinstance(node, ast.Constant) and isinstance(node.value, str) and _HARDCODED_STAGE_IDX_RE.match(node.value.strip()):
-                        sig_issues.append(f"[HARDCODED STAGE IDX] {rel}:{node.lineno}: hardcoded stage index literal '{node.value}' forbidden [GLOBAL-ARC-35]")
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str) and stage_idx_re.match(node.value.strip()): sig_issues.append(f"[HARDCODED STAGE IDX] {rel}:{node.lineno}: hardcoded stage index literal '{node.value}' forbidden [GLOBAL-ARC-35]")
                     span = (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno + 1
                     if span >= 20:
-                        raw_txt = (
-                            node.value if isinstance(node, ast.Constant) and isinstance(node.value, str)
-                            else ("".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)) if isinstance(node, ast.JoinedStr) else "")
-                        )
-                        if raw_txt and _INLINE_SQL_RE.search(raw_txt):
-                            sig_issues.append(f"[INLINE SQL >= 20L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 20L)")
+                        raw_txt = node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ("".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)) if isinstance(node, ast.JoinedStr) else "")
+                        if raw_txt and _INLINE_SQL_RE.search(raw_txt): sig_issues.append(f"[INLINE SQL >= 20L] {rel}:{node.lineno}: inline SQL string spans {span} lines (>= 20L)")
         return raise_issues, sig_issues
 
     @staticmethod
@@ -104,6 +93,10 @@ class ExceptionAndSignatureAuditorMixin:
         _, extra_stems, extra_executors = ExceptionAndSignatureAuditorMixin._load_exception_sig_rules(root_dir=root_dir, rules_path=rules_path)
         if not any((root_dir / "config/ini" / n).exists() for n in ("global_dags.ini", "00_global.ini")) or not (root_dir / "Makefile").exists():
             return []
+        from config.settings import load_config
+        from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags, resolve_stage_ini_path
+        from core.utils.utils_logging_cli import resolve_ssot_dir
+
         issues: List[str] = []
         cfg = load_config(ini_dir_name=(root_dir.resolve() / "config/ini").as_posix(), apply_override=False)
         all_dag_ids = get_all_dag_stage_ids(cfg)
