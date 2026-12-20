@@ -85,8 +85,6 @@ from core.utils.execution.exec_valhalla_manifest_refs import (
     resolve_valhalla_cache_dir_names,
 )
 from core.utils.execution.exec_valhalla_probe_cache import (
-    fetch_valhalla_block_batches,
-    finalize_valhalla_edge_cache_view,
     split_probe_cache_delta,
     upsert_probe_cache_atomic,
 )
@@ -156,8 +154,6 @@ __all__ = [
     "resolve_isochrones_res9_mask_info",
     "apply_sparse_isochrone_prefilter",
     "build_sparse_delta_items_from_view",
-    "fetch_valhalla_block_batches",
-    "finalize_valhalla_edge_cache_view",
     "split_probe_cache_delta",
     "upsert_probe_cache_atomic",
     "compute_osm_graph_fingerprint",

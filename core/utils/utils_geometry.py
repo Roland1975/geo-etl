@@ -10,7 +10,6 @@ from core.utils.geometry import (
     build_toi_perimeters_crescendo_geojson,
     compute_halo_bbox,
     detect_bbox_intersecting_countries,
-    list_perimeter_slugs,
     load_perimeter_spec,
     parse_map_view_overrides,
 )
@@ -25,7 +24,6 @@ __all__ = [
     "build_toi_perimeters_crescendo_geojson",
     "compute_halo_bbox",
     "detect_bbox_intersecting_countries",
-    "list_perimeter_slugs",
     "load_perimeter_spec",
     "parse_map_view_overrides",
 ]

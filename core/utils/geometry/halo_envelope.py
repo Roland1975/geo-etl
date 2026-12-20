@@ -1,10 +1,8 @@
 # core/utils/geometry/halo_envelope.py
 
-import csv
 import math
-from pathlib import Path
 import re
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pyproj
 
 from core.utils.config.ssot_footprint_resolver import ALLOWED_METRIC_CRS, resolve_toi_context
@@ -16,7 +14,6 @@ __all__ = [
     "ALLOWED_METRIC_CRS",
     "compute_halo_bbox",
     "load_perimeter_spec",
-    "list_perimeter_slugs",
     "parse_map_view_overrides",
 ]
 
@@ -44,20 +41,6 @@ def load_perimeter_spec(
 ) -> Optional[Dict[str, Any]]:
     """[GLOBAL-DEF-TOI] & [GLOBAL-ARC-25] Delegates perimeter resolution to canonical resolve_toi_context()."""
     return resolve_toi_context(config, toi_slug=toi_slug, require_enabled=require_enabled)
-
-
-def list_perimeter_slugs(root_dir: Path = Path(".")) -> Set[str]:
-    """[GLOBAL-DEF-TOI] Returns all declared toi_slug values from config/csv/perimeters_toi_cfg.csv."""
-    csv_path = root_dir / "config/csv/perimeters_toi_cfg.csv"
-    if not csv_path.is_file():
-        csv_path = Path("config/csv/perimeters_toi_cfg.csv")
-    if not csv_path.is_file():
-        return set()
-    lines = [
-        ln for ln in csv_path.read_text(encoding="utf-8").splitlines()
-        if ln.strip() and not ln.lstrip().startswith("#")
-    ]
-    return {raw["toi_slug"].strip() for raw in csv.DictReader(lines) if raw["toi_slug"].strip()}
 
 
 def parse_map_view_overrides(

@@ -12,6 +12,7 @@ from tools.base_tool import BaseCLITool
 from tools.mixins.impact_graph.mixin_ssot_impact_resolver import SsotImpactResolverMixin
 
 _PY_ALLOWLIST = frozenset({"main", "run", "execute", "format", "filter", "emit", "close", "sql", "cleanup", "get"})
+_UTILS_FACADE_RE = re.compile(r"^core/utils/utils_[a-z0-9_]+\.py$")
 _DEAD_RULES: Dict[str, Any] = yaml.safe_load((Path(__file__).resolve().parents[1] / "config/audit_rules.yaml").read_text(encoding="utf-8"))["dead_refs"]
 _TESTS_ONLY_CONTRACT_MODS: FrozenSet[str] = frozenset(str(m) for m in _DEAD_RULES["tests_only_contract_mods"])
 _TESTS_ONLY_CONTRACT_DEFS: FrozenSet[Tuple[str, str]] = frozenset((str(d["file"]), str(d["def"])) for d in _DEAD_RULES["tests_only_contract_defs"])
@@ -33,9 +34,10 @@ class AuditDeadRefsTool(BaseCLITool):
                 chunks.extend(f.read_text(encoding="utf-8", errors="replace") for f in sorted((self.root_dir / base).rglob("*")) if f.is_file() and f.suffix in exts and "__pycache__" not in f.parts)
         return "\n".join(chunks)
 
-    def _scan_dead_py_defs(self) -> List[str]:
+    def _scan_dead_py_defs(self) -> Tuple[List[str], List[str]]:
         ref_counts: Dict[str, int] = {}
         defs_to_check: List[Tuple[str, int, str, int]] = []
+        reexp_to_check: List[Tuple[str, int, str]] = []
         py_files: List[Path] = [p for p in (self.root_dir / "main.py",) if p.is_file()]
         for sub in ("config", "core", "executors", "tools"):
             if (self.root_dir / sub).is_dir():
@@ -44,25 +46,31 @@ class AuditDeadRefsTool(BaseCLITool):
             rel = pf.relative_to(self.root_dir).as_posix()
             try: tree = ast.parse(pf.read_text(encoding="utf-8", errors="replace"), filename=rel)
             except SyntaxError: continue
-            file_exports: Set[str] = set()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Name):
-                    ref_counts[node.id] = (ref_counts[node.id] if node.id in ref_counts else 0) + 1
-                elif isinstance(node, ast.Attribute):
-                    ref_counts[node.attr] = (ref_counts[node.attr] if node.attr in ref_counts else 0) + 1
-                elif isinstance(node, ast.ImportFrom):
-                    for al in node.names:
-                        ref_counts[al.name] = (ref_counts[al.name] if al.name in ref_counts else 0) + 1
-                elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets):
-                    for s in ast.walk(node.value):
-                        if isinstance(s, ast.Constant) and isinstance(s.value, str):
-                            file_exports.add(s.value)
-                            ref_counts[s.value] = (ref_counts[s.value] if s.value in ref_counts else 0) + 1
+            has_top_defs = any(isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) for st in tree.body)
+            is_pure_reexporter = (rel.endswith("/__init__.py") or bool(_UTILS_FACADE_RE.match(rel))) and not has_top_defs
+            if is_pure_reexporter:
+                for st in tree.body:
+                    if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets):
+                        for s in ast.walk(st.value):
+                            if isinstance(s, ast.Constant) and isinstance(s.value, str):
+                                reexp_to_check.append((rel, s.lineno, s.value))
+                continue
+            for st in tree.body:
+                if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets):
+                    continue
+                for node in ast.walk(st):
+                    if isinstance(node, ast.Name):
+                        ref_counts[node.id] = (ref_counts[node.id] if node.id in ref_counts else 0) + 1
+                    elif isinstance(node, ast.Attribute):
+                        ref_counts[node.attr] = (ref_counts[node.attr] if node.attr in ref_counts else 0) + 1
+                    elif isinstance(node, ast.ImportFrom):
+                        for al in node.names:
+                            ref_counts[al.name] = (ref_counts[al.name] if al.name in ref_counts else 0) + 1
             if not rel.startswith(("core/", "executors/", "tools/")): continue
             for node in ast.walk(tree):
                 if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)): continue
                 fn = node.name
-                if (fn.startswith("__") and fn.endswith("__")) or fn in _PY_ALLOWLIST or fn in file_exports or (fn.startswith("get_") and fn.endswith("_contract")) or (fn.startswith("_") and fn.endswith("_udf")) or fn.endswith("_arrow_udf") or fn.startswith("test_"): continue
+                if (fn.startswith("__") and fn.endswith("__")) or fn in _PY_ALLOWLIST or (fn.startswith("get_") and fn.endswith("_contract")) or (fn.startswith("_") and fn.endswith("_udf")) or fn.endswith("_arrow_udf") or fn.startswith("test_"): continue
                 self_refs = sum(1 for s in ast.walk(node) if (isinstance(s, ast.Name) and s.id == fn) or (isinstance(s, ast.Attribute) and s.attr == fn))
                 defs_to_check.append((rel, node.lineno, fn, self_refs))
         test_refs: Set[str] = set()
@@ -75,7 +83,9 @@ class AuditDeadRefsTool(BaseCLITool):
                     if isinstance(n, ast.Name): test_refs.add(n.id)
                     elif isinstance(n, ast.Attribute): test_refs.add(n.attr)
                     elif isinstance(n, ast.ImportFrom): test_refs.update(al.name for al in n.names)
-        return [f"{rel}:{lineno} {fn}{(' (tests-only:contract)' if (rel in _TESTS_ONLY_CONTRACT_MODS or (rel, fn) in _TESTS_ONLY_CONTRACT_DEFS) else ' (tests-only)') if fn in test_refs else ''}" for rel, lineno, fn, self_refs in defs_to_check if (ref_counts[fn] if fn in ref_counts else 0) - self_refs <= 0]
+        dead_defs = [f"{rel}:{lineno} {fn}{(' (tests-only:contract)' if (rel in _TESTS_ONLY_CONTRACT_MODS or (rel, fn) in _TESTS_ONLY_CONTRACT_DEFS) else ' (tests-only)') if fn in test_refs else ''}" for rel, lineno, fn, self_refs in defs_to_check if (ref_counts[fn] if fn in ref_counts else 0) - self_refs <= 0]
+        dead_reexp = [f"{rel}:{lineno} {sym}{' (tests-only)' if sym in test_refs else ''}" for rel, lineno, sym in reexp_to_check if (ref_counts[sym] if sym in ref_counts else 0) == 0]
+        return dead_defs, dead_reexp
 
     def _scan_dead_ini_keys(self) -> List[str]:
         ini_dir = self.root_dir / "config/ini"
@@ -155,25 +165,29 @@ class AuditDeadRefsTool(BaseCLITool):
             raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Invalid scope '{scope}'. Expected all|py|ini|csv|sql.")
         if max_bytes < 256:
             raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
-        raw_dead_py = self._scan_dead_py_defs() if clean_scope in ("all", "py") else []
+        raw_dead_py, raw_dead_reexport = self._scan_dead_py_defs() if clean_scope in ("all", "py") else ([], [])
         dead_py_tests_only = [x for x in raw_dead_py if x.endswith((" (tests-only)", " (tests-only:contract)"))]
         dead_py_contract = [x for x in dead_py_tests_only if x.endswith(" (tests-only:contract)")]
         dead_py_strict = [x for x in raw_dead_py if not x.endswith((" (tests-only)", " (tests-only:contract)"))]
         dead_py = dead_py_strict if exclude_tests_only else raw_dead_py
+        dead_reexport_tests_only = [x for x in raw_dead_reexport if x.endswith(" (tests-only)")]
+        dead_reexport_strict = [x for x in raw_dead_reexport if not x.endswith(" (tests-only)")]
+        dead_reexport = dead_reexport_strict if exclude_tests_only else raw_dead_reexport
         dead_ini = self._scan_dead_ini_keys() if clean_scope in ("all", "ini") else []
         dead_csv = self._scan_dead_csv_rows() if clean_scope in ("all", "csv") else []
         dead_sql = self._scan_dead_sql_rels() if clean_scope in ("all", "sql") else []
-        strict_dead, tests_only = len(dead_py_strict) + len(dead_ini) + len(dead_csv) + len(dead_sql), len(dead_py_tests_only)
-        total_dead = len(dead_py) + len(dead_ini) + len(dead_csv) + len(dead_sql)
+        strict_dead = len(dead_py_strict) + len(dead_reexport_strict) + len(dead_ini) + len(dead_csv) + len(dead_sql)
+        tests_only = len(dead_py_tests_only) + len(dead_reexport_tests_only)
+        total_dead = len(dead_py) + len(dead_reexport) + len(dead_ini) + len(dead_csv) + len(dead_sql)
         exit_code = 2 if (fail_on_dead and total_dead > 0) else 0
         sections: List[Tuple[str, List[str]]] = [("AUDIT TARGET", [f"root={self.root_dir.resolve().name} | scope={clean_scope} | fail_on_dead={fail_on_dead} | exclude_tests_only={exclude_tests_only}"])]
-        for key_s, hdr, items in (("py", "DEAD_PY_DEF", dead_py), ("ini", "DEAD_INI_KEY", dead_ini), ("csv", "DEAD_CSV_ROW", dead_csv), ("sql", "DEAD_SQL_REL", dead_sql)):
+        for key_s, hdr, items in (("py", "DEAD_PY_DEF", dead_py), ("py", "DEAD_REEXPORT", dead_reexport), ("ini", "DEAD_INI_KEY", dead_ini), ("csv", "DEAD_CSV_ROW", dead_csv), ("sql", "DEAD_SQL_REL", dead_sql)):
             if clean_scope in ("all", key_s):
                 sections.append((hdr, items))
-        sections.append(("SUMMARY", [f"total_dead={total_dead} | strict_dead={strict_dead} | tests_only={tests_only} [contract={len(dead_py_contract)}, review={tests_only - len(dead_py_contract)}] (py={len(dead_py)}, ini={len(dead_ini)}, csv={len(dead_csv)}, sql={len(dead_sql)}) | exit={exit_code}"]))
+        sections.append(("SUMMARY", [f"total_dead={total_dead} | strict_dead={strict_dead} | tests_only={tests_only} [contract={len(dead_py_contract)}, review={tests_only - len(dead_py_contract)}] (py={len(dead_py)}, reexp={len(dead_reexport)}, ini={len(dead_ini)}, csv={len(dead_csv)}, sql={len(dead_sql)}) | exit={exit_code}"]))
         report, truncated = SsotImpactResolverMixin.format_bounded_impact_report(sections, max_bytes=max_bytes)
         print(report)
-        return {"scope": clean_scope, "exclude_tests_only": exclude_tests_only, "dead_py": dead_py, "dead_py_strict": dead_py_strict, "dead_py_tests_only": dead_py_tests_only, "dead_py_contract": dead_py_contract, "dead_ini": dead_ini, "dead_csv": dead_csv, "dead_sql": dead_sql, "total_dead": total_dead, "strict_dead": strict_dead, "tests_only": tests_only, "tests_only_contract": len(dead_py_contract), "exit_code": exit_code, "report": report, "bytes": len(report.encode("utf-8")), "truncated": truncated}
+        return {"scope": clean_scope, "exclude_tests_only": exclude_tests_only, "dead_py": dead_py, "dead_py_strict": dead_py_strict, "dead_py_tests_only": dead_py_tests_only, "dead_py_contract": dead_py_contract, "dead_reexport": dead_reexport, "dead_reexport_strict": dead_reexport_strict, "dead_reexport_tests_only": dead_reexport_tests_only, "dead_ini": dead_ini, "dead_csv": dead_csv, "dead_sql": dead_sql, "total_dead": total_dead, "strict_dead": strict_dead, "tests_only": tests_only, "tests_only_contract": len(dead_py_contract), "exit_code": exit_code, "report": report, "bytes": len(report.encode("utf-8")), "truncated": truncated}
 
 
 def main(argv: Optional[List[str]] = None) -> int:

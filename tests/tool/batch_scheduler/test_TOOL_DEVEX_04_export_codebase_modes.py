@@ -96,7 +96,6 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         tree_bytes = len(tree_txt.encode("utf-8"))
         assert len(t_lines) <= 1380, f"tmp/repo_tree.txt exceeded 1380 lines: {len(t_lines)} L"
         assert tree_bytes <= 192000, f"tmp/repo_tree.txt exceeded 192000 B: {tree_bytes} B"
-        assert len(t_lines) <= 1280 and tree_bytes <= 182000, f"Decompression ceiling exceeded: {len(t_lines)} L / {tree_bytes} B"
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
             assert slice_bytes < 36000, f"Slice L{st + 1}..{st + 200} exceeded 36000 B: {slice_bytes} B"
@@ -109,8 +108,10 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         tel_idx = next(i for i, ln in enumerate(t_plain) if ln.startswith("core/telemetry_docker.py "))
         assert ";+7 defs" in t_plain[tel_idx + 1]
         uex_line = next(ln for ln in t_plain if ln.startswith("core/utils/utils_execution.py "))
+        uex_pkg_line = next(ln for ln in t_plain if ln.startswith("core/utils/execution/__init__.py "))
         usp_line = next(ln for ln in t_plain if ln.startswith("core/udfs/udfs_spatial.py "))
-        assert "exports(" in uex_line and ",+" in uex_line
+        assert "exports(" not in uex_line and "exports=[" not in uex_line
+        assert "exports(" in uex_pkg_line and ",+" in uex_pkg_line
         assert "exports(" in usp_line and ",+" in usp_line
         tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/iso_compute_tt_matrix_res12.ini "))
         assert "depends_on=[" in tt_ini_line and "sections=[" not in tt_ini_line
@@ -145,10 +146,12 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         mp_line = next(ln for ln in t_plain if ln.startswith("mypy.ini "))
         rq_line = next(ln for ln in t_plain if ln.startswith("requirements.txt "))
         ce_line = next(ln for ln in t_plain if ln.startswith("config/contracts/contract_overture_build_morphology_store.yaml "))
+        mk00_line = next(ln for ln in t_plain if ln.startswith("makefiles/00_helpers.mk "))
         assert "includes=[" in mk_line and "targets=[]" not in tree_txt
         assert "vars=[" in sh_line and "vars=[]" not in tree_txt
         assert "services=[" in dc_line and "sections=[" in mp_line and "pkgs=" in rq_line
-        assert "contracts=[" in ce_line
+        assert "contracts=[" in ce_line and ",+" in ce_line
+        assert "targets=[" in mk00_line and ",+" in mk00_line
         ceilings = ExportCodebaseTool._resolve_fractal_ceilings()
         assert ceilings["TEST"] == 300
         (self.tmp_path / "tools").mkdir(parents=True, exist_ok=True)

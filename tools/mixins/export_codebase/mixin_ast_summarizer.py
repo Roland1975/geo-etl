@@ -9,6 +9,7 @@ from tools.mixins.audit_fractal.mixin_workspace_scanner import WorkspaceScannerM
 
 _TAG_RE = re.compile(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _CONTRACT_GETTER_RE = re.compile(r"^get_[a-z0-9_]+_contract$")
+_UTILS_FACADE_RE = re.compile(r"^core/utils/utils_[a-z0-9_]+\.py$")
 _MAX_FREE_FUNCS = 8
 _MAX_EXPORTS_INLINE = 3
 _EXPORTS_HEAD = 2
@@ -43,13 +44,14 @@ class ExportAstSummarizerMixin:
 
         defined_names = {c.name for c in cls_nodes} | {fn.name for fn in tree.body if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))}
         exp_s = ""
-        for st in tree.body:
-            if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets) and isinstance(st.value, (ast.List, ast.Tuple)):
-                exps = [e.value for e in st.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str) and (not cls_nodes or e.value not in defined_names)]
-                if len(exps) > _MAX_EXPORTS_INLINE:
-                    exp_s = f" exports({len(exps)})=[{','.join(exps[:_EXPORTS_HEAD])},+{len(exps) - _EXPORTS_HEAD}]"
-                elif exps:
-                    exp_s = f" exports=[{','.join(exps)}]"
+        if not _UTILS_FACADE_RE.match(rel_path):
+            for st in tree.body:
+                if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "__all__" for t in st.targets) and isinstance(st.value, (ast.List, ast.Tuple)):
+                    exps = [e.value for e in st.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str) and (not cls_nodes or e.value not in defined_names)]
+                    if len(exps) > _MAX_EXPORTS_INLINE:
+                        exp_s = f" exports({len(exps)})=[{','.join(exps[:_EXPORTS_HEAD])},+{len(exps) - _EXPORTS_HEAD}]"
+                    elif exps:
+                        exp_s = f" exports=[{','.join(exps)}]"
 
         out = [f"{head_prefix}{tags_s}{exp_s}"]
         for c_node in cls_nodes:

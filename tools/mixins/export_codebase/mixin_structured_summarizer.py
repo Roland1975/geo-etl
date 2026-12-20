@@ -14,6 +14,8 @@ _MAX_SQL_PARAMS = 3
 _MAX_INI_KEYS = 4
 _MAX_CSV_COLS = 6
 _MAX_SPEC_BINDINGS = 1
+_MAX_CONTRACTS_INLINE = 4
+_MAX_MK_TARGETS = 8
 
 
 class ExportStructuredSummarizerMixin:
@@ -60,7 +62,8 @@ class ExportStructuredSummarizerMixin:
                             c_items.append(f"{pfx}{cid}({'+' if is_add else ''}{ncols}c)")
                     omit_exec = rel_path.startswith("config/contracts/contract_") and ex == f"exec_{fpath.stem[len('contract_'):]}"
                     exec_s = "" if omit_exec else f" exec={ex}"
-                    return [f"{head_prefix}{exec_s} contracts=[{','.join(c_items)}]"]
+                    c_inner = ",".join(c_items[:_MAX_CONTRACTS_INLINE]) + (f",+{len(c_items) - _MAX_CONTRACTS_INLINE}" if len(c_items) > _MAX_CONTRACTS_INLINE else "")
+                    return [f"{head_prefix}{exec_s} contracts=[{c_inner}]"]
                 if rel_path.startswith(("docs/ssot/", "docs/v")) and "/yaml/pipeline/" in rel_path and "steps" in y_doc and isinstance(y_doc["steps"], list) and y_doc["steps"]:
                     st = y_doc["steps"][0]
                     stid, qar = (st["id"] if "id" in st else "-"), (st["qa_role"] if "qa_role" in st else "-")
@@ -92,7 +95,8 @@ class ExportStructuredSummarizerMixin:
         if rel_path == "Makefile" or rel_path.endswith(".mk"):
             tgts = list(dict.fromkeys(t for t in re.findall(r"^([a-zA-Z0-9_.-]+)\s*:(?!=)", raw_txt, flags=re.MULTILINE) if t != ".PHONY"))
             incs = [m.strip() for m in re.findall(r"^include\s+(.+)$", raw_txt, flags=re.MULTILINE)] if not tgts else []
-            return [f"{head_prefix}{tags_s} includes=[{','.join(incs)}]"] if incs else [f"{head_prefix}{tags_s} targets=[{','.join(tgts)}]"]
+            tgts_inner = ",".join(tgts[:_MAX_MK_TARGETS]) + (f",+{len(tgts) - _MAX_MK_TARGETS}" if len(tgts) > _MAX_MK_TARGETS else "")
+            return [f"{head_prefix}{tags_s} includes=[{','.join(incs)}]"] if incs else [f"{head_prefix}{tags_s} targets=[{tgts_inner}]"]
         if rel_path.endswith(".j2"):
             return [f"{head_prefix}{tags_s} vars=[{','.join(sorted(set(_J2_VAR_RE.findall(raw_txt))))}]"]
         if rel_path.endswith(".md"):

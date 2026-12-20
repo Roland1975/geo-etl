@@ -87,6 +87,38 @@ class TestToolDevex11V3Diagnostics(DevexCliSuiteMixin, BaseGeoETLTest):
         assert all("ignored_disabled" not in x for x in res_d0["dead_csv"])
         assert any("tmp_dead_rel" in x for x in res_d0["dead_sql"]) and all("tmp_used" not in x for x in res_d0["dead_sql"])
 
+        reexp = self.tmp_path / "mini_reexp"
+        for sub in ("core/utils/execution", "tools", "tests"): (reexp / sub).mkdir(parents=True, exist_ok=True)
+        (reexp / "core/utils/execution/mod.py").write_text(
+            "__all__ = ['dead_fn', 'tests_only_fn', 'live_fn']\n"
+            "def dead_fn():\n    return 1\n"
+            "def tests_only_fn():\n    return 2\n"
+            "def live_fn():\n    return 3\n",
+            encoding="utf-8",
+        )
+        (reexp / "core/utils/execution/__init__.py").write_text(
+            "from core.utils.execution.mod import dead_fn, tests_only_fn, live_fn\n"
+            "__all__ = ['dead_fn', 'tests_only_fn', 'live_fn']\n",
+            encoding="utf-8",
+        )
+        (reexp / "core/utils/utils_execution.py").write_text(
+            "from core.utils.execution.mod import dead_fn, tests_only_fn, live_fn\n"
+            "__all__ = ['dead_fn', 'tests_only_fn', 'live_fn']\n",
+            encoding="utf-8",
+        )
+        (reexp / "tools/use_live.py").write_text("from core.utils.utils_execution import live_fn\nX = live_fn()\n", encoding="utf-8")
+        (reexp / "tests/test_reexp.py").write_text("from core.utils.utils_execution import tests_only_fn\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_rx_all = AuditDeadRefsTool(root_dir=reexp, config=self.config).execute(scope="py", fail_on_dead=True, exclude_tests_only=False)
+            res_rx_strict = AuditDeadRefsTool(root_dir=reexp, config=self.config).execute(scope="py", fail_on_dead=True, exclude_tests_only=True)
+            res_repo_py = AuditDeadRefsTool(root_dir=repo_root, config=self.config).execute(scope="py", fail_on_dead=True, exclude_tests_only=True)
+        assert res_rx_all["exit_code"] == 2 and res_rx_strict["exit_code"] == 2 and "[DEAD_REEXPORT]" in res_rx_strict["report"] and "reexp=" in res_rx_strict["report"]
+        assert any("dead_fn" in x for x in res_rx_strict["dead_py_strict"]) and all("live_fn" not in x for x in res_rx_all["dead_py"])
+        assert len(res_rx_strict["dead_reexport_strict"]) == 2 and len(res_rx_all["dead_reexport_tests_only"]) == 2
+        assert all("dead_fn" in x for x in res_rx_strict["dead_reexport"]) and all("tests_only_fn" not in x for x in res_rx_strict["dead_reexport"])
+        assert all("live_fn" not in x for x in res_rx_all["dead_reexport"])
+        assert res_repo_py["exit_code"] == 0 and res_repo_py["strict_dead"] == 0 and res_repo_py["dead_reexport_strict"] == []
+
         # 2. AuditParquetMetaTool (double WKB guard QGIS vs Scalar/V3, ZSTD, Z-Order RG/Pyramid, WKB_MB, EXIT 0/2)
         for v3_stem in (
             "861948127ffffff__isochrones_res9__09449c39", "861948127ffffff__isochrones_shared__09449c39", "861948127ffffff__isochrones_transit__be503151",

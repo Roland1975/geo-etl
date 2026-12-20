@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -14,7 +14,6 @@ from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_h3_indexing import _LATLNG_TO_CELL
 from core.udfs.udfs_matrix import _h3_int_to_parent
 from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
-from core.utils.execution.exec_valhalla_cache_sql import bind_cached_edges_view, upsert_edge_cache_atomic
 from core.utils.execution.exec_valhalla_h3_coverage import parse_pinned_res6_scope
 from core.utils.execution.exec_valhalla_h3_partitions import list_h3_res6_partitions, resolve_partition_parquet_expr
 from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
@@ -199,91 +198,3 @@ def upsert_probe_cache_atomic(
         if is_partitioned:
             return sum(int(pq.read_metadata(p).num_rows) for k, p in list_h3_res6_partitions(cache_path).items() if (not pin_set or k in pin_set))
         return int(pq.read_metadata(legacy_p).num_rows) if legacy_p.is_file() else 0
-
-
-def fetch_valhalla_block_batches(
-    conn: duckdb.DuckDBPyConnection,
-    srcs_tbl: str,
-    orig_col: str,
-    tgts_tbl: str,
-) -> List[Tuple[int, List[Tuple[int, float, float]], Dict[str, List[Tuple[int, float, float]]]]]:
-    """[REG-VAL-05] Reads flat source/target block tables via streaming fetchmany() and returns LPT-sorted modal batches."""
-    srcs_by_blk: Dict[int, List[Tuple[int, float, float]]] = {}
-    cur_s = conn.execute(f"SELECT block_res8, {orig_col}, lon, lat FROM {srcs_tbl}")
-    while True:
-        chunk_s = cur_s.fetchmany(50000)
-        if not chunk_s:
-            break
-        for r in chunk_s:
-            srcs_by_blk.setdefault(int(r[0]), []).append((int(r[1]), float(r[2]), float(r[3])))
-    tgts_by_blk: Dict[int, Dict[str, List[Tuple[int, float, float]]]] = {}
-    cur_t = conn.execute(
-        f"SELECT block_res8, target_res11, lon, lat, elig_walk, elig_bike, elig_auto FROM {tgts_tbl}"
-    )
-    while True:
-        chunk_t = cur_t.fetchmany(50000)
-        if not chunk_t:
-            break
-        for r in chunk_t:
-            blk, pt = int(r[0]), (int(r[1]), float(r[2]), float(r[3]))
-            m_dict = tgts_by_blk.setdefault(blk, {"pedestrian": [], "bicycle": [], "auto": []})
-            for idx_m, m_key in ((4, "pedestrian"), (5, "bicycle"), (6, "auto")):
-                if bool(r[idx_m]):
-                    m_dict[m_key].append(pt)
-    batches = [(blk, s_list, tgts_by_blk[blk]) for blk, s_list in srcs_by_blk.items() if s_list and tgts_by_blk.get(blk)]
-    batches.sort(key=lambda item: (-len(item[1]) * sum(len(v) for v in item[2].values()), item[0]))
-    return batches
-
-
-def finalize_valhalla_edge_cache_view(
-    proc: Any,
-    use_cache: bool,
-    cache_path: Optional[Path],
-    cache_info: Optional[Dict[str, Any]],
-    chunks_dir: Optional[Path],
-    origin_col: str,
-    rg_size: int,
-    contract: Dict[str, str],
-    delta_view: str,
-    raw_view: str,
-    n_hits: int,
-    n_delta: int,
-    manifest_key: str,
-    max_stored_tt_sec: int,
-) -> Dict[str, Any]:
-    """[REG-VAL-11] Atomically upserts Valhalla edge cache chunks and binds the raw view for SQL finalization."""
-    stats: Dict[str, Any] = {}
-    if use_cache and cache_path is not None and cache_info is not None:
-        pin_scope = parse_pinned_res6_scope(proc.config["global.pinned_res6_scope"]) if (hasattr(proc, "config") and "global.pinned_res6_scope" in proc.config) else []
-        has_cache = (
-            cache_path.is_file()
-            if cache_path.suffix == ".parquet"
-            else (bool(list_h3_res6_partitions(cache_path)) or cache_path.with_suffix(".parquet").is_file())
-        )
-        if chunks_dir is not None:
-            had_prev = has_cache
-            proc.create_chunks_view(delta_view, chunks_dir)
-            c_layout = str(cache_info.get("cache_layout", "")).strip() or None
-            c_hash = str(cache_info.get("tiles_hash") or cache_info.get("fingerprint") or "").strip() or None
-            c_rows = upsert_edge_cache_atomic(
-                proc.conn, cache_path, delta_view, origin_col, rg_size, contract, max_stored_tt_sec,
-                cache_layout=c_layout, short_hash=c_hash, pinned_scope=pin_scope or None,
-            )
-            entry: Dict[str, Any] = {"rows": c_rows, "hits": n_hits, "delta": n_delta}
-            if cache_path.suffix != ".parquet":
-                parts = list_h3_res6_partitions(cache_path)
-                if parts:
-                    entry["dir"] = cache_path.name
-                    entry["partitions_count"] = len(parts)
-            stats[manifest_key] = entry
-            if had_prev:
-                bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col, pinned_scope=pin_scope or None)
-            else:
-                proc.create_chunks_view(raw_view, chunks_dir)
-        elif has_cache and n_hits > 0:
-            bind_cached_edges_view(proc.conn, raw_view, cache_path, origin_col, pinned_scope=pin_scope or None)
-        else:
-            proc.create_empty_contract_relation(raw_view, contract, is_view=True)
-    elif chunks_dir is not None:
-        proc.create_chunks_view(raw_view, chunks_dir)
-    return stats

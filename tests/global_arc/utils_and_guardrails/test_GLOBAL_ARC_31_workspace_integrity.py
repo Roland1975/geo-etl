@@ -39,32 +39,21 @@ _AGENT_HARNESS_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in (
     "agy_run", "audit_dead_refs", "audit_fractal", "audit_workspace", "base_tool", "batch_scheduler",
     "batch_spawn_plan", "check_qa", "export_codebase", "generate_docs", "impact_graph", "make_help", "om_manager", "sync_headers",
 ))
-_AGENT_HARNESS_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in (
-    "audit_fractal", "audit_workspace", "batch_scheduler", "export_codebase", "generate_docs", "impact_graph", "om_manager", "sync_headers",
-))
+_AGENT_HARNESS_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in ("audit_fractal", "audit_workspace", "batch_scheduler", "export_codebase", "generate_docs", "impact_graph", "om_manager", "sync_headers"))
 _CONSUMER_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in (
     "audit_parquet_meta", "capsule_audit", "capsule_widget", "datalake_cockpit", "diff_brands_stratum",
     "export_validate", "inspect_capsule", "metrics_forecast", "qa_viewer", "reproduce_script", "schema_probe", "sql_probe",
 ))
-_CONSUMER_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in (
-    "capsule_widget", "datalake_cockpit", "export_validate", "inspect_capsule", "metrics_forecast", "reproduce_script",
-))
+_CONSUMER_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in ("capsule_widget", "datalake_cockpit", "export_validate", "inspect_capsule", "metrics_forecast", "reproduce_script"))
+_SHARED_CLI_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in ("clean_datalake", "manage_pins", "migrate_runs_layout", "toggle_aliases", "toi_country_selector"))
+_MAX_DEPRECATED_WRAPPERS, _MAX_TESTS_ONLY_CONTRACT_DEFS, _MAX_TOOLS_IN_CORE_SCC = 7, 5, 0
 _FOUR_CLI_UTILS: FrozenSet[str] = frozenset({"now_brussels", "format_ascii_table", "resolve_ssot_dir", "resolve_current_build_id", "get_latest_doc_version"})
-_FOUR_CLI_MODS: FrozenSet[str] = frozenset({
-    "core.utils.utils_logging_cli", "core.utils.utils_stats", "core.utils.logging.cli_log_formatters",
-    "core.utils.logging.cli_doc_consolidator", "core.utils.stats.stats_ascii_formatter",
-})
-_PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
-    "ALLOWLIST_CORE_TO_TOOLS": frozenset(),
-    "ALLOWLIST_EXECUTORS_TO_TOOLS": frozenset(), "ALLOWLIST_EXP_TO_OTHER_DAGS": frozenset(), "ALLOWLIST_HARNESS_TO_DAGS": frozenset(),
-    "ALLOWLIST_CONFIG_TO_CORE": frozenset(),
-    "ALLOWLIST_EXT_TO_EXP_MIXINS": frozenset(),
-    "ALLOWLIST_CONSUMERS_TO_DAG_INTERNALS": frozenset(),
-    "ALLOWLIST_LINEAGE_TO_EXP": frozenset(),
-    "ALLOWLIST_BATCH_RUNS_TO_CORE_DOMAIN": frozenset(),
-}
+_FOUR_CLI_MODS: FrozenSet[str] = frozenset({"core.utils.utils_logging_cli", "core.utils.utils_stats", "core.utils.logging.cli_log_formatters", "core.utils.logging.cli_doc_consolidator", "core.utils.stats.stats_ascii_formatter"})
+_PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {k: frozenset() for k in (
+    "ALLOWLIST_CORE_TO_TOOLS", "ALLOWLIST_EXECUTORS_TO_TOOLS", "ALLOWLIST_EXP_TO_OTHER_DAGS", "ALLOWLIST_HARNESS_TO_DAGS",
+    "ALLOWLIST_CONFIG_TO_CORE", "ALLOWLIST_EXT_TO_EXP_MIXINS", "ALLOWLIST_CONSUMERS_TO_DAG_INTERNALS", "ALLOWLIST_LINEAGE_TO_EXP", "ALLOWLIST_BATCH_RUNS_TO_CORE_DOMAIN",
+)}
 _ALLOWLIST_HARNESS_4UTILS_ONLY: FrozenSet[str] = frozenset()
-_MAX_TOOLS_IN_CORE_SCC: int = 0
 
 
 class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
@@ -115,6 +104,15 @@ class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
         for mk_file in ("00_helpers.mk", "01_dag_overture.mk", "02_dag_infra.mk", "03_dag_iso.mk", "04_dag_exports.mk", "05_batch.mk"):
             if not (Path("makefiles") / mk_file).exists():
                 violations.append(f"Missing makefiles/{mk_file}")
+
+        actual_tools = {p.as_posix() for p in sorted(Path("tools").glob("*.py")) if p.name != "__init__.py"}
+        dag_tools = frozenset(f"tools/{p[len('tools.'):]}.py" for _, ps in _DAG_GROUPS for p in ps if p.startswith("tools.") and not p.startswith("tools.mixins."))
+        declared_tools: Set[str] = set()
+        for b_name, b_set in (("harness", _AGENT_HARNESS_FILES), ("consumer", _CONSUMER_FILES), ("dag", dag_tools), ("shared_cli", _SHARED_CLI_FILES)):
+            if declared_tools & b_set: violations.append(f"tools/*.py partition overlap in '{b_name}': {sorted(declared_tools & b_set)}")
+            declared_tools |= b_set
+        if actual_tools - declared_tools: violations.append(f"Unclassified tools/*.py modules: {sorted(actual_tools - declared_tools)}")
+        if declared_tools - actual_tools: violations.append(f"Stale tools/*.py partition entries: {sorted(declared_tools - actual_tools)}")
 
         adj: Dict[str, Set[str]] = {m: set() for m in all_mods}
         actual_pairs: Dict[str, Set[Tuple[str, str]]] = {k: set() for k in _PAIR_ALLOWLISTS}
@@ -169,37 +167,26 @@ class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
         sccs: List[List[str]] = []
         idx_c = 0
         for start_node in sorted(adj):
-            if start_node in index_map:
-                continue
-            index_map[start_node] = lowlink[start_node] = idx_c
-            idx_c += 1
-            t_stack.append(start_node)
-            on_stack.add(start_node)
+            if start_node in index_map: continue
+            index_map[start_node] = lowlink[start_node] = idx_c; idx_c += 1
+            t_stack.append(start_node); on_stack.add(start_node)
             call_stack: List[Tuple[str, Iterator[str]]] = [(start_node, iter(sorted(adj[start_node])))]
             while call_stack:
                 v, it = call_stack[-1]
                 w = next(it, None)
                 if w is not None:
                     if w not in index_map:
-                        index_map[w] = lowlink[w] = idx_c
-                        idx_c += 1
-                        t_stack.append(w)
-                        on_stack.add(w)
-                        call_stack.append((w, iter(sorted(adj[w]))))
+                        index_map[w] = lowlink[w] = idx_c; idx_c += 1
+                        t_stack.append(w); on_stack.add(w); call_stack.append((w, iter(sorted(adj[w]))))
                     elif w in on_stack:
                         lowlink[v] = min(lowlink[v], index_map[w])
                 else:
                     call_stack.pop()
-                    if call_stack:
-                        lowlink[call_stack[-1][0]] = min(lowlink[call_stack[-1][0]], lowlink[v])
+                    if call_stack: lowlink[call_stack[-1][0]] = min(lowlink[call_stack[-1][0]], lowlink[v])
                     if lowlink[v] == index_map[v]:
                         comp: List[str] = []
-                        while (m_node := t_stack.pop()) != v:
-                            on_stack.remove(m_node)
-                            comp.append(m_node)
-                        on_stack.remove(v)
-                        comp.append(v)
-                        sccs.append(comp)
+                        while (m_node := t_stack.pop()) != v: on_stack.remove(m_node); comp.append(m_node)
+                        on_stack.remove(v); comp.append(v); sccs.append(comp)
         tools_in_core_scc = sorted({
             m for comp in sccs if len(comp) > 1 and any(x == "core" or x.startswith("core.") for x in comp)
             for m in comp if m == "tools" or m.startswith("tools.")
@@ -236,6 +223,10 @@ class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
                         vals = rules_doc["stray_scanner"].get(uk, [])
                         if isinstance(vals, list) and len(vals) != len(set(vals)):
                             violations.append(f"config/audit_rules.yaml: duplicate entries in stray_scanner.{uk}")
+                if isinstance(rules_doc.get("make_help"), dict) and len(rules_doc["make_help"].get("deprecated_wrappers", [])) > _MAX_DEPRECATED_WRAPPERS:
+                    violations.append(f"config/audit_rules.yaml: make_help.deprecated_wrappers ratchet exceeded ({len(rules_doc['make_help']['deprecated_wrappers'])} > {_MAX_DEPRECATED_WRAPPERS})")
+                if isinstance(rules_doc.get("dead_refs"), dict) and len(rules_doc["dead_refs"].get("tests_only_contract_defs", [])) > _MAX_TESTS_ONLY_CONTRACT_DEFS:
+                    violations.append(f"config/audit_rules.yaml: dead_refs.tests_only_contract_defs ratchet exceeded ({len(rules_doc['dead_refs']['tests_only_contract_defs'])} > {_MAX_TESTS_ONLY_CONTRACT_DEFS})")
         for tool_rel, banned_lits in (
             ("tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py", ("mixin_empty_contract.py", "HOUSE_NUM_EXTRACT_RE", "UNIT_EXCLUDE_RE", "PUBLIC_HOLIDAY", "allow_explicit_brand", "guard_in_tt_matrix", "invalid rule_kind values")),
             ("tools/mixins/audit_workspace/mixin_stray_scanner.py", ("core/filters.py", "tools/night_auditor.py", "config/ini/00_global.ini", "tools/mixins/audit_workspace", "tools/mixins/batch_scheduler")),

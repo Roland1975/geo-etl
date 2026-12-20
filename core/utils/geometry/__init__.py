@@ -3,7 +3,6 @@
 from core.utils.geometry.halo_envelope import (
     ALLOWED_METRIC_CRS,
     compute_halo_bbox,
-    list_perimeter_slugs,
     load_perimeter_spec,
     parse_map_view_overrides,
 )
@@ -29,7 +28,6 @@ __all__ = [
     "build_toi_perimeters_crescendo_geojson",
     "compute_halo_bbox",
     "detect_bbox_intersecting_countries",
-    "list_perimeter_slugs",
     "load_perimeter_spec",
     "parse_map_view_overrides",
 ]
