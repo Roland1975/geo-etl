@@ -1,11 +1,10 @@
 # core/utils/execution/exec_batch_runner.py
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
 from pathlib import Path
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 import pyarrow as pa
 import pyarrow.parquet as pq
 import requests
@@ -51,43 +50,6 @@ def get_thread_valhalla_session(pool_size: int = 8, close_all: bool = False) -> 
             _ACTIVE_SESSIONS.append(sess)
         _THREAD_LOCAL.valhalla_session = sess
     return sess
-
-
-def execute_concurrent_batch(
-    tasks: List[Tuple[Callable, Tuple, str]], max_workers: int
-) -> int:
-    total_saved = 0
-    executor = ThreadPoolExecutor(max_workers=max_workers)
-    aborted = False
-    try:
-        futures_map = {
-            executor.submit(func, *args): task_name for func, args, task_name in tasks
-        }
-        for future in as_completed(futures_map):
-            task_name = futures_map[future]
-            try:
-                total_saved += future.result()
-            except Exception as e:
-                aborted = True
-                logger.error(f"Critical failure while processing task '{task_name}': {str(e)}")
-                logger.warning(
-                    "🚨 [GLOBAL-ARC-27] Cancelling pending threads to prevent cascading OOM..."
-                )
-                for f in futures_map.keys():
-                    f.cancel()
-                executor.shutdown(wait=False, cancel_futures=True)
-                if isinstance(e, ValueError):
-                    raise ValueError(f"[GLOBAL-ARC-27] {e}") from e
-                raise RuntimeError(
-                    f"[GLOBAL-ARC-27] Critical failure while processing task '{task_name}': {e}"
-                ) from e
-    finally:
-        try:
-            if not aborted:
-                executor.shutdown(wait=True)
-        finally:
-            get_thread_valhalla_session(close_all=True)
-    return total_saved
 
 
 def write_valhalla_chunk_parquet(

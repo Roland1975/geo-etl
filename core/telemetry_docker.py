@@ -154,13 +154,6 @@ def get_docker_stats(container_name: str = "valhalla") -> Dict[str, float]:
             logger.debug(f"Telemetry shm read skipped: {e}")
     _ensure_telemetry_daemon()
     return _MEM_SNAPSHOT.get(container_name, default_stat)
-def _fmt_container_stat(cname: str) -> str:
-    st = get_docker_stats(cname)
-    cpu, pk_cpu = st["cpu_percent"], st.get("peak_cpu_percent", st["cpu_percent"])
-    ram, pk_ram = st["ram_mb"], st.get("peak_ram_mb", st["ram_mb"])
-    return f"{cname}: {cpu:.1f}% ({cpu / 100.0:.1f}c, peak: {pk_cpu:.1f}% / {pk_cpu / 100.0:.1f}c) CPU / {ram:.1f} MB (peak: {pk_ram:.1f} MB)"
-def format_dual_docker_telemetry() -> str:
-    return " | ".join(_fmt_container_stat(c) for c in _CONTAINERS)
 def init_telemetry_db(run_dir: Path) -> Path:
     """[GLOBAL-ARC-46] Initializes per-run Parquet ZSTD telemetry tables (<run_dir>/logs/telemetry_*.parquet)."""
     global _ACTIVE_RUN_DIR

@@ -106,7 +106,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "× get_*_contract()" in pcv_line and len(pcv_line) < 500
         assert ",+" in next(ln for ln in t_plain if "class ExportCodebaseTool(" in ln) and ";+" in next(ln for ln in t_plain if "class BatchSchedulerTool(" in ln)
         tel_idx = next(i for i, ln in enumerate(t_plain) if ln.startswith("core/telemetry_docker.py "))
-        assert ";+7 defs" in t_plain[tel_idx + 1]
+        assert ";+5 defs" in t_plain[tel_idx + 1]
         uex_line = next(ln for ln in t_plain if ln.startswith("core/utils/utils_execution.py "))
         uex_pkg_line = next(ln for ln in t_plain if ln.startswith("core/utils/execution/__init__.py "))
         usp_line = next(ln for ln in t_plain if ln.startswith("core/udfs/udfs_spatial.py "))

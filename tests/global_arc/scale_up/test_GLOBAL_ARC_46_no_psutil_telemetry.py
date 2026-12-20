@@ -14,7 +14,6 @@ import yaml
 from core.parquet_contracts import ParquetContractValidator
 import core.telemetry_docker as td
 from core.telemetry_docker import (
-    format_dual_docker_telemetry,
     format_stage_initial_telemetry,
     format_stage_summary_telemetry,
     reset_docker_peaks,
@@ -70,13 +69,7 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             )
 
         reset_docker_peaks()
-        telemetry_str = format_dual_docker_telemetry()
-        assert (
-            "c, peak:" in telemetry_str
-            and "geo-etl:" in telemetry_str
-            and "valhalla:" in telemetry_str
-            and "valhalla-2:" in telemetry_str
-        )
+        assert not hasattr(td, "format_dual_docker_telemetry") and not hasattr(td, "_fmt_container_stat")
 
         tracker = ProgressTracker(total=6, in_flight=2, unit="blk")
         tracker.step(3)

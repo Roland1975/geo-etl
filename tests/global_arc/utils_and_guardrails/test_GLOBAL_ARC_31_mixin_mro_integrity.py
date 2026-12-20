@@ -94,7 +94,7 @@ class TestGlobalArc31MixinMroIntegrity(BaseGeoETLTest):
         perf_tree = ast.parse(Path("core/utils/execution/exec_perf_logger.py").read_text(encoding="utf-8"))
         perf_defs = [n.name for n in ast.walk(perf_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         perf_nested = [c.name for fn in ast.walk(perf_tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        assert len(perf_defs) == 4 and not perf_nested and "_heartbeat_loop" in perf_defs
+        assert len(perf_defs) == 3 and not perf_nested and "_heartbeat_loop" in perf_defs
 
         assert resolve_overture_derived_divisions_dir(None, self.tmp_path) is None
         assert resolve_overture_derived_divisions_dir({"global.overture_base_dir": "ov"}, self.tmp_path) is None

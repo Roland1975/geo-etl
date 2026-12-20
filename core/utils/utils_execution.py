@@ -2,7 +2,6 @@
 
 from core.telemetry_docker import (
     _ensure_telemetry_daemon,
-    format_dual_docker_telemetry,
     format_stage_initial_telemetry,
     format_stage_summary_telemetry,
     init_telemetry_db,
@@ -16,7 +15,6 @@ from core.utils.dag.dag_dep_resolver import (
 from core.utils.dag.dag_stage_paths import get_stage_dir_name, get_stage_run_dir
 from core.utils.execution.exec_batch_runner import (
     call_valhalla_matrix_batch,
-    execute_concurrent_batch,
     get_thread_valhalla_session,
     write_valhalla_chunk_parquet,
 )
@@ -38,7 +36,6 @@ from core.utils.execution.exec_overture_locks import (
     resolve_overture_swap_lock_path,
 )
 from core.utils.execution.exec_perf_logger import (
-    get_max_threads,
     heartbeat_monitor,
     log_perf,
 )
@@ -96,7 +93,6 @@ from core.utils.execution.exec_wide12_radial_borders import (
 __all__ = [
     "_ensure_telemetry_daemon",
     "reset_docker_peaks",
-    "format_dual_docker_telemetry",
     "init_telemetry_db",
     "record_heartbeat_parquet",
     "format_stage_initial_telemetry",
@@ -104,7 +100,6 @@ __all__ = [
     "ProgressTracker",
     "log_perf",
     "heartbeat_monitor",
-    "execute_concurrent_batch",
     "get_thread_valhalla_session",
     "write_valhalla_chunk_parquet",
     "call_valhalla_matrix_batch",
@@ -150,7 +145,6 @@ __all__ = [
     "export_tier_border_parquets",
     "finalize_tier_border_parquets",
     "query_tier_border_window_deltas",
-    "get_max_threads",
     "get_stage_dir_name",
     "get_stage_run_dir",
     "resolve_dependencies",

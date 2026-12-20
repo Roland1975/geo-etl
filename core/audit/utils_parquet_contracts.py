@@ -13,7 +13,6 @@ __all__ = [
     "load_ssot_contracts_yaml",
     "normalize_executor_id",
     "resolve_contract_columns",
-    "resolve_contract_target_crs",
     "validate_dynamic_wide_res12_columns",
     "validate_metric_crs",
 ]
@@ -62,15 +61,6 @@ def validate_metric_crs(metric_crs: str) -> str:
             f"[GLOBAL-ARC-10] Unsupported metric_crs '{crs}'. Allowed: {sorted(ALLOWED_METRIC_CRS)}."
         )
     return crs
-
-
-def resolve_contract_target_crs(contract: Dict[str, Any], metric_crs: str = "EPSG:3035") -> Optional[str]:
-    """[GLOBAL-ARC-10] Resolves {metric_crs} placeholder in contract metadata.target_crs."""
-    crs = validate_metric_crs(metric_crs)
-    meta = contract.get("metadata")
-    if not isinstance(meta, dict) or not meta.get("target_crs"):
-        return None
-    return str(meta["target_crs"]).replace("{metric_crs}", crs)
 
 
 def resolve_contract_columns(

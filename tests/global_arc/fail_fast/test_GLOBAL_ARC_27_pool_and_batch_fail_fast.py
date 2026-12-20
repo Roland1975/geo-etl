@@ -3,7 +3,7 @@
 import concurrent.futures
 from pathlib import Path
 import time
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 from unittest.mock import MagicMock, patch
 import h3.api.basic_int as h3_int
 import pytest
@@ -16,7 +16,6 @@ from core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest imp
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution import exec_batch_runner
 from core.utils.execution.exec_valhalla_v3_layout import format_h3_res6_v3_partition_filename, resolve_valhalla_v3_cache_paths
-from core.utils.utils_execution import execute_concurrent_batch
 from tests.base_test import BaseGeoETLTest
 from core.mixins.infra_build_isochrones_res9.mixin_iso_fetcher import IsoFetcherMixin
 
@@ -34,21 +33,6 @@ class TestGlobalArc27PoolAndBatchFailFast(BaseGeoETLTest):
 
         with pytest.raises(RuntimeError, match="Simulated thread worker crash"):
             processor.run_thread_pool(_failing_worker, [[1], [2], [3], [4]], max_workers=2)
-
-        def _ok_task(val: int) -> int:
-            time.sleep(0.05)
-            return val
-
-        def _bad_task() -> int:
-            raise ValueError("[GLOBAL-ARC-27] Simulated concurrent batch failure")
-
-        tasks: List[Tuple[Callable[..., Any], Tuple[Any, ...], str]] = [
-            (_bad_task, (), "task_fail"),
-            (_ok_task, (1,), "task_1"),
-            (_ok_task, (2,), "task_2"),
-        ]
-        with pytest.raises(ValueError, match="Simulated concurrent batch failure"):
-            execute_concurrent_batch(tasks, max_workers=2)
 
         shutdown_calls: List[Tuple[bool, bool]] = []
         orig_tpe_shutdown = concurrent.futures.ThreadPoolExecutor.shutdown

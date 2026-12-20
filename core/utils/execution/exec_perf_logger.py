@@ -5,7 +5,7 @@ import logging
 from pathlib import Path
 import threading
 import time
-from typing import Any, Dict, Iterator, Optional
+from typing import Any, Iterator, Optional
 import duckdb
 
 from core.telemetry_docker import (
@@ -111,7 +111,3 @@ def heartbeat_monitor(
                         break
             elif _ACTIVE_SUBSTEP_STACK:
                 _ACTIVE_SUBSTEP_STACK.pop()
-
-
-def get_max_threads(config: Dict[str, Any]) -> int:
-    return int(config["global.max_threads"])

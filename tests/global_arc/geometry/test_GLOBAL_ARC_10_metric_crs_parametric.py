@@ -8,7 +8,6 @@ from core.audit.utils_parquet_contracts import (
     ALLOWED_METRIC_CRS,
     load_ssot_contracts_yaml,
     resolve_contract_columns,
-    resolve_contract_target_crs,
     validate_metric_crs,
 )
 from core.base_processor import BaseProcessor
@@ -32,7 +31,6 @@ class TestGlobalArc10MetricCrsParametric(BaseGeoETLTest):
         contracts_data = load_ssot_contracts_yaml()
         assert resolve_contract_columns(contracts_data, "ov_road_magnets_res12")["geometry"] == "GEOMETRY('EPSG:3035')"
         assert ParquetContractValidator().get_contract("overture_division_level_contour")["geometry"] == "GEOMETRY('EPSG:3035')"
-        assert resolve_contract_target_crs({"metadata": {"target_crs": "{metric_crs}"}}) == "EPSG:3035"
         for bad_crs in ("EPSG:3812", "EPSG:4326"):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-10\]"):
                 resolve_contract_columns(contracts_data, "ov_road_magnets_res12", metric_crs=bad_crs)
