@@ -34,24 +34,9 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
         # 1) MRO, TOOL_MIXIN_SUBDIRS registration, 0 psutil/sqlite3, Fail-Fast [GLOBAL-ARC-25]
         assert issubclass(LiveStatusTool, (ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRendererMixin, BaseCLITool))
         assert "tools/mixins/live_status" in EXPECTED_MIXIN_SUBDIRS
-        for rel in (
-            "tools/live_status.py",
-            "tools/mixins/live_status/__init__.py",
-            "tools/mixins/live_status/mixin_proc_and_batch_probe.py",
-            "tools/mixins/live_status/mixin_etl_telemetry_probe.py",
-            "tools/mixins/live_status/mixin_eta_and_renderer.py",
-        ):
+        for rel in ("tools/live_status.py", "tools/mixins/live_status/__init__.py", "tools/mixins/live_status/mixin_proc_and_batch_probe.py", "tools/mixins/live_status/mixin_etl_telemetry_probe.py", "tools/mixins/live_status/mixin_eta_and_renderer.py"):
             tree = ast.parse(Path(rel).read_text(encoding="utf-8"), filename=rel)
-            imported = {
-                alias.name.split(".")[0]
-                for n in ast.walk(tree)
-                if isinstance(n, ast.Import)
-                for alias in n.names
-            } | {
-                (n.module or "").split(".")[0]
-                for n in ast.walk(tree)
-                if isinstance(n, ast.ImportFrom)
-            }
+            imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
             assert "psutil" not in imported and "sqlite3" not in imported, f"Forbidden import in {rel}: {imported}"
 
         with pytest.raises(KeyError):
@@ -72,35 +57,13 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
             (bdir / "batch_plan.yaml").write_text("build_id: b655-lot288.2\nmode: WRITE_COMMIT\nom_type: om-write\n", encoding="utf-8")
             (sdir / "run_thinking.log").write_text("header\n=================================\n● Ran check-fast\n● Ran budget\n", encoding="utf-8")
 
+            q_base: Dict[str, Any] = {"missions_count": 1, "inv_model": "m1", "run_model": "m2", "exit_code": 0, "error_reason": "", "launch_command": "make batch-plan om=om-write", "spawn_depth": 1, "fail_fast_lot": True, "parent_batch_id": "", "enqueued_paths": "", "enqueued_sha256": "", "materialized": True, "parent_report": "", "parent_seq": ""}
             q_rows: List[Dict[str, Any]] = [
-                {
-                    "batch_id": "ISO_20261219_100000_lot287.1", "lot": 287, "status": "DONE", "missions_count": 1,
-                    "mission_ids": "670", "inv_model": "m1", "run_model": "m2", "queued_at": "2026-12-19 10:00:00",
-                    "started_at": "2026-12-19 10:00:05", "ended_at": "2026-12-19 10:10:05", "duration_s": 600.0,
-                    "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": "data/batches/ISO_20261219_100000_lot287.1",
-                    "launch_command": "make batch-plan om=om-write", "spawn_depth": 1, "fail_fast_lot": True,
-                    "parent_batch_id": "", "lot_minor": 1, "parent_lot": 287, "queue_rank": 1.0, "commit_sha": "abc",
-                    "build_id": "b650-lot287.1", "enqueued_paths": "", "enqueued_sha256": "", "materialized": True,
-                    "parent_report": "", "parent_seq": "",
-                },
-                {
-                    "batch_id": bid, "lot": 288, "status": "RUNNING", "missions_count": 1,
-                    "mission_ids": "674", "inv_model": "m1", "run_model": "m2", "queued_at": "2026-12-20 12:00:00",
-                    "started_at": "2026-12-20 12:00:05", "ended_at": "", "duration_s": 0.0,
-                    "pid": 1002, "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{bid}",
-                    "launch_command": "make batch-plan om=om-write", "spawn_depth": 1, "fail_fast_lot": True,
-                    "parent_batch_id": "", "lot_minor": 2, "parent_lot": 288, "queue_rank": 2.0, "commit_sha": "",
-                    "build_id": "b655-lot288.2", "enqueued_paths": "", "enqueued_sha256": "", "materialized": True,
-                    "parent_report": "", "parent_seq": "",
-                },
+                {**q_base, "batch_id": "ISO_20261219_100000_lot287.1", "lot": 287, "status": "DONE", "mission_ids": "670", "queued_at": "2026-12-19 10:00:00", "started_at": "2026-12-19 10:00:05", "ended_at": "2026-12-19 10:10:05", "duration_s": 600.0, "pid": 0, "batch_path": "data/batches/ISO_20261219_100000_lot287.1", "lot_minor": 1, "parent_lot": 287, "queue_rank": 1.0, "commit_sha": "abc", "build_id": "b650-lot287.1"},
+                {**q_base, "batch_id": bid, "lot": 288, "status": "RUNNING", "mission_ids": "674", "queued_at": "2026-12-20 12:00:00", "started_at": "2026-12-20 12:00:05", "ended_at": "", "duration_s": 0.0, "pid": 1002, "batch_path": f"data/batches/{bid}", "lot_minor": 2, "parent_lot": 288, "queue_rank": 2.0, "commit_sha": "", "build_id": "b655-lot288.2"},
             ]
             pq.write_table(pa.Table.from_pylist(q_rows, schema=BATCH_QUEUE_SCHEMA), b_root / "batch_queue.parquet")
-            st_rows: List[Dict[str, Any]] = [{
-                "seq": "01", "source_id": "674", "slug": "live_status_core_cli_and_mixins", "status": "RUNNING_RUN",
-                "inv_model": "m1", "run_model": "m2", "started_at": "2026-12-20 12:00:05", "ended_at": "",
-                "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": f"data/batches/{bid}",
-                "launch_command": "make batch-plan om=om-write",
-            }]
+            st_rows: List[Dict[str, Any]] = [{"seq": "01", "source_id": "674", "slug": "live_status_core_cli_and_mixins", "status": "RUNNING_RUN", "inv_model": "m1", "run_model": "m2", "started_at": "2026-12-20 12:00:05", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": f"data/batches/{bid}", "launch_command": "make batch-plan om=om-write"}]
             pq.write_table(pa.Table.from_pylist(st_rows, schema=BATCH_STATE_SCHEMA), bdir / "batch_state.parquet")
 
             proc_dir = root / "fake_proc"
@@ -224,22 +187,12 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
         assert "$ make status" in help_ex and "$ make status json=1" in help_ex
 
         dry_base = subprocess.run(["make", "-n", "status"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert "python3 tools/live_status.py" in dry_base and "docker exec" not in dry_base
-        assert "--lot" not in dry_base and "--run" not in dry_base and "--json" not in dry_base
-
-        polluted_env = {**os.environ, "lot": "ENV_LOT", "run": "ENV_RUN", "json": "1"}
-        dry_env = subprocess.run(["make", "-n", "status"], cwd=str(repo_root), env=polluted_env, capture_output=True, text=True, check=True).stdout
+        assert "python3 tools/live_status.py" in dry_base and "docker exec" not in dry_base and "--lot" not in dry_base and "--run" not in dry_base and "--json" not in dry_base
+        dry_env = subprocess.run(["make", "-n", "status"], cwd=str(repo_root), env={**os.environ, "lot": "ENV_LOT", "run": "ENV_RUN", "json": "1"}, capture_output=True, text=True, check=True).stdout
         assert "--lot" not in dry_env and "--run" not in dry_env and "--json" not in dry_env
-
-        dry_opts = subprocess.run(
-            ["make", "-n", "status", "lot=286.2", "run=ISO_DEMO", "json=1"],
-            cwd=str(repo_root), capture_output=True, text=True, check=True,
-        ).stdout
+        dry_opts = subprocess.run(["make", "-n", "status", "lot=286.2", "run=ISO_DEMO", "json=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert '--lot "286.2"' in dry_opts and '--run "ISO_DEMO"' in dry_opts and "--json" in dry_opts
-
-        dry_no_json = subprocess.run(
-            ["make", "-n", "status", "json=0"], cwd=str(repo_root), capture_output=True, text=True, check=True,
-        ).stdout
+        dry_no_json = subprocess.run(["make", "-n", "status", "json=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "--json" not in dry_no_json
 
         mp_raw = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
@@ -251,3 +204,46 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
         assert len(spec09_raw.splitlines()) <= 45 and len(spec09_raw.encode("utf-8")) <= 24576 and "make status" in spec09_raw
         guide_raw = (repo_root / "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md").read_text(encoding="utf-8")
         assert "make status" in guide_raw
+
+        # 8) Uppercase events matching, FINISHED terminal convergence, --run isolation & RUNNING_INV phase guard
+        with tempfile.TemporaryDirectory() as tmp3:
+            r3, b3_id = Path(tmp3), "ISO_20261220_130000_lot288.3"
+            b3_root, b3_dir, s3_dir = Path(tmp3) / "data/batches", Path(tmp3) / "data/batches" / b3_id, Path(tmp3) / "data/batches" / b3_id / "01__675_make_status_target_and_help_parity"
+            s3_dir.mkdir(parents=True, exist_ok=True)
+            (b3_dir / "batch_plan.yaml").write_text("build_id: b656-lot288.3\nmode: WRITE_COMMIT\nom_type: om-write\n", encoding="utf-8")
+            (s3_dir / "run_thinking.log").write_text("h\n===\n● Ran check\n", encoding="utf-8")
+            pq.write_table(pa.Table.from_pylist([{**q_rows[0], "batch_id": b3_id, "lot": 288, "lot_minor": 3, "status": "DONE", "build_id": "b656-lot288.3", "batch_path": f"data/batches/{b3_id}", "duration_s": 120.0}], schema=BATCH_QUEUE_SCHEMA), b3_root / "batch_queue.parquet")
+            pq.write_table(pa.Table.from_pylist([{**st_rows[0], "source_id": "675", "slug": "make_status_target_and_help_parity", "status": "DONE", "batch_path": f"data/batches/{b3_id}", "duration_s": 120.0}], schema=BATCH_STATE_SCHEMA), b3_dir / "batch_state.parquet")
+            iso_fin = r3 / "data/runs/iso/ISO_20261220T115952_2026-11-18.0_benelux_border_corridor_arlon_luxembourg"
+            (iso_fin / "logs").mkdir(parents=True, exist_ok=True)
+            (iso_fin / "settings.ini").write_text("[global]\nactive_toi = arlon_luxembourg\n", encoding="utf-8")
+            t_iso = datetime.now(timezone.utc).isoformat()
+            hb0 = {"id": 1, "ts_utc": t_iso, "elapsed_s": 12.0, "stage_id": "enrich_gtfs_layer_res12", "sub_step": "STAGE_END", "etl_ram_mb": 2000.0, "valhalla1_ram_mb": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_mb": 0.0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0}
+            ev0 = {"id": 1, "ts_utc": t_iso, "elapsed_s": 0.1, "stage_id": "GLOBAL", "level": "INFO", "logger_name": "main", "message": "[15] [ENRICH_GTFS_LAYER_RES12] ACTIVE"}
+            pq.write_table(pa.Table.from_pylist([hb0, {**hb0, "id": 2, "elapsed_s": 40.0, "stage_id": "build_wide_feature_table_res12"}]), iso_fin / "logs/telemetry_heartbeats.parquet")
+            pq.write_table(pa.Table.from_pylist([ev0, {**ev0, "id": 2, "message": "[52] [BUILD_WIDE_FEATURE_TABLE_RES12] ACTIVE"}, {**ev0, "id": 3, "elapsed_s": 52.0, "message": "ETL DAG PIPELINE FINISHED"}]), iso_fin / "logs/telemetry_events.parquet")
+            p3 = r3 / "empty_proc"
+            p3.mkdir(parents=True, exist_ok=True)
+            t3, buf3 = LiveStatusTool(root_dir=r3, config=CONFIG), io.StringIO()
+            sn3_b = sorted((p.relative_to(r3).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in r3.rglob("*") if p.is_file())
+            with contextlib.redirect_stdout(buf3):
+                assert t3.execute(run=iso_fin.name, proc_dir=p3, shm_path=r3 / "no.json") == 0
+            fin_snap = t3.collect_status(run=iso_fin.name, proc_dir=p3, shm_path=r3 / "no.json")
+            assert sn3_b == sorted((p.relative_to(r3).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in r3.rglob("*") if p.is_file())
+            txt3 = buf3.getvalue()
+            assert fin_snap["batch"]["found"] is False and fin_snap["etl"]["is_standalone"] is True and fin_snap["e2e_plan"] is None
+            assert fin_snap["progress"]["pct"] == 100.0 and fin_snap["progress"]["eta_s"] == 0.0 and fin_snap["progress"]["eta_label"] == "0s"
+            assert all(it["status"] == "OK" for it in fin_snap["progress"]["plan_items"]) and len(fin_snap["progress"]["plan_items"]) == 2
+            assert "STANDALONE ETL" in txt3 and "100.0%" in txt3 and "ETA 0s" in txt3 and "b656-lot288.3" not in txt3 and "passes=" not in txt3 and "tok=" not in txt3
+            iso_wip = r3 / "data/runs/iso/ISO_20261220T130500_2026-11-18.0_benelux_border_corridor_arlon_luxembourg"
+            (iso_wip / "logs").mkdir(parents=True, exist_ok=True)
+            (iso_wip / "settings.ini").write_text("[global]\nactive_toi = arlon_luxembourg\n", encoding="utf-8")
+            pq.write_table(pa.Table.from_pylist([hb0, {**hb0, "id": 2, "stage_id": "build_daas_index_res12", "sub_step": "STAGE_START", "elapsed_s": 5.0}]), iso_wip / "logs/telemetry_heartbeats.parquet")
+            pq.write_table(pa.Table.from_pylist([ev0, {**ev0, "id": 2, "message": "[20] [BUILD_DAAS_INDEX_RES12] ACTIVE"}, {**ev0, "id": 3, "message": "[52] [BUILD_WIDE_FEATURE_TABLE_RES12] ACTIVE"}]), iso_wip / "logs/telemetry_events.parquet")
+            wip_snap = t3.collect_status(run=iso_wip.name, proc_dir=p3, shm_path=r3 / "no.json")
+            assert [(it["name"], it["status"]) for it in wip_snap["progress"]["plan_items"]] == [("enrich_gtfs_layer_res12", "OK"), ("build_daas_index_res12", "RUN"), ("build_wide_feature_table_res12", "PEND")]
+            assert 0.0 < wip_snap["progress"]["pct"] < 100.0 and (wip_snap["progress"]["eta_s"] or 0.0) > 0.0
+            lot_snap = t3.collect_status(lot="288.3", proc_dir=p3, shm_path=r3 / "no.json")
+            assert lot_snap["batch"]["found"] is True and lot_snap["batch"]["build_id"] == "b656-lot288.3"
+            inv_prog = EtaAndRendererMixin.compute_progress_and_eta({"found": True, "mode": "WRITE_COMMIT", "om_type": "om-write", "active_step": {"status": "RUNNING_INV"}, "hist_medians_by_om": {"om-write": 100.0}}, {"heal_active": False, "auto_resume_active": False, "spawn_active": False}, None, None, CONFIG, {})
+            assert [(it["name"], it["status"]) for it in inv_prog["plan_items"]] == [("INV", "RUN"), ("RUN", "PEND"), ("QA", "PEND")] and inv_prog["pct"] == 17.5

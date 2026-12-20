@@ -80,10 +80,10 @@ class EtlTelemetryProbeMixin:
         ev_active: List[str] = []
         for row in ev_rows:
             m_st = _PLAN_STAGE_RE.search(_ANSI_RE.sub("", str(row.get("message") or "")))
-            if m_st and m_st.group(2).strip().upper() == "ACTIVE" and m_st.group(1).strip() not in ev_active:
-                ev_active.append(m_st.group(1).strip())
+            if m_st and m_st.group(2).strip().upper() == "ACTIVE" and (sid_l := m_st.group(1).strip().lower()) not in ev_active:
+                ev_active.append(sid_l)
         try:
-            spec_stages = [str(it["id"]).strip() for it in get_dag_spec(config, dag_name)["execution_order"] if str(it["id"]).strip()]
+            spec_stages = [str(it["id"]).strip().lower() for it in get_dag_spec(config, dag_name)["execution_order"] if str(it["id"]).strip()]
         except (KeyError, ValueError, TypeError):
             spec_stages = []
         if ev_active:
@@ -115,7 +115,8 @@ class EtlTelemetryProbeMixin:
         min_ep: Optional[float] = None
         last_ep: Optional[float] = None
         for r in hb_rows:
-            sid, sub, el = str(r.get("stage_id") or "").strip(), str(r.get("sub_step") or "").strip(), float(r.get("elapsed_s") or 0.0)
+            raw_sid, sub, el = str(r.get("stage_id") or "").strip(), str(r.get("sub_step") or "").strip(), float(r.get("elapsed_s") or 0.0)
+            sid = "GLOBAL" if raw_sid.upper() == "GLOBAL" else raw_sid.lower()
             ts_s = str(r.get("ts_utc") or "").strip()
             if ts_s:
                 try:
@@ -138,8 +139,12 @@ class EtlTelemetryProbeMixin:
                 term_st = "ABORTED"
                 break
 
+        if term_st == "FINISHED":
+            st_status = {k: ("OK" if v == "RUN" else v) for k, v in st_status.items()}
+
         last_hb = hb_rows[-1] if hb_rows else {}
-        act_stg = str(last_hb.get("stage_id") or "").strip()
+        raw_act = str(last_hb.get("stage_id") or "").strip()
+        act_stg = "GLOBAL" if raw_act.upper() == "GLOBAL" else raw_act.lower()
         if act_stg == "GLOBAL" or st_status.get(act_stg) == "OK":
             act_stg = next((s for s, st in st_status.items() if st == "RUN"), act_stg)
         stg_el = float(last_hb.get("elapsed_s") or st_max_el.get(act_stg, 0.0))
@@ -193,7 +198,7 @@ class EtlTelemetryProbeMixin:
         dts_acc: Dict[Tuple[str, str, str], List[float]] = {}
         s_acc: Dict[str, List[float]] = {}
         for s in stg_rows:
-            rid, sid, wall = str(s.get("run_id") or ""), str(s.get("stage_id") or "").strip(), float(s.get("wall_duration_s") or 0.0)
+            rid, sid, wall = str(s.get("run_id") or ""), str(s.get("stage_id") or "").strip().lower(), float(s.get("wall_duration_s") or 0.0)
             if not sid or wall <= 0.0:
                 continue
             s_acc.setdefault(sid, []).append(wall)

@@ -41,10 +41,21 @@ class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRende
     ) -> Dict[str, Any]:
         """Collects a 100% read-only snapshot of active batch, deviations, E2E plan, ETL telemetry & weighted ETA."""
         proc_map = self.scan_proc_tree(proc_dir)
-        batch_info = self.probe_batch_artifacts(self.root_dir, lot_filter=lot, proc_map=proc_map)
+        run_only = bool(run and str(run).strip()) and not bool(lot and str(lot).strip())
+        if run_only:
+            batch_info: Dict[str, Any] = {
+                "found": False,
+                "worker_pid": None,
+                "worker_alive": False,
+                "queued_count": 0,
+                "hist_medians_by_om": {},
+            }
+            e2e_plan: Optional[Dict[str, Any]] = None
+        else:
+            batch_info = self.probe_batch_artifacts(self.root_dir, lot_filter=lot, proc_map=proc_map)
+            step_dir = batch_info.get("step_dir") if batch_info.get("found") else None
+            e2e_plan = self.parse_reproduce_e2e_plan(step_dir if isinstance(step_dir, Path) else None, proc_map)
         dev_info = self.detect_live_deviations(batch_info, proc_map, self.config)
-        step_dir = batch_info.get("step_dir") if batch_info.get("found") else None
-        e2e_plan = self.parse_reproduce_e2e_plan(step_dir if isinstance(step_dir, Path) else None, proc_map)
         hist_medians = self.load_historical_stage_medians(self.root_dir, self.config)
 
         etl_capsule = self.discover_active_etl_capsule(
@@ -56,13 +67,15 @@ class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRende
             plan_info = self.read_capsule_settings_and_plan(
                 etl_capsule["run_dir"], etl_capsule["dag_name"], self.config, tele["ev_rows"]
             )
+            etl_pid = None if (run_only and tele["terminal_status"]) else etl_capsule["etl_pid"]
+            etl_pid_alive = False if (run_only and tele["terminal_status"]) else etl_capsule["etl_pid_alive"]
             etl_info = {
                 "run_id": etl_capsule["run_id"],
                 "run_dir": etl_capsule["run_dir"].as_posix(),
                 "dag_name": etl_capsule["dag_name"],
-                "etl_pid": etl_capsule["etl_pid"],
-                "etl_pid_alive": etl_capsule["etl_pid_alive"],
-                "is_standalone": etl_capsule["is_standalone"],
+                "etl_pid": etl_pid,
+                "etl_pid_alive": etl_pid_alive,
+                "is_standalone": True if run_only else etl_capsule["is_standalone"],
                 "active_toi": plan_info["active_toi"],
                 "profile": plan_info["profile"],
                 "dataset": plan_info["dataset"],

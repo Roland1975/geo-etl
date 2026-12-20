@@ -40,19 +40,20 @@ class EtaAndRendererMixin:
         n_stg = max(1, len(active_stages))
         weights: Dict[str, float] = {}
         for sid in active_stages:
-            if (dag_name, active_toi, sid) in by_dts:
-                weights[sid] = max(1.0, float(by_dts[(dag_name, active_toi, sid)]))
-            elif dag_name == "infra" and sid in _INFRA_PRIORS:
-                pk = _INFRA_PRIORS[sid]
-                weights[sid] = max(1.0, round(float(priors[pk]) * (float(n_tiles) if pk in _PER_TILE_KEYS else 1.0), 2))
+            sid_l = str(sid).strip().lower()
+            if (dag_name, active_toi, sid_l) in by_dts:
+                weights[sid_l] = max(1.0, float(by_dts[(dag_name, active_toi, sid_l)]))
+            elif dag_name == "infra" and sid_l in _INFRA_PRIORS:
+                pk = _INFRA_PRIORS[sid_l]
+                weights[sid_l] = max(1.0, round(float(priors[pk]) * (float(n_tiles) if pk in _PER_TILE_KEYS else 1.0), 2))
             elif dag_name == "overture":
-                weights[sid] = max(1.0, round(float(priors["prior_overture_s"]) / float(n_stg), 2))
+                weights[sid_l] = max(1.0, round(float(priors["prior_overture_s"]) / float(n_stg), 2))
             elif dag_name == "iso":
-                weights[sid] = max(1.0, round((float(priors["prior_iso_s_per_tile"]) * float(n_tiles)) / float(n_stg), 2))
-            elif sid in by_s:
-                weights[sid] = max(1.0, float(by_s[sid]))
+                weights[sid_l] = max(1.0, round((float(priors["prior_iso_s_per_tile"]) * float(n_tiles)) / float(n_stg), 2))
+            elif sid_l in by_s:
+                weights[sid_l] = max(1.0, float(by_s[sid_l]))
             else:
-                weights[sid] = 30.0
+                weights[sid_l] = 30.0
         return {"weights": weights, "total_weight_s": round(sum(weights.values()), 2), "n_tiles": n_tiles, "priors": priors}
 
     @staticmethod
@@ -86,20 +87,25 @@ class EtaAndRendererMixin:
         sub_items: List[Dict[str, str]] = []
         if etl_info is not None:
             dag_n, toi_n = str(etl_info["dag_name"]), str(etl_info.get("active_toi") or (e2e_plan or {}).get("toi") or "")
-            st_map: Mapping[str, str] = etl_info.get("stage_status") or {}
-            act_stgs = list(etl_info.get("active_stages") or list(st_map.keys()))
+            st_map: Dict[str, str] = {str(k).strip().lower(): str(v) for k, v in (etl_info.get("stage_status") or {}).items()}
+            act_stgs = [str(s).strip().lower() for s in (etl_info.get("active_stages") or list(st_map.keys())) if str(s).strip()]
+            term_st = str(etl_info.get("terminal_status") or "").strip().upper()
             w_res = EtaAndRendererMixin.estimate_stage_and_dag_weights(dag_n, act_stgs, toi_n, config, hist_medians)
             w_map, n_tiles = w_res["weights"], int(w_res["n_tiles"])
-            act_sid, p_done, p_tot, stg_el = str(etl_info.get("active_stage") or ""), int(etl_info.get("progress_done") or 0), int(etl_info.get("progress_total") or 0), float(etl_info.get("stage_elapsed_s") or 0.0)
+            act_sid, p_done, p_tot, stg_el = str(etl_info.get("active_stage") or "").strip().lower(), int(etl_info.get("progress_done") or 0), int(etl_info.get("progress_total") or 0), float(etl_info.get("stage_elapsed_s") or 0.0)
             etl_done = 0.0
             for sid in act_stgs:
-                st = st_map.get(sid, "PEND")
+                raw_st = st_map.get(sid, "PEND")
+                st = "OK" if (term_st == "FINISHED" and raw_st in ("PEND", "RUN")) else raw_st
                 sub_items.append({"name": sid, "status": st})
                 if st == "OK":
                     etl_done += w_map[sid]
                 elif sid == act_sid or st == "RUN":
                     etl_done += w_map[sid] * (min(1.0, float(p_done) / float(p_tot)) if p_tot > 0 else min(0.95, stg_el / max(1.0, w_map[sid])))
-            etl_tot = max(1.0, float(w_res["total_weight_s"]))
+            etl_tot = max(1.0, sum(w_map.values()))
+            all_sub_ok = bool(sub_items) and all(it["status"] == "OK" for it in sub_items)
+            if term_st == "FINISHED" or all_sub_ok:
+                etl_done = etl_tot
             if e2e_plan and e2e_plan.get("phases"):
                 mw = {
                     "OVERTURE": float(priors["prior_overture_s"]),
@@ -115,7 +121,7 @@ class EtaAndRendererMixin:
                     w_plan += pw
                     if ph == cur_m:
                         seen = True
-                        plan_items.append({"name": ph, "status": "RUN"})
+                        plan_items.append({"name": ph, "status": "OK" if (term_st == "FINISHED" or all_sub_ok) else "RUN"})
                         w_done += pw * min(1.0, etl_done / etl_tot)
                     elif not seen:
                         plan_items.append({"name": ph, "status": "OK"})
@@ -130,12 +136,13 @@ class EtaAndRendererMixin:
             hist_om = float((batch_info.get("hist_medians_by_om") or {}).get(om_t, 0.0))
             ph_def = [("INV", 1.0)] if mode.startswith("READ_ONLY") else [("INV", SHORT_LOT_PHASE_WEIGHTS["INV"]), ("RUN", SHORT_LOT_PHASE_WEIGHTS["RUN"]), ("QA", SHORT_LOT_PHASE_WEIGHTS["QA"])]
             w_plan = hist_om if hist_om > 0.0 else 100.0
+            is_run_ph = ("RUN" in st_u) and ("INV" not in st_u) and ("QA" not in st_u)
             for pn, pf in ph_def:
                 if st_u == "DONE" and not (h_act or sp_act):
                     sp, df = "OK", 1.0
-                elif (pn == "INV" and "INV" in st_u) or (pn == "RUN" and "RUN" in st_u) or (pn == "QA" and ("QA" in st_u or h_ph == "qa")):
+                elif (pn == "INV" and "INV" in st_u) or (pn == "RUN" and is_run_ph) or (pn == "QA" and ("QA" in st_u or h_ph == "qa")):
                     sp, df = "RUN", 0.5
-                elif (pn == "INV" and ("RUN" in st_u or "QA" in st_u or st_u == "DONE")) or (pn == "RUN" and ("QA" in st_u or st_u == "DONE")):
+                elif (pn == "INV" and (is_run_ph or "QA" in st_u or st_u == "DONE")) or (pn == "RUN" and ("QA" in st_u or st_u == "DONE")):
                     sp, df = "OK", 1.0
                 else:
                     sp, df = "PEND", 0.0
