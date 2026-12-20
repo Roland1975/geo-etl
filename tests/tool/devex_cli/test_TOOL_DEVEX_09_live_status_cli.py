@@ -7,11 +7,13 @@ from typing import Any, Dict, List
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+import yaml
 
 from config.settings import CONFIG, StrictConfig
 from tests.base_test import BaseGeoETLTest
 from tools.base_tool import BaseCLITool
 from tools.live_status import LiveStatusTool
+from tools.make_help import MakeHelpTool
 from tools.mixins.audit_workspace.mixin_stray_scanner import EXPECTED_MIXIN_SUBDIRS
 from tools.mixins.batch_scheduler.mixin_batch_queue import BATCH_QUEUE_SCHEMA
 from tools.batch_scheduler import BATCH_STATE_SCHEMA
@@ -209,3 +211,43 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
         clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         res = subprocess.run([sys.executable, "tools/live_status.py", "--help"], capture_output=True, text=True, env=clean_env, check=False)
         assert res.returncode == 0 and "--lot" in res.stdout and "--json" in res.stdout and DEFAULT_SHM_STATS_PATH.name == "geo_etl_docker_stats.json"
+
+        # 7) Makefile target make status, origin command line guards, make help parity & SSOT/docs sync
+        repo_root = Path(__file__).resolve().parents[3]
+        mk0_lines = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8").splitlines()
+        phony_00 = [t for ln in mk0_lines if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
+        assert "status" in phony_00 and len(phony_00) == 40
+        mh = MakeHelpTool(root_dir=repo_root)
+        assert mh.validate_makefile_docs() == []
+        assert "make status" in mh.render_help()
+        help_ex = mh.render_help(show_examples=True)
+        assert "$ make status" in help_ex and "$ make status json=1" in help_ex
+
+        dry_base = subprocess.run(["make", "-n", "status"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "python3 tools/live_status.py" in dry_base and "docker exec" not in dry_base
+        assert "--lot" not in dry_base and "--run" not in dry_base and "--json" not in dry_base
+
+        polluted_env = {**os.environ, "lot": "ENV_LOT", "run": "ENV_RUN", "json": "1"}
+        dry_env = subprocess.run(["make", "-n", "status"], cwd=str(repo_root), env=polluted_env, capture_output=True, text=True, check=True).stdout
+        assert "--lot" not in dry_env and "--run" not in dry_env and "--json" not in dry_env
+
+        dry_opts = subprocess.run(
+            ["make", "-n", "status", "lot=286.2", "run=ISO_DEMO", "json=1"],
+            cwd=str(repo_root), capture_output=True, text=True, check=True,
+        ).stdout
+        assert '--lot "286.2"' in dry_opts and '--run "ISO_DEMO"' in dry_opts and "--json" in dry_opts
+
+        dry_no_json = subprocess.run(
+            ["make", "-n", "status", "json=0"], cwd=str(repo_root), capture_output=True, text=True, check=True,
+        ).stdout
+        assert "--json" not in dry_no_json
+
+        mp_raw = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
+        assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 14000
+        mp_doc = yaml.safe_load(mp_raw)
+        assert any("make status" in str(v) for v in mp_doc["cli_investigation_routing"].values())
+
+        spec09_raw = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_09.yaml").read_text(encoding="utf-8")
+        assert len(spec09_raw.splitlines()) <= 45 and len(spec09_raw.encode("utf-8")) <= 24576 and "make status" in spec09_raw
+        guide_raw = (repo_root / "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md").read_text(encoding="utf-8")
+        assert "make status" in guide_raw

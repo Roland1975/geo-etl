@@ -2,7 +2,7 @@
 
 # Guide Opérationnel — Diagnostic, Déblocage et Reprise des Batches AGY
 
-Ce runbook décrit la procédure complète d'observation, de triage, de déblocage chirurgical et de reprise des lots autonomes `agy` orchestrés par `tools/batch_scheduler.py` et `tools/agy_run.py` dans le conteneur `geo-etl` (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-10]`, `[TOOL-DEVEX-16]`, `[GLOBAL-ARC-46]`).
+Ce runbook décrit la procédure complète d'observation, de triage, de déblocage chirurgical et de reprise des lots autonomes `agy` orchestrés par `tools/batch_scheduler.py` et `tools/agy_run.py` dans le conteneur `geo-etl` (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-09]`, `[TOOL-DEVEX-10]`, `[TOOL-DEVEX-16]`, `[GLOBAL-ARC-46]`).
 
 ---
 
@@ -60,7 +60,7 @@ Le scheduler n'utilise **ni SQLite ni JSON mutable** pour sa file : toute persis
 
 ## 3. Matrice de Triage : Distinguer les 4 États d'un Lot Apparent « Au Repos »
 
-Avant toute intervention, classifier systématiquement la situation dans l'un des **4 états** ci-dessous :
+Avant toute intervention, lancer `make status` (sonde live unifiée en lecture seule) puis classifier systématiquement la situation dans l'un des **4 états** ci-dessous :
 
 | État | Symptômes observés (CPU / Logs) | Preuve Noyau (`/proc`) & Docker | Verdict | Action recommandée |
 | :--- | :--- | :--- | :--- | :--- |
@@ -99,8 +99,15 @@ Lorsque `run_batch.sh` détecte un exit prématuré sur `phase=run`, `phase=qa` 
 
 ## 4. Arsenal Complet de Diagnostic (Supervision, Noyau Linux, Réseau & DooD)
 
-### 4.1 Supervision Scheduler & Logs de Capsule
+### 4.1 Supervision Live Status, Scheduler & Logs de Capsule
 ```bash
+# Sonde live unifiée lecture seule (LOT/GLOBAL/PLAN/ACTIVE <= 16 L, <= 2 KB, hôte tuxedo2 /proc + conteneur geo-etl)
+# Détecte en direct RUNNING_HEAL (Tier-2), RUNNING_AUTO_RESUME (Couche 3) et applique le garde-fou 99% spawn
+make status
+make status lot=286.2
+make status run=ISO_20261220T110152_2026-11-18.0_benelux_border_corridor_arlon_luxembourg
+make status json=1
+
 # Vue synthétique de la file (10 derniers lots, colonne RANK, LOT, STATUS, DURATION_M, EXIT)
 make batch-status
 make batch-status lot=161

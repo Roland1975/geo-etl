@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean pin unpin pins pins-backfill om-read om-plan om-write om-lint
+.PHONY: help status check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean pin unpin pins pins-backfill om-read om-plan om-write om-lint
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -8,6 +8,18 @@
 #   make help examples=1
 help:
 	@python3 tools/make_help.py $(if $(filter 1 true TRUE yes,$(examples)),--examples,)
+
+# Purpose: Display compact read-only live status for active batch, 4-DAG ETL capsules, and self-heal/auto-resume
+# Examples:
+#   make status
+#   make status lot=286.2
+#   make status run=ISO_20261220T110152_2026-11-18.0_benelux_border_corridor_arlon_luxembourg
+#   make status json=1
+status:
+	@python3 tools/live_status.py \
+		$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
+		$(if $(filter command line,$(origin run)),--run "$(run)",) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin json)),$(json),)),--json,)
 
 # Purpose: Run full 4/4 QA Tollgate with automatic Git-tree stamp cache (force=1 bypasses stamp)
 # Examples:
