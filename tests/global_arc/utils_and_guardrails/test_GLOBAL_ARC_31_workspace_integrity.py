@@ -37,7 +37,7 @@ _DAG_GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
 _ALL_DAGS: FrozenSet[str] = frozenset({"dag_overture", "dag_infra", "dag_iso", "dag_exports"})
 _AGENT_HARNESS_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in (
     "agy_run", "audit_dead_refs", "audit_fractal", "audit_workspace", "base_tool", "batch_scheduler",
-    "batch_spawn_plan", "check_qa", "export_codebase", "generate_docs", "impact_graph", "make_help", "om_manager", "sync_headers",
+    "batch_spawn_plan", "check_qa", "export_codebase", "generate_docs", "impact_graph", "make_help", "om_manager", "publish_ssot", "sync_headers",
 ))
 _AGENT_HARNESS_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in ("audit_fractal", "audit_workspace", "batch_scheduler", "export_codebase", "generate_docs", "impact_graph", "om_manager", "sync_headers"))
 _CONSUMER_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in (

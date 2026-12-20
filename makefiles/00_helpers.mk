@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help status check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean pin unpin pins pins-backfill om-read om-plan om-write om-lint
+.PHONY: help status check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean pin unpin pins pins-backfill om-read om-plan om-write om-lint ssot-publish
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -503,3 +503,17 @@ pins-backfill:
 		$(if $(filter 1 true TRUE yes,$(dry_run)),--dry-run,) \
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
+
+# Purpose: Publish an immutable versioned SSOT snapshot and ssot_manifest.json under data/ssot/{build_id}/
+# Examples:
+#   make ssot-publish
+#   make ssot-publish scope=portable dry_run=1
+#   make ssot-publish build_id=b661-lot292.1 json=1
+ssot-publish:
+	@python3 tools/publish_ssot.py \
+		$(if $(filter command line,$(origin build_id)),--build-id "$(build_id)",) \
+		$(if $(filter command line,$(origin scope)),--scope "$(scope)",) \
+		$(if $(filter command line,$(origin output_dir)),--output-dir "$(output_dir)",) \
+		$(if $(filter command line,$(origin root_dir)),--root-dir "$(root_dir)",) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin json)),$(json),)),--json,)
