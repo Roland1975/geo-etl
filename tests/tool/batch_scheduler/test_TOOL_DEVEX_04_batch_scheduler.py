@@ -208,3 +208,23 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         assert child_pid_f.is_file(); child_pid = int(child_pid_f.read_text(encoding="utf-8").strip())
         r_proc.send_signal(signal.SIGTERM); assert r_proc.wait(timeout=5) == 143
         with pytest.raises(OSError): os.kill(child_pid, 0)
+        # [GLOBAL-ARC-31] BL-2: BatchRunsMixin decoupled CSV perimeter slugs & Overture active release cascade
+        bl2_root = self.tmp_path / "bl2_decoupled_repo"
+        (bl2_root / "config/csv").mkdir(parents=True, exist_ok=True)
+        (bl2_root / "config/csv/perimeters_toi_cfg.csv").write_text("# comment\ntoi_slug,enabled\ncustom_border_zone,true\n", encoding="utf-8")
+        r_act = bl2_root / "data/runs/iso/ISO_20261201T101010_active_my_ds_custom_border_zone"
+        r_act.mkdir(parents=True, exist_ok=True)
+        ov_man = bl2_root / "data/in/overture/manifests/overture_manifest.json"
+        ov_man.parent.mkdir(parents=True, exist_ok=True)
+        ov_man.write_text('{"active_release": "2026-12-01.0"}', encoding="utf-8")
+        assert tool.extract_run_triplet(r_act, bl2_root) == ("2026-12-01.0", "my_ds", "custom_border_zone")
+        ov_man.unlink()
+        sym_tgt = bl2_root / "data/in/overture/2026-12-02.0"; sym_tgt.mkdir(parents=True, exist_ok=True)
+        sym_link = bl2_root / "data/in/overture/active"; sym_link.symlink_to(sym_tgt)
+        assert tool.extract_run_triplet(r_act, bl2_root) == ("2026-12-02.0", "my_ds", "custom_border_zone")
+        sym_link.unlink()
+        (bl2_root / "config/ini").mkdir(parents=True, exist_ok=True)
+        (bl2_root / "config/ini/global_routing_cube.ini").write_text("[global]\noverture_release = 2026-12-03.0\n", encoding="utf-8")
+        assert tool.extract_run_triplet(r_act, bl2_root) == ("2026-12-03.0", "my_ds", "custom_border_zone")
+        hyd = tool.hydrate_draft_target_runs("<!-- MODE: WRITE_COMMIT -->\n# Draft\n", [{"run_id": r_act.name, "run_dir": f"data/runs/iso/{r_act.name}", "release": "2026-12-03.0", "dataset": "my_ds", "toi": "custom_border_zone"}], bl2_root)
+        assert TARGET_RUNS_START_MARKER in hyd and "release=2026-12-03.0 dataset=my_ds toi=custom_border_zone" in hyd and TARGET_RUNS_END_MARKER in hyd

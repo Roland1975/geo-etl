@@ -70,10 +70,7 @@ _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {
         ("core/utils/time_capsule/capsule_lineage.py", "core.utils.config.exports_catalog_loader"),
         ("core/utils/time_capsule/capsule_lineage.py", "core.utils.dag.exports_preflight_guard"),
     }),
-    "ALLOWLIST_BATCH_RUNS_TO_CORE_DOMAIN": frozenset({
-        ("tools/mixins/batch_scheduler/mixin_batch_runs.py", "core.utils.utils_execution"),
-        ("tools/mixins/batch_scheduler/mixin_batch_runs.py", "core.utils.utils_geometry"),
-    }),
+    "ALLOWLIST_BATCH_RUNS_TO_CORE_DOMAIN": frozenset(),
 }
 _ALLOWLIST_HARNESS_4UTILS_ONLY: FrozenSet[str] = frozenset()
 _MAX_TOOLS_IN_CORE_SCC: int = 0

@@ -1,13 +1,11 @@
 # tools/mixins/batch_scheduler/mixin_batch_runs.py
 
-import configparser, json, os, re
+import configparser, csv, json, os, re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from config.settings import CONFIG
 from core.utils.utils_dag_routing import get_dag_spec, infer_run_dag, iter_dag_run_dirs, resolve_run_dir
-from core.utils.utils_execution import resolve_active_overture_release
-from core.utils.utils_geometry import list_perimeter_slugs
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
@@ -22,9 +20,11 @@ class BatchRunsMixin:
     @staticmethod
     def extract_run_triplet(run_dir: Path, root_dir: Path = Path(".")) -> Tuple[str, str, str]:
         release, dataset, toi = "", "", ""
+        csv_p = root_dir / "config/csv/perimeters_toi_cfg.csv"; csv_p = csv_p if csv_p.is_file() else Path("config/csv/perimeters_toi_cfg.csv")
+        csv_slugs: Set[str] = {r["toi_slug"].strip() for r in csv.DictReader(ln for ln in csv_p.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")) if r["toi_slug"] and r["toi_slug"].strip()} if csv_p.is_file() else set()
         if m := _DAG_TRIPLET_RE.match(run_dir.name):
             release, rem = m.group(1).strip(), m.group(2).strip()
-            known_tois: Set[str] = list_perimeter_slugs(root_dir)
+            known_tois: Set[str] = set(csv_slugs)
             for cand_ini in (root_dir / "config/ini/global_routing_cube.ini", root_dir / "config/ini/global_crossborder_perimeters.ini", root_dir / "config/ini/01_global_routing_cube.ini", root_dir / "config/ini/02_crossborder_perimeters.ini", run_dir / "settings.ini"):
                 if cand_ini.is_file():
                     known_tois.update(re.findall(r"^\s*toi_([a-z0-9_]+)\s*=", cand_ini.read_text(encoding="utf-8", errors="replace"), re.MULTILINE))
@@ -50,22 +50,25 @@ class BatchRunsMixin:
         if (not release or release.lower() == "active" or not toi or not dataset) and (g_ini := root_dir / "config/ini/global_routing_cube.ini").is_file():
             g_cp = configparser.ConfigParser(); g_cp.read(g_ini, encoding="utf-8")
         if not release or release.lower() == "active":
-            try: release = resolve_active_overture_release(CONFIG)
-            except (KeyError, ValueError, FileNotFoundError):
-                if g_cp is not None and g_cp.has_option("global", "overture_release"):
-                    release = g_cp["global"]["overture_release"].strip()
-                if not release or release.lower() == "active":
-                    ov_man = root_dir / "data/in/overture/manifests/overture_manifest.json"
-                    if ov_man.is_file():
-                        mdoc = json.loads(ov_man.read_text(encoding="utf-8"))
-                        if isinstance(mdoc, dict) and str(mdoc.get("active_release", "")).strip(): release = str(mdoc["active_release"]).strip()
+            raw_lmp = g_cp["global"]["overture_manifest_path"].strip().strip('"').strip("'") if (g_cp is not None and g_cp.has_option("global", "overture_manifest_path")) else ""
+            loc_mp = (Path(raw_lmp) if Path(raw_lmp).is_absolute() else root_dir / raw_lmp) if raw_lmp else (root_dir / "data/in/overture/manifests/overture_manifest.json")
+            c_mp = str(CONFIG["global.overture_manifest_path"]).strip().strip('"').strip("'") if "global.overture_manifest_path" in CONFIG else ""
+            c_bd = str(CONFIG["global.overture_base_dir"]).strip().strip('"').strip("'") if "global.overture_base_dir" in CONFIG else ""
+            cands: List[Tuple[str, Union[str, Path, None]]] = [("man", loc_mp), ("sym", root_dir / "data/in/overture/active"), ("str", g_cp["global"]["overture_release"].strip().strip('"').strip("'") if (g_cp is not None and g_cp.has_option("global", "overture_release")) else ""), ("str", str(CONFIG["global.overture_release"]).strip().strip('"').strip("'") if "global.overture_release" in CONFIG else ""), ("man", Path(c_mp) if c_mp else None), ("sym", Path(c_bd) / "active" if c_bd else None)]
+            for kind, val in cands:
+                cand_rel = val if (kind == "str" and isinstance(val, str)) else ""
+                if kind == "man" and isinstance(val, Path) and val.is_file():
+                    try: mdoc = json.loads(val.read_text(encoding="utf-8")); cand_rel = str(mdoc.get("active_release", "")).strip() if isinstance(mdoc, dict) else ""
+                    except (OSError, json.JSONDecodeError): cand_rel = ""
+                elif kind == "sym" and isinstance(val, Path) and val.is_symlink() and val.resolve().is_dir(): cand_rel = val.resolve().name.strip()
+                if cand_rel and cand_rel.lower() != "active": release = cand_rel; break
         if not toi or not dataset:
             cfg_toi = g_cp["global"]["active_toi"].strip() if (g_cp is not None and g_cp.has_option("global", "active_toi")) else ""
             cfg_ds = g_cp["global"]["overture_source_dataset"].strip() if (g_cp is not None and g_cp.has_option("global", "overture_source_dataset")) else ""
             if not cfg_toi:
                 try: cfg_toi = str(CONFIG["global.active_toi"]).strip()
                 except KeyError: pass
-            cfg_toi = cfg_toi or next(iter(sorted(list_perimeter_slugs(root_dir))), "")
+            cfg_toi = cfg_toi or next(iter(sorted(csv_slugs)), "")
             if not cfg_ds and "global.overture_source_dataset" in CONFIG:
                 cfg_ds = str(CONFIG["global.overture_source_dataset"]).strip()
             toi, dataset = toi or cfg_toi, dataset or cfg_ds or (toi or cfg_toi)
