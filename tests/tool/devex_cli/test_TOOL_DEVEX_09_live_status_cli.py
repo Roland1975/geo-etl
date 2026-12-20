@@ -1,0 +1,211 @@
+# tests/tool/devex_cli/test_TOOL_DEVEX_09_live_status_cli.py
+
+import ast, contextlib, io, json, os, subprocess, sys, tempfile, time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from config.settings import CONFIG, StrictConfig
+from tests.base_test import BaseGeoETLTest
+from tools.base_tool import BaseCLITool
+from tools.live_status import LiveStatusTool
+from tools.mixins.audit_workspace.mixin_stray_scanner import EXPECTED_MIXIN_SUBDIRS
+from tools.mixins.batch_scheduler.mixin_batch_queue import BATCH_QUEUE_SCHEMA
+from tools.batch_scheduler import BATCH_STATE_SCHEMA
+from tools.mixins.live_status import (
+    DEFAULT_SHM_STATS_PATH,
+    EtaAndRendererMixin,
+    EtlTelemetryProbeMixin,
+    MAX_COMPACT_BYTES,
+    MAX_COMPACT_LINES,
+    ProcAndBatchProbeMixin,
+)
+
+
+class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
+    """[TOOL-DEVEX-09] [TOOL-DEVEX-16] [GLOBAL-ARC-46] Isolated tests for LiveStatusTool & its 3 read-only mixins."""
+
+    def test_TOOL_DEVEX_09_live_status_cli(self) -> None:
+        # 1) MRO, TOOL_MIXIN_SUBDIRS registration, 0 psutil/sqlite3, Fail-Fast [GLOBAL-ARC-25]
+        assert issubclass(LiveStatusTool, (ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRendererMixin, BaseCLITool))
+        assert "tools/mixins/live_status" in EXPECTED_MIXIN_SUBDIRS
+        for rel in (
+            "tools/live_status.py",
+            "tools/mixins/live_status/__init__.py",
+            "tools/mixins/live_status/mixin_proc_and_batch_probe.py",
+            "tools/mixins/live_status/mixin_etl_telemetry_probe.py",
+            "tools/mixins/live_status/mixin_eta_and_renderer.py",
+        ):
+            tree = ast.parse(Path(rel).read_text(encoding="utf-8"), filename=rel)
+            imported = {
+                alias.name.split(".")[0]
+                for n in ast.walk(tree)
+                if isinstance(n, ast.Import)
+                for alias in n.names
+            } | {
+                (n.module or "").split(".")[0]
+                for n in ast.walk(tree)
+                if isinstance(n, ast.ImportFrom)
+            }
+            assert "psutil" not in imported and "sqlite3" not in imported, f"Forbidden import in {rel}: {imported}"
+
+        with pytest.raises(KeyError):
+            ProcAndBatchProbeMixin.detect_live_deviations({"found": False}, {}, StrictConfig({}))
+        with pytest.raises(KeyError):
+            EtaAndRendererMixin.estimate_stage_and_dag_weights("iso", ["build_wide_feature_table_res12"], "brussels", StrictConfig({}), {})
+
+        # 2) Short nominal lot (om-write, RUNNING_RUN, batch_queue + batch_state + batch_plan + run_thinking.log + fake /proc)
+        with tempfile.TemporaryDirectory() as tmp_str:
+            root = Path(tmp_str)
+            b_root = root / "data/batches"
+            bid = "ISO_20261220_120000_lot288.2"
+            bdir = b_root / bid
+            sdir = bdir / "01__674_live_status_core_cli_and_mixins"
+            sdir.mkdir(parents=True, exist_ok=True)
+            (b_root / "batch_active.pid").write_text("1001\n", encoding="utf-8")
+            (bdir / "batch.pid").write_text("1002\n", encoding="utf-8")
+            (bdir / "batch_plan.yaml").write_text("build_id: b655-lot288.2\nmode: WRITE_COMMIT\nom_type: om-write\n", encoding="utf-8")
+            (sdir / "run_thinking.log").write_text("header\n=================================\n● Ran check-fast\n● Ran budget\n", encoding="utf-8")
+
+            q_rows: List[Dict[str, Any]] = [
+                {
+                    "batch_id": "ISO_20261219_100000_lot287.1", "lot": 287, "status": "DONE", "missions_count": 1,
+                    "mission_ids": "670", "inv_model": "m1", "run_model": "m2", "queued_at": "2026-12-19 10:00:00",
+                    "started_at": "2026-12-19 10:00:05", "ended_at": "2026-12-19 10:10:05", "duration_s": 600.0,
+                    "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": "data/batches/ISO_20261219_100000_lot287.1",
+                    "launch_command": "make batch-plan om=om-write", "spawn_depth": 1, "fail_fast_lot": True,
+                    "parent_batch_id": "", "lot_minor": 1, "parent_lot": 287, "queue_rank": 1.0, "commit_sha": "abc",
+                    "build_id": "b650-lot287.1", "enqueued_paths": "", "enqueued_sha256": "", "materialized": True,
+                    "parent_report": "", "parent_seq": "",
+                },
+                {
+                    "batch_id": bid, "lot": 288, "status": "RUNNING", "missions_count": 1,
+                    "mission_ids": "674", "inv_model": "m1", "run_model": "m2", "queued_at": "2026-12-20 12:00:00",
+                    "started_at": "2026-12-20 12:00:05", "ended_at": "", "duration_s": 0.0,
+                    "pid": 1002, "exit_code": 0, "error_reason": "", "batch_path": f"data/batches/{bid}",
+                    "launch_command": "make batch-plan om=om-write", "spawn_depth": 1, "fail_fast_lot": True,
+                    "parent_batch_id": "", "lot_minor": 2, "parent_lot": 288, "queue_rank": 2.0, "commit_sha": "",
+                    "build_id": "b655-lot288.2", "enqueued_paths": "", "enqueued_sha256": "", "materialized": True,
+                    "parent_report": "", "parent_seq": "",
+                },
+            ]
+            pq.write_table(pa.Table.from_pylist(q_rows, schema=BATCH_QUEUE_SCHEMA), b_root / "batch_queue.parquet")
+            st_rows: List[Dict[str, Any]] = [{
+                "seq": "01", "source_id": "674", "slug": "live_status_core_cli_and_mixins", "status": "RUNNING_RUN",
+                "inv_model": "m1", "run_model": "m2", "started_at": "2026-12-20 12:00:05", "ended_at": "",
+                "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": f"data/batches/{bid}",
+                "launch_command": "make batch-plan om=om-write",
+            }]
+            pq.write_table(pa.Table.from_pylist(st_rows, schema=BATCH_STATE_SCHEMA), bdir / "batch_state.parquet")
+
+            proc_dir = root / "fake_proc"
+            proc_dir.mkdir(parents=True, exist_ok=True)
+            clk = float(os.sysconf("SC_CLK_TCK"))
+            (proc_dir / "uptime").write_text("5000.00 1000.00\n", encoding="utf-8")
+            for pid_i, ppid_i, age_i, cmd_l, env_b in (
+                (1001, 1, 300.0, ["python3", "tools/batch_scheduler.py", "worker"], b"PATH=/usr/bin\x00"),
+                (1002, 1001, 180.0, ["bash", f"{bdir.as_posix()}/run_batch.sh"], b"PATH=/usr/bin\x00"),
+                (1003, 1002, 120.0, ["python3", "tools/agy_run.py", "--phase", "run"], b"AWS_SECRET_ACCESS_KEY=should_never_leak\x00"),
+            ):
+                pdir = proc_dir / str(pid_i)
+                pdir.mkdir(parents=True, exist_ok=True)
+                (pdir / "cmdline").write_bytes(b"\x00".join(c.encode("utf-8") for c in cmd_l) + b"\x00")
+                st_ticks = int((5000.0 - age_i) * clk)
+                (pdir / "stat").write_text(f"{pid_i} (proc) S {ppid_i} " + "0 " * 17 + f"{st_ticks} 0\n", encoding="utf-8")
+                (pdir / "environ").write_bytes(env_b)
+
+            tool = LiveStatusTool(root_dir=root, config=CONFIG)
+            snap_before = sorted((p.relative_to(root).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file())
+            buf_txt, buf_js = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(buf_txt):
+                rc_txt = tool.execute(proc_dir=proc_dir, shm_path=root / "missing_shm.json")
+            with contextlib.redirect_stdout(buf_js):
+                rc_js = tool.execute(json_output=True, proc_dir=proc_dir, shm_path=root / "missing_shm.json")
+            snap_after = sorted((p.relative_to(root).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file())
+            assert rc_txt == 0 and rc_js == 0 and snap_before == snap_after
+            out_txt = buf_txt.getvalue()
+            assert "should_never_leak" not in out_txt and "should_never_leak" not in buf_js.getvalue()
+            for blk in ("LOT    :", "GLOBAL :", "PLAN   :", "ACTIVE :"):
+                assert blk in out_txt
+            assert len(out_txt.splitlines()) <= MAX_COMPACT_LINES and len(out_txt.encode("utf-8")) <= MAX_COMPACT_BYTES
+            assert "INV:OK" in out_txt and "RUN:RUN" in out_txt and "QA:PEND" in out_txt
+            payload_js = json.loads(buf_js.getvalue())
+            assert payload_js["batch"]["duration_s"] > 0.0 and payload_js["batch"]["passes"] == "2" and payload_js["batch"]["est_tok"].startswith("~")
+
+            # 3) E2E multi-DAG via reproduce_e2e_forward.sh + ProgressTracker INFRA 40/45 + fresh /dev/shm (<5s)
+            (sdir / "reproduce_e2e_forward.sh").write_text(
+                '#!/usr/bin/env bash\nTOI="${TOI:-arlon_luxembourg}"\nDATASET="${DATASET:-benelux_border_corridor}"\n'
+                'RELEASE="${RELEASE:-2026-11-18.0}"\nPROFILE="${PROFILE:-gtfs_peak}"\n'
+                'RUN_OVERTURE="${RUN_OVERTURE:-1}"\nRUN_INFRA_0_30="${RUN_INFRA_0_30:-1}"\n'
+                'RUN_INFRA_40_55="${RUN_INFRA_40_55:-1}"\nRUN_ISO="${RUN_ISO:-1}"\nRUN_EXPORTS="${RUN_EXPORTS:-0}"\n',
+                encoding="utf-8",
+            )
+            infra_run = root / "data/runs/infra/INFRA_20261220T121000_2026-12-04_gtfs_peak_arlon_luxembourg"
+            (infra_run / "logs").mkdir(parents=True, exist_ok=True)
+            (infra_run / "settings.ini").write_text("[global]\nactive_toi = arlon_luxembourg\nactive_gtfs_profile = gtfs_peak\n", encoding="utf-8")
+            now_iso = datetime.now(timezone.utc).isoformat()
+            hb_rows = [
+                {"id": 1, "ts_utc": now_iso, "elapsed_s": 50.0, "stage_id": "infra_build_isochrones_res9", "sub_step": "STAGE_END", "etl_ram_mb": 4000.0, "valhalla1_ram_mb": 5000.0, "valhalla2_ram_mb": 5000.0, "temp_spill_mb": 120.0, "progress_done": 129, "progress_total": 129, "rate_req_s": 2.5},
+                {"id": 2, "ts_utc": now_iso, "elapsed_s": 30.0, "stage_id": "infra_build_transit_isochrones", "sub_step": "45.ISO transit (129 r6)", "etl_ram_mb": 4100.0, "valhalla1_ram_mb": 5100.0, "valhalla2_ram_mb": 5100.0, "temp_spill_mb": 150.0, "progress_done": 65, "progress_total": 129, "rate_req_s": 3.4},
+            ]
+            ev_rows = [
+                {"id": 1, "ts_utc": now_iso, "elapsed_s": 1.0, "stage_id": "GLOBAL", "level": "INFO", "logger_name": "main", "message": "[40] [infra_build_isochrones_res9] ACTIVE"},
+                {"id": 2, "ts_utc": now_iso, "elapsed_s": 1.0, "stage_id": "GLOBAL", "level": "INFO", "logger_name": "main", "message": "[45] [infra_build_transit_isochrones] ACTIVE"},
+            ]
+            pq.write_table(pa.Table.from_pylist(hb_rows), infra_run / "logs/telemetry_heartbeats.parquet")
+            pq.write_table(pa.Table.from_pylist(ev_rows), infra_run / "logs/telemetry_events.parquet")
+            shm_f = root / "fresh_shm.json"
+            shm_f.write_text(json.dumps({"timestamp": time.time(), "geo-etl": {"ram_mb": 6000.0}, "valhalla": {"ram_mb": 7000.0}, "valhalla-2": {"ram_mb": 8000.0}}), encoding="utf-8")
+            e2e_snap = tool.collect_status(proc_dir=proc_dir, shm_path=shm_f)
+            e2e_txt = tool.render_compact_status(e2e_snap)
+            assert e2e_snap["etl"]["shm_fresh"] is True and e2e_snap["etl"]["ram_3c_mb"] == 21000.0
+            assert e2e_snap["etl"]["progress_done"] == 65 and e2e_snap["etl"]["progress_total"] == 129 and e2e_snap["etl"]["rate_req_s"] == 3.4
+            assert "INFRA_40_55:RUN" in e2e_txt and "[infra]" in e2e_txt and "65/129 (3.4/s)" in e2e_txt and "RAM3C=21000MB SHM" in e2e_txt
+
+            # 4) Live deviations: Tier-2 heal + 99% spawn cap (even when batch_state == DONE) + Layer-3 auto_resume
+            (bdir / "self_heal_events.jsonl").write_text(json.dumps({"seq": "01", "phase": "qa", "tier": 2, "duration_s": 45.0, "verdict": "RETRY"}) + "\n", encoding="utf-8")
+            pq.write_table(pa.Table.from_pylist([{**st_rows[0], "status": "DONE"}], schema=BATCH_STATE_SCHEMA), bdir / "batch_state.parquet")
+            p_heal = proc_dir / "1004"
+            p_heal.mkdir(parents=True, exist_ok=True)
+            (p_heal / "cmdline").write_bytes(b"\x00".join([b"python3", b"tools/batch_scheduler.py", b"heal", b"--phase", b"qa", b"--seq", b"01"]) + b"\x00")
+            (p_heal / "stat").write_text(f"1004 (heal) S 1002 " + "0 " * 17 + f"{int((5000.0 - 40.0) * clk)} 0\n", encoding="utf-8")
+            (p_heal / "environ").write_bytes(b"BATCH_SELF_HEAL_ACTIVE=1\x00")
+            heal_snap = tool.collect_status(proc_dir=proc_dir, shm_path=shm_f)
+            assert heal_snap["deviations"]["heal_active"] is True and heal_snap["deviations"]["heal_attempt"] == 2
+            assert "[RUNNING_HEAL | HEAL #2/" in heal_snap["progress"]["badge"] and "[est. +heal]" in heal_snap["progress"]["eta_label"]
+            assert heal_snap["progress"]["pct"] <= 99.0
+
+            (p_heal / "cmdline").write_bytes(b"\x00".join([b"python3", b"tools/batch_spawn_plan.py", bdir.as_posix().encode("utf-8")]) + b"\x00")
+            (sdir / "resume_context.md").write_text("resume ctx\n", encoding="utf-8")
+            (proc_dir / "1003/environ").write_bytes(b"BATCH_AUTO_RESUME_ACTIVE=1\x00")
+            ar_snap = tool.collect_status(proc_dir=proc_dir, shm_path=shm_f)
+            assert ar_snap["deviations"]["spawn_active"] is True and ar_snap["deviations"]["auto_resume_active"] is True
+            assert ar_snap["progress"]["cap_99"] is True and ar_snap["progress"]["pct"] <= 99.0
+            assert "[RUNNING_AUTO_RESUME | AR #1/" in ar_snap["progress"]["badge"]
+
+        # 5) Standalone ETL (main.py --dag iso without active batch)
+        with tempfile.TemporaryDirectory() as tmp2:
+            root2 = Path(tmp2)
+            iso_run = root2 / "data/runs/iso/ISO_20261220T123000_2026-11-18.0_benelux_border_corridor_arlon_luxembourg"
+            (iso_run / "logs").mkdir(parents=True, exist_ok=True)
+            (iso_run / "settings.ini").write_text("[global]\nactive_toi = arlon_luxembourg\n", encoding="utf-8")
+            now_iso = datetime.now(timezone.utc).isoformat()
+            pq.write_table(pa.Table.from_pylist([{"id": 1, "ts_utc": now_iso, "elapsed_s": 25.0, "stage_id": "build_wide_feature_table_res12", "sub_step": "STAGE_START", "etl_ram_mb": 3200.0, "valhalla1_ram_mb": 0.0, "valhalla2_ram_mb": 0.0, "temp_spill_mb": 10.0, "progress_done": 0, "progress_total": 0, "rate_req_s": 0.0}]), iso_run / "logs/telemetry_heartbeats.parquet")
+            pq.write_table(pa.Table.from_pylist([{"id": 1, "ts_utc": now_iso, "elapsed_s": 1.0, "stage_id": "GLOBAL", "level": "INFO", "logger_name": "main", "message": "[52] [build_wide_feature_table_res12] ACTIVE"}]), iso_run / "logs/telemetry_events.parquet")
+            p2 = root2 / "proc"
+            (p2 / "2001").mkdir(parents=True, exist_ok=True)
+            (p2 / "uptime").write_text("1000.0 500.0\n", encoding="utf-8")
+            (p2 / "2001/cmdline").write_bytes(b"python3\x00main.py\x00--dag\x00iso\x00")
+            (p2 / "2001/stat").write_text("2001 (python3) S 1 " + "0 " * 17 + "90000 0\n", encoding="utf-8")
+            st_snap = LiveStatusTool(root_dir=root2, config=CONFIG).collect_status(proc_dir=p2, shm_path=root2 / "no.json")
+            st_txt = EtaAndRendererMixin.render_compact_status(st_snap)
+            assert st_snap["batch"]["found"] is False and st_snap["etl"]["is_standalone"] is True and st_snap["etl"]["dag_name"] == "iso"
+            assert "STANDALONE ETL" in st_txt and "iso.build_wide_feature_table_res12" in st_txt
+
+        # 6) Subprocess CLI --help without PYTHONPATH
+        clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        res = subprocess.run([sys.executable, "tools/live_status.py", "--help"], capture_output=True, text=True, env=clean_env, check=False)
+        assert res.returncode == 0 and "--lot" in res.stdout and "--json" in res.stdout and DEFAULT_SHM_STATS_PATH.name == "geo_etl_docker_stats.json"

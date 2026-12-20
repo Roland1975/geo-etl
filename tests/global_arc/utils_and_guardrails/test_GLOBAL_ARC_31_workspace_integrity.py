@@ -42,9 +42,9 @@ _AGENT_HARNESS_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in (
 _AGENT_HARNESS_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in ("audit_fractal", "audit_workspace", "batch_scheduler", "export_codebase", "generate_docs", "impact_graph", "om_manager", "sync_headers"))
 _CONSUMER_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in (
     "audit_parquet_meta", "capsule_audit", "capsule_widget", "datalake_cockpit", "diff_brands_stratum",
-    "export_validate", "inspect_capsule", "metrics_forecast", "qa_viewer", "reproduce_script", "schema_probe", "sql_probe",
+    "export_validate", "inspect_capsule", "live_status", "metrics_forecast", "qa_viewer", "reproduce_script", "schema_probe", "sql_probe",
 ))
-_CONSUMER_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in ("capsule_widget", "datalake_cockpit", "export_validate", "inspect_capsule", "metrics_forecast", "reproduce_script"))
+_CONSUMER_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in ("capsule_widget", "datalake_cockpit", "export_validate", "inspect_capsule", "live_status", "metrics_forecast", "reproduce_script"))
 _SHARED_CLI_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in ("clean_datalake", "manage_pins", "migrate_runs_layout", "toggle_aliases", "toi_country_selector"))
 _MAX_DEPRECATED_WRAPPERS, _MAX_TESTS_ONLY_CONTRACT_DEFS, _MAX_TOOLS_IN_CORE_SCC = 7, 5, 0
 _FOUR_CLI_UTILS: FrozenSet[str] = frozenset({"now_brussels", "format_ascii_table", "resolve_ssot_dir", "resolve_current_build_id", "get_latest_doc_version"})
