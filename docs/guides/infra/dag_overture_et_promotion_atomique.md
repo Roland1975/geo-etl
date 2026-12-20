@@ -24,8 +24,9 @@ data/in/overture/
 │   └── revisions/
 │       └── OVERTURE_REV_<TS>_<release>.json        # Snapshot immuable de révision (bootstrap ou promotion) pour rollback O(1)
 └── <release>/
+    ├── release_manifest.json                       # Manifeste racine de traçabilité (release, build_id, git_commit, lot_id, batch_id, producer_action, datasets)
     └── <dataset>/
-        ├── dataset_manifest.json                   # Manifeste brut Bronze (schema_version="overture_v1", hash de schémas & contract_compatible)
+        ├── dataset_manifest.json                   # Manifeste Bronze/v3 (overture_v1..v3, build_id/git_commit, hash de schémas & contract_compatible)
         ├── overture_diff_report.json               # Rapport d'audit différentiel (mode, baseline, severity, promotion_eligible)
         ├── raw_<theme>_<type>.parquet              # 15 Parquets Bronze natifs (8 actifs + 7 passifs)
         └── derived/                                # Couches pré-compilées du socle overture_v3 (signées SHA-256)
@@ -61,7 +62,7 @@ Le DAG `OVERTURE` (capsules Time Capsule partitionnées sous `data/runs/overture
 
 | `idx` | Identifiant (`id`) | Logique & Exécuteur | Responsabilité Souveraine |
 | :---: | :--- | :--- | :--- |
-| `00` | `overture_fetch_raw` | `core/logic_overture_fetch_raw.py` / `executors/exec_overture_fetch_raw.py` | Télécharge dans `.staging/` les `15` schémas Overture (ou `8` actifs si `lean_mode = True`) sur `compute_halo_bbox(...)`, audite en $O(1)$ via PyArrow (`SNAPPY`/`NONE`/`ZSTD`), bascule sous `overture_swap_lock(exclusive=True)` et écrit `dataset_manifest.json` (`schema_version = "overture_v1"` brut Bronze). |
+| `00` | `overture_fetch_raw` | `core/logic_overture_fetch_raw.py` / `executors/exec_overture_fetch_raw.py` | Télécharge dans `.staging/` les `15` schémas Overture (ou `8` actifs si `lean_mode = True`) sur `compute_halo_bbox(...)`, audite en $O(1)$ via PyArrow (`SNAPPY`/`NONE`/`ZSTD`), bascule sous `overture_swap_lock(exclusive=True)`, écrit `dataset_manifest.json` (`overture_v1..v3`, `build_id`/`git_commit`) et fusionne atomiquement `<release>/release_manifest.json` avec traçabilité Fail-Fast (`build_id`/`git_commit`, `0` vide/`"unknown"`). |
 | `10` | `overture_validate_contracts` | `core/logic_overture_validate_contracts.py` / `executors/exec_overture_validate_contracts.py` | Vérifie en $O(1)$ les `8` actifs / `7` passifs, contrôle la BBOX effective (`bbox_tolerance_deg = 0.02°`), et exécute un **dry-probe SQL strict `LIMIT 0`** contre les contrats `config/contracts/ingest_overture_transit/`. |
 | `20` | `overture_diff_and_audit` | `core/logic_overture_diff_and_audit.py` / `executors/exec_overture_diff_and_audit.py` | Compare le candidat à la baseline (`active_release` ou `baseline_release_override`) : diff de schéma Arrow $O(1)$, deltas volume/BBOX/nulls, sévérité globale (`INFO`/`WARN`/`BREAKING`) et persistance de `overture_diff_report.json`. |
 | `30` | `overture_build_division_store` | `core/logic_overture_build_division_store.py` / `executors/exec_overture_build_division_store.py` | Compile les contours administratifs multi-pays `L1..L5`, `country_envelopes.parquet` et le pont plat `1NF` `division_h3_res9_bridge.parquet` sous `derived/divisions/` (`divisions_manifest.json`). |
@@ -100,6 +101,10 @@ Les seuils de décision sont externalisés dans `config/ini/overture_diff_and_au
 2. **Garde Pré-Vol Fail-Fast (`core/utils/dag/overture_preflight_guard.py` & `core/utils/dag/overture_v3_guard.py`)** :
    - `verify_overture_preflight(config, active_stages)` valide : la présence et le contrat `schema_version` (`"overture_v2"` / `"overture_v3"`) de `overture_manifest.json`, la cohérence du symlink `data/in/overture/active`, la présence des Parquets bruts et, via `verify_overture_v3_preflight_artifacts()` (`core/utils/dag/overture_v3_guard.py`), l'intégrité SHA-256, WKB et empreintes 16-hex de l'ensemble des couches dérivées `derived/{divisions,profiles,morphology,routing}/` (incluant `poi_brand_catalog_full.parquet`).
    - En cas d'anomalie, le pipeline s'interrompt immédiatement avant toute ouverture DuckDB avec une exception taguée `[GLOBAL-ARC-14] [REG-DL-03]`. En `ISO 15` (`executors/exec_enrich_gtfs_layer_res12.py`), tout artefact amont manquant lève également un `FileNotFoundError` Fail-Fast (zéro contournement silencieux).
+3. **Traçabilité racine `release_manifest.json` & Pins `overture` (`[REG-DL-03]`, `[TOOL-DEVEX-14]`, `[GLOBAL-ARC-27]`)** :
+   - **Émission atomique par les `4` producteurs** : `<release>/release_manifest.json` est émis/fusionné atomiquement sous `overture_swap_lock(exclusive=True)` par `core/logic_overture_fetch_raw.py` (`core/mixins/overture_fetch_raw/mixin_overture_downloader.py`), `tools/mixins/overture_admin/mixin_overture_bootstrap.py` (`bootstrap`), et `tools/mixins/overture_admin/mixin_overture_lifecycle.py` (`promote` et `rollback`).
+   - **Ordre de lecture de `tools/manage_pins.py`** (`tools/mixins/manage_pins/mixin_pin_provenance.py`, `tools/mixins/manage_pins/mixin_pin_origin_index.py`, `tools/mixins/manage_pins/mixin_pin_backfill.py`) : résolution stricte `release_manifest.json` -> `manifests/releases/<release>.json` -> `lineage_manifest.json` -> `*/dataset_manifest.json` unanime.
+   - **Validation Fail-Fast & réparation idempotente** : rejet de toute valeur vide, `"unknown"` ou substitut nul (`external_raw`, `n/a`, `none`, `null`, `-`) sur les `4` DAGs exécuté **avant** toute création ou bascule de symlink, avec préservation de la clé `build_id` et réparation idempotente in-place de `pin_origin.json` et `INDEX.md` via `make pins-backfill`.
 
 ---
 
@@ -142,6 +147,11 @@ make overture-promote release=2026-11-18.0 [force_warn=1] [sync_ini=1]
 
 # 5. Rollback O(1) vers la révision précédente ou une révision explicite
 make overture-rollback [rev=OVERTURE_REV_20261125T185722_2026-10-21.0] [sync_ini=1]
+
+# 6. Traçabilité & backfill des pins Overture ([TOOL-DEVEX-14])
+make pins-backfill dry_run=1
+make pins-backfill
+make pins
 ```
 
 > **Double enveloppe halo & garde-fou symétrique `[TOOL-DEVEX-05]`** : un dataset transfrontalier téléchargé via `overture_fetch_raw` (`core/logic_overture_fetch_raw.py`) inclut nativement son `halo_buffer_km` (`compute_halo_bbox`). En cohérence, `make iso-activate` (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) valide `compute_halo_bbox(toi_bbox, toi_halo_km) <= compute_halo_bbox(dataset_bbox, ds_halo_km)`, autorisant directement `dataset=arlon_luxembourg` pour `toi=arlon_luxembourg` tout en rejetant les datasets trop étroits. Voir [Guide 26](docs/guides/infra/activation_multi_pays_transfrontaliere.md).
