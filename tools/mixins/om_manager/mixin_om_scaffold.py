@@ -157,11 +157,15 @@ class OmScaffoldMixin:
                 raise FileNotFoundError(f"[TOOL-DEVEX-07] Mission body file not found: {body_path}")
             sections = self.parse_body_sections(resolved_body.read_text(encoding="utf-8"))
         else:
-            local_tpl = self.root_dir / "docs/prompts" / spec["template_file"]
-            fallback_tpl = Path(__file__).resolve().parents[3] / "docs/prompts" / spec["template_file"]
-            tpl_path = local_tpl if local_tpl.is_file() else fallback_tpl
-            if not tpl_path.is_file():
-                raise FileNotFoundError(f"[TOOL-DEVEX-07] OM template not found: docs/prompts/{spec['template_file']}")
+            tpl_name = spec["template_file"]
+            if self.ssot_dir is not None:
+                cands = (self.ssot_dir.parent / "prompts" / tpl_name,) if (self.ssot_dir.name == "ssot" and self.ssot_dir.parent.name == "docs") else (self.ssot_dir / "docs/prompts" / tpl_name, self.ssot_dir / "prompts" / tpl_name, self.ssot_dir / tpl_name)
+                tpl_path = next((p for p in cands if p.is_file()), None)
+                if tpl_path is None: raise FileNotFoundError(f"[TOOL-DEVEX-07] OM template not found in explicit ssot_dir '{self.ssot_dir}': {tpl_name}")
+            else:
+                local_tpl, fallback_tpl = self.root_dir / "docs/prompts" / tpl_name, Path(__file__).resolve().parents[3] / "docs/prompts" / tpl_name
+                tpl_path = local_tpl if local_tpl.is_file() else fallback_tpl
+                if not tpl_path.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-07] OM template not found: docs/prompts/{tpl_name}")
             sections = self.parse_body_sections(tpl_path.read_text(encoding="utf-8"))
 
         anchor_line = f"- **Date** : {today_str} | **Branche** : `{git_branch}` | **HEAD** : `{git_head}`"

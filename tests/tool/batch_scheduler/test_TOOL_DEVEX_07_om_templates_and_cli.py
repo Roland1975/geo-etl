@@ -2,7 +2,7 @@
 """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Validates flat OM templates, tools/om_manager.py CLI, make om-* targets, and batch-plan pre-flight linter."""
 
 from pathlib import Path
-import subprocess, sys
+import os, subprocess, sys, tempfile
 from unittest.mock import MagicMock, patch
 import pytest
 
@@ -13,6 +13,7 @@ from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenc
 from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS, OM_GENERIC_STRICT_MAX_ID, OM_MODE_SPECS, OM_TEMPLATE_MARKER_RE
 from tools.om_manager import OmManagerTool
+from tools.publish_ssot import PublishSsotTool
 
 
 class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
@@ -185,3 +186,48 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         for bad_rp in (f"data/batches/{b_q.name}/01__348_mk_write_ok/other.md", "data/batches/_archive/ISO_20261201_000000_lot179.0/01__340_arc_empty/final_report.md"):
             bad_issues = om_tool.lint_mission_text("docs/missions/352_queued_downstream.md", new_om_txt.replace(pred_rel, bad_rp), preflight=False)
             assert any("missing source report on disk" in msg for msg in bad_issues)
+
+        # 9. External portability (--root-dir & --ssot-dir) outside /app with PublishSsotTool snapshot
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "GEO_ETL_BATCH_ROOT")}
+        with tempfile.TemporaryDirectory() as ext_tmp:
+            ext_root = Path(ext_tmp)
+            src_repo, ext_ws = ext_root / "src_om_ssot", ext_root / "ext_om_ws"
+            (src_repo / "docs/ssot").mkdir(parents=True, exist_ok=True); (src_repo / "docs/prompts").mkdir(parents=True, exist_ok=True)
+            (src_repo / "docs/ssot/prompt_initio.txt").write_text("# prompt\n", encoding="utf-8")
+            for mode_k, m_tag in (("read", "SNAP_OM_READ_2923"), ("plan", "SNAP_OM_PLAN_2923"), ("write", "SNAP_OM_WRITE_2923")):
+                spec = OM_MODE_SPECS[mode_k]
+                (src_repo / "docs/prompts" / spec["template_file"]).write_text(
+                    f"<!-- OM_TEMPLATE: {spec['template_name']} -->\n## Contexte\nContexte {m_tag}.\n\n## Faits & Mesures\nMesures {m_tag}.\n\n## Rapports Sources\n- N/A\n\n## Objectif & Invariants\nObjectif {m_tag}.\n\n## Pistes d'Exploration\nPistes {m_tag}.\n\n## Validation\n- `{spec['default_validation']}`\n",
+                    encoding="utf-8",
+                )
+            for git_cmd in (["git", "init"], ["git", "config", "user.email", "ci@geo-etl.local"], ["git", "config", "user.name", "CI"], ["git", "add", "-A"], ["git", "commit", "-m", "b999-lot292.3: sim_om_snap"]):
+                subprocess.run(git_cmd, cwd=str(src_repo), capture_output=True, text=True, check=True)
+            snap_dir = Path(PublishSsotTool(root_dir=src_repo).publish(scope="full", output_dir=ext_root / "published_ssot")["target_dir"])
+
+            ext_ws.mkdir(parents=True, exist_ok=True)
+            assert not (ext_ws / "docs/prompts").exists()
+            for cur_ssot in (snap_dir, snap_dir / "docs/ssot"):
+                ext_mgr = OmManagerTool(root_dir=ext_ws, ssot_dir=cur_ssot)
+                for mode_k, m_tag in (("read", "SNAP_OM_READ_2923"), ("plan", "SNAP_OM_PLAN_2923"), ("write", "SNAP_OM_WRITE_2923")):
+                    res_m = ext_mgr.assemble_mission_markdown(mode_k, f"snap_{mode_k}", dryrun=True)
+                    assert m_tag in res_m["content"] and res_m["issues"] == []
+
+            missing_d, empty_ssot = ext_root / "missing_xyz", ext_root / "empty_ssot"
+            empty_ssot.mkdir(parents=True, exist_ok=True)
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-31\]"):
+                OmManagerTool(root_dir=ext_ws, ssot_dir=missing_d)
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
+                OmManagerTool(root_dir=missing_d, ssot_dir=snap_dir)
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
+                OmManagerTool(root_dir=ext_ws, ssot_dir=empty_ssot).assemble_mission_markdown("write", "no_tpl_fail", dryrun=True)
+
+            om_cli = (repo_root / "tools/om_manager.py").as_posix()
+            c_pre = subprocess.run([sys.executable, om_cli, "--root-dir", ext_ws.as_posix(), "--ssot-dir", snap_dir.as_posix(), "write", "--slug", "ext_pre_flag"], cwd=ext_tmp, env=clean_env, capture_output=True, text=True)
+            assert c_pre.returncode == 0 and "[OM CREATED]" in c_pre.stdout and "SNAP_OM_WRITE_2923" in (ext_ws / "docs/missions/050_ext_pre_flag.md").read_text(encoding="utf-8")
+            c_post = subprocess.run([sys.executable, om_cli, "write", "--root-dir", ext_ws.as_posix(), "--ssot-dir", snap_dir.as_posix(), "--slug", "ext_post_flag", "--dryrun"], cwd=ext_tmp, env=clean_env, capture_output=True, text=True)
+            assert c_post.returncode == 0 and "SNAP_OM_WRITE_2923" in c_post.stdout and not (ext_ws / "docs/missions/051_ext_post_flag.md").exists()
+            c_lint = subprocess.run([sys.executable, om_cli, "lint", "--root-dir", ext_ws.as_posix(), "--id", "050"], cwd=ext_tmp, env=clean_env, capture_output=True, text=True)
+            assert c_lint.returncode == 0 and "[OM-LINT OK]" in c_lint.stdout
+            c_bad_root = subprocess.run([sys.executable, om_cli, "--root-dir", missing_d.as_posix(), "lint"], cwd=ext_tmp, env=clean_env, capture_output=True, text=True)
+            c_bad_ssot = subprocess.run([sys.executable, om_cli, "write", "--root-dir", ext_ws.as_posix(), "--ssot-dir", missing_d.as_posix(), "--slug", "fail_s"], cwd=ext_tmp, env=clean_env, capture_output=True, text=True)
+            assert c_bad_root.returncode == 1 and "❌" in c_bad_root.stderr and c_bad_ssot.returncode == 1 and "❌" in c_bad_ssot.stderr

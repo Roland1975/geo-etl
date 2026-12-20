@@ -1,6 +1,6 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_prompt_initio_isolation.py
 
-import hashlib, subprocess, sys, time
+import hashlib, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
@@ -13,10 +13,12 @@ from tools.agy_run import (
     build_consolidated_prompt,
     detect_latest_version,
     has_custom_mission_brief,
+    main as agy_run_main,
     prepare_isolated_prompt_initio,
     run_pty_session,
 )
 from tools.batch_scheduler import BatchSchedulerTool
+from tools.publish_ssot import PublishSsotTool
 
 
 class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
@@ -161,3 +163,81 @@ class TestToolDevex04PromptInitioIsolation(BaseGeoETLTest):
         for valid_body in ("=== RAPPORT DE CLÔTURE ===\n", "  === RAPPORT DE CLÔ\n"):
             (g_dir / "run_thinking.log").write_text(f"header\n=================================\n{valid_body}--- [USAGE FIN] ---\n=== [TÉLÉMÉTRIE FIN] END=2026-12-03 12:00:00 ===\n", encoding="utf-8")
             assert subprocess.run(["bash", "-c", guard_cmd, "_", g_dir.as_posix()], cwd=str(repo_root), capture_output=True, text=True).returncode == 0
+
+        # 9. External portability (--root-dir & --ssot-dir) outside /app with PublishSsotTool snapshot
+        clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        with tempfile.TemporaryDirectory() as ext_tmp:
+            ext_root = Path(ext_tmp)
+            src_repo, ext_ws = ext_root / "src_ssot_repo", ext_root / "ext_workspace"
+            for rel_d in ("config", "docs/ssot", "docs/prompts"):
+                (src_repo / rel_d).mkdir(parents=True, exist_ok=True)
+            (src_repo / "config/agent_harness_contract.yaml").write_text(
+                "schema_version: '1.0'\nauto_spawn_read_only_contract:\n  max_spawn_depth: 1\n  max_non_doc_files_normative: 12\n  max_non_doc_files_fail_fast: 15\n"
+                "  manifest_markers:\n    start: '<!-- >>> [AUTO_PLAN_MANIFEST_START] -->'\n    end: '<!-- <<< [AUTO_PLAN_MANIFEST_END] -->'\n"
+                "  yaml_template: |\n    snap_contract: SNAP_CONTRACT_2923\n",
+                encoding="utf-8",
+            )
+            (src_repo / "docs/ssot/prompt_initio.txt").write_text(
+                "# docs/ssot/prompt_initio.txt\nSNAP_TPL_HEADER_2923\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\nSNAP_STALE\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\nSNAP_TPL_FOOTER_2923\n",
+                encoding="utf-8",
+            )
+            for p_name, p_body in (
+                ("inv.txt", "SNAP_INV_LEG|V={VERSION}|PF={PROMPT_FILE}|D={DRAFT_CONTENT}"),
+                ("run.txt", "SNAP_RUN_LEG|V={VERSION}|PF={PROMPT_FILE}|RF={REPORT_FILE}"),
+                ("inv_write.txt", "SNAP_INV_WRITE_2923|V={VERSION}|PF={PROMPT_FILE}|D={DRAFT_CONTENT}"),
+                ("run_write.txt", "SNAP_RUN_WRITE_2923|V={VERSION}|PF={PROMPT_FILE}|RF={REPORT_FILE}"),
+                ("inv_plan.txt", "SNAP_INV_PLAN_2923|V={VERSION}|PF={PROMPT_FILE}\n{AUTO_PLAN_BLOCK}\n{DRAFT_CONTENT}"),
+                ("run_plan.txt", "SNAP_RUN_PLAN_2923|V={VERSION}|PF={PROMPT_FILE}|RF={REPORT_FILE}\n{AUTO_PLAN_BLOCK}"),
+            ):
+                (src_repo / "docs/prompts" / p_name).write_text(p_body, encoding="utf-8")
+            for git_cmd in (["git", "init"], ["git", "config", "user.email", "ci@geo-etl.local"], ["git", "config", "user.name", "CI"], ["git", "add", "-A"], ["git", "commit", "-m", "b999-lot292.3: sim_agy_snap"]):
+                subprocess.run(git_cmd, cwd=str(src_repo), capture_output=True, text=True, check=True)
+            pub_res = PublishSsotTool(root_dir=src_repo).publish(scope="full", output_dir=ext_root / "published_ssot")
+            snap_dir = Path(pub_res["target_dir"])
+            snap_tpl = snap_dir / "docs/ssot/prompt_initio.txt"
+            snap_sha = hashlib.sha256(snap_tpl.read_bytes()).hexdigest()
+
+            ext_ws.mkdir(parents=True, exist_ok=True)
+            assert not (ext_ws / "docs").exists() and not (ext_ws / "config").exists()
+            for idx, cur_ssot in enumerate((snap_dir, snap_dir / "docs/ssot")):
+                s_w = ext_ws / f"data/batches/ISO_20261220_00000{idx}_lot1/01__100_ext_write"
+                s_p = ext_ws / f"data/batches/ISO_20261220_00000{idx}_lot1/02__101_ext_plan"
+                s_w.mkdir(parents=True, exist_ok=True); s_p.mkdir(parents=True, exist_ok=True)
+                (s_w / "draft.md").write_text("<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\nExt write body.\n", encoding="utf-8")
+                (s_p / "draft.md").write_text("<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\nExt plan body.\n", encoding="utf-8")
+                rel_w_draft = (s_w / "draft.md").relative_to(ext_ws)
+                inv_w_log = run_pty_session("inv", "ext_write", draft_file=rel_w_draft, root_dir=ext_ws, ssot_dir=cur_ssot, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.06, max_timeout=10.0, prompt_file=s_w / "prompt_initio.txt", log_file=s_w / "inv_thinking.log", raw_log_file=s_w / "inv_raw.log")
+                run_w_log = run_pty_session("run", "ext_write", root_dir=ext_ws, ssot_dir=cur_ssot, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.06, max_timeout=10.0, prompt_file=s_w / "prompt_initio.txt", report_file=s_w / "final_report.md", log_file=s_w / "run_thinking.log", raw_log_file=s_w / "run_raw.log")
+                inv_p_log = run_pty_session("inv", "ext_plan", draft_file=s_p / "draft.md", root_dir=ext_ws, ssot_dir=cur_ssot, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.06, max_timeout=10.0, prompt_file=s_p / "prompt_initio.txt", log_file=s_p / "inv_thinking.log", raw_log_file=s_p / "inv_raw.log")
+                run_p_log = run_pty_session("run", "ext_plan", root_dir=ext_ws, ssot_dir=cur_ssot, agy_cmd=[sys.executable, "-u", "-c", mock_cli], idle_timeout=0.06, max_timeout=10.0, prompt_file=s_p / "prompt_initio.txt", report_file=s_p / "final_report.md", log_file=s_p / "run_thinking.log", raw_log_file=s_p / "run_raw.log")
+                p_txt = (s_w / "prompt_initio.txt").read_text(encoding="utf-8")
+                assert "SNAP_TPL_HEADER_2923" in p_txt and "SNAP_STALE" not in p_txt and hashlib.sha256(snap_tpl.read_bytes()).hexdigest() == snap_sha
+                assert "SNAP_INV_WRITE_2923" in inv_w_log.read_text(encoding="utf-8") and "SNAP_RUN_WRITE_2923" in run_w_log.read_text(encoding="utf-8")
+                assert "SNAP_INV_PLAN_2923" in inv_p_log.read_text(encoding="utf-8") and "SNAP_CONTRACT_2923" in inv_p_log.read_text(encoding="utf-8")
+                assert "SNAP_RUN_PLAN_2923" in run_p_log.read_text(encoding="utf-8") and "SNAP_CONTRACT_2923" in run_p_log.read_text(encoding="utf-8")
+            assert (ext_ws / "tmp/repo_tree.txt").is_file() and not (ext_ws / "docs").exists()
+
+            # Fail-Fast: snapshot without contract in READ_ONLY_PLAN (zero /app fallback), missing ssot_dir & missing root_dir
+            no_c_snap = ext_root / "snap_no_contract"
+            (no_c_snap / "docs/ssot").mkdir(parents=True, exist_ok=True); (no_c_snap / "docs/prompts").mkdir(parents=True, exist_ok=True)
+            (no_c_snap / "docs/ssot/prompt_initio.txt").write_text(snap_tpl.read_text(encoding="utf-8"), encoding="utf-8")
+            (no_c_snap / "docs/prompts/inv_plan.txt").write_text("SNAP_NO_C\n{AUTO_PLAN_BLOCK}\n{DRAFT_CONTENT}", encoding="utf-8")
+            s_err = ext_ws / "data/batches/ISO_20261220_000009_lot2/01__102_fail"
+            s_err.mkdir(parents=True, exist_ok=True)
+            (s_err / "draft.md").write_text("<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\nPlan fail.\n", encoding="utf-8")
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
+                run_pty_session("inv", "fail_c", draft_file=s_err / "draft.md", root_dir=ext_ws, ssot_dir=no_c_snap, agy_cmd=["true"], prompt_file=s_err / "prompt_initio.txt", log_file=s_err / "inv.log", raw_log_file=s_err / "raw.log")
+            missing_d = ext_root / "missing_dir_xyz"
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-04\]"):
+                run_pty_session("inv", "fail_s", draft_file=s_err / "draft.md", root_dir=ext_ws, ssot_dir=missing_d, agy_cmd=["true"], prompt_file=s_err / "prompt_initio.txt", log_file=s_err / "inv.log", raw_log_file=s_err / "raw.log")
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-04\]"):
+                run_pty_session("inv", "fail_r", draft_file=s_err / "draft.md", root_dir=missing_d, ssot_dir=snap_dir, agy_cmd=["true"], prompt_file=s_err / "prompt_initio.txt", log_file=s_err / "inv.log", raw_log_file=s_err / "raw.log")
+
+            # CLI parser, main() forwarding & subprocess without PYTHONPATH rejecting missing --ssot-dir
+            parsed_cli = build_arg_parser().parse_args(["run", "--om", "ext_cli", "--prompt-file", "p", "--log-file", "l", "--raw-log-file", "r", "--root-dir", ext_ws.as_posix(), "--ssot-dir", snap_dir.as_posix()])
+            assert parsed_cli.root_dir == ext_ws.as_posix() and parsed_cli.ssot_dir == snap_dir.as_posix()
+            with patch("tools.agy_run.run_pty_session", return_value=s_err / "run.log") as m_rps:
+                assert agy_run_main(["run", "--om", "ext_cli", "--prompt-file", "p", "--log-file", "l", "--raw-log-file", "r", "--root-dir", ext_ws.as_posix(), "--ssot-dir", snap_dir.as_posix()]) == 0
+            assert m_rps.call_args.kwargs["root_dir"] == ext_ws and m_rps.call_args.kwargs["ssot_dir"] == snap_dir
+            sub_bad = subprocess.run([sys.executable, (repo_root / "tools/agy_run.py").as_posix(), "run", "--om", "ext_cli", "--prompt-file", (s_err / "prompt_initio.txt").as_posix(), "--log-file", (s_err / "l.log").as_posix(), "--raw-log-file", (s_err / "r.log").as_posix(), "--root-dir", ext_ws.as_posix(), "--ssot-dir", missing_d.as_posix()], cwd=ext_tmp, env=clean_env, capture_output=True, text=True)
+            assert sub_bad.returncode != 0 and "[TOOL-DEVEX-04]" in sub_bad.stderr

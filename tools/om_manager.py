@@ -17,11 +17,24 @@ from tools.mixins.om_manager import OM_MODE_SPECS, OmLinterMixin, OmScaffoldMixi
 class OmManagerTool(OmScaffoldMixin, OmLinterMixin, BaseCLITool):
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Scaffolds, assembles, and lints flat OM missions across read/plan/write modes."""
 
-    def __init__(self, root_dir: Optional[Path] = None, config: Optional[Dict[str, Any]] = None) -> None:
-        if root_dir is None and (env_root := os.environ.get("GEO_ETL_BATCH_ROOT", "").strip()):
+    def __init__(
+        self,
+        root_dir: Optional[Path] = None,
+        config: Optional[Dict[str, Any]] = None,
+        ssot_dir: Optional[Path] = None,
+    ) -> None:
+        if root_dir is not None:
+            eff_root = Path(root_dir)
+            if not eff_root.is_dir():
+                raise FileNotFoundError(
+                    f"[TOOL-DEVEX-07] [GLOBAL-ARC-27] Root directory does not exist: '{eff_root}'."
+                )
+        elif env_root := os.environ.get("GEO_ETL_BATCH_ROOT", "").strip():
             env_p = Path(env_root)
-            root_dir = env_p.parent.parent if env_p.name == "batches" and env_p.parent.name == "data" else env_p
-        super().__init__(root_dir=root_dir or Path(__file__).resolve().parent.parent, config=config)
+            eff_root = env_p.parent.parent if env_p.name == "batches" and env_p.parent.name == "data" else env_p
+        else:
+            eff_root = Path(__file__).resolve().parent.parent
+        super().__init__(root_dir=eff_root, config=config, ssot_dir=ssot_dir)
 
     def execute(
         self,
@@ -66,20 +79,29 @@ class OmManagerTool(OmScaffoldMixin, OmLinterMixin, BaseCLITool):
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-07] OM Templates Scaffolder & Fail-Fast Linter CLI.")
+    parser.add_argument("--root-dir", dest="root_dir", default=None, type=str, help="Target workspace root directory.")
+    parser.add_argument("--ssot-dir", dest="ssot_dir", default=None, type=str, help="Explicit SSOT snapshot directory (root or docs/ssot).")
     sub = parser.add_subparsers(dest="cmd", required=True)
     for mode_cmd in ("read", "plan", "write"):
         sp = sub.add_parser(mode_cmd, help=f"Scaffold or assemble a {OM_MODE_SPECS[mode_cmd]['mode']} mission file.")
+        sp.add_argument("--root-dir", dest="root_dir", default=argparse.SUPPRESS, type=str, help="Target workspace root directory.")
+        sp.add_argument("--ssot-dir", dest="ssot_dir", default=argparse.SUPPRESS, type=str, help="Explicit SSOT snapshot directory (root or docs/ssot).")
         sp.add_argument("--slug", required=True, type=str, help="Mission slug matching ^[a-z0-9_]+$.")
         sp.add_argument("--body", default=None, type=str, help="Optional Markdown file containing the 6 canonical sections.")
         sp.add_argument("--from-lot", dest="from_lot", default=None, type=str, help="Comma-separated source lot selector(s) (e.g. 176.1,177.0).")
         sp.add_argument("--dryrun", action="store_true", help="Render and lint to stdout without writing to disk.")
         sp.add_argument("--title", default=None, type=str, help="Optional human-readable mission title.")
     p_lint = sub.add_parser("lint", help="Lint a mission file (latest by default, or by --id / --file).")
+    p_lint.add_argument("--root-dir", dest="root_dir", default=argparse.SUPPRESS, type=str, help="Target workspace root directory.")
+    p_lint.add_argument("--ssot-dir", dest="ssot_dir", default=argparse.SUPPRESS, type=str, help="Explicit SSOT snapshot directory (root or docs/ssot).")
     p_lint.add_argument("--id", dest="mission_id", default=None, type=str, help="Mission numeric ID (1..999).")
     p_lint.add_argument("--file", dest="file_path", default=None, type=str, help="Explicit mission file path.")
     args = parser.parse_args(argv)
-    tool = OmManagerTool()
     try:
+        tool = OmManagerTool(
+            root_dir=Path(args.root_dir) if args.root_dir else None,
+            ssot_dir=Path(args.ssot_dir) if args.ssot_dir else None,
+        )
         if args.cmd in ("read", "plan", "write"):
             return tool.execute(
                 args.cmd,

@@ -5,7 +5,7 @@ import argparse, codecs, fcntl, os, pty, re, select, signal, struct, subprocess,
 from pathlib import Path
 from typing import Any, Dict, IO, List, Mapping, Optional, Set, Tuple
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from tools.base_tool import now_brussels, resolve_current_build_id
+from tools.base_tool import now_brussels, resolve_current_build_id, resolve_ssot_dir
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE, AgyPromptContractMixin
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
@@ -100,19 +100,24 @@ def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle
     if "Models & Quota" in raw_usage: raw_usage = raw_usage[raw_usage.find("Models & Quota") :]
     if proc.poll() is None: _write_all(master_fd, b"\x1b"); _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
     return raw_usage.strip()
-def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: Optional[str] = None, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, prompt_file: Optional[Path] = None, report_file: Optional[Path] = None, max_startup_retries: int = DEFAULT_MAX_STARTUP_RETRIES, unstall_schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE, startup_stall_timeout: float = DEFAULT_STARTUP_STALL_TIMEOUT) -> Path:
-    install_sighup_shield(); clean_slug = om_slug.strip()
+def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: Optional[str] = None, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, prompt_file: Optional[Path] = None, report_file: Optional[Path] = None, max_startup_retries: int = DEFAULT_MAX_STARTUP_RETRIES, unstall_schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE, startup_stall_timeout: float = DEFAULT_STARTUP_STALL_TIMEOUT, ssot_dir: Optional[Path] = None) -> Path:
+    install_sighup_shield(); clean_slug = om_slug.strip(); root_dir = Path(root_dir)
     if not clean_slug: raise ValueError("[TOOL-DEVEX-04] --om slug must not be empty.")
+    if not root_dir.is_dir(): raise FileNotFoundError(f"[TOOL-DEVEX-04] [GLOBAL-ARC-27] Root directory does not exist: '{root_dir}'.")
     if prompt_file is None: raise ValueError("[TOOL-DEVEX-04] --prompt-file is required; standalone tmp/agy_logs/ fallback is removed.")
     if log_file is None or raw_log_file is None: raise ValueError("[TOOL-DEVEX-04] --log-file and --raw-log-file are required; standalone tmp/agy_logs/ fallback is removed.")
     eff_idle, eff_max = resolve_idle_timeout(idle_timeout), resolve_max_timeout(max_timeout)
-    c_inv_m, c_inv_e, c_run_m, c_run_e = resolve_phase_models(model=model, inv_model=inv_model, run_model=run_model, effort=effort)
-    resolved_model, resolved_effort = (c_inv_m, c_inv_e) if mode == "inv" else (c_run_m, c_run_e)
-    version = detect_latest_version(root_dir / "docs"); ssot_rel = "docs/ssot" if version == "ssot" else f"docs/v{version}"; tpl_prompt = root_dir / f"{ssot_rel}/prompt_initio.txt"
-    prompt_path, log_path, raw_log_path = [p if p.is_absolute() else root_dir / p for p in (prompt_file, log_file, raw_log_file)]
-    report_path = (report_file if report_file.is_absolute() else root_dir / report_file) if report_file is not None else (prompt_path.parent / "final_report.md")
-    root_abs, log_abs, raw_abs, prompt_abs, report_abs = [Path(os.path.abspath(p)) for p in (root_dir, log_path, raw_log_path, prompt_path, report_path)]
-    tmp_abs = (root_abs / "tmp").resolve()
+    c_inv_m, c_inv_e, c_run_m, c_run_e = resolve_phase_models(model=model, inv_model=inv_model, run_model=run_model, effort=effort); resolved_model, resolved_effort = (c_inv_m, c_inv_e) if mode == "inv" else (c_run_m, c_run_e)
+    if ssot_dir is not None:
+        ssot_base = Path(ssot_dir)
+        if not ssot_base.is_dir(): raise FileNotFoundError(f"[TOOL-DEVEX-04] [GLOBAL-ARC-27] Explicit ssot_dir does not exist: '{ssot_base}'.")
+        resolved_ssot = resolve_ssot_dir(root_dir, ssot_dir=ssot_base); ssot_root = ssot_base.parent.parent if (ssot_base == resolved_ssot and ssot_base.name == "ssot" and ssot_base.parent.name == "docs") else ssot_base
+        version = "ssot" if resolved_ssot.name == "ssot" else (resolved_ssot.name[1:] if _VER_DIR_RE.match(resolved_ssot.name) else "ssot"); ssot_rel = "docs/ssot" if version == "ssot" else f"docs/v{version}"; tpl_prompt = resolved_ssot / "prompt_initio.txt"
+        prompts_dir, contract_path = ((ssot_root / "docs/prompts") if (ssot_root / "docs/prompts").is_dir() else ((ssot_base / "prompts") if (ssot_base / "prompts").is_dir() else (ssot_root / "docs/prompts"))), Path(os.path.abspath(ssot_root / "config/agent_harness_contract.yaml"))  # type: ignore[assignment]
+    else:
+        version = detect_latest_version(root_dir / "docs"); ssot_rel = "docs/ssot" if version == "ssot" else f"docs/v{version}"; tpl_prompt, prompts_dir, contract_path = root_dir / f"{ssot_rel}/prompt_initio.txt", root_dir / "docs/prompts", None
+    eff_draft = (draft_file if (draft_file.is_absolute() or draft_file.is_file()) else root_dir / draft_file) if draft_file is not None else None; prompt_path, log_path, raw_log_path = [p if p.is_absolute() else root_dir / p for p in (prompt_file, log_file, raw_log_file)]
+    report_path = (report_file if report_file.is_absolute() else root_dir / report_file) if report_file is not None else (prompt_path.parent / "final_report.md"); root_abs, log_abs, raw_abs, prompt_abs, report_abs = [Path(os.path.abspath(p)) for p in (root_dir, log_path, raw_log_path, prompt_path, report_path)]; tmp_abs = (root_abs / "tmp").resolve()
     for art_p in (prompt_abs, log_abs, raw_abs, report_abs):
         if art_p.resolve().is_relative_to(tmp_abs): raise ValueError(f"[TOOL-DEVEX-04] Refusing to write AGY session artifact under tmp/: '{art_p.as_posix()}'; use a batch capsule directory.")
     if mode == "inv": prepare_isolated_prompt_initio(tpl_prompt, prompt_path)
@@ -121,7 +126,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     for p_out in (log_path, raw_log_path): p_out.parent.mkdir(parents=True, exist_ok=True); p_out.write_text("", encoding="utf-8")
     log_rel, raw_rel, prompt_rel, report_rel = [ap.relative_to(root_abs).as_posix() if ap.is_relative_to(root_abs) else rp.as_posix() for ap, rp in ((log_abs, log_path), (raw_abs, raw_log_path), (prompt_abs, prompt_path), (report_abs, report_path))]
     build_id = resolve_current_build_id(root_dir, batch_dir=prompt_abs.parent.parent if (prompt_abs.parent.parent / "batch_plan.yaml").is_file() else None)
-    prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=draft_file, prompts_dir=root_dir / "docs/prompts", prompt_file_rel=prompt_rel, report_file_rel=report_rel, build_id=build_id)
+    prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=eff_draft, prompts_dir=prompts_dir, prompt_file_rel=prompt_rel, report_file_rel=report_rel, build_id=build_id, root_dir=root_dir, contract_path=contract_path)
     safe_prompt, start_wall, aborted_by_sigterm = BatchPtyHealingMixin.sanitize_pty_prompt_payload(prompt_text), time.monotonic(), False
     has_sfx = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS
     cmd = agy_cmd if agy_cmd is not None else [resolve_agy_bin(), "--dangerously-skip-permissions", "--model", resolved_model, *(["--effort", resolved_effort] if resolved_effort and not has_sfx else [])]
@@ -146,7 +151,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                 _read_until_prompt_ready(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
                 for cont_idx in range(MAX_AUTO_CONTINUATIONS if agy_cmd is None else 0):
                     if proc.poll() is not None or _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch, prompt_initio_path=prompt_path, report_path=report_path) or (time.monotonic() - start_wall) >= eff_max: break
-                    d_src = next((p for p in (((draft_file if draft_file.is_absolute() or draft_file.is_file() else root_dir / draft_file),) if draft_file is not None else ()) + (prompt_path.parent / "draft.md",) if p.is_file()), None)
+                    d_src = next((p for p in ((eff_draft,) if eff_draft is not None else ()) + (prompt_path.parent / "draft.md",) if p.is_file()), None)
                     d_txt, p_txt = (d_src.read_text(encoding="utf-8", errors="replace") if d_src is not None else ""), (prompt_path.read_text(encoding="utf-8", errors="replace") if prompt_path.is_file() else "")
                     is_ro_plan = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))
                     is_ro = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_RE.search(d_txt) or _MODE_RO_RE.search(p_txt))
@@ -194,14 +199,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     epilog = "Internal PTY runner invoked exclusively by run_batch.sh (user entrypoint: make batch-plan ids=\"...\").\nExamples:\n  python3 tools/agy_run.py inv --om <slug> --draft-file <step>/draft.md --prompt-file <step>/prompt_initio.txt --log-file <step>/inv_thinking.log --raw-log-file <step>/inv_raw.log\n  python3 tools/agy_run.py run --om <slug> --prompt-file <step>/prompt_initio.txt --report-file <step>/final_report.md --log-file <step>/run_thinking.log --raw-log-file <step>/run_raw.log\n"
     parser = argparse.ArgumentParser(description="Internal non-interactive PTY runner for Antigravity CLI (inv / run phases via batch_scheduler).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog)
     parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
-    for flag, req, hlp in (("--om", True, "Short mission identifier."), ("--prompt-file", True, "Isolated batch capsule prompt_initio.txt path."), ("--log-file", True, "Batch capsule thinking log file path."), ("--raw-log-file", True, "Batch capsule raw PTY log file path."), ("--draft-file", False, "Draft file path (required for inv)."), ("--report-file", False, "Final Markdown report path inside batch capsule."), ("--model", False, "AGY model override (inv: gemini-4-neon-high, run: gemini-4-neon-medium)."), ("--inv-model", False, "AGY model override for 'inv' (default: gemini-4-neon-high)."), ("--run-model", False, "AGY model override for 'run' (default: gemini-4-neon-medium).")):
+    for flag, req, hlp in (("--om", True, "Short mission identifier."), ("--prompt-file", True, "Isolated batch capsule prompt_initio.txt path."), ("--log-file", True, "Batch capsule thinking log file path."), ("--raw-log-file", True, "Batch capsule raw PTY log file path."), ("--draft-file", False, "Draft file path (required for inv)."), ("--report-file", False, "Final Markdown report path inside batch capsule."), ("--root-dir", False, "Target workspace root directory (default: current working directory)."), ("--ssot-dir", False, "Explicit SSOT snapshot directory (snapshot root or docs/ssot)."), ("--model", False, "AGY model override (inv: gemini-4-neon-high, run: gemini-4-neon-medium)."), ("--inv-model", False, "AGY model override for 'inv' (default: gemini-4-neon-high)."), ("--run-model", False, "AGY model override for 'run' (default: gemini-4-neon-medium).")):
         parser.add_argument(flag, required=req, default=None, type=str, help=hlp)
     for flag, hlp, kw in (("--effort", "Reasoning effort override.", {"choices": list(VALID_EFFORT_LEVELS)}), ("--timeout", f"Global safety timeout in seconds (default: {DEFAULT_MAX_TIMEOUT}s from config/ini/global_dags.ini).", {"type": float}), ("--idle-timeout", f"Inactivity timeout in seconds (default: {DEFAULT_IDLE_TIMEOUT}s from config/ini/global_dags.ini).", {"type": float})):
         parser.add_argument(flag, default=None, help=hlp, **kw)  # type: ignore[arg-type]
     return parser
 def main(argv: Optional[List[str]] = None) -> int:
     install_sighup_shield(); args = build_arg_parser().parse_args(argv)
-    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file), raw_log_file=Path(args.raw_log_file), inv_model=args.inv_model, run_model=args.run_model, prompt_file=Path(args.prompt_file), report_file=Path(args.report_file) if args.report_file else None)
+    run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, root_dir=Path(args.root_dir) if args.root_dir else Path("."), idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file), raw_log_file=Path(args.raw_log_file), inv_model=args.inv_model, run_model=args.run_model, prompt_file=Path(args.prompt_file), report_file=Path(args.report_file) if args.report_file else None, ssot_dir=Path(args.ssot_dir) if args.ssot_dir else None)
     return 0
 __all__ = ["DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_RUN_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_IMMUTABLE_TEMPLATE_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "build_arg_parser", "build_consolidated_prompt", "build_isolated_agy_env", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "has_custom_mission_brief", "install_sighup_shield", "main", "prepare_isolated_prompt_initio", "redact_aws_secrets", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "resolve_phase_models", "run_pty_session"]
 if __name__ == "__main__": sys.exit(main())
