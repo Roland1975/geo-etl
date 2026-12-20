@@ -1,10 +1,11 @@
 # tools/mixins/export_codebase/mixin_section_writer.py
 
+import configparser
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional
 
-from core.utils.utils_logging_cli import resolve_current_build_id, resolve_ssot_dir
+from tools.base_tool import resolve_current_build_id, resolve_ssot_dir
 from tools.sync_headers import sync_all_headers, validate_file_header
 
 _LEGACY_DOC_VER_RE = re.compile(r"^v\d+\.\d+$")
@@ -21,18 +22,26 @@ class ExportSectionWriterMixin:
         getattr(out_f, "write")(f"{sep}[{title}]\n{sep}")
 
     @staticmethod
-    def _resolve_fractal_ceilings() -> Dict[str, int]:
+    def _resolve_fractal_ceilings(root_dir: Path = Path(".")) -> Dict[str, int]:
+        key_map = (
+            ("PROD", "global", "fractal_max_lines_prod"),
+            ("SQL", "global", "fractal_max_lines_sql_and_helpers"),
+            ("TOOL", "global", "fractal_max_lines_tools"),
+            ("TEST", "global", "fractal_max_lines_test"),
+            ("INI", "global", "fractal_max_lines_ini"),
+            ("YAML_SPEC", "fractal_limits", "max_lines_yaml_spec"),
+            ("CONFTEST", "fractal_limits", "max_lines_conftest"),
+        )
+        local_ini_dir = Path(root_dir) / "config/ini"
+        ini_files = sorted(local_ini_dir.glob("*.ini")) if local_ini_dir.is_dir() else []
+        if ini_files:
+            parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
+            parser.read(ini_files, encoding="utf-8")
+            if all(parser.has_option(sec, opt) for _, sec, opt in key_map):
+                return {cat: int(parser[sec][opt].strip()) for cat, sec, opt in key_map}
         from config.settings import CONFIG
 
-        return {
-            "PROD": int(CONFIG["global.fractal_max_lines_prod"]),
-            "SQL": int(CONFIG["global.fractal_max_lines_sql_and_helpers"]),
-            "TOOL": int(CONFIG["global.fractal_max_lines_tools"]),
-            "TEST": int(CONFIG["global.fractal_max_lines_test"]),
-            "INI": int(CONFIG["global.fractal_max_lines_ini"]),
-            "YAML_SPEC": int(CONFIG["fractal_limits.max_lines_yaml_spec"]),
-            "CONFTEST": int(CONFIG["fractal_limits.max_lines_conftest"]),
-        }
+        return {cat: int(CONFIG[f"{sec}.{opt}"]) for cat, sec, opt in key_map}
 
     @classmethod
     def _write_tree_only_bundle(
@@ -50,7 +59,7 @@ class ExportSectionWriterMixin:
         sep = "=" * 80 + "\n"
         incl_lbl = inc_str.strip() if inc_str.strip() else "ALL"
         excl_lbl = excl_str.strip() if excl_str.strip() else ("NONE (all=1)" if include_all else "DEFAULT_LEAN")
-        ceilings = cls._resolve_fractal_ceilings()
+        ceilings = cls._resolve_fractal_ceilings(root_dir=root_dir)
         ast_lines: List[str] = []
         for rel_path in sorted(selected_files):
             ast_lines.extend(cls.summarize_repo_file_ast(rel_path, ceilings, root_dir=root_dir))
@@ -74,24 +83,26 @@ class ExportSectionWriterMixin:
         inc_str: str = "",
         tree_only: bool = False,
         out_path: str = "",
+        root_dir: Path = Path("."),
     ) -> Path:
+        base_root = Path(root_dir)
         clean_ver = (version or "").strip()
         if clean_ver and not _VALID_EXPORT_VER_RE.match(clean_ver):
             raise ValueError(f"[TOOL-DEVEX-04] Invalid target documentation version or build_id: '{clean_ver}'.")
         ssot_dir = (
-            (Path("docs") / clean_ver)
-            if (clean_ver and _LEGACY_DOC_VER_RE.match(clean_ver) and (Path("docs") / clean_ver).is_dir())
-            else resolve_ssot_dir(Path("."))
+            (base_root / "docs" / clean_ver)
+            if (clean_ver and _LEGACY_DOC_VER_RE.match(clean_ver) and (base_root / "docs" / clean_ver).is_dir())
+            else resolve_ssot_dir(base_root)
         )
         ssot_sub = ssot_dir.name
-        build_id = clean_ver if (clean_ver and _BUILD_ID_RE.match(clean_ver)) else resolve_current_build_id(Path("."))
-        sync_all_headers(target_version=ssot_sub if _LEGACY_DOC_VER_RE.match(ssot_sub) else None)
+        build_id = clean_ver if (clean_ver and _BUILD_ID_RE.match(clean_ver)) else resolve_current_build_id(base_root)
+        sync_all_headers(root_dir=base_root, target_version=ssot_sub if _LEGACY_DOC_VER_RE.match(ssot_sub) else None)
         if out_path and out_path.strip():
             final_file = Path(out_path.strip())
         elif tree_only:
-            final_file = Path("tmp/repo_tree.txt")
+            final_file = base_root / "tmp/repo_tree.txt"
         else:
-            final_file = Path(f"tmp/export_geo-etl_full_{build_id}.txt")
+            final_file = base_root / f"tmp/export_geo-etl_full_{build_id}.txt"
         final_file.parent.mkdir(parents=True, exist_ok=True)
 
         selected_files, skipped_count = cls.collect_filtered_files(
@@ -100,6 +111,7 @@ class ExportSectionWriterMixin:
             excl_str=excl_str,
             include_yaml=include_yaml,
             include_all=include_all,
+            root_dir=base_root,
         )
         if tree_only:
             cls._write_tree_only_bundle(
@@ -111,6 +123,7 @@ class ExportSectionWriterMixin:
                 excl_str=excl_str,
                 include_yaml=include_yaml,
                 include_all=include_all,
+                root_dir=base_root,
             )
             print(
                 f"✅ Repository tree export completed ({len(selected_files)} files, "
@@ -125,7 +138,7 @@ class ExportSectionWriterMixin:
 
         with open(final_file, "w", encoding="utf-8") as out_f:
             cls._write_section_header(out_f, "SECTION 1: META-PROMPT")
-            meta_file = Path("meta_prompt.yaml")
+            meta_file = base_root / "meta_prompt.yaml"
             if meta_file.is_file():
                 meta_txt = meta_file.read_text(encoding="utf-8").strip()
                 validate_file_header("meta_prompt.yaml", meta_txt)
@@ -141,7 +154,7 @@ class ExportSectionWriterMixin:
             yaml_files = [f for f in selected_files if f.startswith(yaml_prefix) and f.endswith(".yaml")]
             if yaml_files:
                 for rel_yf in yaml_files:
-                    yf_txt = Path(rel_yf).read_text(encoding="utf-8").rstrip()
+                    yf_txt = (base_root / rel_yf).read_text(encoding="utf-8").rstrip()
                     validate_file_header(rel_yf, yf_txt)
                     out_f.write(f"\n\n{yf_txt}\n")
             else:
@@ -157,13 +170,13 @@ class ExportSectionWriterMixin:
                 ):
                     continue
                 if include_re.search(filepath):
-                    f_txt = Path(filepath).read_text(encoding="utf-8").rstrip()
+                    f_txt = (base_root / filepath).read_text(encoding="utf-8").rstrip()
                     validate_file_header(filepath, f_txt)
                     out_f.write(f"\n\n{f_txt}\n")
             out_f.write("\n\n")
 
             cls._write_section_header(out_f, "SECTION 5: PROMPT INITIO")
-            prompt_file = Path(prompt_rel)
+            prompt_file = base_root / prompt_rel
             if prompt_file.is_file():
                 p_txt = prompt_file.read_text(encoding="utf-8").strip()
                 validate_file_header(prompt_rel, p_txt)

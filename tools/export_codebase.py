@@ -50,6 +50,7 @@ class ExportCodebaseTool(
             inc_str=inc_str,
             tree_only=tree_only,
             out_path=out_path,
+            root_dir=self.root_dir,
         )
 
 
@@ -68,8 +69,9 @@ def export_codebase(
     inc_str: str = "",
     tree_only: bool = False,
     out_path: str = "",
+    root_dir: Path = Path("."),
 ) -> Path:
-    return ExportCodebaseTool().execute(
+    return ExportCodebaseTool(root_dir=Path(root_dir)).execute(
         version=version,
         excl_str=excl_str,
         include_yaml=include_yaml,
@@ -139,6 +141,7 @@ if __name__ == "__main__":
     parser.add_argument("--excl", type=str, default="")
     parser.add_argument("--tree-only", action="store_true")
     parser.add_argument("--out", type=str, default="")
+    parser.add_argument("--root-dir", type=str, default=".")
     args = parser.parse_args()
     export_codebase(
         version=args.version_opt or args.version,
@@ -148,4 +151,5 @@ if __name__ == "__main__":
         inc_str=args.inc,
         tree_only=args.tree_only,
         out_path=args.out,
+        root_dir=Path(args.root_dir),
     )

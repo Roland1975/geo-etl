@@ -17,15 +17,17 @@ class ExportTreeWalkerMixin:
     """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Physical workspace tree walker and inclusion/exclusion filter mixin."""
 
     @staticmethod
-    def get_physical_files(version: str = "") -> List[str]:
+    def get_physical_files(version: str = "", root_dir: Path = Path(".")) -> List[str]:
+        base_root = Path(root_dir)
         ssot_sub = (
             version
-            if (version and (Path("docs") / version).is_dir())
-            else resolve_ssot_dir(Path(".")).name
+            if (version and (base_root / "docs" / version).is_dir())
+            else resolve_ssot_dir(base_root).name
         )
         all_files: List[str] = []
-        for root, dirs, files in os.walk("."):
-            rel_root = "" if os.path.relpath(root, ".") == "." else os.path.relpath(root, ".")
+        for root, dirs, files in os.walk(base_root):
+            rel_raw = os.path.relpath(root, base_root)
+            rel_root = "" if rel_raw == "." else rel_raw
             dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
             if rel_root.startswith("docs"):
                 parts = rel_root.split(os.sep)
@@ -38,7 +40,7 @@ class ExportTreeWalkerMixin:
                 if (rel_path.startswith(("docs/ssot/", "docs/v")) and not (rel_path.endswith(".yaml") or rel_path.endswith("prompt_initio.txt"))) or (rel_path.startswith("docs/guides/") and not rel_path.endswith(".md")) or (rel_path.startswith("docs/prompts/") and not rel_path.endswith(".txt")) or (rel_path.startswith("docs/missions/") and (not rel_path.endswith(".md") or bool(_EPHEMERAL_MISSION_RE.match(rel_path)))):
                     continue
                 if file == "__init__.py":
-                    raw_i = Path(rel_path).read_text(encoding="utf-8", errors="replace")
+                    raw_i = (base_root / rel_path).read_text(encoding="utf-8", errors="replace")
                     if not _TAG_RE.search(raw_i) and not re.search(r"^\s*(?:async\s+)?(?:def|class)\b", raw_i, re.MULTILINE):
                         if "__all__" not in raw_i:
                             continue
@@ -67,13 +69,21 @@ class ExportTreeWalkerMixin:
         return bool(active_excl) and cls._matches_any_pattern(rel_path, active_excl)
 
     @classmethod
-    def collect_filtered_files(cls: Any, version: str, inc_str: str = "", excl_str: str = "", include_yaml: bool = False, include_all: bool = False) -> Tuple[List[str], int]:
+    def collect_filtered_files(
+        cls: Any,
+        version: str,
+        inc_str: str = "",
+        excl_str: str = "",
+        include_yaml: bool = False,
+        include_all: bool = False,
+        root_dir: Path = Path("."),
+    ) -> Tuple[List[str], int]:
         inc_pats = [p.strip() for p in inc_str.split(",") if p.strip()]
         explicit_excl = [p.strip() for p in excl_str.split(",") if p.strip()]
         excl_pats = cls.build_active_exclusions(excl_str, include_yaml=include_yaml, include_all=include_all)
         selected: List[str] = []
         skipped_count = 0
-        for rel_path in cls.get_physical_files(version):
+        for rel_path in cls.get_physical_files(version, root_dir=root_dir):
             if cls.should_skip_export_file(rel_path, inc_pats, excl_pats, explicit_excl):
                 skipped_count += 1
             else:

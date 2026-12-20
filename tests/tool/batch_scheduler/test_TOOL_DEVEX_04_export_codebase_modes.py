@@ -1,5 +1,6 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py
 
+import os, subprocess, sys, tempfile
 from pathlib import Path
 import pytest
 
@@ -7,12 +8,7 @@ from config.settings import load_config
 from core.utils.utils_dag_routing import get_all_dag_stage_ids
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
-from tools.export_codebase import (
-    ExportCodebaseTool,
-    build_active_exclusions,
-    export_codebase,
-    should_skip_export_file,
-)
+from tools.export_codebase import ExportCodebaseTool, build_active_exclusions, collect_filtered_files, export_codebase, get_physical_files, should_skip_export_file
 from tools.mixins.export_codebase import ExportAstSummarizerMixin, ExportStructuredSummarizerMixin
 from tools.sync_headers import VERSION_LINE_RE, validate_file_header
 
@@ -220,3 +216,39 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         for sp in tool_specs:
             assert sp.stat().st_size < 46080, f"{sp.name} exceeds single read_file 46080 B limit ({sp.stat().st_size} B)"
         assert Path(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml").stat().st_size <= 28000
+
+        repo_root, clean_env = Path(__file__).resolve().parents[3], {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        with tempfile.TemporaryDirectory() as tmp_ext_s:
+            ext_repo, ext_cwd = Path(tmp_ext_s) / "ext_repo", Path(tmp_ext_s) / "ext_cwd"
+            ext_repo.mkdir(); ext_cwd.mkdir()
+            ext_files = {
+                "meta_prompt.yaml": "# meta_prompt.yaml\ndocument:\n  title: \"External Portable Repo\"\n",
+                "docs/ssot/prompt_initio.txt": "# docs/ssot/prompt_initio.txt\nExternal prompt body.\n",
+                "docs/ssot/yaml/specs/tool/TOOL_MOCK_01.yaml": "# docs/ssot/yaml/specs/tool/TOOL_MOCK_01.yaml\nspecifications:\n  - id: \"TOOL-MOCK-01\"\n    perimeters: [\"DEVEX\"]\n    test_binding: \"test_mock.py\"\n",
+                "config/ini/global_dags.ini": "; config/ini/global_dags.ini\n[global]\nfractal_max_lines_prod = 350\nfractal_max_lines_sql_and_helpers = 120\nfractal_max_lines_tools = 200\nfractal_max_lines_test = 300\nfractal_max_lines_ini = 140\n[fractal_limits]\nmax_lines_yaml_spec = 45\nmax_lines_conftest = 60\n",
+                "config/contracts/contract_demo.yaml": "# config/contracts/contract_demo.yaml\ncontracts:\n" + "".join(f"  - {{contract_id: \"c{i}\", executor: \"exec_demo\", columns: [a]}}\n" for i in range(1, 7)),
+                "makefiles/00_helpers.mk": "# makefiles/00_helpers.mk\n" + "".join(f"t{i}:\n\t@true\n" for i in range(10)),
+                "core/utils/utils_demo.py": "# core/utils/utils_demo.py\n__all__ = [\"alpha\", \"beta\", \"gamma\", \"delta\"]\n",
+                "core/mixins/demo/__init__.py": "# core/mixins/demo/__init__.py\n__all__ = [\"DemoMixin\"]\n",
+                "tools/sample_tool.py": "# tools/stale_name.py\ndef run_demo() -> int:\n    return 1\n",
+            }
+            for rel_f, content in ext_files.items():
+                (ext_repo / rel_f).parent.mkdir(parents=True, exist_ok=True); (ext_repo / rel_f).write_text(content, encoding="utf-8")
+            phys_ext = get_physical_files("ssot", root_dir=ext_repo)
+            assert "tools/sample_tool.py" in phys_ext and "core/mixins/demo/__init__.py" not in phys_ext and "core/engine.py" not in phys_ext
+            assert collect_filtered_files("ssot", include_all=True, root_dir=ext_repo)[0] == phys_ext
+            assert ExportCodebaseTool._resolve_fractal_ceilings(root_dir=ext_repo)["TOOL"] == 200 and ExportCodebaseTool._resolve_fractal_ceilings(root_dir=ext_cwd)["TOOL"] == 250
+            api_tree_path = export_codebase(include_all=True, tree_only=True, root_dir=ext_repo)
+            assert api_tree_path == ext_repo / "tmp/repo_tree.txt" and (ext_repo / "tools/sample_tool.py").read_text(encoding="utf-8").startswith("# tools/sample_tool.py\n")
+            api_full_path = export_codebase(include_yaml=True, include_all=True, root_dir=ext_repo)
+            full_ext_txt = api_full_path.read_text(encoding="utf-8")
+            assert api_full_path.parent == ext_repo / "tmp" and all(t in full_ext_txt for t in ("External Portable Repo", "TOOL-MOCK-01", "def run_demo()", "External prompt body."))
+            cli_out_root, cli_out_cwd, script_p = ext_cwd / "tree_root_dir.txt", ext_cwd / "tree_cwd.txt", (repo_root / "tools/export_codebase.py").as_posix()
+            p_root = subprocess.run([sys.executable, script_p, "--root-dir", ext_repo.as_posix(), "--all", "--tree-only", "--out", cli_out_root.as_posix()], cwd=ext_cwd.as_posix(), env=clean_env, capture_output=True, text=True)
+            p_cwd = subprocess.run([sys.executable, script_p, "--all", "--tree-only", "--out", cli_out_cwd.as_posix()], cwd=ext_repo.as_posix(), env=clean_env, capture_output=True, text=True)
+            assert p_root.returncode == 0 and p_cwd.returncode == 0 and cli_out_root.read_bytes() == cli_out_cwd.read_bytes() == api_tree_path.read_bytes()
+            ext_tree_txt = api_tree_path.read_text(encoding="utf-8"); ext_lines = ext_tree_txt.splitlines()
+            assert "/app" not in ext_tree_txt and "core/engine.py" not in ext_tree_txt and "core/mixins/demo/__init__.py" not in ext_tree_txt
+            c_demo, m_demo = next(ln for ln in ext_lines if ln.startswith("config/contracts/contract_demo.yaml ")), next(ln for ln in ext_lines if ln.startswith("makefiles/00_helpers.mk "))
+            s_demo, u_demo = next(ln for ln in ext_lines if ln.startswith("tools/sample_tool.py ")), next(ln for ln in ext_lines if ln.startswith("core/utils/utils_demo.py "))
+            assert "contracts=[" in c_demo and ",+2]" in c_demo and "targets=[" in m_demo and ",+2]" in m_demo and "/200L" in s_demo and "[2/350L | def=0/0]" in u_demo and "exports" not in u_demo
