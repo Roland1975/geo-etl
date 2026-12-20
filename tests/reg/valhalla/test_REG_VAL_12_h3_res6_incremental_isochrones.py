@@ -16,6 +16,8 @@ from core.utils.execution import exec_batch_runner
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths, write_valhalla_cache_manifest
 from core.utils.execution.exec_valhalla_h3_partitions import build_h3_res6_tile_origins, compute_required_h3_res6, list_h3_res6_partitions
 from core.utils.execution.exec_valhalla_manifest_refs import format_h3_res6_partition_filename
+from core.utils.utils_execution import format_stage_initial_telemetry, format_stage_summary_telemetry, init_telemetry_db
+from core.utils.utils_logging_cli import extract_run_metrics_rows, flush_telemetry_parquets
 from executors.exec_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Executor
 from executors.exec_infra_build_transit_isochrones import InfraBuildTransitIsochronesExecutor
 from tests.base_test import BaseValhallaTest
@@ -113,7 +115,16 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             p_path.write_bytes(p_src.read_bytes())
             write_valhalla_cache_manifest(cache_info, {"valhalla_isochrones_res9": {"dir": iso_dir.name, "tiles": {p_tile: {"status": "partial", "rows": 1, "size_bytes": p_path.stat().st_size, "origins_r8": 0, "origins_r9": 1, "covered_tois": ["uccle_churchill"]}}}})
             http_calls.clear()
-            res_promote = ValhallaIsochronesTool(config=cfg).execute(toi_override="uccle_churchill", h3_res6_override=[p_tile], skip_health_check=True, config_override=cfg)
+            leg_run = sb / "data/runs/INFRA_20261125T150100_legacy"
+            init_telemetry_db(leg_run)
+            try:
+                res_promote = ValhallaIsochronesTool(config=cfg).execute(toi_override="uccle_churchill", h3_res6_override=[p_tile], skip_health_check=True, config_override=cfg)
+                flush_telemetry_parquets(leg_run, force=True)
+            finally:
+                self.reset_telemetry_singletons()
+            leg_hb = leg_run / "logs/telemetry_heartbeats.parquet"
+            leg_rows = self.db.execute(f"SELECT stage_id, sub_step, MAX(progress_done), MAX(progress_total), MAX(rate_req_s) FROM read_parquet('{leg_hb.as_posix()}') WHERE sub_step = '40.ISO legacy (1 r6)' GROUP BY stage_id, sub_step").fetchall()
+            assert len(leg_rows) == 1 and leg_rows[0][:4] == ("infra_build_isochrones_res9", "40.ISO legacy (1 r6)", 1, 1) and float(leg_rows[0][4]) > 0.0
             assert res_promote["computed_tiles"] == [p_tile] and len(http_calls) == 6
             p_path = list_h3_res6_partitions(iso_dir)[p_tile]
             assert ParquetContractValidator.validate_file(self.db, p_path, contract, require_misc=False, rule_tag="[REG-VAL-12]")
@@ -122,16 +133,31 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
             t_entry = json.loads(cache_info["profile_manifest_path"].read_text(encoding="utf-8"))["tables"]["valhalla_isochrones_res9"]["tiles"][p_tile]
             assert t_entry["status"] == "complete" and "covered_tois" not in t_entry
 
-            # (d) Stage 40 OSM-only & Stage 45 GTFS executors + manifest defer (45/50/55)
+            # (d) Stage 40 OSM-only & Stage 45 GTFS executors + telemetry heartbeats + manifest defer (45/50/55)
             http_calls.clear(); cfg["infra_build_isochrones_res9.force_rebuild_isochrones"] = True
             swap_dir = run_dir / get_stage_dir_name(cfg, "infra_swap_and_healthcheck", dag_name="infra")
-            InfraBuildIsochronesRes9Executor(cfg, run_dir, "infra_build_isochrones_res9", {"infra_swap_and_healthcheck": swap_dir}).execute()
-            assert len(http_calls) == 3 * 12 and {c[0] for c in http_calls} == {"auto", "bicycle", "pedestrian"} and (out_stage / "reports" / "01_report_infra_build_isochrones_res9.txt").is_file()
-            http_calls.clear(); cfg["infra_build_transit_isochrones.force_rebuild_transit_isochrones"] = True
             tr_in = {"infra_swap_and_healthcheck": swap_dir, "infra_build_transit_baseline": run_dir / get_stage_dir_name(cfg, "infra_build_transit_baseline", dag_name="infra"), "infra_build_isochrones_res9": out_stage}
             out_tr = run_dir / get_stage_dir_name(cfg, "infra_build_transit_isochrones", dag_name="infra")
-            InfraBuildTransitIsochronesExecutor(cfg, run_dir, "infra_build_transit_isochrones", tr_in).execute()
+            init_telemetry_db(run_dir)
+            try:
+                format_stage_initial_telemetry("infra_build_isochrones_res9", "infra_build_isochrones_res9", run_dir=run_dir)
+                InfraBuildIsochronesRes9Executor(cfg, run_dir, "infra_build_isochrones_res9", {"infra_swap_and_healthcheck": swap_dir}).execute()
+                format_stage_summary_telemetry("infra_build_isochrones_res9", "infra_build_isochrones_res9", run_dir=run_dir)
+                assert len(http_calls) == 3 * 12 and {c[0] for c in http_calls} == {"auto", "bicycle", "pedestrian"} and (out_stage / "reports" / "01_report_infra_build_isochrones_res9.txt").is_file()
+                http_calls.clear(); cfg["infra_build_transit_isochrones.force_rebuild_transit_isochrones"] = True
+                format_stage_initial_telemetry("infra_build_transit_isochrones", "infra_build_transit_isochrones", run_dir=run_dir)
+                InfraBuildTransitIsochronesExecutor(cfg, run_dir, "infra_build_transit_isochrones", tr_in).execute()
+                format_stage_summary_telemetry("infra_build_transit_isochrones", "infra_build_transit_isochrones", run_dir=run_dir)
+            finally:
+                self.reset_telemetry_singletons()
             assert len(http_calls) == 3 * 4 and {c[0] for c in http_calls} == {"multimodal"} and (out_tr / "reports" / "01_report_infra_build_transit_isochrones.txt").is_file()
+            hb_p = run_dir / "logs/telemetry_heartbeats.parquet"
+            assert ParquetContractValidator.validate_file(self.db, hb_p, ParquetContractValidator.get_telemetry_heartbeats_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-46]")
+            for exp_sid, exp_sub in (("infra_build_isochrones_res9", "40.ISO shared (3 r6)"), ("infra_build_transit_isochrones", "45.ISO transit (3 r6)")):
+                hb_row = self.db.execute(f"SELECT COUNT(*), MAX(progress_done), MAX(progress_total), MAX(rate_req_s) FROM read_parquet('{hb_p.as_posix()}') WHERE stage_id = '{exp_sid}' AND sub_step = '{exp_sub}' AND progress_done IS NOT NULL AND progress_total IS NOT NULL AND rate_req_s IS NOT NULL").fetchone()
+                assert hb_row is not None and hb_row[0] >= 2 and hb_row[1] == 3 and hb_row[2] == 3 and float(hb_row[3]) > 0.0
+            run_row, _ = extract_run_metrics_rows(run_dir)
+            assert run_row["res6_tiles_count"] == 0 and run_row["res6_tiles_computed"] == len(uccle_tiles)
             assert json.loads(Path(cfg["global.infra_manifest_path"]).read_text(encoding="utf-8"))["cache_layout"] == "h3_res6_v3"
             c_def40 = dict(cfg, **{"infra_build_transit_isochrones.enabled": True, "infra_build_isochrones_res9.force_rebuild_isochrones": False, "global.infra_manifest_path": (sb / "infra/manifests/def40.json").as_posix()})
             InfraBuildIsochronesRes9Executor(c_def40, run_dir, "infra_build_isochrones_res9", {"infra_swap_and_healthcheck": swap_dir}).execute()

@@ -9,13 +9,13 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tu
 import requests, shapely.geometry
 
 from core.utils.execution.exec_batch_runner import get_thread_valhalla_session
-from core.utils.utils_execution import format_h3_res6_partition_filename, format_h3_res6_v3_partition_filename, init_polyfill_worker_threads, spawn_thread_cap_env, terminate_spawn_pool_workers
+from core.utils.utils_execution import ProgressTracker, format_h3_res6_partition_filename, format_h3_res6_v3_partition_filename, heartbeat_monitor, init_polyfill_worker_threads, spawn_thread_cap_env, terminate_spawn_pool_workers
 
 logger = logging.getLogger(__name__)
 
 
 class IsoFetcherMixin:
-    """[REG-VAL-10], [REG-VAL-12], [GLOBAL-ARC-27] & [GLOBAL-ARC-48] Concurrent HTTP /isochrone fetcher & 3-stage tile pipeline mixin."""
+    """[REG-VAL-10], [REG-VAL-12], [GLOBAL-ARC-27], [GLOBAL-ARC-46] & [GLOBAL-ARC-48] Concurrent HTTP /isochrone fetcher & 3-stage tile pipeline mixin."""
 
     @staticmethod
     def build_isochrone_payload(lat: float, lon: float, profile: Dict[str, Any], transit_dt: str) -> Dict[str, Any]:
@@ -137,7 +137,12 @@ class IsoFetcherMixin:
         key_field = "tier_id" if is_v3 else "mode"
         hab_pq, hab_idx = (cache_info["habitable_origins_parquet"] if "habitable_origins_parquet" in cache_info else None), (cache_info["habitable_origins_index"] if "habitable_origins_index" in cache_info else None)
         max_inflight, tile_idx, chunk_idx, aborted = max(2, polyfill_workers * 2), 0, 0, False
-        with spawn_thread_cap_env():
+        n_tiles = len(tiles_to_build)
+        is_transit = is_v3 and str(cache_info["active_partition_kind"]) == "isochrones_transit"
+        ctx_id = "infra_build_transit_isochrones" if is_transit else "infra_build_isochrones_res9"
+        sub_step = f"45.ISO transit ({n_tiles} r6)" if is_transit else (f"40.ISO shared ({n_tiles} r6)" if is_v3 else f"40.ISO legacy ({n_tiles} r6)")
+        tracker = ProgressTracker(total=n_tiles, in_flight=min(tile_pipeline, n_tiles), unit="tile")
+        with spawn_thread_cap_env(), heartbeat_monitor(sub_step, ctx_id, tracker=tracker):
             http_pool, chunk_pool = ThreadPoolExecutor(max_workers=max(1, http_workers)), ThreadPoolExecutor(max_workers=tile_pipeline)
             polyfill_pool = ProcessPoolExecutor(max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn"), initializer=init_polyfill_worker_threads)
             reduce_pool = ThreadPoolExecutor(max_workers=1)
@@ -193,6 +198,7 @@ class IsoFetcherMixin:
                             prev_st = tiles_meta.get(t_hex, {}).get("status") if isinstance(tiles_meta.get(t_hex), dict) else None
                             base_m: Dict[str, Any] = {"status": "complete" if (origins_parquet is None and (is_all_modes or prev_st == "complete")) else "partial", "rows": part_res["rows"], "size_bytes": part_res["size_bytes"], "origins_r8": part_res["origins_r8"], "origins_r9": part_res["origins_r9"], "updated_at_utc": datetime.now(timezone.utc).isoformat()}
                             updated_tiles[t_hex] = ({**base_m, "origins_r7": part_res["origins_r7"], "origins_r10": part_res["origins_r10"], "sentinel": part_res["rows"] == 0} if is_v3 else base_m)
+                            tracker.step(1, in_flight=len(active_tiles))
             except Exception as exc:
                 aborted = True
                 for pf in (*fetch_futs, *poly_futs, *reduce_futs): pf.cancel()
