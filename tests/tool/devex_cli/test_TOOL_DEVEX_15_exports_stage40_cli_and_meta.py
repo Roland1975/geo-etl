@@ -26,6 +26,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(DevexCliSuiteMixin, BaseGeoETLTest
         assert cfg["exp_validate_sandbox_and_publish.sandbox_image"] == "geo-etl-sandbox:latest"
         assert cfg["exp_validate_sandbox_and_publish.sandbox_portals"] == "datarade"
         assert cfg["exp_validate_sandbox_and_publish.sandbox_memory_limit"] == "8g" and cfg["exp_validate_sandbox_and_publish.sandbox_user"] == "1000:1000"
+        assert cfg["exp_build_canonical_packs.catalog_version"] == "v1.01"
         assert "exp_validate_sandbox_and_publish.active_exports_symlink" not in cfg and "exp_validate_sandbox_and_publish.exports_swap_lock_path" not in cfg
 
         for rel_mx, cls_name, max_l in (
@@ -138,6 +139,10 @@ class TestToolDevex15ExportsStage40CliAndMeta(DevexCliSuiteMixin, BaseGeoETLTest
         for tok in ("make_sandbox_build", "make_sandbox_validate", "docker_compose_cmd", "docker_run_cmd", "validator_cli_cmd", TEST_GUIDE_REF, "56 rasterized PNGs", "05_map_*"):
             assert tok in cli_out
         assert m_run.call_count == 1 and m_run.call_args.kwargs["portals"] == "datarade" and m_run.call_args.kwargs["gates"] == "1a,4,5"
+        mod_cmd, exp_v101_dir = "core.mixins.exp_validate_sandbox_and_publish.mixin_exp_sandbox_commands", self.tmp_path / "EXP_V101"
+        with patch(f"{mod_cmd}.load_config", return_value=cfg), patch(f"{mod_cmd}.resolve_run_dir", return_value=exp_v101_dir), patch(f"{mod_p}.ExpSandboxDockerMixin.run_sandbox_docker", return_value={"status": "PASS"}) as m_run_v101, contextlib.redirect_stdout(io.StringIO()):
+            assert ExpSandboxCommandsMixin.run_sandbox_validate_cli(["--run", "pin:commercial_v1_01", "--gates", "1a"]) == 0
+        assert m_run_v101.call_count == 1 and m_run_v101.call_args.kwargs["release_dir"] == (exp_v101_dir / "release_v1.01").resolve() and m_run_v101.call_args.kwargs["gates"] == "1a"
 
         assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == [] and "data/exports/active" not in (repo_root / "makefiles/04_dag_exports.mk").read_text(encoding="utf-8")
         for mk_cmd, needle in (
