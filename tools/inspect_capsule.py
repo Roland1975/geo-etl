@@ -16,7 +16,7 @@ from core.utils.utils_dag_routing import (
 )
 from core.utils.utils_stats import format_ascii_table
 from tools.base_tool import BaseCLITool
-from tools.mixins.inspect_capsule import LineageComparatorMixin, ValueSampleComparatorMixin
+from tools.mixins.inspect_capsule import LineageComparatorMixin, PARQUET_DISCOVERY_EXTS, PARQUET_SKIP_PARTS, RELEASE_DIR_RE, ValueSampleComparatorMixin
 
 _ALERT_LINE_RE = re.compile(r"\[WARN|\[FAIL|\[ERROR|\bVIOLATION\b|\bALERT\b|\bDEAD_ZERO_COL=(?!0\b)\d+|\bBOOL_SAT_100PCT=(?!0\b)\d+|❌|⚠️|\|\s*(?:WARN|FAIL|ERROR)\s*\|")
 _MULTI_WS_RE = re.compile(r"\s{2,}")
@@ -87,12 +87,12 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
             conn.close()
 
     def inspect_parquets_and_reports(self, run_dir: Path, stage_filter: Optional[str] = None) -> Tuple[List[Tuple[str, ...]], List[str]]:
-        stage_dirs = [d for d in sorted(run_dir.iterdir()) if d.is_dir() and d.name != "logs" and (not stage_filter or stage_filter in d.name)]
+        stage_dirs = [d for d in sorted(run_dir.iterdir()) if d.is_dir() and d.name not in PARQUET_SKIP_PARTS and (not stage_filter or stage_filter in d.name or (stage_filter == "release" and bool(RELEASE_DIR_RE.match(d.name))))]
         r4_rows: List[Tuple[str, ...]] = []
         conn = get_duckdb_connection(self.config, context_id="inspect_capsule_pq")
         try:
             for s_dir in stage_dirs:
-                pq_files = sorted(s_dir.glob("*.parquet"))
+                pq_files = sorted(pq_f for ext in PARQUET_DISCOVERY_EXTS for pq_f in s_dir.rglob(ext) if pq_f.is_file() and not (PARQUET_SKIP_PARTS & set(pq_f.relative_to(s_dir).parts)))
                 if not pq_files:
                     continue
                 paths_sql = ", ".join("'" + p.as_posix().replace("'", "''") + "'" for p in pq_files)

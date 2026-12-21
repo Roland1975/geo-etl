@@ -15,7 +15,13 @@ from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
-from tools.mixins.inspect_capsule import LineageComparatorMixin, ValueSampleComparatorMixin
+from tools.mixins.inspect_capsule import (
+    LineageComparatorMixin,
+    PARQUET_DISCOVERY_EXTS,
+    PARQUET_SKIP_PARTS,
+    RELEASE_DIR_RE,
+    ValueSampleComparatorMixin,
+)
 
 
 class TestToolDevex06CapsuleComparator100Rows(BaseGeoETLTest):
@@ -183,3 +189,52 @@ class TestToolDevex06CapsuleComparator100Rows(BaseGeoETLTest):
             cwd=str(repo_root), capture_output=True, text=True, check=True,
         )
         assert '--sample-size "50"' in dry_cmd.stdout and "--strict-lineage" in dry_cmd.stdout
+
+        # Scenario 6: Recursive EXPORTS rglob (*.parquet + *.geoparquet), skip parts, and release_v* -> release pairing
+        assert PARQUET_DISCOVERY_EXTS == ("*.parquet", "*.geoparquet")
+        assert {"logs", "reports", "validation_out", "_delta_log", "iceberg"}.issubset(PARQUET_SKIP_PARTS)
+        assert RELEASE_DIR_RE.match("release_v1.0") and RELEASE_DIR_RE.match("release_v1.01") and not RELEASE_DIR_RE.match("10_exp_build")
+        exp_ref = runs_root / "EXP_20261219T210432_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.0"
+        exp_new = runs_root / "EXP_20261221T000011_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.01"
+        decoy_tbl = pa.table({"x": pa.array([1], type=pa.int64())})
+        for e_dir, rel_dir, n_grid in ((exp_ref, "release_v1.0", 3), (exp_new, "release_v1.01", 4)):
+            lot_dir = e_dir / rel_dir / "datarade" / "data" / "public" / "be_national" / "PRO_FULL"
+            lot_dir.mkdir(parents=True, exist_ok=True)
+            pq.write_table(
+                pa.table({"h3_res12": pa.array(h3_ids[:n_grid], type=pa.int64()), "score": pa.array([float(i) for i in range(n_grid)], type=pa.float64())}),
+                (lot_dir / "pro_full_01_address_grid_res12.parquet").as_posix(),
+            )
+            pq.write_table(
+                pa.table({"h3_res9": pa.array([617618153587777535, 617618153587777536], type=pa.int64()), "geometry": pa.array([b"\x01\x01", b"\x01\x02"], type=pa.binary())}),
+                (lot_dir / "pro_full_06_neighborhood_res9.geoparquet").as_posix(),
+            )
+            for decoy_rel in (
+                "10_exp_build_canonical_packs/reports/audit_exp_canonical.parquet",
+                "40_exp_validate_sandbox_and_publish/validation_out/tmp.parquet",
+                f"{rel_dir}/datarade/data/public/be_national/_delta_log/000.parquet",
+                f"{rel_dir}/datarade/data/public/be_national/iceberg/snap.parquet",
+                "reports/root_audit.parquet",
+            ):
+                dp = e_dir / decoy_rel
+                dp.parent.mkdir(parents=True, exist_ok=True)
+                pq.write_table(decoy_tbl, dp.as_posix())
+        r4_exp, _ = tool.inspect_parquets_and_reports(exp_new)
+        assert len(r4_exp) == 1 and r4_exp[0][0] == "release_v1.01" and r4_exp[0][1] == "2" and r4_exp[0][2] == "6"
+        r4_exp_flt, _ = tool.inspect_parquets_and_reports(exp_new, stage_filter="release")
+        assert r4_exp_flt == r4_exp
+        exp_delta, exp_common = tool.compare_stage_tables(exp_new, exp_ref)
+        k_pq = "release/datarade/data/public/be_national/PRO_FULL/pro_full_01_address_grid_res12.parquet"
+        k_gpq = "release/datarade/data/public/be_national/PRO_FULL/pro_full_06_neighborhood_res9.geoparquet"
+        assert set(exp_common.keys()) == {k_pq, k_gpq}
+        exp_dmap = {r[0]: r for r in exp_delta}
+        assert set(exp_dmap.keys()) == {k_pq, k_gpq}
+        assert exp_dmap[k_pq] == (k_pq, "4", "3", "+1", "ROW_DRIFT")
+        assert exp_dmap[k_gpq] == (k_gpq, "2", "2", "+0", "MATCH")
+        exp_comp = tool.compare_capsules(exp_new, exp_ref)
+        assert len(exp_comp) == 1 and exp_comp[0][0] == "release" and exp_comp[0][7:10] == ("6", "5", "+1")
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_exp = tool.execute(run_override=exp_new.name, compare_override=exp_ref.name, runs_base_dir=runs_root, full=True)
+        assert res_exp["exit_code"] == 0
+        assert res_exp["sample_comparison"]["spine_table"] == k_pq
+        assert res_exp["sample_comparison"]["sample_size_actual"] == 3
+        assert len(res_exp["sample_comparison"]["tables"]) == 1 and res_exp["sample_comparison"]["tables"][0]["exact_match_pct"] == 100.0

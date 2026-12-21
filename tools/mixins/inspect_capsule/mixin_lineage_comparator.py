@@ -3,6 +3,7 @@
 import configparser
 import json
 from pathlib import Path
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.engine import get_duckdb_connection
@@ -17,7 +18,10 @@ LINEAGE_COMPARE_FIELDS: Tuple[str, ...] = (
     "profile",
     "res6_scope",
 )
-_NON_STAGE_DIRS = frozenset({"logs", "csv", "yaml", "html", "md"})
+PARQUET_DISCOVERY_EXTS: Tuple[str, ...] = ("*.parquet", "*.geoparquet")
+PARQUET_SKIP_PARTS = frozenset({"logs", "reports", "validation_out", "_delta_log", "iceberg"})
+RELEASE_DIR_RE = re.compile(r"^release_v\d+(?:\.\d+)*$")
+_NON_STAGE_DIRS = frozenset({"logs", "csv", "yaml", "html", "md", "reports"})
 
 
 class LineageComparatorMixin:
@@ -134,13 +138,17 @@ class LineageComparatorMixin:
             if not base_dir.is_dir():
                 continue
             for d in sorted(base_dir.iterdir()):
-                if not d.is_dir() or d.name in _NON_STAGE_DIRS:
+                if not d.is_dir() or d.name in _NON_STAGE_DIRS or d.name in PARQUET_SKIP_PARTS:
                     continue
-                stage_id = d.name.split("_", 1)[1] if ("_" in d.name and d.name.split("_", 1)[0].isdigit()) else d.name
+                stage_id = "release" if RELEASE_DIR_RE.match(d.name) else (d.name.split("_", 1)[1] if ("_" in d.name and d.name.split("_", 1)[0].isdigit()) else d.name)
                 if stage_filter and stage_filter not in d.name and stage_filter != stage_id:
                     continue
-                for pq_f in sorted(d.glob("*.parquet")):
-                    target_map[f"{stage_id}/{pq_f.name}"] = pq_f
+                pq_files = sorted(
+                    pq_f for ext in PARQUET_DISCOVERY_EXTS for pq_f in d.rglob(ext)
+                    if pq_f.is_file() and not (PARQUET_SKIP_PARTS & set(pq_f.relative_to(d).parts))
+                )
+                for pq_f in pq_files:
+                    target_map[f"{stage_id}/{pq_f.relative_to(d).as_posix()}"] = pq_f
 
         all_paths = list(new_map.values()) + list(ref_map.values())
         row_counts: Dict[str, int] = {}
@@ -185,8 +193,8 @@ class LineageComparatorMixin:
 
         t_new = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0), float(r[10] or 0.0), float(r[12] or 0.0), float(r[20] or 0.0), float(r[14] or 0.0), float(r[25] or 0.0)) for r in r1_new}
         t_ref = {str(r[1]): (float(r[3] or 0.0), float(r[8] or 0.0), float(r[10] or 0.0), float(r[12] or 0.0), float(r[20] or 0.0), float(r[14] or 0.0), float(r[25] or 0.0)) for r in r1_ref}
-        p_new = {(r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0]): int(r[2]) for r in r4_new}
-        p_ref = {(r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0]): int(r[2]) for r in r4_ref}
+        p_new = {("release" if RELEASE_DIR_RE.match(r[0]) else (r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0])): int(r[2]) for r in r4_new}
+        p_ref = {("release" if RELEASE_DIR_RE.match(r[0]) else (r[0].split("_", 1)[1] if "_" in r[0] and r[0].split("_", 1)[0].isdigit() else r[0])): int(r[2]) for r in r4_ref}
         all_stages = list(dict.fromkeys([str(r[1]) for r in r1_new] + [str(r[1]) for r in r1_ref] + list(p_new.keys()) + list(p_ref.keys())))
         comp_rows: List[Tuple[str, ...]] = []
         _z7 = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
