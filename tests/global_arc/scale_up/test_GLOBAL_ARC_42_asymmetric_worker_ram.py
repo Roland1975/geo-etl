@@ -8,6 +8,7 @@ import zipfile
 import pytest
 import yaml
 
+from config.settings import load_config
 from core.engine import enforce_valhalla_off_for_high_ram, get_duckdb_connection
 from core.logic_overture_build_morphology_store import OvertureMorphologyStoreProcessor
 from core.mixins.infra_build_isochrones_res9.mixin_iso_exporter import IsoExporterMixin
@@ -207,3 +208,21 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
                 OvertureMorphologyStoreProcessor(self.db, morphology_memory_limit_gb=84, config=self.config)
             mock_guard.assert_called_once()
             assert mock_guard.call_args.args[1] == 84
+
+        # [GLOBAL-ARC-42] [GLOBAL-CFG-1] Verify prod per-DAG *_aggressive profiles, default DAG & test_override precedence
+        expected_prod_dags = {
+            "iso": ("iso_aggressive", "56GB", 24, 16, "2GB"),
+            "infra": ("infra_aggressive", "44GB", 16, 32, "2GB"),
+            "overture": ("overture_aggressive", "96GB", 28, 16, "3GB"),
+            "exports": ("exports_aggressive", "24GB", 16, 16, "2GB"),
+        }
+        for dag_id, (exp_prof, exp_mem, exp_cpu, exp_io, exp_pt) in expected_prod_dags.items():
+            p_cfg = load_config(apply_override=False, dag_name=dag_id)
+            assert p_cfg["engine.active_profile"] == exp_prof
+            assert p_cfg["engine.max_memory_global"] == exp_mem and p_cfg["engine.max_memory_per_thread"] == exp_pt
+            assert p_cfg["global.cpu_max_workers"] == exp_cpu and p_cfg["global.io_max_workers"] == exp_io
+            assert p_cfg["global.parquet_row_group_size"] == 100000
+        def_prod = load_config(apply_override=False)
+        assert def_prod["engine.active_profile"] == "iso_aggressive" and def_prod["engine.max_memory_global"] == "56GB"
+        assert def_prod["engine.profiles.very_aggressive"]["max_memory_global"] == "72GB"
+        assert self.config["engine.active_profile"] == "fair"

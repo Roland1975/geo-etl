@@ -182,6 +182,7 @@ def load_config(ini_dir_name: str = "ini", override_dir_name: Optional[str] = No
     parser.read([str(f) for f in ini_files], encoding="utf-8")
 
     dag_prefix: Optional[str] = None
+    active_dag_name: Optional[str] = None
     if dag_name is not None and str(dag_name).strip():
         clean_dag = str(dag_name).strip()
         if not (parser.has_section(f"dags.{clean_dag}") and parser.has_option(f"dags.{clean_dag}", "prefix")):
@@ -191,12 +192,15 @@ def load_config(ini_dir_name: str = "ini", override_dir_name: Optional[str] = No
             if not isinstance(reg_vals, list) or clean_dag not in [str(d).strip() for d in reg_vals]:
                 raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Unknown DAG '{clean_dag}' in [dags] registry.")
         dag_prefix = parser[f"dags.{clean_dag}"]["prefix"].strip()
+        active_dag_name = clean_dag
     elif parser.has_option("dags", "default_dag"):
         eff_dag = parser["dags"]["default_dag"].strip()
         if not (parser.has_section(f"dags.{eff_dag}") and parser.has_option(f"dags.{eff_dag}", "prefix")):
             raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Default DAG '{eff_dag}' missing [dags.{eff_dag}].prefix.")
         dag_prefix = parser[f"dags.{eff_dag}"]["prefix"].strip()
+        active_dag_name = eff_dag
 
+    override_sets_active_profile = False
     if apply_override:
         if override_dir_name is not None:
             ov_dir = Path(override_dir_name)
@@ -213,6 +217,9 @@ def load_config(ini_dir_name: str = "ini", override_dir_name: Optional[str] = No
         ):
             latest_ov = ov_dir / "test_override.ini"
         if latest_ov is not None:
+            ov_parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
+            ov_parser.read(str(latest_ov), encoding="utf-8")
+            override_sets_active_profile = ov_parser.has_option("engine", "active_profile")
             parser.read(str(latest_ov), encoding="utf-8")
 
     cfg = StrictConfig()
@@ -262,8 +269,17 @@ def load_config(ini_dir_name: str = "ini", override_dir_name: Optional[str] = No
             raise KeyError(f"[GLOBAL-ARC-25] Active TOI '{active_toi}' lacks key '{toi_key}'.")
         cfg["global.toi"] = cfg[toi_key]
 
-    if "engine.active_profile" in cfg:
-        prof_name = str(cfg["engine.active_profile"]).lower()
+    prof_name: Optional[str] = None
+    dag_prof_key = f"dags.{active_dag_name}.engine_profile" if active_dag_name is not None else None
+    if override_sets_active_profile and "engine.active_profile" in cfg:
+        prof_name = str(cfg["engine.active_profile"]).strip().lower()
+    elif dag_prof_key is not None and dag_prof_key in cfg and str(cfg[dag_prof_key]).strip():
+        prof_name = str(cfg[dag_prof_key]).strip().lower()
+        cfg["engine.active_profile"] = prof_name
+    elif "engine.active_profile" in cfg:
+        prof_name = str(cfg["engine.active_profile"]).strip().lower()
+
+    if prof_name is not None:
         prof_key = f"engine.profiles.{prof_name}"
         if prof_key not in cfg:
             raise KeyError(f"[GLOBAL-ARC-25] Active profile '{prof_name}' missing in [engine.profiles].")
