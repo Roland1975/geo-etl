@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.base_tool import BaseCLITool, now_brussels
 from tools.mixins.live_status import (
+    CommandResolverMixin,
     DEFAULT_HEAL_PRIORS_S,
     DEFAULT_SHM_STATS_PATH,
     EtaAndRendererMixin,
@@ -23,7 +24,13 @@ from tools.mixins.live_status import (
 )
 
 
-class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRendererMixin, BaseCLITool):
+class LiveStatusTool(
+    ProcAndBatchProbeMixin,
+    EtlTelemetryProbeMixin,
+    CommandResolverMixin,
+    EtaAndRendererMixin,
+    BaseCLITool,
+):
     """[TOOL-DEVEX-09] [GLOBAL-ARC-31] Read-only CLI probe unifying Batch, 4-DAG ETL telemetry, E2E plans & heal/AR."""
 
     SHM_STATS_PATH = DEFAULT_SHM_STATS_PATH
@@ -49,6 +56,7 @@ class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRende
                 "worker_alive": False,
                 "queued_count": 0,
                 "hist_medians_by_om": {},
+                "launch_command": "",
             }
             e2e_plan: Optional[Dict[str, Any]] = None
         else:
@@ -67,6 +75,9 @@ class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRende
             plan_info = self.read_capsule_settings_and_plan(
                 etl_capsule["run_dir"], etl_capsule["dag_name"], self.config, tele["ev_rows"]
             )
+            cmd_info = self.resolve_capsule_make_command(
+                etl_capsule["run_dir"], etl_capsule["dag_name"], plan_info["active_stages"], self.config
+            )
             etl_pid = None if (run_only and tele["terminal_status"]) else etl_capsule["etl_pid"]
             etl_pid_alive = False if (run_only and tele["terminal_status"]) else etl_capsule["etl_pid_alive"]
             etl_info = {
@@ -80,7 +91,12 @@ class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRende
                 "profile": plan_info["profile"],
                 "dataset": plan_info["dataset"],
                 "overture_release": plan_info["overture_release"],
+                "drop_date": cmd_info["drop_date"],
+                "parent_iso_run": cmd_info["parent_iso_run"],
                 "active_stages": plan_info["active_stages"],
+                "stages_spec": cmd_info["stages_spec"],
+                "stage_indices": cmd_info["stage_indices"],
+                "make_command": cmd_info["make_command"],
                 "force_rebuild": plan_info["force_rebuild"],
                 "stage_status": tele["stage_status"],
                 "stage_max_elapsed": tele["stage_max_elapsed"],
@@ -118,8 +134,11 @@ class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRende
         if isinstance(batch_out.get("step_dir"), Path):
             batch_out["step_dir"] = batch_out["step_dir"].as_posix()
 
+        active_dag, make_command = self.resolve_active_dag_and_command(etl_info, batch_out)
         return {
             "ts_brussels": now_brussels().strftime("%Y-%m-%d %H:%M:%S"),
+            "active_dag": active_dag,
+            "make_command": make_command,
             "batch": batch_out,
             "deviations": dev_info,
             "e2e_plan": e2e_plan,

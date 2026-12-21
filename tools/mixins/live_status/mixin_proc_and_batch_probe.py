@@ -110,7 +110,7 @@ class ProcAndBatchProbeMixin:
             non_arch = [r for r in q_rows if str(r.get("status") or "").upper() not in ("ARCHIVED", "CANCELLED")]
             sel = running[-1] if running else (non_arch[-1] if non_arch else None)
         if sel is None:
-            return {"found": False, "worker_pid": worker_pid, "worker_alive": worker_alive, "queued_count": queued_count, "hist_medians_by_om": hist_om}
+            return {"found": False, "worker_pid": worker_pid, "worker_alive": worker_alive, "queued_count": queued_count, "hist_medians_by_om": hist_om, "launch_command": ""}
 
         bid, bpath = str(sel.get("batch_id") or ""), str(sel.get("batch_path") or "").strip()
         bdir = (root_dir / bpath) if bpath else (b_root / bid)
@@ -163,6 +163,7 @@ class ProcAndBatchProbeMixin:
             "queue_status": str(sel.get("status") or "UNKNOWN").upper(), "mode": mode, "om_type": om_t, "batch_dir": bdir, "step_dir": sdir,
             "batch_pid": bpid, "batch_pid_alive": bpid_alive, "worker_pid": worker_pid, "worker_alive": worker_alive, "queued_count": queued_count,
             "active_step": step, "state_rows": s_rows, "heal_events": heal_evs, "passes": passes_s, "est_tok": tok_s, "log_hb_age_s": log_hb_age, "hist_medians_by_om": hist_om, "duration_s": round(dur_s, 2),
+            "launch_command": str(sel.get("launch_command") or (step.get("launch_command") if isinstance(step, dict) else "") or "").strip(),
         }
 
     @staticmethod
