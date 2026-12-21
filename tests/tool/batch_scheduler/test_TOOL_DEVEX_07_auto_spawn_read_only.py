@@ -209,3 +209,28 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*outside docs/missions"): gtool.commit_parent_plan_missions(gpar, "01", [git_root / "meta_prompt.yaml"])
         (git_root / "meta_prompt.yaml").write_text("# meta_prompt.yaml\ndirty: true\n", encoding="utf-8"); g_out("add", "meta_prompt.yaml")
         with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*unrelated staged files"): gtool.commit_parent_plan_missions(gpar, "01", [git_root / "docs/missions/050_fix_alpha_gap.md"])
+
+        # 11. DAG-proportional validation_cmd enforcement (DEVEX_ONLY/EXPORTS/INFRA/OVERTURE/ISO) & nano-sentinel ban ([TOOL-DEVEX-17])
+        devex_ok = "[tools/a.py, tests/b.py, docs/c.md, makefiles/05_batch.mk, meta_prompt.yaml, AGENTS.md, config/agent_harness_contract.yaml, config/audit_rules.yaml]"
+        assert tool.extract_auto_plan_manifest(mk_one(sl="devex_ok", tf=devex_ok, rep="false", vc="make budget && make check-q")) is not None
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*make check-q"):
+            tool.extract_auto_plan_manifest(mk_one(sl="devex_no_q", tf="[tools/a.py]", rep="false", vc="make budget"))
+        for pipe_f in ("main.py", "core/logic_x.py", "executors/exec_x.py", "config/ini/a.ini", "config/csv/a.csv", "config/contracts/a.yaml", "config/templates/a.yaml", "docker-compose.yml"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*requires_etl_replay: false"):
+                tool.extract_auto_plan_manifest(mk_one(sl="pipe_ro", tf=f"[{pipe_f}]", rep="false", vc="make check-q"))
+        assert tool.extract_auto_plan_manifest(mk_one(sl="exp_run", tf="[core/logic_exp_foo.py, config/csv/commercial_x.csv]", rep="true", vc="make check-q && make exp-activate && make exports")) is not None
+        assert tool.extract_auto_plan_manifest(mk_one(sl="exp_docs", tf="[executors/exec_exp_bar.py]", rep="true", vc="make check-q && make exp-docs")) is not None
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*EXPORTS"):
+            tool.extract_auto_plan_manifest(mk_one(sl="exp_bad", tf="[config/ini/exports_dag.ini]", rep="true", vc="make check-q"))
+        assert tool.extract_auto_plan_manifest(mk_one(sl="infra_ok", tf="[docker-compose.yml, executors/exec_infra_x.py]", rep="true", vc="make check-q && make infra-activate && make infra")) is not None
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*INFRA"):
+            tool.extract_auto_plan_manifest(mk_one(sl="infra_bad", tf="[config/ini/infra_foo.ini]", rep="true", vc="make check-q && make infra"))
+        assert tool.extract_auto_plan_manifest(mk_one(sl="ov_ok", tf="[core/logic_overture_x.py, config/csv/building_3d_rules_cfg.csv]", rep="true", vc="make check-q && make overture-activate && make overture")) is not None
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*OVERTURE"):
+            tool.extract_auto_plan_manifest(mk_one(sl="ov_bad", tf="[executors/exec_overture_x.py]", rep="true", vc="make check-q && make overture-activate"))
+        assert tool.extract_auto_plan_manifest(mk_one(sl="iso_gtfs", tf="[core/logic_enrich_gtfs_layer_res12.py, core/mixins/compute_tt_matrix_res12/mixin_tt_valhalla_client.py]", rep="true", vc=_VCMD)) is not None
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*iso_replay_rule"):
+            tool.extract_auto_plan_manifest(mk_one(sl="iso_gtfs_bad", tf="[core/logic_enrich_gtfs_layer_res12.py]", rep="true", vc="make check-q && make infra-activate && make infra"))
+        for nano in ("uccle_churchill", "uccle_commune", "colfontaine_commune"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*excluded nano-sentinel"):
+                tool.extract_auto_plan_manifest(mk_one(sl=f"nano_{nano}", tf="[core/logic_x.py]", rep="true", vc=f"make iso-activate toi={nano} && make etl && make capsule-inspect compare=ISO_ref"))

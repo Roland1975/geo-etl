@@ -18,6 +18,8 @@ _TODO_PLACEHOLDER_RE = re.compile(r"\b(?:TODO|TBD|FIXME|XXX)\b")
 _ELLIPSIS_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?\.\.\.\s*$", re.MULTILINE)
 _ANGLE_PLACEHOLDER_RE = re.compile(r"<([A-Za-zÀ-ÿ][^<>\n]{0,80})>")
 _ALLOWED_CLI_ANGLES = frozenset({"<new_run_id>", "<ref_run_id>", "<RUN_ID>", "<BATCH_ID>", "<STEP_DIR>", "<dag>", "<stage_id>"})
+EXCLUDED_NANO_SENTINELS = ("uccle_churchill", "uccle_commune", "colfontaine_commune")
+_NANO_SENTINEL_RE = re.compile(r"(?<![a-z0-9])(uccle_churchill|uccle_commune|colfontaine_commune)(?![a-z0-9])", re.IGNORECASE)
 _NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A(?:\s*\([^)\n]*\))?\.?$", re.IGNORECASE)
 _REPORT_PATH_RE = re.compile(r"((?:data/batches|docs/missions|tmp)/[^\s`'\"\)\],;]+\.(?:md|txt|yaml|json|parquet))")
 _PENDING_BATCH_REPORT_RE = re.compile(r"^data/batches/([^/]+_lot\d+(?:\.\d+)?)/(\d+__\d+_[a-z0-9_]+)/final_report\.md$")
@@ -147,6 +149,11 @@ class OmLinterMixin:
                     if not target_rp.is_file() and not is_pending_step:
                         suffix = f" (terminal batch status: {q_status})" if (m_pend is not None and q_status is not None and q_status not in ("QUEUED", "RUNNING") and (target_rp.parent.is_dir() or not bool((q_row or {}).get("materialized", True)))) else ""
                         issues.append(f"missing source report on disk: '{rp}'{suffix}")
+        if "Validation" in sec_lines:
+            val_clean = _HTML_COMMENT_RE.sub("", "\n".join(sec_lines["Validation"]))
+            nano_hits = sorted({m.group(1).lower() for m in _NANO_SENTINEL_RE.finditer(val_clean)})
+            if nano_hits:
+                issues.append(f"excluded nano-sentinel(s) in '## Validation': {nano_hits} (use brussels_ring2_res6 / westhoek_rural_ring1_res6)")
         return issues
 
     def lint_mission_file(

@@ -29,8 +29,8 @@ from tools.om_manager import OmManagerTool
 
 _VCMD = (
     "python tools/sync_headers.py && make tree && make budget && make check-q && "
-    'make iso-activate stages="0-100" release=2026-11-18.0 dataset=benelux_border_corridor toi=uccle_churchill '
-    "&& make etl && make capsule-inspect run=<new_run_id> compare=ISO_20261213T195621_2026-11-18.0_benelux_border_corridor_uccle_churchill"
+    'make iso-activate stages="0-100" release=2026-11-18.0 dataset=benelux_border_corridor toi=brussels_ring2_res6 '
+    "&& make etl && make capsule-inspect run=<new_run_id> compare=ISO_20261221T164419_2026-11-18.0_benelux_border_corridor_benelux_fr_de"
 )
 
 

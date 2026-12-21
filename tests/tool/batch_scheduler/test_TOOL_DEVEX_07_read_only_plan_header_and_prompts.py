@@ -207,3 +207,17 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         assert all(tok in hyd_rop for tok in ("make capsule-inspect run=", "validation_cmd", "AUTO_PLAN_MANIFEST", "ne pas exécuter en phase `READ_ONLY_PLAN`")) and "Rejeu iso-périmètre obligatoire" not in hyd_rop
         hyd_rop0 = tool.hydrate_draft_target_runs(rop_md, [], root_dir=sim_root)
         assert "data/runs/<dag>/<RUN_ID>/" in hyd_rop0 and "uccle_churchill" not in hyd_rop0 and "data/runs/ISO_*" not in hyd_rop0
+
+        # 8. Dual-sentinel propagation on benelux_fr_de corridor run & fallback target_runs=[] ([TOOL-DEVEX-17])
+        corridor_run = {"run_id": "ISO_20261221T164419_2026-11-18.0_benelux_border_corridor_benelux_fr_de", "run_dir": "data/runs/iso/ISO_20261221T164419_2026-11-18.0_benelux_border_corridor_benelux_fr_de", "release": "2026-11-18.0", "dataset": "benelux_border_corridor", "toi": "benelux_fr_de"}
+        hyd_c_wc = tool.hydrate_draft_target_runs(wc_md, [corridor_run], root_dir=sim_root)
+        assert "toi=brussels_ring2_res6 && make etl" in hyd_c_wc and "toi=westhoek_rural_ring1_res6 && make etl" in hyd_c_wc and "toi=benelux_fr_de && make etl" not in hyd_c_wc and "[TOOL-DEVEX-17]" in hyd_c_wc
+        hyd_c_rop = tool.hydrate_draft_target_runs(rop_md, [corridor_run], root_dir=sim_root)
+        assert "toi=brussels_ring2_res6 && make etl" in hyd_c_rop and "toi=westhoek_rural_ring1_res6 && make etl" in hyd_c_rop and "toi=benelux_fr_de && make etl" not in hyd_c_rop and "AUTO_PLAN_MANIFEST" in hyd_c_rop
+        hyd_c_ro = tool.hydrate_draft_target_runs(ro_md, [corridor_run], root_dir=sim_root)
+        assert f"make capsule-inspect run={corridor_run['run_id']}" in hyd_c_ro and "make iso-activate" not in hyd_c_ro
+        (sim_root / "config/ini/global_routing_cube.ini").write_text("[global]\nactive_toi = benelux_fr_de\noverture_source_dataset = benelux_border_corridor\n", encoding="utf-8")
+        hyd_c_fb = tool.hydrate_draft_target_runs(wc_md, [], root_dir=sim_root)
+        assert "toi=brussels_ring2_res6 dataset=benelux_border_corridor && make etl" in hyd_c_fb and "toi=westhoek_rural_ring1_res6 dataset=benelux_border_corridor && make etl" in hyd_c_fb and "toi=benelux_fr_de" not in hyd_c_fb
+        hyd_c_rop0 = tool.hydrate_draft_target_runs(rop_md, [], root_dir=sim_root)
+        assert "brussels_ring2_res6" in hyd_c_rop0 and "westhoek_rural_ring1_res6" in hyd_c_rop0 and "DEVEX_ONLY" in hyd_c_rop0

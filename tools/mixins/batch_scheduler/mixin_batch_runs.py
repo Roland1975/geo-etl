@@ -12,6 +12,8 @@ from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 TARGET_RUNS_START_MARKER = "<!-- >>> [TARGET_RUNS_START] -->"
 TARGET_RUNS_END_MARKER = "<!-- <<< [TARGET_RUNS_END] -->"
 _DAG_TRIPLET_RE = re.compile(r"^[A-Z][A-Z0-9]*_[0-9]{8}T?[0-9]{6}_([^_]+)_(.+)$")
+_DUAL_SENTINELS: Tuple[str, str] = ("brussels_ring2_res6", "westhoek_rural_ring1_res6")
+_CORRIDOR_FULL_TOI = "benelux_fr_de"
 
 
 class BatchRunsMixin:
@@ -108,21 +110,26 @@ class BatchRunsMixin:
             if is_ro_pure:
                 lines.append("- Mode `READ_ONLY` (0 mutation Git, rejeu ETL sauté légitimement — inspection lecture seule uniquement).")
             else:
-                triplets: List[Tuple[str, str, str]] = list(dict.fromkeys((r["release"], r["dataset"], r["toi"]) for r in target_runs))
+                triplets: List[Tuple[str, str, str]] = list(dict.fromkeys((r["release"], r["dataset"], s_toi) for r in target_runs for s_toi in (_DUAL_SENTINELS if r["toi"] == _CORRIDOR_FULL_TOI else (r["toi"],))))
                 replay_cmds = " ; ".join(f'`make iso-activate stages="0-100" release={rel} dataset={ds} toi={toi} && make etl`' for rel, ds, toi in triplets)
                 cmp_cmds = " ; ".join(f"`make capsule-inspect run=<new_run_id> compare={r['run_id']}` (`Delta_Rows = +0`)" for r in target_runs)
+                matrix_hint = "- Matrice de rejeu proportionnelle par DAG (`[TOOL-DEVEX-17]`) : `DEVEX_ONLY` -> `0` ETL (`make check-q`) ; `EXPORTS` -> `make exp-activate && make exports` / `make exp-docs` ; `INFRA`/`OVERTURE`/`ISO` -> double sentinelle `brussels_ring2_res6` + `westhoek_rural_ring1_res6` (`0` cross-DAG ; `benelux_fr_de` réservé benchmarks/scale-up/releases)."
                 if is_ro_plan:
                     lines.append(f"- Commandes de rejeu/comparaison à propager dans `validation_cmd` des sous-lots `WRITE_COMMIT` (`AUTO_PLAN_MANIFEST` ; ne pas exécuter en phase `READ_ONLY_PLAN`) : {replay_cmds} | {cmp_cmds}")
+                    lines.append(matrix_hint)
                 else:
                     lines.append(f"- Rejeu iso-périmètre obligatoire (phase `run`, si code pipeline modifié) : {replay_cmds}")
                     lines.append(f"- Comparaison anti-régression obligatoire (phase `run`) : {cmp_cmds}")
+                    lines.append(matrix_hint)
         elif is_ro_pure:
             lines.append("- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Mode `READ_ONLY` (0 mutation Git, rejeu ETL sauté légitimement).")
         elif is_ro_plan:
-            lines.append("- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Mode `READ_ONLY_PLAN` (0 mutation Git, 0 ETL en phase parent ; propager un run de référence valide dans `validation_cmd` des sous-lots `WRITE_COMMIT`).")
+            lines.append("- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Mode `READ_ONLY_PLAN` (0 mutation Git, 0 ETL en phase parent ; propager la matrice DAG `[TOOL-DEVEX-17]` dans `validation_cmd` : `DEVEX_ONLY` -> `0` ETL `make check-q`, pipeline -> double sentinelle `brussels_ring2_res6` / `westhoek_rural_ring1_res6`).")
         else:
             _, fb_ds, fb_toi = BatchRunsMixin.extract_run_triplet(root_dir / "__no_run__", root_dir)
-            lines.append(f'- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (résolu depuis `config/ini/global_routing_cube.ini` / `config/csv/perimeters_toi_cfg.csv`, si code pipeline modifié) : `make iso-activate stages="0-100" toi={fb_toi} dataset={fb_ds} && make etl` suivi de `make capsule-inspect`.')
+            fb_tois = _DUAL_SENTINELS if fb_toi == _CORRIDOR_FULL_TOI else (fb_toi,)
+            fb_cmds = " ; ".join(f'`make iso-activate stages="0-100" toi={t} dataset={fb_ds} && make etl`' for t in fb_tois)
+            lines.append(f"- Aucun run `data/runs/<dag>/<RUN_ID>/` de référence détecté (`target_runs: []`). Repli smoke-run par défaut (résolu depuis `config/ini/global_routing_cube.ini` / `config/csv/perimeters_toi_cfg.csv`, si code pipeline modifié) : {fb_cmds} suivi de `make capsule-inspect`.")
         lines.append(TARGET_RUNS_END_MARKER)
         block = "\n".join(lines)
         if TARGET_RUNS_START_MARKER in raw_md and TARGET_RUNS_END_MARKER in raw_md:

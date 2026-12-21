@@ -9,7 +9,7 @@ import pyarrow.parquet as pq, yaml
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 from tools.mixins.batch_scheduler.mixin_batch_spawn_guards import MAX_SPAWN_DEPTH
-from tools.mixins.om_manager.mixin_om_linter import _ALLOWED_CLI_ANGLES, _ANGLE_PLACEHOLDER_RE
+from tools.mixins.om_manager.mixin_om_linter import _ALLOWED_CLI_ANGLES, _ANGLE_PLACEHOLDER_RE, _NANO_SENTINEL_RE
 from tools.sync_headers import sync_all_headers
 
 AUTO_PLAN_START_MARKER = "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
@@ -20,6 +20,11 @@ _REQUIRED_MANIFEST_KEYS = ("slug", "title", "context_source", "objectives", "tar
 _SPAWN_SLUG_RE, _MISSION_ID_PREFIX_RE = re.compile(r"^[a-z0-9_]+$"), re.compile(r"^(\d{1,3})_")
 _FENCED_YAML_RE, _MANIFEST_RO_FORBIDDEN_RE = re.compile(r"^```(?:ya?ml)?\s*\n([\s\S]*?)\n```\s*$", re.IGNORECASE), re.compile(r"MODE:\s*READ_ONLY(?:_PLAN)?\b", re.IGNORECASE)
 _OUTER_FENCE_RE = re.compile(r"^([`~]{3,})(.*)$")
+_DEVEX_PREFIXES = ("tools/", "tests/", "docs/", "makefiles/")
+_DEVEX_EXACT_FILES = frozenset({"meta_prompt.yaml", "AGENTS.md", "config/agent_harness_contract.yaml", "config/audit_rules.yaml"})
+_EXPORTS_PATH_RE = re.compile(r"^(?:core/(?:logic_exp_|mixins/exp_|sql/exp_|utils/(?:config|dag)/exports_)|executors/exec_exp_|config/(?:ini/(?:exp_|exports_dag\.ini)|csv/commercial_|contracts/contract_exp_|templates/exports/))")
+_INFRA_PATH_RE = re.compile(r"^(?:docker-compose\.yml$|core/(?:logic_infra_|mixins/infra_|sql/infra_|utils/(?:config/infra_|dag/infra_|geometry/infra_|execution/(?:exec_infra_|exec_valhalla_|exec_gtfs_)))|executors/exec_infra_|config/(?:ini/infra_|contracts/contract_(?:infra_|valhalla_)|csv/(?:gtfs_|osm_|valhalla_)))")
+_OVERTURE_PATH_RE = re.compile(r"^(?:core/(?:logic_overture_|mixins/overture_|sql/overture_|utils/(?:dag/overture_|execution/exec_overture_))|executors/exec_overture_|config/(?:ini/overture_|contracts/(?:contract_overture_|ingest_overture_)|csv/(?:ingest_overture_|division_levels_|building_3d_|street_lexical_|poi_to_building_|filter_entity_)))")
 
 
 class BatchAutoSpawnMixin:
@@ -27,10 +32,7 @@ class BatchAutoSpawnMixin:
 
     @staticmethod
     def extract_auto_plan_manifest(report_text: str) -> Optional[Dict[str, Any]]:
-        blocks: List[str] = []
-        buf: List[str] = []
-        fence_char: Optional[str] = None
-        fence_len, in_block = 0, False
+        blocks: List[str] = []; buf: List[str] = []; fence_char: Optional[str] = None; fence_len, in_block = 0, False
         for line in report_text.splitlines():
             s = line.strip()
             if not in_block:
@@ -39,76 +41,70 @@ class BatchAutoSpawnMixin:
                     if fence_char is None: fence_char, fence_len = ch, ln
                     elif ch == fence_char and ln >= fence_len and not tail: fence_char, fence_len = None, 0
                 elif fence_char is None and s == AUTO_PLAN_START_MARKER: in_block, buf = True, []
-            elif s == AUTO_PLAN_START_MARKER:
-                raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Nested AUTO_PLAN_MANIFEST_START marker inside open block.")
-            elif s == AUTO_PLAN_END_MARKER:
-                blocks.append("\n".join(buf).strip()); in_block, buf = False, []
+            elif s == AUTO_PLAN_START_MARKER: raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Nested AUTO_PLAN_MANIFEST_START marker inside open block.")
+            elif s == AUTO_PLAN_END_MARKER: blocks.append("\n".join(buf).strip()); in_block, buf = False, []
             else: buf.append(line)
         if in_block: raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Unclosed AUTO_PLAN_MANIFEST_START block in report.")
         if not blocks: return None
         if len(blocks) > 1: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Multiple ({len(blocks)}) AUTO_PLAN_MANIFEST blocks found in report; expected exactly 1.")
         raw_block = blocks[0]
-        if _MANIFEST_RO_FORBIDDEN_RE.search(raw_block):
-            raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Auto-spawn manifest must not declare MODE: READ_ONLY or MODE: READ_ONLY_PLAN.")
-        if (m_fence := _FENCED_YAML_RE.match(raw_block)) is not None:
-            raw_block = m_fence.group(1).strip()
-        try:
-            parsed = yaml.safe_load(raw_block)
-        except yaml.YAMLError as exc:
-            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Invalid YAML in AUTO_PLAN_MANIFEST: {exc}") from exc
-        if not isinstance(parsed, dict):
-            raise ValueError("[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST root must be a YAML mapping.")
+        if _MANIFEST_RO_FORBIDDEN_RE.search(raw_block): raise ValueError("[TOOL-DEVEX-07] Fail-Fast: Auto-spawn manifest must not declare MODE: READ_ONLY or MODE: READ_ONLY_PLAN.")
+        if (m_fence := _FENCED_YAML_RE.match(raw_block)) is not None: raw_block = m_fence.group(1).strip()
+        try: parsed = yaml.safe_load(raw_block)
+        except yaml.YAMLError as exc: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Invalid YAML in AUTO_PLAN_MANIFEST: {exc}") from exc
+        if not isinstance(parsed, dict): raise ValueError("[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST root must be a YAML mapping.")
         top_mode = parsed.get("mode")
-        if top_mode is None or str(top_mode).strip().upper() != "WRITE_COMMIT":
-            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST requires top-level mode: WRITE_COMMIT, got '{top_mode}'.")
+        if top_mode is None or str(top_mode).strip().upper() != "WRITE_COMMIT": raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST requires top-level mode: WRITE_COMMIT, got '{top_mode}'.")
         missions = parsed.get("missions")
-        if not isinstance(missions, list) or not missions:
-            raise ValueError("[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST must contain a non-empty 'missions' list.")
+        if not isinstance(missions, list) or not missions: raise ValueError("[TOOL-DEVEX-07] Fail-Fast: AUTO_PLAN_MANIFEST must contain a non-empty 'missions' list.")
         seen_slugs: Set[str] = set()
         for idx, item in enumerate(missions, start=1):
-            if not isinstance(item, dict):
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} in AUTO_PLAN_MANIFEST must be a mapping.")
-            if (m_mode := item.get("mode")) is not None and str(m_mode).strip().upper() != "WRITE_COMMIT":
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} mode must be WRITE_COMMIT, got '{m_mode}'.")
-            missing = [k for k in _REQUIRED_MANIFEST_KEYS if k not in item]
-            if missing:
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} missing required keys: {missing}.")
+            if not isinstance(item, dict): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} in AUTO_PLAN_MANIFEST must be a mapping.")
+            if (m_mode := item.get("mode")) is not None and str(m_mode).strip().upper() != "WRITE_COMMIT": raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} mode must be WRITE_COMMIT, got '{m_mode}'.")
+            if (missing := [k for k in _REQUIRED_MANIFEST_KEYS if k not in item]): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} missing required keys: {missing}.")
             slug = item["slug"]
             if not isinstance(slug, str) or not _SPAWN_SLUG_RE.match(slug): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} invalid slug '{slug}' (expected ^[a-z0-9_]+$).")
             if slug in seen_slugs: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Duplicate mission slug '{slug}' in AUTO_PLAN_MANIFEST (mission #{idx}).")
             seen_slugs.add(slug)
             for str_k in ("title", "context_source", "validation_cmd"):
-                if not isinstance(item[str_k], str) or not item[str_k].strip():
-                    raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{str_k}' must be a non-empty string.")
+                if not isinstance(item[str_k], str) or not item[str_k].strip(): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{str_k}' must be a non-empty string.")
             for list_k in ("objectives", "target_files", "ssot_specs"):
                 val = item[list_k]
-                if not isinstance(val, list) or not val or any(not isinstance(x, str) or not x.strip() for x in val):
-                    raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{list_k}' must be a non-empty list of non-empty strings.")
+                if not isinstance(val, list) or not val or any(not isinstance(x, str) or not x.strip() for x in val): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key '{list_k}' must be a non-empty list of non-empty strings.")
             bad_angles = sorted({f"<{m.group(1)}>" for txt in (item["title"], item["context_source"], item["validation_cmd"], *item["objectives"]) for m in _ANGLE_PLACEHOLDER_RE.finditer(txt) if f"<{m.group(1)}>" not in _ALLOWED_CLI_ANGLES})
-            if bad_angles:
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} unresolved angle placeholder(s) in title/context_source/validation_cmd/objectives: {bad_angles[:5]} (use {{var}} or explicit names).")
+            if bad_angles: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} unresolved angle placeholder(s) in title/context_source/validation_cmd/objectives: {bad_angles[:5]} (use {{var}} or explicit names).")
             non_doc_files = [f for f in item["target_files"] if not f.strip().startswith("docs/")]
-            if len(non_doc_files) > MAX_NON_DOC_TARGET_FILES:
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} targets {len(non_doc_files)} non-docs/ files (max {MAX_NON_DOC_TARGET_FILES}); split 1-to-N.")
-            if item["requires_etl_replay"] is not True:
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key 'requires_etl_replay' must be strictly true (ISO replay mandatory).")
-            missing_v = [tok for tok in REQUIRED_VALIDATION_CMD_TOKENS if tok not in item["validation_cmd"]]
-            if missing_v:
-                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key 'validation_cmd' violates iso_replay_rule (missing {missing_v}).")
+            if len(non_doc_files) > MAX_NON_DOC_TARGET_FILES: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} targets {len(non_doc_files)} non-docs/ files (max {MAX_NON_DOC_TARGET_FILES}); split 1-to-N.")
+            BatchAutoSpawnMixin._validate_replay_and_validation_cmd(idx, item)
         return parsed
 
+    @staticmethod
+    def _validate_replay_and_validation_cmd(idx: int, item: Dict[str, Any]) -> None:
+        rep_flag, vcmd = item["requires_etl_replay"], item["validation_cmd"]
+        if not isinstance(rep_flag, bool): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key 'requires_etl_replay' must be a boolean.")
+        if (nano_hits := sorted({m.group(1).lower() for m in _NANO_SENTINEL_RE.finditer(vcmd)})): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} validation_cmd uses excluded nano-sentinel(s): {nano_hits} (use brussels_ring2_res6 / westhoek_rural_ring1_res6).")
+        non_devex = [p for f in item["target_files"] if not ((p := f.strip().lstrip("./")).startswith(_DEVEX_PREFIXES) or p in _DEVEX_EXACT_FILES)]
+        has_cmd = lambda tok: bool(re.search(rf"(?<![a-z0-9_-]){re.escape(tok)}(?![a-z0-9_-])", vcmd))
+        if rep_flag is False:
+            if non_devex: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} cannot set requires_etl_replay: false with pipeline/non-DevEx target_files {non_devex[:5]}.")
+            if not has_cmd("make check-q"): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} with requires_etl_replay: false must include 'make check-q' in validation_cmd.")
+            return
+        impacted_dags: Set[str] = {("exports" if _EXPORTS_PATH_RE.match(p) else "infra" if _INFRA_PATH_RE.match(p) else "overture" if _OVERTURE_PATH_RE.match(p) else "iso") for p in non_devex} or {"iso"}
+        for dag in sorted(impacted_dags):
+            if dag == "exports" and not ((has_cmd("make exp-activate") and has_cmd("make exports")) or has_cmd("make exp-docs")):
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} targeting EXPORTS requires ('make exp-activate' + 'make exports') or 'make exp-docs' in validation_cmd.")
+            elif dag == "infra" and (miss := [t for t in ("make infra-activate", "make infra") if not has_cmd(t)]):
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} targeting INFRA missing {miss} in validation_cmd.")
+            elif dag == "overture" and (miss := [t for t in ("make overture-activate", "make overture") if not has_cmd(t)]):
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} targeting OVERTURE missing {miss} in validation_cmd.")
+            elif dag == "iso" and (miss := [t for t in REQUIRED_VALIDATION_CMD_TOKENS if (t not in vcmd if t.endswith("=") else not has_cmd(t))]):
+                raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key 'validation_cmd' violates iso_replay_rule (missing {miss}).")
+
     def allocate_next_mission_ids(self: Any, count: int) -> List[str]:
-        if count < 1:
-            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission ID allocation count must be >= 1, got {count}.")
-        found: List[int] = [49]
-        for scan_dir in (self.root_dir / "docs/missions", self.root_dir / "docs/missions/_archive"):
-            if scan_dir.is_dir():
-                for md_p in scan_dir.glob("*.md"):
-                    if (m := _MISSION_ID_PREFIX_RE.match(md_p.name)) is not None:
-                        found.append(int(m.group(1)))
+        if count < 1: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission ID allocation count must be >= 1, got {count}.")
+        found: List[int] = [49, *(int(m.group(1)) for d in (self.root_dir / "docs/missions", self.root_dir / "docs/missions/_archive") if d.is_dir() for p in d.glob("*.md") if (m := _MISSION_ID_PREFIX_RE.match(p.name)) is not None)]
         start, end = max(found) + 1, max(found) + count
-        if end > 999:
-            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Allocated mission ID range {start:03d}..{end:03d} exceeds 999.")
+        if end > 999: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Allocated mission ID range {start:03d}..{end:03d} exceeds 999.")
         return [f"{i:03d}" for i in range(start, end + 1)]
 
     def spawn_plan_from_report(self: Any, batch_dir: Path, seq: str, report_path: Optional[Path] = None, auto_start: bool = False, dry_run: bool = False) -> Optional[Dict[str, Any]]:
