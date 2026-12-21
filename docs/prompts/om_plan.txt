@@ -14,7 +14,7 @@
 - N/A
 
 ## Objectif & Invariants
-- Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant le chantier en sous-lots `WRITE_COMMIT` atomiques (`<= 12` fichiers hors `docs/`, `0 OVER`, 1 axe technique par sous-lot).
+- Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant le chantier en sous-lots `WRITE_COMMIT` atomiques (`<= 12` fichiers hors `docs/`, `0 OVER`, 1 axe/sous-lot, matrice DAG `[TOOL-DEVEX-17]` : `DEVEX_ONLY`->0 ETL, pipeline->double sentinelle `brussels_ring2_res6`/`westhoek_rural_ring1_res6`, 0 nano-sentinelle).
 - Invariants de cadrage : <à compléter>
 
 ## Pistes d'Exploration

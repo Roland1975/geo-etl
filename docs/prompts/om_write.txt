@@ -14,7 +14,7 @@
 - N/A
 
 ## Objectif & Invariants
-- Implémenter la remédiation in-place sans régression (`0 OVER`, couverture tests et capitalisation SSOT).
+- Implémenter la remédiation in-place sans régression (`0 OVER`, couverture tests, capitalisation SSOT et matrice DAG `[TOOL-DEVEX-17]` : `DEVEX_ONLY`->0 ETL, pipeline->double sentinelle `brussels_ring2_res6`/`westhoek_rural_ring1_res6`, 0 nano-sentinelle).
 - Critères d'acceptation : <à compléter>
 
 ## Pistes d'Exploration

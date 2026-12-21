@@ -59,7 +59,7 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
         run_rop = build_consolidated_prompt("run", ver, "audit_plan_ro", f"data/batches/{b_rop.name}/01__011_audit_plan_ro/run_thinking.log", prompts_dir=p_dir, prompt_file_rel=f"data/batches/{b_rop.name}/01__011_audit_plan_ro/prompt_initio.txt")
         for txt in (inv_rop, run_rop):
             assert "{AUTO_PLAN_BLOCK}" not in txt
-            assert all(tok in txt for tok in (AUTO_PLAN_START_MARKER, AUTO_PLAN_END_MARKER, "<= 12", "0 OVER", "requires_etl_replay: true")) and "0 NEAR" not in txt
+            assert all(tok in txt for tok in (AUTO_PLAN_START_MARKER, AUTO_PLAN_END_MARKER, "<= 12", "0 OVER", "TOOL-DEVEX-17", "DEVEX_ONLY", "brussels_ring2_res6", "westhoek_rural_ring1_res6")) and "0 NEAR" not in txt
         tool.update_step_state(b_rop, "01", "DONE", exit_code=0, commit_sha="READ_ONLY_PLAN")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*missing report file"):
             tool.spawn_plan_from_report(b_rop, "01", auto_start=False)
@@ -157,13 +157,13 @@ class TestToolDevex07ReadOnlyPlanHeaderAndPrompts(BaseGeoETLTest):
 
         # 7. Prompt alignment (Single-Writer, EOF pagination, mode scoping), meta_prompt.yaml SSOT & mode-aware TARGET_RUNS hydration
         assert "Single-Writer" in tpl_txt and "journal de phase" not in tpl_txt
-        assert "EOF" in tpl_txt and "1001..1200" not in tpl_txt and "READ_ONLY_PLAN" in tpl_txt
+        assert "EOF" in tpl_txt and "1001..1200" not in tpl_txt and "READ_ONLY_PLAN" in tpl_txt and all(t in tpl_txt for t in ("TOOL-DEVEX-17", "DEVEX_ONLY", "brussels_ring2_res6", "westhoek_rural_ring1_res6"))
         inv_txt = (repo_root / "docs/prompts/inv.txt").read_text(encoding="utf-8")
         run_txt = (repo_root / "docs/prompts/run.txt").read_text(encoding="utf-8")
         for p_txt in (inv_txt, run_txt):
             assert "EOF" in p_txt and "1001..1200" not in p_txt and "6 appels" not in p_txt
-        assert all(b not in run_txt for b in ("make doc &&", "via `make doc`", "0,23 s", "~48 s", "uccle_churchill", "batch(${BATCH_ID}):", 'git commit -m "..."'))
-        assert "make doc run=" in run_txt and "perimeters_toi_cfg.csv" in run_txt and 'git commit -m "{BUILD_ID}: {OM_SLUG}"' in run_txt
+        assert all(b not in run_txt for b in ("make doc &&", "via `make doc`", "0,23 s", "~48 s", "uccle_churchill", "4+1", "sentinel_arlon_luxembourg", "batch(${BATCH_ID}):", 'git commit -m "..."'))
+        assert all(t in run_txt for t in ("make doc run=", "perimeters_toi_cfg.csv", 'git commit -m "{BUILD_ID}: {OM_SLUG}"', "TOOL-DEVEX-17", "DEVEX_ONLY", "brussels_ring2_res6", "westhoek_rural_ring1_res6"))
         assert "meta_prompt.yaml" in inv_txt and "yaml/specs/tool/" in inv_txt
         mp_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         mp_doc = yaml.safe_load(mp_txt)

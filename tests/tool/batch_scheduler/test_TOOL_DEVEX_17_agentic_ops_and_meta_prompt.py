@@ -22,10 +22,10 @@ _YAML_SPEC_MAX_BYTES = 24_576
 _EXPECTED_PFX_HASHES = {
     "inv_read": "7a0a61de",
     "run_read": "9d472eeb",
-    "inv_plan": "26327fdc",
-    "run_plan": "a898f3e5",
-    "inv_write": "2affd192",
-    "run_write": "0be4c71c",
+    "inv_plan": "ac7c1dad",
+    "run_plan": "d4953fde",
+    "inv_write": "1b68d1b4",
+    "run_write": "64e76614",
 }
 
 
@@ -109,6 +109,7 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
         assert AUTO_PLAN_START_MARKER in rendered_inv_plan and AUTO_PLAN_END_MARKER in rendered_inv_plan
         assert "depth=1" in rendered_inv_plan and "<= 12" in rendered_inv_plan and ">15" in rendered_inv_plan
         assert str(auto_cfg["yaml_template"]).strip() in rendered_inv_plan
+        assert all(tok in rendered_inv_plan for tok in ("DEVEX_ONLY", "brussels_ring2_res6", "westhoek_rural_ring1_res6", "TOOL-DEVEX-17"))
 
         sim_bad = self.tmp_path / "sim_bad_contract"
         (sim_bad / "docs/prompts").mkdir(parents=True)

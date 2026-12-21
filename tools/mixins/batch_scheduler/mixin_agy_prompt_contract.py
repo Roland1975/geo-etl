@@ -128,7 +128,7 @@ class AgyPromptContractMixin:
             auto_plan_block = (
                 f"Contrat `AUTO_PLAN_MANIFEST` (`READ_ONLY_PLAN`->`WRITE_COMMIT`, depth={auto_cfg['max_spawn_depth']}, Fail-Fast `[TOOL-DEVEX-07]`):\n"
                 f"- `<= {auto_cfg['max_non_doc_files_normative']}` hors `docs/`, `0 OVER`, Fail-Fast `>{auto_cfg['max_non_doc_files_fail_fast']}` ; 0 chevrons (`{{stage}}`, `{{slug}}`).\n"
-                f"- `requires_etl_replay: true`, 4 jetons `validation_cmd` (`make iso-activate`, `make etl`, `make capsule-inspect`, `compare=`), 0 RO.\n"
+                f"- Matrice DAG `[TOOL-DEVEX-17]` : `DEVEX_ONLY`->`requires_etl_replay: false` (`make check-q`) ; pipeline->`true` (`EXPORTS`/`INFRA`/`OVERTURE`/`ISO`, `brussels_ring2_res6` 82t + `westhoek_rural_ring1_res6` 60t, 0 nano, 0 RO).\n"
                 f"- YAML entre `{markers['start']}` et `{markers['end']}` :\n```yaml\n{tpl_yaml}\n```\n"
             )
         raw_tpl = tpl_path.read_text(encoding="utf-8")
