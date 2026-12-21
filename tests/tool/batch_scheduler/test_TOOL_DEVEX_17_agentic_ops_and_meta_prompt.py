@@ -10,6 +10,8 @@ from unittest.mock import patch
 import pytest
 import yaml
 
+from config.settings import CONFIG
+from core.utils.config.toi_ring_resolver import resolve_toi_ring_spec
 from tests.base_test import BaseGeoETLTest
 from tools.agy_run import build_consolidated_prompt
 from tools.batch_scheduler import BatchSchedulerTool
@@ -223,3 +225,29 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
             assert kv_out is not None and kv_out.is_file()
             kv_line = BatchKvTelemetryMixin().summarize_batch_kv_telemetry(ext_batch, detail=True)
             assert kv_line is not None and "KV%=80%" in kv_line and "src=agy_transcript" in kv_line
+
+        # 6. SSOT dag_replay_matrix contract, live dual-sentinel H3 Res 6 cross-check & specs/meta_prompt token locks
+        drm = yaml.safe_load(ahc_raw)["dag_replay_matrix"]
+        sentinels, excluded_nanos, scopes = drm["dual_sentinels"], drm["excluded_nano_sentinels"], drm["scopes"]
+        assert drm["spec_id"] == "TOOL-DEVEX-17" and drm["combined_tiles_res6"] == 142 and drm["overlap_tiles_res6"] == 0
+        assert list(sentinels.keys()) == ["brussels_ring2_res6", "westhoek_rural_ring1_res6"]
+        assert sentinels["brussels_ring2_res6"]["tiles_res6"] == 82 and sentinels["brussels_ring2_res6"]["dataset"] == "benelux_border_corridor"
+        assert sentinels["westhoek_rural_ring1_res6"]["tiles_res6"] == 60 and sentinels["westhoek_rural_ring1_res6"]["dataset"] == "benelux_border_corridor"
+        assert excluded_nanos == ["uccle_churchill", "uccle_commune", "colfontaine_commune"] and set(excluded_nanos).isdisjoint(sentinels.keys())
+        assert drm["corridor_full"]["toi"] == "benelux_fr_de" and drm["corridor_full"]["tiles_res6"] == 2682
+        assert set(scopes.keys()) == {"DEVEX_ONLY", "EXPORTS_ONLY", "INFRA_ONLY", "ISO_ONLY", "OVERTURE_ONLY", "CORRIDOR_FULL"}
+        assert scopes["DEVEX_ONLY"]["requires_etl_replay"] is False and scopes["CORRIDOR_FULL"]["explicit_operator_request_required"] is True
+        assert all(scopes[s]["requires_etl_replay"] is True for s in ("EXPORTS_ONLY", "INFRA_ONLY", "ISO_ONLY", "OVERTURE_ONLY", "CORRIDOR_FULL"))
+        assert all(scopes[s]["cross_dag_replay"] is False for s in ("DEVEX_ONLY", "EXPORTS_ONLY", "INFRA_ONLY", "ISO_ONLY", "OVERTURE_ONLY"))
+        spec_b, spec_w = resolve_toi_ring_spec(CONFIG, "brussels_ring2_res6"), resolve_toi_ring_spec(CONFIG, "westhoek_rural_ring1_res6")
+        assert spec_b is not None and spec_w is not None and spec_b["ring_overture_dataset"] == spec_w["ring_overture_dataset"] == "benelux_border_corridor"
+        tiles_b, tiles_w = set(spec_b["h3_res6_tiles"]), set(spec_w["h3_res6_tiles"])
+        assert len(tiles_b) == 82 and len(tiles_w) == 60 and len(tiles_b & tiles_w) == 0 and len(tiles_b | tiles_w) == 142
+        assert all(t in entry["description"] for t in ("dag_replay_matrix", "brussels_ring2_res6", "westhoek_rural_ring1_res6", "DEVEX_ONLY", "CORRIDOR_FULL")) and "4+1" not in entry["description"]
+        ga50_p, td07_p = repo_root / "docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_50.yaml", repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml"
+        ga50_raw, td07_raw = ga50_p.read_text(encoding="utf-8"), td07_p.read_text(encoding="utf-8")
+        assert len(ga50_raw.splitlines()) <= 45 and ga50_p.stat().st_size <= _YAML_SPEC_MAX_BYTES and len(td07_raw.splitlines()) <= 45 and td07_p.stat().st_size <= _YAML_SPEC_MAX_BYTES
+        assert all(t in ga50_raw for t in ("[OPS-SENTINEL-ISO]", "TOOL-DEVEX-17", "brussels_ring2_res6", "westhoek_rural_ring1_res6", "benelux_fr_de")) and all(b not in ga50_raw for b in ("4+1", "sentinel_arlon_luxembourg", "uccle_commune"))
+        assert all(t in td07_raw for t in ("dag_replay_matrix", "TOOL-DEVEX-17", "brussels_ring2_res6", "westhoek_rural_ring1_res6"))
+        mp_ops_rule = {e["id"]: e["rule"] for e in mp_doc["ai_directives"]["methodology_and_memory_limits"]}["OPS_SENTINEL_ISO_DRYRUN"]
+        assert all(t in mp_ops_rule for t in ("[OPS-SENTINEL-ISO]", "TOOL-DEVEX-17", "brussels_ring2_res6", "westhoek_rural_ring1_res6", "benelux_fr_de")) and all(b not in mp_ops_rule for b in ("4+1", "uccle_commune"))

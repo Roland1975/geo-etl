@@ -27,7 +27,7 @@ ai_directives:
     - {id: OPS_VALHALLA_MEM, rule: "[OPS-VALHALLA-MEM] Dual-Valhalla (31.3 GiB) : 1) make valhalla-restart pré-INFRA ; 2) make valhalla-stop pré-OVERTURE/ISO (offline=1, quiet_errors=True) ; 3) make valhalla-start pré-INFRA."}
     - {id: OPS_CONCURRENCY_GUARD, rule: "[OPS-CONCURRENCY-GUARD] Dual-Valhalla 2x12 (OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1) ; DuckDB mono-instance + DROP TABLE IF EXISTS ; pillars_memory_limit_gb=32."}
     - {id: OPS_E2E_REPRODUCE_HARNESS, rule: "[TOOL-DEVEX-13] E2E : ${STEP_DIR}/reproduce_e2e_forward.sh via make reproduce-script, bash -n/--dry-run, --execute."}
-    - {id: OPS_SENTINEL_ISO_DRYRUN, rule: "[OPS-SENTINEL-ISO] Dev ISO : 4+1 sentinelles (sentinel_arlon_luxembourg, westhoek_rural, antwerp_port, eupen_aachen, uccle_commune) ; benelux_fr_de pour [GLOBAL-ARC-50], scale-up & release."}
+    - {id: OPS_SENTINEL_ISO_DRYRUN, rule: "[OPS-SENTINEL-ISO] Matrice DAG ([TOOL-DEVEX-17], config/agent_harness_contract.yaml) : DevEx->0 ETL (make check-q) ; EXPORTS->EXPORTS seul ; OVERTURE/INFRA/ISO->double sentinelle (brussels_ring2_res6 82t + westhoek_rural_ring1_res6 60t, 142t, 0 cross-DAG, 0 nano-sentinelle) ; benelux_fr_de (2682t) réservé benchmarks/[GLOBAL-ARC-50]/scale-up/releases."}
 
 telemetry_parquet_contracts:
   contract_file: config/contracts/contract_telemetry.yaml

@@ -39,3 +39,71 @@ auto_spawn_read_only_contract:
         ssot_specs: ["<SPEC-ID-XX>"]
         requires_etl_replay: true
         validation_cmd: "python tools/sync_headers.py && make tree && make budget && make check-q && make iso-activate stages=\"0-100\" release=<r> dataset=brussels toi=brussels && make etl && make capsule-inspect run=<new_run_id> compare=<ref_run_id>"
+
+dag_replay_matrix:
+  spec_id: TOOL-DEVEX-17
+  toi_ssot_ref: "config/ini/perimeters_toi.ini & config/csv/perimeters_toi_cfg.csv ([GLOBAL-DEF-TOI])"
+  dual_sentinels:
+    brussels_ring2_res6:
+      tiles_res6: 82
+      typology: metropolis
+      countries: [BE]
+      languages: "FR/NL"
+      gtfs_operators: 4
+      dataset: benelux_border_corridor
+    westhoek_rural_ring1_res6:
+      tiles_res6: 60
+      typology: rural_crossborder
+      countries: [BE, FR]
+      languages: "NL/FR"
+      gtfs_operators: 10
+      dataset: benelux_border_corridor
+  combined_tiles_res6: 142
+  overlap_tiles_res6: 0
+  corridor_full:
+    toi: benelux_fr_de
+    tiles_res6: 2682
+    dataset: benelux_border_corridor
+    allowed_purposes: [benchmark, scale_up, global_arc_50_certification, commercial_release]
+  excluded_nano_sentinels: [uccle_churchill, uccle_commune, colfontaine_commune]
+  scopes:
+    DEVEX_ONLY:
+      requires_etl_replay: false
+      cross_dag_replay: false
+      path_prefixes: ["tools/", "tests/", "docs/", "makefiles/"]
+      exact_files: ["meta_prompt.yaml", "AGENTS.md", "config/agent_harness_contract.yaml", "config/audit_rules.yaml"]
+      forbid_pipeline_paths: ["main.py", "core/", "executors/", "config/ini/", "config/csv/", "config/contracts/", "config/templates/", "docker-compose.yml"]
+      required_validation_tokens: ["make check-q"]
+    EXPORTS_ONLY:
+      requires_etl_replay: true
+      dag: exports
+      cross_dag_replay: false
+      required_validation_tokens: ["make exp-activate", "make exports"]
+      alt_validation_tokens: ["make exp-docs"]
+    INFRA_ONLY:
+      requires_etl_replay: true
+      dag: infra
+      cross_dag_replay: false
+      use_dual_sentinels: true
+      pre_hook: "make valhalla-restart"
+      required_validation_tokens: ["make infra-activate", "make infra"]
+    ISO_ONLY:
+      requires_etl_replay: true
+      dag: iso
+      cross_dag_replay: false
+      use_dual_sentinels: true
+      pre_hook: "make valhalla-stop"
+      required_validation_tokens: ["make iso-activate", "make etl", "make capsule-inspect"]
+    OVERTURE_ONLY:
+      requires_etl_replay: true
+      dag: overture
+      cross_dag_replay: false
+      use_dual_sentinels: true
+      pre_hook: "make valhalla-stop"
+      required_validation_tokens: ["make overture-activate", "make overture"]
+    CORRIDOR_FULL:
+      requires_etl_replay: true
+      dag: iso
+      toi: benelux_fr_de
+      explicit_operator_request_required: true
+      required_validation_tokens: ["make iso-activate", "make etl", "make capsule-inspect", "compare="]
