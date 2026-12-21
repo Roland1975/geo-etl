@@ -56,7 +56,7 @@ steps:
         description: "Plafond disque dur appliqué en mode 'disk' via SET max_temp_directory_size (ex: '100GB') dans core/engine.py."
       - key: "engine.profiles.[name]"
         tag: "[GLOBAL-ARC-42]"
-        description: "Profils matériels asymétriques (historiques fair, aggressive, very_aggressive à 72GB/3GB et 4 profils dédiés par DAG sur tuxedo2 123 GiB : overture_aggressive 96GB/3GB 28c/16io, infra_aggressive 44GB/2GB 16c/32io, iso_aggressive 56GB/2GB 24c/16io, exports_aggressive 24GB/2GB 16c/16io)."
+        description: "Profils matériels asymétriques (historiques fair, aggressive, very_aggressive à 72GB/3GB et 4 profils dédiés par DAG sur tuxedo2 123 GiB : overture_aggressive 96GB/3GB 28c/16io, infra_aggressive 44GB/2GB 16c/32io, iso_aggressive 56GB/2GB 24c/16io, exports_aggressive 44GB/2GB 16c/16io)."
       - key: "fractal_limits.max_lines_python"
         tag: "[GLOBAL-ARC-31]"
         description: "Plafond dur absolu (400) pour tout fichier Python du dépôt."

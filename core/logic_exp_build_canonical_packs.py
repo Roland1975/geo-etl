@@ -107,6 +107,10 @@ class ExpBuildCanonicalPacksProcessor(ExpPacksAuditMixin, ExpPacksWriterMixin, B
                 gtfs_distinct_ops_10m_walk_expr=gtfs_exprs["gtfs_distinct_ops_10m_walk_expr"],
             )
             self.conn.execute(sql_01)
+            self.conn.execute(
+                "DROP TABLE IF EXISTS tmp_exp_pop_flags; DROP TABLE IF EXISTS tmp_exp_r8_countries; "
+                "DROP TABLE IF EXISTS tmp_exp_tgrid; DROP TABLE IF EXISTS tmp_exp_spatial_orphans;"
+            )
 
             sql_02 = self.render_sql(
                 (sql_dir / "02_export_blocks.sql").read_text(encoding="utf-8"),

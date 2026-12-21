@@ -135,7 +135,14 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
         rel_dir = self.tmp_path / "release_v1.0"
         rep_out = self.tmp_path / "stage10_out"
         proc = ExpBuildCanonicalPacksProcessor(self.db, config=cfg_p)
-        res = proc.process_canonical_packs(src_tbls, rel_dir, parent_iso_run_dir=iso_run_dir, reports_out_dir=rep_out, root_dir=Path("."))
+        proc.conn = (spy_drop := MagicMock(wraps=self.db))
+        try:
+            res = proc.process_canonical_packs(src_tbls, rel_dir, parent_iso_run_dir=iso_run_dir, reports_out_dir=rep_out, root_dir=Path("."))
+        finally:
+            proc.conn = self.db
+        drop_sqls = [str(c.args[0]) for c in spy_drop.execute.call_args_list if c.args]
+        i0, i1 = next(i for i, s in enumerate(drop_sqls) if "tmp_exp_spine_qa" in s), next(i for i, s in enumerate(drop_sqls) if "tmp_exp_poles_src" in s)
+        assert any(all(f"DROP TABLE IF EXISTS {t}" in s for t in ("tmp_exp_pop_flags", "tmp_exp_r8_countries", "tmp_exp_tgrid", "tmp_exp_spatial_orphans")) for s in drop_sqls[i0 + 1 : i1])
 
         # Verify autonomous SPINE QA (all 6 codes + strict xborder disjointness)
         st = res["spine_stats"]

@@ -214,7 +214,7 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
             "iso": ("iso_aggressive", "56GB", 24, 16, "2GB"),
             "infra": ("infra_aggressive", "44GB", 16, 32, "2GB"),
             "overture": ("overture_aggressive", "96GB", 28, 16, "3GB"),
-            "exports": ("exports_aggressive", "24GB", 16, 16, "2GB"),
+            "exports": ("exports_aggressive", "44GB", 16, 16, "2GB"),
         }
         for dag_id, (exp_prof, exp_mem, exp_cpu, exp_io, exp_pt) in expected_prod_dags.items():
             p_cfg = load_config(apply_override=False, dag_name=dag_id)

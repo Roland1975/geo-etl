@@ -20,7 +20,8 @@ specifications:
       (CONCAVE_HULL_BUFFER_M=300m) 0 trou, 19 villes, DATA_DICTIONARY.csv 11c/31c Res9, 16 requis Datarade + forbidden_legacy_business_sql_dir/portal_routes_dir +
       DuckDB flat_portal + public_raw_tt1_angle + mono_country_xborder_leak + masquage QA_MISSING_ADMIN, 15 SVGs 1600x900 (H3 Res 6 05_map_*) / 56 PNGs (14x1600x900
       + 42x1200x560) / docs/portal/index.html / s3_upload_manifest.json / artifact_role / qa_companion_txt, 0 paint-order, 0 violet). 4) Stage 10
-      exp_build_canonical_packs (01_spine_qa_xborder.sql, 02_export_blocks.sql, ExpPacksWriterMixin, ExpPacksAuditMixin, ExpBuildCanonicalPacksProcessor/Executor) :
+      exp_build_canonical_packs (01_spine_qa_xborder.sql, libération précoce des 4 tables temporaires mortes tmp_exp_pop_flags/r8_countries/tgrid/spatial_orphans avant
+      02_export_blocks.sql, ExpPacksWriterMixin, ExpPacksAuditMixin, ExpBuildCanonicalPacksProcessor/Executor) :
       dérivation autonome is_xborder_local/is_xborder_rail_hub/qa_status_code (6 codes), normalisation DE/LU, arrondis FLOAT 4 déc., dénormalisation admin 02..05 +
       poles_hierarchy_ref 16c (country_iso2, municipality_name), export territory={slug} des 10 packs canoniques (Z-Order 2.5M > 500 MB, sonde ZSTD stratifiée
       déterministe sur 10 déciles h3_res12 = 10×10 000 lignes / 1 row group supprimée en finally sautant part-00000 si est_total_mb > chunk_threshold_mb * 1.10 avec

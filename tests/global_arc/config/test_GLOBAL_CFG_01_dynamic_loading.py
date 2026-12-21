@@ -71,7 +71,7 @@ class TestGlobalCfg01DynamicLoading(ConfigSuiteMixin, BaseGeoETLTest):
             'overture_aggressive = {"cpu_max_workers": 28, "io_max_workers": 16, "spatial_batch_size_cpu": 10000, "spatial_batch_size_io": 200, "parquet_row_group_size": 100000, "max_memory_per_thread": "3GB", "max_memory_global": "96GB"}\n'
             'infra_aggressive = {"cpu_max_workers": 16, "io_max_workers": 32, "spatial_batch_size_cpu": 5000, "spatial_batch_size_io": 500, "parquet_row_group_size": 100000, "max_memory_per_thread": "2GB", "max_memory_global": "44GB"}\n'
             'iso_aggressive = {"cpu_max_workers": 24, "io_max_workers": 16, "spatial_batch_size_cpu": 10000, "spatial_batch_size_io": 200, "parquet_row_group_size": 100000, "max_memory_per_thread": "2GB", "max_memory_global": "56GB"}\n'
-            'exports_aggressive = {"cpu_max_workers": 16, "io_max_workers": 16, "spatial_batch_size_cpu": 5000, "spatial_batch_size_io": 200, "parquet_row_group_size": 100000, "max_memory_per_thread": "2GB", "max_memory_global": "24GB"}\n',
+            'exports_aggressive = {"cpu_max_workers": 16, "io_max_workers": 16, "spatial_batch_size_cpu": 5000, "spatial_batch_size_io": 200, "parquet_row_group_size": 100000, "max_memory_per_thread": "2GB", "max_memory_global": "44GB"}\n',
             encoding="utf-8",
         )
         expected_profiles = {
@@ -79,7 +79,7 @@ class TestGlobalCfg01DynamicLoading(ConfigSuiteMixin, BaseGeoETLTest):
             "iso": ("iso_aggressive", "56GB", "2GB", 24, 16),
             "infra": ("infra_aggressive", "44GB", "2GB", 16, 32),
             "overture": ("overture_aggressive", "96GB", "3GB", 28, 16),
-            "exports": ("exports_aggressive", "24GB", "2GB", 16, 16),
+            "exports": ("exports_aggressive", "44GB", "2GB", 16, 16),
             "fallback_dag": ("very_aggressive", "72GB", "3GB", 30, 128),
         }
         for d_name, (exp_prof, exp_mem, exp_pt, exp_cpu, exp_io) in expected_profiles.items():
