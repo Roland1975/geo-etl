@@ -46,6 +46,7 @@ class OmManagerTool(OmScaffoldMixin, OmLinterMixin, BaseCLITool):
         title: Optional[str] = None,
         mission_id: Optional[str] = None,
         file_path: Optional[str] = None,
+        lot: Optional[str] = None,
     ) -> int:
         clean_action = str(action or "").strip().lower()
         if clean_action in ("read", "plan", "write"):
@@ -68,7 +69,7 @@ class OmManagerTool(OmScaffoldMixin, OmLinterMixin, BaseCLITool):
                 print(f"✅ [OM CREATED] {res['rel_path']} (mode={mode_lbl}, skeleton={res['skeleton']})")
             return 0
         if clean_action == "lint":
-            target = self.resolve_lint_target(mission_id=mission_id, file_path=file_path)
+            target = self.resolve_lint_target(mission_id=mission_id, file_path=file_path, lot=lot)
             t_res, r_res = target.resolve(), self.root_dir.resolve()
             rel = t_res.relative_to(r_res).as_posix() if t_res.is_relative_to(r_res) else target.as_posix()
             issues = self.lint_mission_file(target, preflight=False)
@@ -91,10 +92,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         sp.add_argument("--from-lot", dest="from_lot", default=None, type=str, help="Comma-separated source lot selector(s) (e.g. 176.1,177.0).")
         sp.add_argument("--dryrun", action="store_true", help="Render and lint to stdout without writing to disk.")
         sp.add_argument("--title", default=None, type=str, help="Optional human-readable mission title.")
-    p_lint = sub.add_parser("lint", help="Lint a mission file (latest by default, or by --id / --file).")
+    p_lint = sub.add_parser("lint", help="Lint a mission file (latest by default, or by --id / --lot / --file).")
     p_lint.add_argument("--root-dir", dest="root_dir", default=argparse.SUPPRESS, type=str, help="Target workspace root directory.")
     p_lint.add_argument("--ssot-dir", dest="ssot_dir", default=argparse.SUPPRESS, type=str, help="Explicit SSOT snapshot directory (root or docs/ssot).")
     p_lint.add_argument("--id", dest="mission_id", default=None, type=str, help="Mission numeric ID (1..999).")
+    p_lint.add_argument("--lot", dest="lot", default=None, type=str, help="Alias for --id: mission numeric ID (1..999).")
     p_lint.add_argument("--file", dest="file_path", default=None, type=str, help="Explicit mission file path.")
     args = parser.parse_args(argv)
     try:
@@ -111,7 +113,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 dryrun=args.dryrun,
                 title=args.title,
             )
-        return tool.execute("lint", mission_id=args.mission_id, file_path=args.file_path)
+        return tool.execute("lint", mission_id=args.mission_id, file_path=args.file_path, lot=args.lot)
     except (ValueError, FileNotFoundError, FileExistsError) as exc:
         print(f"❌ {exc}", file=sys.stderr)
         return 1

@@ -49,28 +49,21 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         assert om_tool.allocate_next_om_id() == "050"
         (sim_root / "docs/missions/_archive/343_old_plan.md").write_text("# archived\n", encoding="utf-8")
         assert om_tool.allocate_next_om_id() == "344"
-        ov_p = sim_root / "docs/missions/_archive/999_max.md"
-        ov_p.write_text("# max\n", encoding="utf-8")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*overflow"):
-            om_tool.allocate_next_om_id()
+        ov_p = sim_root / "docs/missions/_archive/999_max.md"; ov_p.write_text("# max\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*overflow"): om_tool.allocate_next_om_id()
         ov_p.unlink()
-
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Invalid mission slug"):
-            om_tool.assemble_mission_markdown("read", "Bad-Slug!")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Invalid mission slug"): om_tool.assemble_mission_markdown("read", "Bad-Slug!")
 
         r_act = sim_root / "data/batches/ISO_20261206_100000_lot176.1/01__340_step_a/final_report.md"
         r_arc = sim_root / "data/batches/_archive/ISO_20261205_090000_lot175.0/01__338_step_b/final_report.md"
         r_leg = sim_root / "data/batches/archived/ISO_20261204_080000_lot174/01__335_step_c/final_report.md"
         for rf in (r_act, r_arc, r_leg):
-            rf.parent.mkdir(parents=True, exist_ok=True)
-            rf.write_text("# Report\n", encoding="utf-8")
+            rf.parent.mkdir(parents=True, exist_ok=True); rf.write_text("# Report\n", encoding="utf-8")
         reps_multi = om_tool.resolve_from_lot_reports("176.1,lot175.0,_lot174")
         assert [r["lot"] for r in reps_multi] == ["lot174.0", "lot175.0", "lot176.1"] and [r["status"] for r in reps_multi] == ["DONE", "DONE", "DONE"]
         assert len(om_tool.resolve_from_lot_reports("176")) == 1
-        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
-            om_tool.resolve_from_lot_reports("999.0")
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
-            om_tool.resolve_from_lot_reports("176.1,,175.0")
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"): om_tool.resolve_from_lot_reports("999.0")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"): om_tool.resolve_from_lot_reports("176.1,,175.0")
 
         # 3. Strict assembly from body= (read/plan/write), error rejections & overwrite refusal
         body_ok = self.tmp_path / "body_ok.md"
@@ -88,20 +81,15 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
 
         with patch.object(om_tool, "allocate_next_om_id", return_value="344"), pytest.raises(FileExistsError, match=r"\[TOOL-DEVEX-07\]"):
             om_tool.assemble_mission_markdown("read", "audit_cli_read", body_path=body_ok)
-
+        b_ok_txt = body_ok.read_text(encoding="utf-8")
         for tag_case, bad_body_txt in (
-            ("missing_sec", "## Contexte\nOk\n"),
-            ("unknown_sec", body_ok.read_text(encoding="utf-8") + "\n## Bonus\nNope\n"),
-            ("empty_sec", body_ok.read_text(encoding="utf-8").replace("Baseline 71 cibles PHONY.", "")),
-            ("todo_kw", body_ok.read_text(encoding="utf-8").replace("Baseline 71", "TODO baseline")),
-            ("angle_ph", body_ok.read_text(encoding="utf-8").replace("Baseline 71", "<à compléter>")),
-            ("ellipsis_ln", body_ok.read_text(encoding="utf-8") + "\n- ...\n"),
-            ("missing_rep", body_ok.read_text(encoding="utf-8").replace("- N/A", "- `data/batches/ISO_20261201_000000_lot99.0/01__099_x/final_report.md`")),
+            ("missing_sec", "## Contexte\nOk\n"), ("unknown_sec", b_ok_txt + "\n## Bonus\nNope\n"),
+            ("empty_sec", b_ok_txt.replace("Baseline 71 cibles PHONY.", "")), ("todo_kw", b_ok_txt.replace("Baseline 71", "TODO baseline")),
+            ("angle_ph", b_ok_txt.replace("Baseline 71", "<à compléter>")), ("ellipsis_ln", b_ok_txt + "\n- ...\n"),
+            ("missing_rep", b_ok_txt.replace("- N/A", "- `data/batches/ISO_20261201_000000_lot99.0/01__099_x/final_report.md`")),
         ):
-            bp = self.tmp_path / f"bad_{tag_case}.md"
-            bp.write_text(bad_body_txt, encoding="utf-8")
-            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
-                om_tool.assemble_mission_markdown("write", f"bad_{tag_case}", body_path=bp)
+            bp = self.tmp_path / f"bad_{tag_case}.md"; bp.write_text(bad_body_txt, encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"): om_tool.assemble_mission_markdown("write", f"bad_{tag_case}", body_path=bp)
 
         # 4. Skeleton mode (body omitted) -> created with placeholders, then rejected by om-lint
         res_skel = om_tool.assemble_mission_markdown("plan", "skeleton_demo")
@@ -212,14 +200,10 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
                     res_m = ext_mgr.assemble_mission_markdown(mode_k, f"snap_{mode_k}", dryrun=True)
                     assert m_tag in res_m["content"] and res_m["issues"] == []
 
-            missing_d, empty_ssot = ext_root / "missing_xyz", ext_root / "empty_ssot"
-            empty_ssot.mkdir(parents=True, exist_ok=True)
-            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-31\]"):
-                OmManagerTool(root_dir=ext_ws, ssot_dir=missing_d)
-            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
-                OmManagerTool(root_dir=missing_d, ssot_dir=snap_dir)
-            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
-                OmManagerTool(root_dir=ext_ws, ssot_dir=empty_ssot).assemble_mission_markdown("write", "no_tpl_fail", dryrun=True)
+            missing_d, empty_ssot = ext_root / "missing_xyz", ext_root / "empty_ssot"; empty_ssot.mkdir(parents=True, exist_ok=True)
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-31\]"): OmManagerTool(root_dir=ext_ws, ssot_dir=missing_d)
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"): OmManagerTool(root_dir=missing_d, ssot_dir=snap_dir)
+            with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"): OmManagerTool(root_dir=ext_ws, ssot_dir=empty_ssot).assemble_mission_markdown("write", "no_tpl_fail", dryrun=True)
 
             om_cli = (repo_root / "tools/om_manager.py").as_posix()
             c_pre = subprocess.run([sys.executable, om_cli, "--root-dir", ext_ws.as_posix(), "--ssot-dir", snap_dir.as_posix(), "write", "--slug", "ext_pre_flag"], cwd=ext_tmp, env=clean_env, capture_output=True, text=True)
@@ -252,3 +236,16 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         assert len(generic_files) == 24
         for gf in generic_files:
             assert real_om_tool.lint_mission_file(gf, preflight=False) == [], f"Unexpected lint issue in {gf.name}"
+
+        # 11. make om-lint lot=<ID> & --lot alias, Fail-Fast empty/conflict/out-of-range guards, env isolation & id/file non-regression
+        for args_ok, exp_rel in ((("om-lint", "lot=348"), "docs/missions/348_mk_write_ok.md"), (("om-lint", "lot=3"), "docs/missions/003_valid_generic.md"), (("om-lint", "id=348"), "docs/missions/348_mk_write_ok.md"), (("om-lint", "file=docs/missions/348_mk_write_ok.md"), "docs/missions/348_mk_write_ok.md"), (("om-lint", "id=348", "lot=348"), "docs/missions/348_mk_write_ok.md")):
+            ok_res = run_isolated_make(repo_root, sim_root, args_ok, drop_env=("PYTHONPATH",), check=False)
+            assert ok_res.returncode == 0 and "[OM-LINT OK]" in ok_res.stdout and exp_rel in ok_res.stdout
+        cli_lot = subprocess.run([sys.executable, (repo_root / "tools/om_manager.py").as_posix(), "lint", "--lot", "348"], cwd=str(self.tmp_path), env=iso_env, capture_output=True, text=True)
+        assert cli_lot.returncode == 0 and "[OM-LINT OK]" in cli_lot.stdout and "docs/missions/348_mk_write_ok.md" in cli_lot.stdout
+        for bad_args in (("om-lint", "lot=99999"), ("om-lint", "lot=998"), ("om-lint", "lot="), ("om-lint", "id="), ("om-lint", "file="), ("om-lint", "id=348", "lot=349"), ("om-lint", "file=docs/missions/348_mk_write_ok.md", "lot=348")):
+            bad_res = run_isolated_make(repo_root, sim_root, bad_args, drop_env=("PYTHONPATH",), check=False)
+            assert bad_res.returncode != 0 and "[TOOL-DEVEX-07]" in bad_res.stderr, f"Expected Fail-Fast for {bad_args}, got rc={bad_res.returncode} err={bad_res.stderr}"
+        for env_ov in (None, {"lot": "348"}):
+            mk_latest = run_isolated_make(repo_root, sim_root, ("om-lint",), env_overrides=env_ov, drop_env=("PYTHONPATH",), check=False)
+            assert mk_latest.returncode != 0 and "[OM-LINT FAIL]" in mk_latest.stdout and "docs/missions/360_nano_guard.md" in mk_latest.stdout

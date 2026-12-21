@@ -156,12 +156,7 @@ class OmLinterMixin:
                 issues.append(f"excluded nano-sentinel(s) in '## Validation': {nano_hits} (use brussels_ring2_res6 / westhoek_rural_ring1_res6)")
         return issues
 
-    def lint_mission_file(
-        self: Any,
-        mission_path: Path,
-        preflight: bool = False,
-        spawn_depth: int = 0,
-    ) -> List[str]:
+    def lint_mission_file(self: Any, mission_path: Path, preflight: bool = False, spawn_depth: int = 0) -> List[str]:
         cand = mission_path if mission_path.is_absolute() else ((self.root_dir / mission_path) if (self.root_dir / mission_path).is_file() else mission_path)
         if not cand.is_file():
             raise FileNotFoundError(f"[TOOL-DEVEX-07] Mission file not found: {mission_path}")
@@ -172,33 +167,34 @@ class OmLinterMixin:
             raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast pre-flight lint failed for '{rel_path}': " + " | ".join(issues))
         return issues
 
-    def resolve_lint_target(
-        self: Any,
-        mission_id: Optional[str] = None,
-        file_path: Optional[str] = None,
-    ) -> Path:
-        if file_path is not None and str(file_path).strip():
-            raw_p = Path(str(file_path).strip())
+    def resolve_lint_target(self: Any, mission_id: Optional[str] = None, file_path: Optional[str] = None, lot: Optional[str] = None) -> Path:
+        if file_path is not None and (mission_id is not None or lot is not None):
+            raise ValueError("[TOOL-DEVEX-07] Conflicting lint selectors: --file cannot be combined with --id or --lot.")
+        if file_path is not None:
+            fp_tok = str(file_path).strip()
+            if not fp_tok:
+                raise ValueError("[TOOL-DEVEX-07] Empty --file selector provided for om-lint.")
+            raw_p = Path(fp_tok)
             cand = raw_p if raw_p.is_absolute() else ((self.root_dir / raw_p) if (self.root_dir / raw_p).is_file() else raw_p)
             if not cand.is_file():
                 raise FileNotFoundError(f"[TOOL-DEVEX-07] Mission file not found: {file_path}")
             return cand
+        if mission_id is not None and lot is not None and str(mission_id).strip() != str(lot).strip():
+            raise ValueError(f"[TOOL-DEVEX-07] Conflicting lint selectors: --id '{mission_id}' != --lot '{lot}'.")
         missions_dir = self.root_dir / "docs/missions"
-        if mission_id is not None and str(mission_id).strip():
-            tok = str(mission_id).strip()
+        eff_id = mission_id if mission_id is not None else lot
+        if eff_id is not None:
+            tok = str(eff_id).strip()
             if not tok.isdigit() or not (1 <= int(tok) <= 999):
-                raise ValueError(f"[TOOL-DEVEX-07] Invalid mission id '{mission_id}'. Expected integer in 1..999.")
+                raise ValueError(f"[TOOL-DEVEX-07] Invalid mission id '{eff_id}'. Expected integer in 1..999.")
             src_id = f"{int(tok):03d}"
             matches = [p for p in sorted(missions_dir.glob(f"{src_id}_*.md")) if p.is_file()] if missions_dir.is_dir() else []
             if len(matches) != 1:
                 raise ValueError(f"[TOOL-DEVEX-07] Expected exactly 1 mission file for id '{src_id}' in {missions_dir.as_posix()}, found {len(matches)}.")
             return matches[0]
-        cands: List[Tuple[int, str, Path]] = []
-        if missions_dir.is_dir():
-            for mf in sorted(missions_dir.glob("[0-9][0-9][0-9]_*.md")):
-                m = _OM_FILE_ID_RE.match(mf.name)
-                if mf.is_file() and m is not None:
-                    cands.append((int(m.group(1)), mf.name, mf))
+        cands: List[Tuple[int, str, Path]] = [
+            (int(m.group(1)), mf.name, mf) for mf in (sorted(missions_dir.glob("[0-9][0-9][0-9]_*.md")) if missions_dir.is_dir() else []) if mf.is_file() and (m := _OM_FILE_ID_RE.match(mf.name)) is not None
+        ]
         if not cands:
             raise FileNotFoundError(f"[TOOL-DEVEX-07] No mission files found in {missions_dir.as_posix()}.")
         return max(cands, key=lambda item: (item[0], item[1]))[2]

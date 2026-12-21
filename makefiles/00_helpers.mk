@@ -445,14 +445,16 @@ om-write:
 		$(if $(filter command line,$(origin title)),--title "$(title)",) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dryrun)),$(dryrun),)),--dryrun,)
 
-# Purpose: Lint a mission file (latest by default, or targeted by id or file) via tools/om_manager.py
+# Purpose: Lint a mission file (latest by default, or targeted by id, lot, or file) via tools/om_manager.py
 # Examples:
 #   make om-lint
 #   make om-lint id=001
+#   make om-lint lot=001
 #   make om-lint file=docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md
 om-lint:
 	@python3 tools/om_manager.py lint \
 		$(if $(filter command line,$(origin id)),--id "$(id)",) \
+		$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
 		$(if $(filter command line,$(origin file)),--file "$(file)",)
 
 # Purpose: Create or update a relative symlink pin under data/pins/<dag>/<alias>
