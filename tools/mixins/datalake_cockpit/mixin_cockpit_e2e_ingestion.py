@@ -168,6 +168,8 @@ class CockpitE2eIngestionMixin:
                         "max_rss_mb": float(sm_row["max_rss_mb"]) if sm_row.get("max_rss_mb") is not None else None,
                         "valhalla_max_rss_mb": float(sm_row["valhalla_max_rss_mb"]) if sm_row.get("valhalla_max_rss_mb") is not None else None,
                         "temp_spill_mb": float(sm_row["temp_spill_mb"]) if sm_row.get("temp_spill_mb") is not None else None,
+                        "duckdb_spill_mb": float(sm_row["duckdb_spill_mb"]) if sm_row.get("duckdb_spill_mb") is not None else None,
+                        "app_chunks_mb": float(sm_row["app_chunks_mb"]) if sm_row.get("app_chunks_mb") is not None else None,
                         "output_rows": int(sm_row["output_rows"]) if sm_row.get("output_rows") is not None else None,
                         "output_size_mb": float(sm_row["output_size_mb"]) if sm_row.get("output_size_mb") is not None else None,
                         "res6_tiles_count": tiles, "res6_tiles_computed": tiles_comp,

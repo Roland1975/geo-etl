@@ -113,8 +113,8 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
             (infra_run / "settings.ini").write_text("[global]\nactive_toi = arlon_luxembourg\nactive_gtfs_profile = gtfs_peak\n", encoding="utf-8")
             now_iso = datetime.now(timezone.utc).isoformat()
             hb_rows = [
-                {"id": 1, "ts_utc": now_iso, "elapsed_s": 50.0, "stage_id": "infra_build_isochrones_res9", "sub_step": "STAGE_END", "etl_ram_mb": 4000.0, "valhalla1_ram_mb": 5000.0, "valhalla2_ram_mb": 5000.0, "temp_spill_mb": 120.0, "progress_done": 129, "progress_total": 129, "rate_req_s": 2.5},
-                {"id": 2, "ts_utc": now_iso, "elapsed_s": 30.0, "stage_id": "infra_build_transit_isochrones", "sub_step": "45.ISO transit (129 r6)", "etl_ram_mb": 4100.0, "valhalla1_ram_mb": 5100.0, "valhalla2_ram_mb": 5100.0, "temp_spill_mb": 150.0, "progress_done": 65, "progress_total": 129, "rate_req_s": 3.4},
+                {"id": 1, "ts_utc": now_iso, "elapsed_s": 50.0, "stage_id": "infra_build_isochrones_res9", "sub_step": "STAGE_END", "etl_ram_mb": 4000.0, "valhalla1_ram_mb": 5000.0, "valhalla2_ram_mb": 5000.0, "temp_spill_mb": 120.0, "duckdb_spill_mb": 20.0, "app_chunks_mb": 100.0, "progress_done": 129, "progress_total": 129, "rate_req_s": 2.5},
+                {"id": 2, "ts_utc": now_iso, "elapsed_s": 30.0, "stage_id": "infra_build_transit_isochrones", "sub_step": "45.ISO transit (129 r6)", "etl_ram_mb": 4100.0, "valhalla1_ram_mb": 5100.0, "valhalla2_ram_mb": 5100.0, "temp_spill_mb": 150.0, "duckdb_spill_mb": 15.0, "app_chunks_mb": 135.0, "progress_done": 65, "progress_total": 129, "rate_req_s": 3.4},
             ]
             ev_rows = [
                 {"id": 1, "ts_utc": now_iso, "elapsed_s": 1.0, "stage_id": "GLOBAL", "level": "INFO", "logger_name": "main", "message": "[40] [infra_build_isochrones_res9] ACTIVE"},
@@ -125,10 +125,13 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
             shm_f = root / "fresh_shm.json"
             shm_f.write_text(json.dumps({"timestamp": time.time(), "geo-etl": {"ram_mb": 6000.0}, "valhalla": {"ram_mb": 7000.0}, "valhalla-2": {"ram_mb": 8000.0}}), encoding="utf-8")
             e2e_snap = tool.collect_status(proc_dir=proc_dir, shm_path=shm_f)
-            e2e_txt = tool.render_compact_status(e2e_snap)
-            assert e2e_snap["etl"]["shm_fresh"] is True and e2e_snap["etl"]["ram_3c_mb"] == 21000.0
-            assert e2e_snap["etl"]["progress_done"] == 65 and e2e_snap["etl"]["progress_total"] == 129 and e2e_snap["etl"]["rate_req_s"] == 3.4
-            assert "INFRA_40_55:RUN" in e2e_txt and "[infra]" in e2e_txt and "65/129 (3.4/s)" in e2e_txt and "RAM3C=21000MB SHM" in e2e_txt
+            e2e_txt, buf_e2e_js = tool.render_compact_status(e2e_snap), io.StringIO()
+            with contextlib.redirect_stdout(buf_e2e_js): assert tool.execute(json_output=True, proc_dir=proc_dir, shm_path=shm_f) == 0
+            e2e_js = json.loads(buf_e2e_js.getvalue())
+            assert e2e_snap["etl"]["shm_fresh"] is True and e2e_snap["etl"]["ram_3c_mb"] == 21000.0 and e2e_snap["etl"]["duckdb_spill_mb"] == 15.0 and e2e_snap["etl"]["app_chunks_mb"] == 135.0
+            assert e2e_js["etl"]["duckdb_spill_mb"] == 15.0 and e2e_js["etl"]["app_chunks_mb"] == 135.0 and e2e_snap["etl"]["progress_done"] == 65 and e2e_snap["etl"]["progress_total"] == 129 and e2e_snap["etl"]["rate_req_s"] == 3.4
+            assert "INFRA_40_55:RUN" in e2e_txt and "[infra]" in e2e_txt and "65/129 (3.4/s)" in e2e_txt and "RAM3C=21000MB SHM" in e2e_txt and "spill=150MB(ddb=15/chk=135)" in e2e_txt
+            assert len(e2e_txt.splitlines()) <= MAX_COMPACT_LINES and len(e2e_txt.encode("utf-8")) <= MAX_COMPACT_BYTES
 
             # 4) Live deviations: Tier-2 heal + 99% spawn cap (even when batch_state == DONE) + Layer-3 auto_resume
             (bdir / "self_heal_events.jsonl").write_text(json.dumps({"seq": "01", "phase": "qa", "tier": 2, "duration_s": 45.0, "verdict": "RETRY"}) + "\n", encoding="utf-8")
@@ -167,8 +170,8 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
             (p2 / "2001/stat").write_text("2001 (python3) S 1 " + "0 " * 17 + "90000 0\n", encoding="utf-8")
             st_snap = LiveStatusTool(root_dir=root2, config=CONFIG).collect_status(proc_dir=p2, shm_path=root2 / "no.json")
             st_txt = EtaAndRendererMixin.render_compact_status(st_snap)
-            assert st_snap["batch"]["found"] is False and st_snap["etl"]["is_standalone"] is True and st_snap["etl"]["dag_name"] == "iso"
-            assert "STANDALONE ETL" in st_txt and "iso.build_wide_feature_table_res12" in st_txt
+            assert st_snap["batch"]["found"] is False and st_snap["etl"]["is_standalone"] is True and st_snap["etl"]["dag_name"] == "iso" and st_snap["etl"]["duckdb_spill_mb"] == 0.0 and st_snap["etl"]["app_chunks_mb"] == 0.0
+            assert "STANDALONE ETL" in st_txt and "iso.build_wide_feature_table_res12" in st_txt and "spill=10MB(ddb=0/chk=0)" in st_txt and len(st_txt.splitlines()) <= MAX_COMPACT_LINES and len(st_txt.encode("utf-8")) <= MAX_COMPACT_BYTES
 
         # 6) Subprocess CLI --help without PYTHONPATH
         clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}

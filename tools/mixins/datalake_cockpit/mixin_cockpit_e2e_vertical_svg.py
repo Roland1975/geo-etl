@@ -53,12 +53,16 @@ class CockpitE2eVerticalSvgMixin:
             on_d = bool(st.get("on_disk")) and rid in idx_runs
             dur_s, pct = float(st.get("wall_duration_s") or 0.0), max(0.0, float(st.get("duration_pct") or 0.0))
             rss_v, vrss_v, spill_v, rows_v, tpm_v = st.get("max_rss_mb"), st.get("valhalla_max_rss_mb"), st.get("temp_spill_mb"), st.get("output_rows"), st.get("tiles_per_min")
+            ddb_v, app_v = st.get("duckdb_spill_mb"), st.get("app_chunks_mb")
             cache_st, is_fc, fc_r = str(st.get("cache_status") or "COMPUTE"), bool(st.get("is_forecast")), str(st.get("forecast_reason") or "")
             obs_s_v, obs_cs_v = st.get("observed_duration_s"), st.get("observed_cache_status")
             tip_parts = [
                 f"{full_lbl} ({dn.upper()})", f"run={rid} ({'ON_DISK' if on_d else 'METRICS_ONLY'})", f"dur={dur_s:.2f}s ({pct:.2f}%)",
                 f"RAM={float(rss_v):.0f} MB" if rss_v is not None else "RAM=-", f"Valhalla RAM={float(vrss_v):.0f} MB" if vrss_v is not None else "Valhalla RAM=-",
-                f"spill={float(spill_v):.1f} MB" if spill_v is not None else "spill=-", f"rows={int(rows_v):,}" if rows_v is not None else "rows=-",
+                f"spill={float(spill_v):.1f} MB" if spill_v is not None else "spill=-",
+                f"duckdb_spill={float(ddb_v):.1f} MB" if ddb_v is not None else "duckdb_spill=-",
+                f"app_chunks={float(app_v):.1f} MB" if app_v is not None else "app_chunks=-",
+                f"rows={int(rows_v):,}" if rows_v is not None else "rows=-",
                 f"tiles/min={float(tpm_v):.2f}" if tpm_v is not None else "tiles/min=-", f"cache={cache_st}",
             ]
             if is_fc:
@@ -145,18 +149,20 @@ class CockpitE2eVerticalSvgMixin:
             st_lbl = f"{int(st.get('stage_idx') or 0):02d}_{str(st.get('stage_id') or '')}"
             rss_h = f"{float(st['max_rss_mb']):.0f} MB" if st.get("max_rss_mb") is not None else "-"
             sp_h = f"{float(st['temp_spill_mb']):.1f}" if st.get("temp_spill_mb") is not None else "-"
+            ddb_h = f"{float(st['duckdb_spill_mb']):.1f}" if st.get("duckdb_spill_mb") is not None else "-"
+            app_h = f"{float(st['app_chunks_mb']):.1f}" if st.get("app_chunks_mb") is not None else "-"
             out_h = f"{int(st['output_rows']):,}" if st.get("output_rows") is not None else "-"
             tpm_h = f"{float(st['tiles_per_min']):.2f}" if st.get("tiles_per_min") is not None else "-"
             cst = str(st.get("cache_status") or "COMPUTE")
             rows_html.append(
                 f'<tr><td><code>{e(st_lbl, quote=True)}</code></td><td><span class="chip">{e(dn.upper(), quote=True)}</span></td><td>{rid_h}</td>'
                 f'<td>{float(st.get("wall_duration_s") or 0.0):.2f}</td><td>{float(st.get("duration_pct") or 0.0):.2f}%</td>'
-                f'<td>{e(rss_h, quote=True)}</td><td>{e(sp_h, quote=True)}</td><td>{e(out_h, quote=True)}</td><td>{e(tpm_h, quote=True)}</td>'
+                f'<td>{e(rss_h, quote=True)}</td><td>{e(sp_h, quote=True)}</td><td>{e(ddb_h, quote=True)}</td><td>{e(app_h, quote=True)}</td><td>{e(out_h, quote=True)}</td><td>{e(tpm_h, quote=True)}</td>'
                 f'<td><span class="badge {_CACHE_BADGE_MAP.get(cst, "badge-arch")}">{e(cst, quote=True)}</span></td></tr>'
             )
         tbl = (
             '<div class="table-wrap"><table><thead><tr><th data-sort>Stage</th><th data-sort>DAG</th><th data-sort>Run ID</th><th data-sort>Dur (s)</th><th data-sort>Share (%)</th>'
-            '<th data-sort>RAM Max</th><th data-sort>Spill MB</th><th data-sort>Rows</th><th data-sort>Tiles/min</th><th data-sort>Cache</th></tr></thead><tbody>' + "".join(rows_html) + "</tbody></table></div>"
+            '<th data-sort>RAM Max</th><th data-sort>Spill MB</th><th data-sort>DuckDB Spill MB</th><th data-sort>App Chunks MB</th><th data-sort>Rows</th><th data-sort>Tiles/min</th><th data-sort>Cache</th></tr></thead><tbody>' + "".join(rows_html) + "</tbody></table></div>"
         )
         return f'<div class="e2e-ingestion-block">{strip}{svg_wrap}{tbl}</div>'
 

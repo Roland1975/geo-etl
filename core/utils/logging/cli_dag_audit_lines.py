@@ -128,7 +128,7 @@ def _collect_execution_summary_data(
 
     dag_spec = get_dag_spec(config, dag_name)
     active_dag, exec_order = str(dag_spec["name"]), dag_spec["execution_order"]
-    tele_map: Dict[str, Tuple[float, float, float, float, float, bool, bool]] = {}
+    tele_map: Dict[str, Tuple[float, float, float, float, float, float, float, bool, bool]] = {}
     warnings_errors: List[Tuple[str, str, str, str]] = []
     done_stages: Set[str] = set()
     started_stages: Set[str] = set()
@@ -140,15 +140,18 @@ def _collect_execution_summary_data(
         hb_path = run_dir / "logs" / "telemetry_heartbeats.parquet"
         if hb_path.is_file():
             hb_sql = hb_path.as_posix().replace("'", "''")
+            hb_cols = {str(r[0]) for r in conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{hb_sql}')").fetchall()}
+            ddb_expr = "ROUND(MAX(COALESCE(duckdb_spill_mb, 0.0)), 2)" if "duckdb_spill_mb" in hb_cols else "0.0"
+            app_expr = "ROUND(MAX(COALESCE(app_chunks_mb, 0.0)), 2)" if "app_chunks_mb" in hb_cols else "0.0"
             q_hb = (
                 "SELECT stage_id, ROUND(MAX(elapsed_s), 2), ROUND(MAX(COALESCE(etl_ram_mb, 0.0)), 1), "
                 "ROUND(MAX(COALESCE(valhalla1_ram_mb, 0.0)), 1), ROUND(MAX(COALESCE(valhalla2_ram_mb, 0.0)), 1), "
-                "ROUND(MAX(COALESCE(temp_spill_mb, 0.0)), 2), BOOL_OR(sub_step = 'STAGE_END'), "
+                f"ROUND(MAX(COALESCE(temp_spill_mb, 0.0)), 2), {ddb_expr}, {app_expr}, BOOL_OR(sub_step = 'STAGE_END'), "
                 f"BOOL_OR(sub_step = 'STAGE_START') FROM read_parquet('{hb_sql}') "
                 "WHERE stage_id IS NOT NULL AND stage_id <> '' AND stage_id <> 'GLOBAL' GROUP BY stage_id"
             )
             for row in conn.execute(q_hb).fetchall():
-                tele_map[str(row[0])] = (float(row[1] or 0.0), float(row[2] or 0.0), float(row[3] or 0.0), float(row[4] or 0.0), float(row[5] or 0.0), bool(row[6]), bool(row[7]))
+                tele_map[str(row[0])] = (float(row[1] or 0.0), float(row[2] or 0.0), float(row[3] or 0.0), float(row[4] or 0.0), float(row[5] or 0.0), float(row[6] or 0.0), float(row[7] or 0.0), bool(row[8]), bool(row[9]))
             r_3c = conn.execute(
                 "SELECT COALESCE(MAX(COALESCE(etl_ram_mb, 0.0) + COALESCE(valhalla1_ram_mb, 0.0) "
                 f"+ COALESCE(valhalla2_ram_mb, 0.0)), 0.0) FROM read_parquet('{hb_sql}')"
@@ -192,10 +195,10 @@ def _collect_execution_summary_data(
                             out_rows += int(m_row[0]) if m_row and m_row[0] is not None else 0
                         except duckdb.Error:
                             out_rows += 0
-                dur_s, etl_mb, v1_mb, v2_mb, spill_mb, has_end, has_start = tele_map[dag_id] if dag_id in tele_map else (0.0, 0.0, 0.0, 0.0, 0.0, False, False)
+                dur_s, etl_mb, v1_mb, v2_mb, spill_mb, ddb_spill_mb, app_chunks_mb, has_end, has_start = tele_map[dag_id] if dag_id in tele_map else (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, False, False)
                 enabled = (f"{dag_id}.enabled" in config) and bool(config[f"{dag_id}.enabled"])
                 st = "SKIPPED" if not enabled else ("OK" if (has_end or dag_id in done_stages) else ("FAILED" if (has_start or dag_id in started_stages or dag_id in tele_map) else "NOT RUN"))
-                stage_rows_typed.append({"idx": idx, "dag_id": dag_id, "status": st, "dur_s": dur_s, "rows": out_rows, "etl_mb": etl_mb, "v1_mb": v1_mb, "v2_mb": v2_mb, "spill_mb": spill_mb})
+                stage_rows_typed.append({"idx": idx, "dag_id": dag_id, "status": st, "dur_s": dur_s, "rows": out_rows, "etl_mb": etl_mb, "v1_mb": v1_mb, "v2_mb": v2_mb, "spill_mb": spill_mb, "ddb_spill_mb": ddb_spill_mb, "app_chunks_mb": app_chunks_mb})
     finally:
         conn.close()
 
@@ -206,6 +209,8 @@ def _collect_execution_summary_data(
         "peak_v2_mb": max((float(r["v2_mb"]) for r in stage_rows_typed), default=0.0),
         "peak_3c_mb": peak_3c_mb,
         "peak_spill_mb": max((float(r["spill_mb"]) for r in stage_rows_typed), default=0.0),
+        "peak_ddb_spill_mb": max((float(r["ddb_spill_mb"]) for r in stage_rows_typed), default=0.0),
+        "peak_app_chunks_mb": max((float(r["app_chunks_mb"]) for r in stage_rows_typed), default=0.0),
         "total_rows": sum(int(r["rows"]) for r in stage_rows_typed),
         "sum_stage_dur_s": sum(float(r["dur_s"]) for r in stage_rows_typed),
         "warnings_errors": warnings_errors,
@@ -216,24 +221,24 @@ def write_execution_summary_txt(
     run_dir: Path, config: Dict[str, Any], status: str, wall_duration_s: float,
     dag_name: Optional[str] = None, error_reason: Optional[str] = None,
 ) -> Path:
-    """[GLOBAL-ARC-46] Atomically rewrites execution_<run_id>.txt with 9-column 3-container ASCII table and final box."""
+    """[GLOBAL-ARC-46] Atomically rewrites execution_<run_id>.txt with 11-column 3-container ASCII table and final box."""
     data = _collect_execution_summary_data(run_dir, config, dag_name=dag_name)
     wall_s = max(0.0, float(wall_duration_s))
     hms = f"{int(wall_s) // 3600:02d}:{(int(wall_s) % 3600) // 60:02d}:{int(wall_s) % 60:02d}"
     clean_err = " | ".join(p.strip() for p in _ANSI_RE.sub("", str(error_reason or "")).splitlines() if p.strip())
 
-    headers = ("Stage", "Name", "Status", "Dur (s)", "Rows", "RAM geo-etl (MB)", "RAM valhalla (MB)", "RAM valhalla-2 (MB)", "Spill (MB)")
+    headers = ("Stage", "Name", "Status", "Dur (s)", "Rows", "RAM geo-etl (MB)", "RAM valhalla (MB)", "RAM valhalla-2 (MB)", "Spill (MB)", "DuckDB Spill (MB)", "App Chunks (MB)")
     rows_fmt: List[Tuple[str, ...]] = []
     counts = {"OK": 0, "FAILED": 0, "SKIPPED": 0, "NOT RUN": 0}
     for r in data["stage_rows"]:
         st = str(r["status"])
         counts[st if st in counts else "NOT RUN"] += 1
         rows_fmt.append(
-            (f"{int(r['idx']):02d}", str(r["dag_id"]), st, "-", "-", "-", "-", "-", "-")
+            (f"{int(r['idx']):02d}", str(r["dag_id"]), st, "-", "-", "-", "-", "-", "-", "-", "-")
             if st in ("SKIPPED", "NOT RUN")
-            else (f"{int(r['idx']):02d}", str(r["dag_id"]), st, f"{float(r['dur_s']):.2f}", f"{int(r['rows']):,}", f"{float(r['etl_mb']):.1f}", f"{float(r['v1_mb']):.1f}", f"{float(r['v2_mb']):.1f}", f"{float(r['spill_mb']):.2f}")
+            else (f"{int(r['idx']):02d}", str(r["dag_id"]), st, f"{float(r['dur_s']):.2f}", f"{int(r['rows']):,}", f"{float(r['etl_mb']):.1f}", f"{float(r['v1_mb']):.1f}", f"{float(r['v2_mb']):.1f}", f"{float(r['spill_mb']):.2f}", f"{float(r['ddb_spill_mb']):.2f}", f"{float(r['app_chunks_mb']):.2f}")
         )
-    rows_fmt.append(("--", "PEAK / TOTAL", status, f"{float(data['sum_stage_dur_s']):.2f}", f"{int(data['total_rows']):,}", f"{float(data['peak_etl_mb']):.1f}", f"{float(data['peak_v1_mb']):.1f}", f"{float(data['peak_v2_mb']):.1f}", f"{float(data['peak_spill_mb']):.2f}"))
+    rows_fmt.append(("--", "PEAK / TOTAL", status, f"{float(data['sum_stage_dur_s']):.2f}", f"{int(data['total_rows']):,}", f"{float(data['peak_etl_mb']):.1f}", f"{float(data['peak_v1_mb']):.1f}", f"{float(data['peak_v2_mb']):.1f}", f"{float(data['peak_spill_mb']):.2f}", f"{float(data['peak_ddb_spill_mb']):.2f}", f"{float(data['peak_app_chunks_mb']):.2f}"))
     tbl_lines = format_ascii_table(headers, rows_fmt).splitlines()
     tbl_lines.insert(-2, tbl_lines[0])
 
@@ -261,6 +266,8 @@ def write_execution_summary_txt(
         f"PEAK RAM valhalla-2    : {float(data['peak_v2_mb']):.1f} MB",
         f"PEAK 3-CONTAINER RAM   : {float(data['peak_3c_mb']):.1f} MB",
         f"PEAK TEMP SPILL        : {float(data['peak_spill_mb']):.2f} MB",
+        f"  - DuckDB Spill       : {float(data['peak_ddb_spill_mb']):.2f} MB",
+        f"  - App Chunks         : {float(data['peak_app_chunks_mb']):.2f} MB",
     ] + ([f"ERROR REASON           : {clean_err}"] if clean_err else [])
     lines.extend([box_border, f"| {'FINAL EXECUTION SUMMARY':<76} |", box_border, *(f"| {e:<76} |" for e in box_body), box_border])
 

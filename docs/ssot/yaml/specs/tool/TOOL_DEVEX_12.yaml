@@ -12,12 +12,12 @@ specifications:
       h3_res6_v3 (infra_manifest.json, cache_manifest.json, profiles/*/profile_cache_manifest.json, REV_*.json, table_dirs aligné sur
       shared_routing/{edges_res11_cache,macro_edges_res9_cache} pour le repli disque compute_toi_scoped_cache_res6_hash & liens relatifs HTML, couverture shared vs
       profile, sentinelles, calcul Stale_Hash sur les 3 tables piliers et Complete_4_Tables). 2) CockpitRunsIndexerMixin : inventaire unifié des capsules actives et
-      _archive/ sur iso/infra/overture enrichi par run_metrics.parquet (37c), résolution rétroactive du scope OVERTURE (active_toi=dataset, res6_tiles_count=2682 sur
+      _archive/ sur iso/infra/overture enrichi par run_metrics.parquet (39c), résolution rétroactive du scope OVERTURE (active_toi=dataset, res6_tiles_count=2682 sur
       benelux_border_corridor), inférence release/dataset depuis run_id, et rétro-mapping 4 niveaux Build/Lot/Batch. 3) CockpitCoherenceMixin, CockpitE2eIndexerMixin,
       CockpitE2eIngestionMixin & CockpitE2eBaselineMixin : matrice 9 clés (ALIGNED/DRIFTED/TRIANGLE_DRIFT, cache_res6_hash scopé TOI, fallback OVERTURE
       active_overture_manifest), graphe 1-N, e2e_timeline benelux_border_corridor (OVERTURE 2682t + support DAG exports : repli préfixe EXP_, by_dag["exports"],
-      exports_runs, counts["exports"], préservation normalisation 25/25), ingestion O(1) stage_metrics.parquet complétée 25/25 à froid via priors SSOT
-      [metrics_forecast] (PURGED (FORECAST) + DELTA/WARM -> FORECAST, OVERTURE->INFRA->ISO=100.0%, tiles/min, RAM/spill, résilience MISSING/CORRUPT),
+      exports_runs, counts["exports"], préservation normalisation 25/25), ingestion O(1) stage_metrics.parquet (16c : propagation duckdb_spill_mb/app_chunks_mb avec repli None sur 14c/FORECAST) complétée 25/25 à froid via priors SSOT
+      [metrics_forecast] (PURGED (FORECAST) + DELTA/WARM -> FORECAST, OVERTURE->INFRA->ISO=100.0%, tiles/min, RAM/spill + DuckDB Spill/App Chunks dans tooltips SVG et table E2E, résilience MISSING/CORRUPT),
       classification TRUE_E2E_BASELINE vs INCREMENTAL_MILESTONE (libellé EXPORTS commercial / EXPORTS <toi> partial) & comparateur inter-E2E. 4) CockpitHtmlRenderer
       (CockpitE2eTimelineMixin, CockpitE2eVerticalSvgMixin, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin) :
       rendu statique multi-pages (5 vues dont e2e.html avec SVG 0%-100%, bandeau e2e-baseline-strip (flex-wrap:wrap;gap:0.4rem + >span anti-troncature), sous-titre

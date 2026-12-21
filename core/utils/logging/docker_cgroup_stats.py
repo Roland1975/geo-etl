@@ -10,8 +10,9 @@ R1_HEADERS: Tuple[str, ...] = (
     "Spill_F", "Spill_MB", "Out_F",
     "ETL_Anon", "ETL_Cache", "V1_Anon", "V2_Anon", "3C_RAM_MB",
     "ETL_PIDs", "V1_PIDs", "V2_PIDs", "Tmp_F", "Tmp_MB",
+    "DDB_F", "DDB_MB", "App_F", "App_MB",
 )
-R1_COMPACT_INDICES: Tuple[int, ...] = (1, 3, 5, 8, 10, 12, 14, 16, 20, 21, 25)
+R1_COMPACT_INDICES: Tuple[int, ...] = (1, 3, 5, 8, 10, 12, 14, 27, 29, 16, 20, 21, 25)
 R1_COMPACT_HEADERS: Tuple[str, ...] = tuple(R1_HEADERS[i] for i in R1_COMPACT_INDICES)
 
 
@@ -55,7 +56,7 @@ def scan_dir_footprint(root_path: Path) -> Tuple[int, float]:
 def build_heartbeat_r1_query(
     conn: Any, hb_str: str, stage_filter: Optional[str] = None
 ) -> Tuple[str, List[Any], Optional[str]]:
-    """[TOOL-DEVEX-06] Builds backward-compatible 26-col R1 and tmp_dir growth SQL for 18c/29c telemetry Parquets."""
+    """[TOOL-DEVEX-06] Builds backward-compatible 30-col R1 and tmp_dir growth SQL for 18c/29c/33c telemetry Parquets."""
     hb_esc = hb_str.replace("'", "''")
     cols = {str(r[0]) for r in conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{hb_esc}')").fetchall()}
     w_stg, params = ("WHERE stage_id = ?", [stage_filter]) if stage_filter else ("", [])
@@ -76,6 +77,10 @@ def build_heartbeat_r1_query(
         "MAX(COALESCE(valhalla2_pids, 0))" if "valhalla2_pids" in cols else "0",
         "MAX(COALESCE(tmp_dir_files, 0))" if "tmp_dir_files" in cols else "0",
         "ROUND(MAX(COALESCE(tmp_dir_mb, 0.0)), 2)" if "tmp_dir_mb" in cols else "0.0",
+        "MAX(COALESCE(duckdb_spill_files, 0))" if "duckdb_spill_files" in cols else "0",
+        "ROUND(MAX(COALESCE(duckdb_spill_mb, 0.0)), 2)" if "duckdb_spill_mb" in cols else "0.0",
+        "MAX(COALESCE(app_chunks_files, 0))" if "app_chunks_files" in cols else "0",
+        "ROUND(MAX(COALESCE(app_chunks_mb, 0.0)), 2)" if "app_chunks_mb" in cols else "0.0",
     ]
     q_r1 = f"SELECT {', '.join(select_exprs)} FROM read_parquet('{hb_esc}') {w_stg} GROUP BY stage_id ORDER BY first_id ASC"
     q_tmp_growth: Optional[str] = None

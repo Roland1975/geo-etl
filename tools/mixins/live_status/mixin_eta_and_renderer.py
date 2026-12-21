@@ -178,7 +178,8 @@ class EtaAndRendererMixin:
             p_seg = f"{etl['progress_done']}/{etl['progress_total']} ({etl['rate_req_s']:.1f}/s)" if int(etl.get("progress_total") or 0) > 0 else (f"{etl.get('sub_step') or '-'} ({float(etl['stage_progress_frac']) * 100.0:.1f}%)" if etl.get("stage_progress_frac") is not None else (etl.get("sub_step") or "-"))
             m_tag = f" [{etl['infra_cache_mode']}]" if etl.get("infra_cache_mode") else ""
             hb_s = f"{etl['hb_age_s']:.0f}s" if etl.get("hb_age_s") is not None else "n/a"
-            lines.append(f"ACTIVE : {etl['dag_name']}.{etl['active_stage']}{m_tag} | {p_seg} | RAM3C={etl['ram_3c_mb']:.0f}MB{' SHM' if etl.get('shm_fresh') else ''} spill={etl['spill_mb']:.0f}MB hb={hb_s}")
+            ddb_sp, app_chk = float(etl.get("duckdb_spill_mb") or 0.0), float(etl.get("app_chunks_mb") or 0.0)
+            lines.append(f"ACTIVE : {etl['dag_name']}.{etl['active_stage']}{m_tag} | {p_seg} | RAM3C={etl['ram_3c_mb']:.0f}MB{' SHM' if etl.get('shm_fresh') else ''} spill={etl['spill_mb']:.0f}MB(ddb={ddb_sp:.0f}/chk={app_chk:.0f}) hb={hb_s}")
         else:
             hb_s = f"{batch['log_hb_age_s']:.0f}s" if batch.get("log_hb_age_s") is not None else "n/a"
             lines.append(f"ACTIVE : step={str(step.get('seq') or '01')} | log_hb={hb_s} | pid_alive={batch.get('batch_pid_alive')}")

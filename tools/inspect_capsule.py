@@ -67,9 +67,12 @@ class InspectCapsuleTool(ValueSampleComparatorMixin, LineageComparatorMixin, Bas
                 v_sum = float(v1_avg or 0.0) + float(v2_avg or 0.0)
                 if (str(sub).startswith(("35.2", "36.2")) or "valhalla" in str(stg) or "macro_routes" in str(stg)) and v_sum >= 10.0 and float(imb or 0.0) > 0.25:
                     anomalies.append(f"[WARN-VALHALLA-ASYMMETRY] {stg} / {sub}: valhalla_imbalance_ratio={imb} (v1={v1_avg}%, v2={v2_avg}%)")
-            q_leak = f"SELECT stage_id, temp_spill_files, ROUND(temp_spill_mb, 2) FROM read_parquet('{hb_esc}') WHERE sub_step = 'STAGE_END' AND temp_spill_files > 0" + (" AND stage_id = ?" if stage_filter else "")
-            for stg, sp_f, sp_mb in conn.execute(q_leak, params).fetchall():
-                anomalies.append(f"[FAIL-TEMP-SPILL-LEAK] [GLOBAL-ARC-23] {stg}: temp_spill_files={sp_f} ({sp_mb} MB) on STAGE_END")
+            hb_cols = {str(r[0]) for r in conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{hb_esc}')").fetchall()}
+            ddb_expr = "ROUND(COALESCE(duckdb_spill_mb, 0.0), 2)" if "duckdb_spill_mb" in hb_cols else "0.0"
+            app_expr = "ROUND(COALESCE(app_chunks_mb, 0.0), 2)" if "app_chunks_mb" in hb_cols else "0.0"
+            q_leak = f"SELECT stage_id, temp_spill_files, ROUND(temp_spill_mb, 2), {ddb_expr}, {app_expr} FROM read_parquet('{hb_esc}') WHERE sub_step = 'STAGE_END' AND temp_spill_files > 0" + (" AND stage_id = ?" if stage_filter else "")
+            for stg, sp_f, sp_mb, ddb_mb, app_mb in conn.execute(q_leak, params).fetchall():
+                anomalies.append(f"[FAIL-TEMP-SPILL-LEAK] [GLOBAL-ARC-23] {stg}: temp_spill_files={sp_f} ({sp_mb} MB; duckdb={ddb_mb} MB, app_chunks={app_mb} MB) on STAGE_END")
             if q_tmp_growth:
                 for stg, d_mb, d_f in conn.execute(q_tmp_growth, params).fetchall():
                     anomalies.append(f"[WARN-TMP-DIR-GROWTH] [GLOBAL-ARC-23] {stg}: tmp_dir +{float(d_mb):.2f} MB ({int(d_f):+d} files) on STAGE_END")

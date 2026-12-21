@@ -84,11 +84,11 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         ]
         pq.write_table(pa.Table.from_pylist(cm_records), (met_dir / "crescendo_matrix.parquet").as_posix())
         sm_records: List[Dict[str, Any]] = [
-            {"run_id": ov_disk, "stage_id": "overture_fetch_raw", "cost_bucket": "overture_io", "wall_duration_s": 5.0, "cpu_time_s": 5.0, "max_rss_mb": 1024.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 0.0, "output_rows": 1000, "output_size_mb": 1.0},
-            {"run_id": ov_disk, "stage_id": "overture_build_morphology_store", "cost_bucket": "overture_morpho", "wall_duration_s": 115.0, "cpu_time_s": 220.0, "max_rss_mb": 4096.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 512.0, "output_rows": 50000, "output_size_mb": 20.0},
-            {"run_id": inf_disk, "stage_id": "infra_build_routing_pillars", "cost_bucket": "infra_routing", "wall_duration_s": 900.0, "cpu_time_s": 1800.0, "max_rss_mb": 16384.0, "valhalla_max_rss_mb": 8192.0, "temp_spill_mb": 1024.0, "output_rows": 200000, "output_size_mb": 80.0},
-            {"run_id": inf_warm_metrics, "stage_id": "infra_build_transit_probes", "cost_bucket": "infra_probes", "wall_duration_s": 15.0, "cpu_time_s": 20.0, "max_rss_mb": 2048.0, "valhalla_max_rss_mb": 512.0, "temp_spill_mb": 0.0, "output_rows": 2000, "output_size_mb": 1.5},
-            {"run_id": iso_full_metrics, "stage_id": "build_wide_feature_table_res12", "cost_bucket": "iso_wide", "wall_duration_s": 2400.0, "cpu_time_s": 4000.0, "max_rss_mb": 30000.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 2048.0, "output_rows": 900000, "output_size_mb": 350.0},
+            {"run_id": ov_disk, "stage_id": "overture_fetch_raw", "cost_bucket": "overture_io", "wall_duration_s": 5.0, "cpu_time_s": 5.0, "max_rss_mb": 1024.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 0.0, "duckdb_spill_mb": None, "app_chunks_mb": None, "output_rows": 1000, "output_size_mb": 1.0},
+            {"run_id": ov_disk, "stage_id": "overture_build_morphology_store", "cost_bucket": "overture_morpho", "wall_duration_s": 115.0, "cpu_time_s": 220.0, "max_rss_mb": 4096.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 512.0, "duckdb_spill_mb": None, "app_chunks_mb": None, "output_rows": 50000, "output_size_mb": 20.0},
+            {"run_id": inf_disk, "stage_id": "infra_build_routing_pillars", "cost_bucket": "infra_routing", "wall_duration_s": 900.0, "cpu_time_s": 1800.0, "max_rss_mb": 16384.0, "valhalla_max_rss_mb": 8192.0, "temp_spill_mb": 1024.0, "duckdb_spill_mb": None, "app_chunks_mb": None, "output_rows": 200000, "output_size_mb": 80.0},
+            {"run_id": inf_warm_metrics, "stage_id": "infra_build_transit_probes", "cost_bucket": "infra_probes", "wall_duration_s": 15.0, "cpu_time_s": 20.0, "max_rss_mb": 2048.0, "valhalla_max_rss_mb": 512.0, "temp_spill_mb": 0.0, "duckdb_spill_mb": None, "app_chunks_mb": None, "output_rows": 2000, "output_size_mb": 1.5},
+            {"run_id": iso_full_metrics, "stage_id": "build_wide_feature_table_res12", "cost_bucket": "iso_wide", "wall_duration_s": 2400.0, "cpu_time_s": 4000.0, "max_rss_mb": 30000.0, "valhalla_max_rss_mb": 0.0, "temp_spill_mb": 2048.0, "duckdb_spill_mb": 48.0, "app_chunks_mb": 2000.0, "output_rows": 900000, "output_size_mb": 350.0},
         ]
         pq.write_table(pa.Table.from_pylist(sm_records), (met_dir / "stage_metrics.parquet").as_posix())
 
@@ -147,6 +147,14 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         assert "uccle_churchill" not in e2e_txt and "3t (100.0%)" not in e2e_txt
         assert "e2e-vsvg" in e2e_txt and "vsvg-wrap" in e2e_txt and "e2e-dag-strip" in e2e_txt and "100.0%" in e2e_txt
         assert 'stage_metrics=<code>OK</code>' in e2e_txt and 'width="4.0"' in e2e_txt and "<th data-sort>Stage</th>" in e2e_txt
+        assert "<th data-sort>Spill MB</th><th data-sort>DuckDB Spill MB</th><th data-sort>App Chunks MB</th>" in e2e_txt
+        assert "duckdb_spill=48.0 MB" in e2e_txt and "app_chunks=2000.0 MB" in e2e_txt and "duckdb_spill=-" in e2e_txt and "app_chunks=-" in e2e_txt
+        assert "<td>2048.0</td><td>48.0</td><td>2000.0</td>" in e2e_txt and "<td>0.0</td><td>-</td><td>-</td>" in e2e_txt
+        st_by_id = {st["stage_id"]: st for st in idx["e2e_timeline"]["drops"][0]["e2e_ingestion"]["stages"]}
+        assert st_by_id["build_wide_feature_table_res12"]["temp_spill_mb"] == 2048.0 and st_by_id["build_wide_feature_table_res12"]["duckdb_spill_mb"] == 48.0 and st_by_id["build_wide_feature_table_res12"]["app_chunks_mb"] == 2000.0
+        assert st_by_id["overture_fetch_raw"]["duckdb_spill_mb"] is None and st_by_id["overture_fetch_raw"]["app_chunks_mb"] is None
+        fc_st = next(st for st in idx["e2e_timeline"]["drops"][0]["e2e_ingestion"]["stages"] if st.get("source_run_id") == "FORECAST_COLD")
+        assert fc_st["temp_spill_mb"] is None and fc_st["duckdb_spill_mb"] is None and fc_st["app_chunks_mb"] is None
         assert "00_overture_fetch_raw" in e2e_txt and "50_infra_build_routing_pillars" in e2e_txt and "52_build_wide_feature_table_res12" in e2e_txt
         assert "e2e-scope-banner" in e2e_txt and "data-filterable" in e2e_txt and 'data-filter-col="drop"' in e2e_txt and 'data-filter-col="dag"' in e2e_txt
         assert '<option value="exports">EXPORTS</option>' in e2e_txt and "EXPORTS=" not in e2e_txt

@@ -162,6 +162,7 @@ class EtlTelemetryProbeMixin:
             "rate_req_s": round(float(last_hb.get("rate_req_s") or 0.0), 2), "hb_age_s": hb_age,
             "ram_etl_mb": round(r_etl, 1), "ram_v1_mb": round(r_v1, 1), "ram_v2_mb": round(r_v2, 1),
             "ram_3c_mb": round(r_etl + r_v1 + r_v2, 1), "spill_mb": round(float(last_hb.get("temp_spill_mb") or 0.0), 1),
+            "duckdb_spill_mb": round(float(last_hb.get("duckdb_spill_mb") or 0.0), 1), "app_chunks_mb": round(float(last_hb.get("app_chunks_mb") or 0.0), 1),
             "shm_fresh": shm_fresh, "terminal_status": term_st,
             "stage_progress_frac": stage_progress_frac, "wave_total": wave_total, "wave_r6_size": wave_r6_size, "iso_tiles_live": iso_tiles_live,
         }

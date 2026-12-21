@@ -101,6 +101,8 @@ class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRende
                 "ram_v2_mb": tele["ram_v2_mb"],
                 "ram_3c_mb": tele["ram_3c_mb"],
                 "spill_mb": tele["spill_mb"],
+                "duckdb_spill_mb": tele["duckdb_spill_mb"],
+                "app_chunks_mb": tele["app_chunks_mb"],
                 "shm_fresh": tele["shm_fresh"],
                 "terminal_status": tele["terminal_status"],
             }
