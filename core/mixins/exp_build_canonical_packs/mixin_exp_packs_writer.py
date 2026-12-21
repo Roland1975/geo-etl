@@ -107,6 +107,37 @@ class ExpPacksWriterMixin:
 
         emitted: List[Path] = []
         need_chunk = row_count > max_rows_per_file and max_rows_per_file > 0 and chunk_threshold_mb <= 0.0
+        if not need_chunk and row_count > max_rows_per_file > 0 and chunk_threshold_mb > 0.0:
+            if row_count >= 10:
+                decile_step = row_count // 10
+                slice_len = min(10_000, decile_step)
+                probe_filter = f"WHERE (rn % {decile_step}) < {slice_len} AND rn < {decile_step * 10}"
+            else:
+                probe_filter = ""
+            probe_tmp = out_dir / f".{pack_id}.probe.tmp.{os.getpid()}.parquet"
+            try:
+                self.conn.execute(
+                    f"COPY (WITH _r AS (SELECT h3_res12, (ROW_NUMBER() OVER (ORDER BY h3_res12 ASC) - 1) AS rn FROM {terr_spine_tbl}), "
+                    f"_p AS (SELECT h3_res12 FROM _r {probe_filter}) "
+                    f"SELECT v.* FROM {view_name} v SEMI JOIN _p ON v.h3_res12 = _p.h3_res12 ORDER BY v.h3_res12 ASC) "
+                    f"TO '{probe_tmp.as_posix()}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {rg_size}, KV_METADATA {{{kv_sql}}})"
+                )
+                probe_bytes = probe_tmp.stat().st_size
+                probe_rows = int(pq.read_metadata(probe_tmp.as_posix()).num_rows)
+            except Exception as exc:
+                tagged_msg = f"[REG-EXP-01] [GLOBAL-ARC-43] Failed stratified ZSTD probe on {out_dir.as_posix()}: {exc}"
+                logger.error(tagged_msg)
+                raise RuntimeError(tagged_msg) from exc
+            finally:
+                probe_tmp.unlink(missing_ok=True)
+            if probe_rows > 0:
+                est_total_mb = (probe_bytes / probe_rows) * row_count / 1048576.0
+                if est_total_mb > chunk_threshold_mb * 1.10:
+                    logger.info(
+                        "[REG-EXP-01] Stratified ZSTD probe '%s/%s': est=%.1f MB > %.1f MB (1.10x %.1f MB, probe_rows=%d/%d) -> direct chunking.",
+                        slug, pack_id, est_total_mb, chunk_threshold_mb * 1.10, chunk_threshold_mb, probe_rows, row_count,
+                    )
+                    need_chunk = True
         if not need_chunk:
             part0 = out_dir / "part-00000.parquet"
             tmp0 = out_dir / f".part-00000.tmp.{os.getpid()}.parquet"

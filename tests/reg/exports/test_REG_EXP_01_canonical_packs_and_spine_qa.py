@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from unittest.mock import MagicMock
 import h3
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -207,3 +208,39 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
         cfg_e2e = dict(cfg_p, **{"exp_build_canonical_packs.max_rows_per_file": 2500000, "exp_build_canonical_packs.chunk_threshold_mb": 500})
         ExpBuildCanonicalPacksExecutor(cfg_e2e, exp_run_dir, "exp_build_canonical_packs", {}).execute()
         assert (exp_run_dir / "release_v1.0/data/canonical/pack_spine_res12/territory=be_national/part-00000.parquet").is_file() and (exp_run_dir / "release_v1.0/data/canonical/poles_hierarchy_ref/territory=be_national/poles_hierarchy_ref.parquet").is_file() and (exp_run_dir / "10_exp_build_canonical_packs/reports/audit_exp_canonical_packs.parquet").is_file()
+
+        # 5) Stratified ZSTD probe in _export_pack_zorder_chunked (skip part-00000 above 1.10x threshold, monolith below, error cleanup)
+        probe_ctr = {"h3_res12": "BIGINT", "country_iso2": "VARCHAR"}
+        probe_h3s = sorted(c12s[0] + i * 100 for i in range(12))
+        self.given_table("tmp_probe_spine", {"h3_res12": "BIGINT"}, [{"h3_res12": h} for h in probe_h3s])
+        self.given_table("v_probe_pack", probe_ctr, [{"h3_res12": h, "country_iso2": "'BE'"} for h in probe_h3s])
+        self.given_table("tmp_probe_small", {"h3_res12": "BIGINT"}, [{"h3_res12": h} for h in probe_h3s[:3]])
+        probe_kv = {"attribution": "Test", "license": "CDLA_2_0", "schema_version": "1.0.0", "catalog_version": "v1.0"}
+        spy_conn = MagicMock(wraps=self.db)
+        proc.conn = spy_conn
+        try:
+            dir_over = self.tmp_path / "probe_over/territory=corridor"
+            recs_over = proc._export_pack_zorder_chunked("pack_gtfs_tt_res12_full", "v_probe_pack", "tmp_probe_spine", dir_over, probe_ctr, probe_kv, max_rows_per_file=4, chunk_threshold_mb=0.0001)
+            sqls_over = [str(c.args[0]) for c in spy_conn.execute.call_args_list if c.args]
+            assert any(".pack_gtfs_tt_res12_full.probe.tmp." in s for s in sqls_over) and not any(".part-00000.tmp." in s and "SEMI JOIN" in s for s in sqls_over)
+            parts_over = sorted(dir_over.glob("part-*.parquet"))
+            assert list(dir_over.glob(".*.tmp.*")) == [] and [p.name for p in parts_over] == ["part-00000.parquet", "part-00001.parquet", "part-00002.parquet"]
+            assert sum(r["rows"] for r in recs_over) == 12 and [h for p in parts_over for h in pq.read_table(p)["h3_res12"].to_pylist()] == probe_h3s
+
+            spy_conn.execute.reset_mock()
+            dir_under = self.tmp_path / "probe_under/territory=be_national"
+            recs_under = proc._export_pack_zorder_chunked("pack_gtfs_tt_res12_full", "v_probe_pack", "tmp_probe_spine", dir_under, probe_ctr, probe_kv, max_rows_per_file=4, chunk_threshold_mb=500.0)
+            sqls_under = [str(c.args[0]) for c in spy_conn.execute.call_args_list if c.args]
+            assert any(".pack_gtfs_tt_res12_full.probe.tmp." in s for s in sqls_under) and not any("tmp_exp_chunk_keys" in s for s in sqls_under)
+            assert list(dir_under.glob(".*.tmp.*")) == [] and [p.name for p in sorted(dir_under.glob("part-*.parquet"))] == ["part-00000.parquet"] and len(recs_under) == 1 and recs_under[0]["rows"] == 12
+
+            dir_small = self.tmp_path / "probe_small/territory=mini"
+            recs_small = proc._export_pack_zorder_chunked("pack_spine_res12", "v_probe_pack", "tmp_probe_small", dir_small, probe_ctr, probe_kv, max_rows_per_file=2, chunk_threshold_mb=500.0)
+            assert list(dir_small.glob(".*.tmp.*")) == [] and len(recs_small) == 1 and recs_small[0]["rows"] == 3
+
+            dir_err = self.tmp_path / "probe_err/territory=broken"
+            with pytest.raises(RuntimeError, match=r"\[REG-EXP-01\] \[GLOBAL-ARC-43\]"):
+                proc._export_pack_zorder_chunked("pack_gtfs_tt_res12_full", "v_missing_probe", "tmp_probe_spine", dir_err, probe_ctr, probe_kv, max_rows_per_file=4, chunk_threshold_mb=500.0)
+            assert list(dir_err.glob("*")) == []
+        finally:
+            proc.conn = self.db

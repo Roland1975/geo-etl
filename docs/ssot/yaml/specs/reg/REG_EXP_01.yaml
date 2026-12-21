@@ -22,7 +22,8 @@ specifications:
       + 42x1200x560) / docs/portal/index.html / s3_upload_manifest.json / artifact_role / qa_companion_txt, 0 paint-order, 0 violet). 4) Stage 10
       exp_build_canonical_packs (01_spine_qa_xborder.sql, 02_export_blocks.sql, ExpPacksWriterMixin, ExpPacksAuditMixin, ExpBuildCanonicalPacksProcessor/Executor) :
       dérivation autonome is_xborder_local/is_xborder_rail_hub/qa_status_code (6 codes), normalisation DE/LU, arrondis FLOAT 4 déc., dénormalisation admin 02..05 +
-      poles_hierarchy_ref 16c (country_iso2, municipality_name), export territory={slug} des 10 packs canoniques (Z-Order 2.5M > 500 MB, KV_METADATA 4 clés, 0 WKB
-      res12) et assertions QA.
+      poles_hierarchy_ref 16c (country_iso2, municipality_name), export territory={slug} des 10 packs canoniques (Z-Order 2.5M > 500 MB, sonde ZSTD stratifiée
+      déterministe sur 10 déciles h3_res12 = 10×10 000 lignes / 1 row group supprimée en finally sautant part-00000 si est_total_mb > chunk_threshold_mb * 1.10 avec
+      garde-fou exact size0_mb > chunk_threshold_mb en dessous, KV_METADATA 4 clés, 0 WKB res12) et assertions QA.
     implementation: "docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md, docs/guides/qa_and_exports/geo_sandbox_test_guide.md, AGENTS.md, config/csv/commercial_*_cfg.csv, core/utils/config/exports_catalog_loader.py, core/utils/time_capsule/capsule_lineage.py, core/sql/exp_build_canonical_packs/*.sql, core/mixins/exp_build_canonical_packs/*.py, core/logic_exp_build_canonical_packs.py & executors/exec_exp_build_canonical_packs.py"
     test_binding: "test_REG_EXP_01_commercial_exports_invariants.py, test_REG_EXP_01_canonical_packs_and_spine_qa.py"
