@@ -1,7 +1,7 @@
 # config/contracts/contract_metrics_registry.yaml
 document:
   title: "GeoParquet Data Contracts - Multi-DAG Analytical Metrics Registry (Parquet ZSTD)"
-  description: "Contrat SSOT du registre analytique persistant multi-DAG (ISO, INFRA, OVERTURE) dans data/metrics/ au format Parquet ZSTD strictement plat et trié Z-Order : run_metrics.parquet (37 colonnes incluant build_id, lot_id, batch_id, git_commit, ORDER BY ts_utc, run_id), stage_metrics.parquet (14 colonnes incluant build_id, lot_id, batch_id, git_commit, ORDER BY run_id, stage_id) et crescendo_matrix.parquet (22 colonnes, ORDER BY palier, axe) [GLOBAL-ARC-46] [GLOBAL-ARC-50] [GLOBAL-ARC-43] [GLOBAL-ARC-45]."
+  description: "Contrat SSOT du registre analytique persistant multi-DAG (ISO, INFRA, OVERTURE) dans data/metrics/ au format Parquet ZSTD strictement plat et trié Z-Order : run_metrics.parquet (39 colonnes incluant build_id, lot_id, batch_id, git_commit, duckdb_spill_peak_mb, app_chunks_peak_mb, ORDER BY ts_utc, run_id), stage_metrics.parquet (16 colonnes incluant build_id, lot_id, batch_id, git_commit, duckdb_spill_mb, app_chunks_mb, ORDER BY run_id, stage_id) et crescendo_matrix.parquet (22 colonnes, ORDER BY palier, axe) [GLOBAL-ARC-46] [GLOBAL-ARC-50] [GLOBAL-ARC-43] [GLOBAL-ARC-45]."
 
 contracts:
   - contract_id: "run_metrics"
@@ -70,6 +70,10 @@ contracts:
         type: "DOUBLE"
       - name: "temp_spill_peak_mb"
         type: "DOUBLE"
+      - name: "duckdb_spill_peak_mb"
+        type: "DOUBLE"
+      - name: "app_chunks_peak_mb"
+        type: "DOUBLE"
       - name: "cost_gtfs_compile_s"
         type: "DOUBLE"
       - name: "cost_valhalla_build_s"
@@ -118,6 +122,10 @@ contracts:
       - name: "valhalla_max_rss_mb"
         type: "DOUBLE"
       - name: "temp_spill_mb"
+        type: "DOUBLE"
+      - name: "duckdb_spill_mb"
+        type: "DOUBLE"
+      - name: "app_chunks_mb"
         type: "DOUBLE"
       - name: "output_rows"
         type: "BIGINT"

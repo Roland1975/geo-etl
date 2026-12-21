@@ -23,6 +23,13 @@ _SINK_STATE: Dict[str, Any] = {
     "flushed_ev_len": 0,
 }
 
+_SPILL_BREAKDOWN_DEFAULTS: Dict[str, Any] = {
+    "duckdb_spill_files": 0,
+    "duckdb_spill_mb": 0.0,
+    "app_chunks_files": 0,
+    "app_chunks_mb": 0.0,
+}
+
 _HEARTBEAT_SCHEMA = pa.schema(
     [
         ("id", pa.int64()),
@@ -54,6 +61,10 @@ _HEARTBEAT_SCHEMA = pa.schema(
         ("valhalla2_pids", pa.int64()),
         ("tmp_dir_files", pa.int64()),
         ("tmp_dir_mb", pa.float64()),
+        ("duckdb_spill_files", pa.int64()),
+        ("duckdb_spill_mb", pa.float64()),
+        ("app_chunks_files", pa.int64()),
+        ("app_chunks_mb", pa.float64()),
     ]
 )
 
@@ -150,11 +161,19 @@ def append_heartbeat_row(
             _SINK_STATE["run_dir"] = target_dir
             hb_p = target_dir / "logs" / "telemetry_heartbeats.parquet"
             ev_p = target_dir / "logs" / "telemetry_events.parquet"
-            _HEARTBEAT_BUFFER[:] = pq.read_table(hb_p).to_pylist() if hb_p.is_file() else []
+            reloaded_hb = pq.read_table(hb_p).to_pylist() if hb_p.is_file() else []
+            for rec in reloaded_hb:
+                for k, dv in _SPILL_BREAKDOWN_DEFAULTS.items():
+                    if k not in rec or rec[k] is None:
+                        rec[k] = dv
+            _HEARTBEAT_BUFFER[:] = reloaded_hb
             _EVENT_BUFFER[:] = pq.read_table(ev_p).to_pylist() if ev_p.is_file() else []
             _SINK_STATE["flushed_hb_len"] = len(_HEARTBEAT_BUFFER) if hb_p.is_file() else 0
             _SINK_STATE["flushed_ev_len"] = len(_EVENT_BUFFER) if ev_p.is_file() else 0
         row_copy = dict(row)
+        for k, dv in _SPILL_BREAKDOWN_DEFAULTS.items():
+            if k not in row_copy or row_copy[k] is None:
+                row_copy[k] = dv
         row_copy["id"] = len(_HEARTBEAT_BUFFER) + 1
         _HEARTBEAT_BUFFER.append(row_copy)
         sub_step = str(row_copy.get("sub_step") or "")

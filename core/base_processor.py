@@ -73,6 +73,7 @@ class BaseProcessor(SchemaIntrospectionMixin):
         base_temp_dir = Path(str(self.config["engine.temp_dir"]).strip())
         root_temp_dir = base_temp_dir / f"{prefix}_{uuid.uuid4().hex[:8]}"
         root_temp_dir.mkdir(parents=True, exist_ok=True)
+        (root_temp_dir / ".app_workspace").touch(exist_ok=True)
         self._temp_dirs.append(root_temp_dir)
         chunks_dir = root_temp_dir / "chunks"
         chunks_dir.mkdir(exist_ok=True)

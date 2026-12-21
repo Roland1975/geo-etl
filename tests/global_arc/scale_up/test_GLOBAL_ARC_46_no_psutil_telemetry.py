@@ -11,16 +11,24 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
+from config.settings import CONFIG
+from core.base_processor import BaseProcessor
 from core.parquet_contracts import ParquetContractValidator
 import core.telemetry_docker as td
 from core.telemetry_docker import (
     format_stage_initial_telemetry,
     format_stage_summary_telemetry,
     reset_docker_peaks,
+    scan_temp_spill_breakdown,
 )
 from core.utils.logging.cli_dag_audit_lines import setup_run_logger, write_execution_summary_txt
 from core.utils.logging.docker_cgroup_stats import extract_cgroup_container_metrics, scan_dir_footprint
-from core.utils.logging.parquet_telemetry_sink import _EVENT_SCHEMA, _HEARTBEAT_SCHEMA, flush_telemetry_parquets
+from core.utils.logging.parquet_telemetry_sink import (
+    _EVENT_SCHEMA,
+    _HEARTBEAT_SCHEMA,
+    append_heartbeat_row,
+    flush_telemetry_parquets,
+)
 from core.utils.utils_execution import ProgressTracker, heartbeat_monitor, log_perf
 from core.utils.utils_logging_cli import BRUSSELS_TZ, ColorConsoleFormatter, StripANSIFormatter, now_brussels
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
@@ -89,11 +97,28 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
         (scan_root / "sub" / "b.bin").write_bytes(b"y" * 524288)
         assert scan_dir_footprint(scan_root) == (2, 1.5) and scan_dir_footprint(self.tmp_path / "missing_dir") == (0, 0.0)
 
+        custom_spill = self.tmp_path / "spill_breakdown"
+        proc = BaseProcessor(self.db, config={**self.config, "engine.temp_dir": custom_spill.as_posix()}, load_spatial=False)
+        ws_root, ws_chunks = proc.create_temp_workspace("p2_spill")
+        assert (ws_root / ".app_workspace").is_file() and ws_root.parent == custom_spill and ws_chunks.is_dir()
+        (ws_chunks / "chunk_0.parquet").write_bytes(b"a" * 1048576)
+        (custom_spill / "gtfs_patched_stage_01").mkdir(parents=True, exist_ok=True)
+        (custom_spill / "gtfs_patched_stage_01" / "patched.bin").write_bytes(b"b" * 524288)
+        (custom_spill / "infra_prep_osm_01").mkdir(parents=True, exist_ok=True)
+        (custom_spill / "infra_prep_osm_01" / "osm.bin").write_bytes(b"c" * 262144)
+        (custom_spill / "gtfs_patch").mkdir(parents=True, exist_ok=True)
+        (custom_spill / "gtfs_patch" / "duckdb_tmp.tmp").write_bytes(b"d" * 524288)
+        (custom_spill / "root_spill.tmp").write_bytes(b"e" * 262144)
+        tot_f, tot_mb, ddb_f, ddb_mb, app_f, app_mb = scan_temp_spill_breakdown(custom_spill)
+        assert (tot_f, tot_mb, ddb_f, ddb_mb, app_f, app_mb) == (5, 2.5, 2, 0.75, 3, 1.75)
+        assert tot_f == ddb_f + app_f and tot_mb == round(ddb_mb + app_mb, 2)
+        assert scan_temp_spill_breakdown(self.tmp_path / "missing_dir") == (0, 0.0, 0, 0.0, 0, 0.0)
+
         sim_run = self.tmp_path / "ISO_20261119T153000_test"
         prev_root_level = logging.getLogger().level
         setup_run_logger(sim_run)
         try:
-            with patch.object(td, "_TMP_DIR_ROOT", scan_root):
+            with patch.object(td, "_TMP_DIR_ROOT", scan_root), patch.dict(CONFIG, {"engine.temp_dir": custom_spill.as_posix()}):
                 logs_dir = sim_run / "logs"
                 hb_path = logs_dir / "telemetry_heartbeats.parquet"
                 ev_path = logs_dir / "telemetry_events.parquet"
@@ -126,11 +151,16 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert "[TELEMETRY SUMMARY] [ingest_overture_transit]" in summary_block and all(f"- {c}" in summary_block for c in ("geo-etl", "valhalla", "valhalla-2"))
             assert "min=" in summary_block and "max=" in summary_block and "mean=" in summary_block and "std=" in summary_block
 
-            assert not list(logs_dir.glob("*.sqlite*")) and len(_HEARTBEAT_SCHEMA) == 29
+            assert not list(logs_dir.glob("*.sqlite*")) and len(_HEARTBEAT_SCHEMA) == 33
             assert ParquetContractValidator.validate_file(self.db, hb_path, ParquetContractValidator.get_telemetry_heartbeats_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-46]")
             assert ParquetContractValidator.validate_file(self.db, ev_path, ParquetContractValidator.get_telemetry_events_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-46]")
-            cg_row = self.db.execute(f"SELECT etl_ram_anon_mb, etl_ram_cache_mb, etl_pids, tmp_dir_files, tmp_dir_mb FROM read_parquet('{hb_path.as_posix()}') LIMIT 1").fetchone()
+            cg_row = self.db.execute(
+                f"SELECT etl_ram_anon_mb, etl_ram_cache_mb, etl_pids, tmp_dir_files, tmp_dir_mb, temp_spill_files, temp_spill_mb, duckdb_spill_files, duckdb_spill_mb, app_chunks_files, app_chunks_mb FROM read_parquet('{hb_path.as_posix()}') LIMIT 1"
+            ).fetchone()
             assert cg_row is not None and all(v is not None for v in cg_row) and int(cg_row[3]) == 2 and float(cg_row[4]) == 1.5
+            assert (int(cg_row[5]), float(cg_row[6]), int(cg_row[7]), float(cg_row[8]), int(cg_row[9]), float(cg_row[10])) == (5, 2.5, 2, 0.75, 3, 1.75)
+            proc.cleanup()
+            assert not ws_root.exists()
 
             exec_txt_path = sim_run / f"execution_{sim_run.name}.txt"
             assert exec_txt_path.is_file() and not (sim_run / f"execution_{sim_run.name}.log").exists()
@@ -178,10 +208,22 @@ class TestGlobalArc46NoPsutilTelemetry(ScaleUpSuiteMixin, BaseGeoETLTest):
             meta_t = (yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8")) or {})["telemetry_parquet_contracts"]
             assert meta_t["contract_file"] == "config/contracts/contract_telemetry.yaml"
             ctr_tbls = {c["contract_id"]: [(col["name"], col["type"]) for col in c["columns"]] for c in (yaml.safe_load(Path("config/contracts/contract_telemetry.yaml").read_text(encoding="utf-8")) or {})["contracts"]}
+            assert "33c" in str(meta_t["tables"]["telemetry_heartbeats"]["role"])
             for tid, pa_schema in (("telemetry_heartbeats", _HEARTBEAT_SCHEMA), ("telemetry_events", _EVENT_SCHEMA)):
                 assert tid in meta_t["tables"] and "columns" not in meta_t["tables"][tid]
                 pa_cols = [(f.name, pa_map[str(f.type)]) for f in pa_schema]
                 assert ctr_tbls[tid] == pa_cols, f"[GLOBAL-ARC-46] Telemetry SSOT drift on {tid}"
+
+            mig_run = self.tmp_path / "ISO_20261119T160000_mig29"
+            (mig_run / "logs").mkdir(parents=True, exist_ok=True)
+            leg29_schema = pa.schema(list(_HEARTBEAT_SCHEMA)[:29])
+            leg29_row = {f.name: (1 if f.name == "id" else ("2026-11-19T16:00:00Z" if f.name == "ts_utc" else ("ingest_overture_transit" if f.name in ("stage_id", "stage_name") else ("STAGE_START" if f.name == "sub_step" else (0 if str(f.type) == "int64" else 0.0))))) for f in leg29_schema}
+            pq.write_table(pa.Table.from_pylist([leg29_row], schema=leg29_schema), mig_run / "logs" / "telemetry_heartbeats.parquet", compression="zstd")
+            append_heartbeat_row({**leg29_row, "sub_step": "STAGE_END", "elapsed_s": 1.0}, run_dir=mig_run, force_flush=True)
+            mig_tbl = pq.read_table(mig_run / "logs" / "telemetry_heartbeats.parquet")
+            assert len(mig_tbl.schema) == 33 and mig_tbl.num_rows == 2
+            assert all(r[c] == dv for r in mig_tbl.to_pylist() for c, dv in (("duckdb_spill_files", 0), ("duckdb_spill_mb", 0.0), ("app_chunks_files", 0), ("app_chunks_mb", 0.0)))
+            assert ParquetContractValidator.validate_file(self.db, mig_run / "logs" / "telemetry_heartbeats.parquet", ParquetContractValidator.get_telemetry_heartbeats_contract(), require_misc=False, rule_tag="[GLOBAL-ARC-46]")
 
             assert all(str(r[0]).endswith("Z") for r in self.db.execute(f"SELECT ts_utc FROM read_parquet('{hb_path.as_posix()}')").fetchall())
             assert all(str(r[0]).endswith("Z") for r in self.db.execute(f"SELECT ts_utc FROM read_parquet('{ev_path.as_posix()}')").fetchall())

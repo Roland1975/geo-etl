@@ -33,7 +33,7 @@ telemetry_parquet_contracts:
   contract_file: config/contracts/contract_telemetry.yaml
   sink_module: core/utils/logging/parquet_telemetry_sink.py
   tables:
-    telemetry_heartbeats: {path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_heartbeats.parquet", compression: ZSTD, ordering: "ORDER BY id ASC", role: "CPU/RAM/PIDs cgroup v2, spill DuckDB (29c ; contract_telemetry.yaml)."}
+    telemetry_heartbeats: {path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_heartbeats.parquet", compression: ZSTD, ordering: "ORDER BY id ASC", role: "CPU/RAM/PIDs cgroup v2, spill DuckDB vs app_chunks (33c ; contract_telemetry.yaml)."}
     telemetry_events: {path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_events.parquet", compression: ZSTD, ordering: "ORDER BY id ASC", role: "Événements DAG, WARNING/ERROR (7c ; contract_telemetry.yaml)."}
 
 run_audit_protocol:

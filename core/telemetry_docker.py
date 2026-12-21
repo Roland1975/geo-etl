@@ -13,17 +13,10 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from core.utils.logging.docker_cgroup_stats import (
-    extract_cgroup_container_metrics,
-    scan_dir_footprint,
-)
+from core.utils.logging.docker_cgroup_stats import extract_cgroup_container_metrics, scan_dir_footprint
 from core.utils.logging.parquet_telemetry_sink import (
-    _HEARTBEAT_BUFFER,
-    _SINK_STATE,
-    _TELEMETRY_LOCK,
-    append_heartbeat_row,
-    flush_telemetry_parquets,
-    init_telemetry_parquet_sink,
+    _HEARTBEAT_BUFFER, _SINK_STATE, _TELEMETRY_LOCK,
+    append_heartbeat_row, flush_telemetry_parquets, init_telemetry_parquet_sink,
 )
 
 logger = logging.getLogger(__name__)
@@ -37,18 +30,13 @@ _ACTIVE_RUN_DIR: Optional[Path] = None
 _ACTIVE_STAGE_CTX: Dict[str, Any] = {"stage_id": "", "stage_name": "", "t0": 0.0}
 _ACTIVE_SUBSTEP_STACK: List[Tuple[str, str, Optional[Any], float]] = []
 _TMP_DIR_ROOT = Path("tmp")
-_DEFAULT_STAT: Dict[str, float] = {
-    "ram_mb": 0.0, "ram_anon_mb": 0.0, "ram_cache_mb": 0.0, "pids": 0.0,
-    "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0,
-}
+_APP_WORKSPACE_MARKER = ".app_workspace"
+_APP_CHUNK_DIR_PREFIXES: Tuple[str, ...] = ("gtfs_patched_", "gtfs_qcheck_", "infra_prep_")
+_DEFAULT_STAT: Dict[str, float] = {"ram_mb": 0.0, "ram_anon_mb": 0.0, "ram_cache_mb": 0.0, "pids": 0.0, "cpu_percent": 0.0, "peak_ram_mb": 0.0, "peak_cpu_percent": 0.0}
 _MEM_SNAPSHOT: Dict[str, Dict[str, float]] = {c: dict(_DEFAULT_STAT) for c in _CONTAINERS}
 _TICK_HISTORY: Dict[str, List[Tuple[float, float, float]]] = {}
 _SLIDING_WINDOW_SEC = 5.0
-_SHM_CACHE_PATH = (
-    Path("/dev/shm/geo_etl_docker_stats.json")
-    if Path("/dev/shm").exists()
-    else Path(tempfile.gettempdir()) / "geo_etl_docker_stats.json"
-)
+_SHM_CACHE_PATH = Path("/dev/shm/geo_etl_docker_stats.json") if Path("/dev/shm").exists() else (Path(tempfile.gettempdir()) / "geo_etl_docker_stats.json")
 def _fetch_raw_container_stats(target_id: str) -> Dict[str, Any]:
     """[GLOBAL-ARC-46] Non-blocking one-shot HTTP/1.0 query on /var/run/docker.sock."""
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -182,6 +170,41 @@ def _resolve_active_run_dir(run_dir: Optional[Path] = None) -> Optional[Path]:
         if cand.is_dir():
             return cand
     return None
+def scan_temp_spill_breakdown(root_path: Path) -> Tuple[int, float, int, float, int, float]:
+    """[GLOBAL-ARC-46] Dissociates DuckDB engine spill vs app_chunks workspaces under engine.temp_dir."""
+    if not root_path.is_dir():
+        return 0, 0.0, 0, 0.0, 0, 0.0
+    cnt = [0, 0, 0, 0]
+    try:
+        with os.scandir(root_path) as it:
+            entries = list(it)
+    except OSError:
+        return 0, 0.0, 0, 0.0, 0, 0.0
+    for e in entries:
+        try:
+            if e.is_dir(follow_symlinks=False):
+                off = 2 if ((Path(e.path) / _APP_WORKSPACE_MARKER).is_file() or e.name.startswith(_APP_CHUNK_DIR_PREFIXES)) else 0
+                stack: List[str] = [e.path]
+                while stack:
+                    try:
+                        with os.scandir(stack.pop()) as sub_it:
+                            sub_entries = list(sub_it)
+                    except OSError:
+                        continue
+                    for f in sub_entries:
+                        try:
+                            if f.is_dir(follow_symlinks=False):
+                                stack.append(f.path)
+                            elif f.is_file(follow_symlinks=False) and f.name != _APP_WORKSPACE_MARKER:
+                                cnt[off], cnt[off + 1] = cnt[off] + 1, cnt[off + 1] + f.stat(follow_symlinks=False).st_size
+                        except OSError:
+                            continue
+            elif e.is_file(follow_symlinks=False) and e.name != _APP_WORKSPACE_MARKER:
+                cnt[0], cnt[1] = cnt[0] + 1, cnt[1] + e.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+    ddb_mb, app_mb = round(cnt[1] / 1048576.0, 2), round(cnt[3] / 1048576.0, 2)
+    return cnt[0] + cnt[2], round(ddb_mb + app_mb, 2), cnt[0], ddb_mb, cnt[2], app_mb
 def record_heartbeat_parquet(
     stage_id: str, stage_name: str, sub_step: str, elapsed_s: float, tracker: Optional[Any] = None, run_dir: Optional[Path] = None
 ) -> None:
@@ -199,7 +222,7 @@ def record_heartbeat_parquet(
     g, v1, v2 = get_docker_stats("geo-etl"), get_docker_stats("valhalla"), get_docker_stats("valhalla-2")
     try:
         from config.settings import CONFIG
-        sp_cnt, sp_mb = scan_dir_footprint(Path(str(CONFIG["engine.temp_dir"]).strip()))
+        sp_cnt, sp_mb, ddb_cnt, ddb_mb, app_cnt, app_mb = scan_temp_spill_breakdown(Path(str(CONFIG["engine.temp_dir"]).strip()))
         tmp_cnt, tmp_mb = scan_dir_footprint(_TMP_DIR_ROOT)
         stg_dirs = list(active_run_dir.glob(f"*_{eff_stage_id}")) or [active_run_dir / eff_stage_id]
         out_files = [f for d in stg_dirs if d.is_dir() for f in d.rglob("*") if f.is_file()]
@@ -219,6 +242,7 @@ def record_heartbeat_parquet(
             "valhalla1_ram_anon_mb": float(v1.get("ram_anon_mb", 0.0)), "valhalla1_ram_cache_mb": float(v1.get("ram_cache_mb", 0.0)), "valhalla1_pids": int(v1.get("pids", 0)),
             "valhalla2_ram_anon_mb": float(v2.get("ram_anon_mb", 0.0)), "valhalla2_ram_cache_mb": float(v2.get("ram_cache_mb", 0.0)), "valhalla2_pids": int(v2.get("pids", 0)),
             "tmp_dir_files": tmp_cnt, "tmp_dir_mb": tmp_mb,
+            "duckdb_spill_files": ddb_cnt, "duckdb_spill_mb": ddb_mb, "app_chunks_files": app_cnt, "app_chunks_mb": app_mb,
         }
         append_heartbeat_row(row_dict, run_dir=active_run_dir, force_flush=(eff_sub_step in ("STAGE_START", "STAGE_END")))
     except OSError as err:
@@ -230,12 +254,7 @@ def format_stage_initial_telemetry(stage_id: str, stage_name: str = "", run_dir:
         _SINK_STATE["stage_id"] = stage_id
     g, v1, v2 = get_docker_stats("geo-etl"), get_docker_stats("valhalla"), get_docker_stats("valhalla-2")
     record_heartbeat_parquet(stage_id, stage_name or stage_id, "STAGE_START", 0.0, run_dir=run_dir)
-    return (
-        f"   🟢 [TELEMETRY START] [{stage_id}] "
-        f"geo-etl: {g['cpu_percent']:.1f}% CPU / {g['ram_mb']:.1f} MB | "
-        f"valhalla: {v1['cpu_percent']:.1f}% CPU / {v1['ram_mb']:.1f} MB | "
-        f"valhalla-2: {v2['cpu_percent']:.1f}% CPU / {v2['ram_mb']:.1f} MB"
-    )
+    return f"   🟢 [TELEMETRY START] [{stage_id}] geo-etl: {g['cpu_percent']:.1f}% CPU / {g['ram_mb']:.1f} MB | valhalla: {v1['cpu_percent']:.1f}% CPU / {v1['ram_mb']:.1f} MB | valhalla-2: {v2['cpu_percent']:.1f}% CPU / {v2['ram_mb']:.1f} MB"
 def _calc_series_stats(vals: List[float]) -> Tuple[float, float, float, float]:
     if not vals:
         return 0.0, 0.0, 0.0, 0.0

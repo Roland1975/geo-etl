@@ -18,15 +18,17 @@ from core.utils.config.infra_prepared_resolver import load_infra_prepared_manife
 
 _NON_STAGE_DIRS = frozenset({"logs", "csv", "yaml", "html", "md", "reports"})
 _TRACEABILITY_COLS = ("build_id", "lot_id", "batch_id", "git_commit")
+_SPILL_RUN_COLS = ("duckdb_spill_peak_mb", "app_chunks_peak_mb")
+_SPILL_STAGE_COLS = ("duckdb_spill_mb", "app_chunks_mb")
 _RUN_TS_RE = re.compile(r"_(\d{8}T\d{6})")
 _RUN_METRICS_SCHEMA = pa.schema(
     [(c, pa.string()) for c in ("run_id", "dag_name", "ts_utc", "status", "profile_id", "active_toi", "dataset", "overture_release", "drop_date", "osm_pbf_hash", "gtfs_bundle_hash", "valhalla_graph_hash", "cache_res6_hash", *_TRACEABILITY_COLS)]
     + [("res6_tiles_count", pa.int32()), ("res6_tiles_computed", pa.int32()), ("res12_cells_count", pa.int64())]
-    + [(c, pa.float64()) for c in ("osm_pbf_size_mb", "wall_duration_s", "cpu_time_s", "max_rss_mb", "valhalla_max_rss_mb", "disk_output_mb", "temp_spill_peak_mb", "cost_gtfs_compile_s", "cost_valhalla_build_s", "cost_valhalla_build_s_per_gb_pbf", "cost_valhalla_build_s_per_res6", "cost_cache_res6_s", "cost_cache_res6_s_per_tile", "cost_overture_s", "cost_iso_s", "cost_iso_s_per_res6", "cost_iso_s_per_10k_res12")]
+    + [(c, pa.float64()) for c in ("osm_pbf_size_mb", "wall_duration_s", "cpu_time_s", "max_rss_mb", "valhalla_max_rss_mb", "disk_output_mb", "temp_spill_peak_mb", *_SPILL_RUN_COLS, "cost_gtfs_compile_s", "cost_valhalla_build_s", "cost_valhalla_build_s_per_gb_pbf", "cost_valhalla_build_s_per_res6", "cost_cache_res6_s", "cost_cache_res6_s_per_tile", "cost_overture_s", "cost_iso_s", "cost_iso_s_per_res6", "cost_iso_s_per_10k_res12")]
 )
 _STAGE_METRICS_SCHEMA = pa.schema(
     [(c, pa.string()) for c in ("run_id", "stage_id", "cost_bucket")]
-    + [(c, pa.float64()) for c in ("wall_duration_s", "cpu_time_s", "max_rss_mb", "valhalla_max_rss_mb", "temp_spill_mb")]
+    + [(c, pa.float64()) for c in ("wall_duration_s", "cpu_time_s", "max_rss_mb", "valhalla_max_rss_mb", "temp_spill_mb", *_SPILL_STAGE_COLS)]
     + [("output_rows", pa.int64()), ("output_size_mb", pa.float64()), *[(c, pa.string()) for c in _TRACEABILITY_COLS]]
 )
 _STAGE_COST_BUCKETS: Dict[str, str] = {
@@ -81,7 +83,7 @@ def extract_run_metrics_rows(run_dir: Path, config: Optional[Mapping[str, Any]] 
         except (FileNotFoundError, KeyError, ValueError, OSError):
             res6_tiles_count = 0
 
-    stage_tele: Dict[str, Tuple[float, float, float, float, float]] = {}
+    stage_tele: Dict[str, Tuple[float, float, float, float, float, float, float]] = {}
     stage_io: Dict[str, Tuple[int, float]] = {}
     http_delta_s, res6_tiles_computed = 0.0, 0
     res12_found: Dict[str, int] = {}
@@ -92,12 +94,15 @@ def extract_run_metrics_rows(run_dir: Path, config: Optional[Mapping[str, Any]] 
         hb_p = run_path / "logs" / "telemetry_heartbeats.parquet"
         if hb_p.is_file():
             hb_sql = hb_p.as_posix().replace("'", "''")
+            hb_cols = {str(r[0]) for r in conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{hb_sql}')").fetchall()}
+            ddb_expr = "duckdb_spill_mb" if "duckdb_spill_mb" in hb_cols else "0.0::DOUBLE AS duckdb_spill_mb"
+            app_expr = "app_chunks_mb" if "app_chunks_mb" in hb_cols else "0.0::DOUBLE AS app_chunks_mb"
             q_hb = (
-                f"WITH o AS (SELECT stage_id, elapsed_s, etl_cpu_pct, etl_ram_mb, valhalla1_cpu_pct, valhalla1_ram_mb, valhalla2_cpu_pct, valhalla2_ram_mb, temp_spill_mb, EPOCH(TRY_CAST(ts_utc AS TIMESTAMP)) AS ts_s, LAG(EPOCH(TRY_CAST(ts_utc AS TIMESTAMP))) OVER (PARTITION BY stage_id ORDER BY id ASC) AS p_ts, LAG(elapsed_s) OVER (PARTITION BY stage_id ORDER BY id ASC) AS p_el FROM read_parquet('{hb_sql}') WHERE stage_id IS NOT NULL AND stage_id <> '' AND stage_id <> 'GLOBAL') "
-                f"SELECT stage_id, COALESCE(MAX(elapsed_s), 0.0), COALESCE(SUM(CASE WHEN ts_s > p_ts THEN ts_s - p_ts WHEN elapsed_s > p_el THEN elapsed_s - p_el ELSE 0.0 END * (COALESCE(etl_cpu_pct,0) + COALESCE(valhalla1_cpu_pct,0) + COALESCE(valhalla2_cpu_pct,0)) / 100.0), 0.0), COALESCE(MAX(etl_ram_mb), 0.0), COALESCE(MAX(GREATEST(COALESCE(valhalla1_ram_mb,0), COALESCE(valhalla2_ram_mb,0))), 0.0), COALESCE(MAX(temp_spill_mb), 0.0) FROM o GROUP BY stage_id ORDER BY stage_id ASC"
+                f"WITH o AS (SELECT stage_id, elapsed_s, etl_cpu_pct, etl_ram_mb, valhalla1_cpu_pct, valhalla1_ram_mb, valhalla2_cpu_pct, valhalla2_ram_mb, temp_spill_mb, {ddb_expr}, {app_expr}, EPOCH(TRY_CAST(ts_utc AS TIMESTAMP)) AS ts_s, LAG(EPOCH(TRY_CAST(ts_utc AS TIMESTAMP))) OVER (PARTITION BY stage_id ORDER BY id ASC) AS p_ts, LAG(elapsed_s) OVER (PARTITION BY stage_id ORDER BY id ASC) AS p_el FROM read_parquet('{hb_sql}') WHERE stage_id IS NOT NULL AND stage_id <> '' AND stage_id <> 'GLOBAL') "
+                f"SELECT stage_id, COALESCE(MAX(elapsed_s), 0.0), COALESCE(SUM(CASE WHEN ts_s > p_ts THEN ts_s - p_ts WHEN elapsed_s > p_el THEN elapsed_s - p_el ELSE 0.0 END * (COALESCE(etl_cpu_pct,0) + COALESCE(valhalla1_cpu_pct,0) + COALESCE(valhalla2_cpu_pct,0)) / 100.0), 0.0), COALESCE(MAX(etl_ram_mb), 0.0), COALESCE(MAX(GREATEST(COALESCE(valhalla1_ram_mb,0), COALESCE(valhalla2_ram_mb,0))), 0.0), COALESCE(MAX(temp_spill_mb), 0.0), COALESCE(MAX(duckdb_spill_mb), 0.0), COALESCE(MAX(app_chunks_mb), 0.0) FROM o GROUP BY stage_id ORDER BY stage_id ASC"
             )
             for r in conn.execute(q_hb).fetchall():
-                stage_tele[str(r[0])] = (float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]))
+                stage_tele[str(r[0])] = (float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), float(r[6]), float(r[7]))
             if not ts_utc:
                 r_min = conn.execute(f"SELECT MIN(ts_utc) FROM read_parquet('{hb_sql}') WHERE ts_utc IS NOT NULL AND ts_utc <> ''").fetchone()
                 ts_utc = str(r_min[0]) if r_min and r_min[0] else ""
@@ -164,9 +169,9 @@ def extract_run_metrics_rows(run_dir: Path, config: Optional[Mapping[str, Any]] 
 
     stage_rows: List[Dict[str, Any]] = []
     for sid in sorted(set(stage_tele.keys()) | set(stage_io.keys())):
-        w_s, cpu_s, rss_mb, val_mb, spill_mb = stage_tele[sid] if sid in stage_tele else (0.0, 0.0, 0.0, 0.0, 0.0)
+        w_s, cpu_s, rss_mb, val_mb, spill_mb, ddb_mb, app_mb = stage_tele[sid] if sid in stage_tele else (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         o_rows, o_mb = stage_io[sid] if sid in stage_io else (0, 0.0)
-        stage_rows.append({"run_id": run_id, "stage_id": sid, "cost_bucket": _STAGE_COST_BUCKETS[sid] if sid in _STAGE_COST_BUCKETS else "other", "wall_duration_s": round(w_s, 4), "cpu_time_s": round(cpu_s, 4), "max_rss_mb": round(rss_mb, 2), "valhalla_max_rss_mb": round(val_mb, 2), "temp_spill_mb": round(spill_mb, 2), "output_rows": int(o_rows), "output_size_mb": round(o_mb, 4), **trace})
+        stage_rows.append({"run_id": run_id, "stage_id": sid, "cost_bucket": _STAGE_COST_BUCKETS[sid] if sid in _STAGE_COST_BUCKETS else "other", "wall_duration_s": round(w_s, 4), "cpu_time_s": round(cpu_s, 4), "max_rss_mb": round(rss_mb, 2), "valhalla_max_rss_mb": round(val_mb, 2), "temp_spill_mb": round(spill_mb, 2), "duckdb_spill_mb": round(ddb_mb, 2), "app_chunks_mb": round(app_mb, 2), "output_rows": int(o_rows), "output_size_mb": round(o_mb, 4), **trace})
 
     b_sum = lambda b: sum(r["wall_duration_s"] for r in stage_rows if r["cost_bucket"] == b)
     c_gtfs, c_val, c_cache, c_ov, c_iso = b_sum("gtfs_compile"), b_sum("valhalla_build"), b_sum("cache_res6") + http_delta_s, b_sum("overture"), b_sum("iso")
@@ -180,6 +185,7 @@ def extract_run_metrics_rows(run_dir: Path, config: Optional[Mapping[str, Any]] 
         "cpu_time_s": round(sum(r["cpu_time_s"] for r in stage_rows), 4), "max_rss_mb": round(max((r["max_rss_mb"] for r in stage_rows), default=0.0), 2),
         "valhalla_max_rss_mb": round(max((r["valhalla_max_rss_mb"] for r in stage_rows), default=0.0), 2),
         "disk_output_mb": round(sum(r["output_size_mb"] for r in stage_rows), 4), "temp_spill_peak_mb": round(max((r["temp_spill_mb"] for r in stage_rows), default=0.0), 2),
+        "duckdb_spill_peak_mb": round(max((r["duckdb_spill_mb"] for r in stage_rows), default=0.0), 2), "app_chunks_peak_mb": round(max((r["app_chunks_mb"] for r in stage_rows), default=0.0), 2),
         "cost_gtfs_compile_s": round(c_gtfs, 4), "cost_valhalla_build_s": round(c_val, 4),
         "cost_valhalla_build_s_per_gb_pbf": round(c_val / (osm_pbf_size_mb / 1024.0), 4) if osm_pbf_size_mb > 0.0 else 0.0,
         "cost_valhalla_build_s_per_res6": round(c_val / res6_tiles_count, 4) if res6_tiles_count > 0 else 0.0,
@@ -205,10 +211,14 @@ def upsert_metrics_registry_atomic(metrics_dir: Path, run_row: Mapping[str, Any]
             existing_stages: List[Dict[str, Any]] = pq.read_table(stage_path).to_pylist() if stage_path.is_file() else []
             merged_runs = sorted([r for r in existing_runs if str(r["run_id"]) != new_run_id] + [dict(run_row)], key=lambda r: (str(r["ts_utc"]), str(r["run_id"])))
             merged_stages = sorted([r for r in existing_stages if str(r["run_id"]) != new_run_id] + [dict(r) for r in stage_rows], key=lambda r: (str(r["run_id"]), str(r["stage_id"])))
-            for rec in (*merged_runs, *merged_stages):
-                for col in _TRACEABILITY_COLS:
-                    if col not in rec or rec[col] is None:
-                        rec[col] = ""
+            for rows_grp, spill_cols in ((merged_runs, _SPILL_RUN_COLS), (merged_stages, _SPILL_STAGE_COLS)):
+                for rec in rows_grp:
+                    for col in _TRACEABILITY_COLS:
+                        if col not in rec or rec[col] is None:
+                            rec[col] = ""
+                    for col in spill_cols:
+                        if col not in rec or rec[col] is None:
+                            rec[col] = 0.0
             pq.write_table(pa.Table.from_pylist(merged_runs, schema=_RUN_METRICS_SCHEMA), tmp_run, compression="zstd", row_group_size=100000)
             pq.write_table(pa.Table.from_pylist(merged_stages, schema=_STAGE_METRICS_SCHEMA), tmp_stage, compression="zstd", row_group_size=100000)
             val_conn = get_duckdb_connection({"engine.mode": "memory"}, context_id="metrics_registry_validate")

@@ -1,7 +1,7 @@
 # config/contracts/contract_telemetry.yaml
 document:
   title: "GeoParquet Data Contracts - Docker Cgroups Heartbeats & Structured Execution Events (Parquet ZSTD)"
-  description: "Contrat SSOT des deux tables de télémétrie Parquet ZSTD persistées dans <run_dir>/logs/ sans SQLite : telemetry_heartbeats.parquet (29 colonnes : métriques temporelles CPU/RAM working-set, anon, file-cache et PIDs cgroup v2 des 3 conteneurs geo-etl, valhalla, valhalla-2, spill disque DuckDB, empreinte tmp/ et débit ProgressTracker) et telemetry_events.parquet (journal structuré complet des événements d'exécution du DAG) [GLOBAL-ARC-46] [TOOL-DEVEX-06]."
+  description: "Contrat SSOT des deux tables de télémétrie Parquet ZSTD persistées dans <run_dir>/logs/ sans SQLite : telemetry_heartbeats.parquet (33 colonnes : métriques temporelles CPU/RAM working-set, anon, file-cache et PIDs cgroup v2 des 3 conteneurs geo-etl, valhalla, valhalla-2, dissociation spill disque moteur DuckDB duckdb_spill_* vs workspaces chunks applicatifs app_chunks_*, empreinte tmp/ et débit ProgressTracker) et telemetry_events.parquet (journal structuré complet des événements d'exécution du DAG) [GLOBAL-ARC-46] [TOOL-DEVEX-06]."
 
 contracts:
   - contract_id: "telemetry_heartbeats"
@@ -72,6 +72,14 @@ contracts:
       - name: "tmp_dir_files"
         type: "BIGINT"
       - name: "tmp_dir_mb"
+        type: "DOUBLE"
+      - name: "duckdb_spill_files"
+        type: "BIGINT"
+      - name: "duckdb_spill_mb"
+        type: "DOUBLE"
+      - name: "app_chunks_files"
+        type: "BIGINT"
+      - name: "app_chunks_mb"
         type: "DOUBLE"
 
   - contract_id: "telemetry_events"

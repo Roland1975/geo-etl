@@ -16,6 +16,8 @@ from core.utils.logging.crescendo_matrix_store import (
 )
 from core.utils.logging.metrics_registry_sink import (
     _RUN_METRICS_SCHEMA,
+    _SPILL_RUN_COLS,
+    _SPILL_STAGE_COLS,
     _STAGE_METRICS_SCHEMA,
     _TRACEABILITY_COLS,
 )
@@ -100,11 +102,14 @@ def prune_metrics_registry_to_disk_runs(
                 [dict(r) for r in existing_stages if str(r["run_id"]) in live_ids],
                 key=lambda r: (str(r["run_id"]), str(r["stage_id"])),
             )
-            for rows_grp in (kept_runs, kept_stages):
+            for rows_grp, spill_cols in ((kept_runs, _SPILL_RUN_COLS), (kept_stages, _SPILL_STAGE_COLS)):
                 for rec in rows_grp:
                     for col in _TRACEABILITY_COLS:
                         if col not in rec or rec[col] is None:
                             rec[col] = ""
+                    for col in spill_cols:
+                        if col not in rec or rec[col] is None:
+                            rec[col] = 0.0
             pq.write_table(pa.Table.from_pylist(kept_runs, schema=_RUN_METRICS_SCHEMA), tmp_run, compression="zstd", row_group_size=100000)
             pq.write_table(pa.Table.from_pylist(kept_stages, schema=_STAGE_METRICS_SCHEMA), tmp_stage, compression="zstd", row_group_size=100000)
             val_conn = get_duckdb_connection({"engine.mode": "memory"}, context_id="metrics_registry_prune_validate")
