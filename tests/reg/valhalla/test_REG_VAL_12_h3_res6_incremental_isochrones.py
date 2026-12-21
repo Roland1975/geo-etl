@@ -1,7 +1,7 @@
 # tests/reg/valhalla/test_REG_VAL_12_h3_res6_incremental_isochrones.py
 
 from concurrent.futures import ThreadPoolExecutor
-import json, threading, time
+import json, threading
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 from unittest.mock import MagicMock, patch
@@ -187,26 +187,58 @@ class TestRegVal12H3Res6IncrementalIsochrones(BaseValhallaTest):
                 assert list(r_pr["computed_tiles_by_scope"].keys()) == ["profile"] and set(r_pr["mode_stats"].keys()) == {"transit"} and list_h3_res6_partitions(r_pr["shared_isochrones_dir"])[uccle_tiles[0]].stat().st_mtime_ns == sh_mtime
                 assert ParquetContractValidator.validate_file(self.db, list_h3_res6_partitions(r_pr["transit_isochrones_dir"])[uccle_tiles[0]], ParquetContractValidator().get_contract("valhalla_isochrones_pyramid"), require_misc=False, rule_tag="[REG-VAL-12]")
 
-        # (e) 3-stage inter-tile pipeline (real ProcessPoolExecutor spawn): DuckDB reducer serialization, parity & Fail-Fast
-        red_lock, act_red, max_red, orig_red = threading.Lock(), [0], [0], ValhallaIsochronesTool.reduce_and_export_isochrones_atomic
-        def _spy_red(*args: Any, **kwargs: Any) -> Any:
-            with red_lock:
-                act_red[0] += 1; max_red[0] = max(max_red[0], act_red[0])
-            time.sleep(0.02)
-            try: return orig_red(*args, **kwargs)
-            finally:
-                with red_lock: act_red[0] -= 1
+        # (e) 3-stage inter-tile pipeline (real ProcessPoolExecutor spawn): DuckDB reduce_pool=2, parity & Fail-Fast
+        orig_red = ValhallaIsochronesTool.reduce_and_export_isochrones_atomic
         snap_rows: Dict[int, Dict[str, List[Any]]] = {}
-        with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
-                patch("requests.Session.post", side_effect=_fake_iso_post), \
-                patch.object(ValhallaIsochronesTool, "reduce_and_export_isochrones_atomic", side_effect=_spy_red):
-            for pipe_w in (1, 3):
+        max_red_by_pipe: Dict[int, int] = {}
+        for pipe_w in (1, 3):
+            red_lock, act_red, max_red, seen_r = threading.Lock(), [0], [0], [0]
+            red_bar = threading.Barrier(2, timeout=5.0) if pipe_w >= 2 else None
+            def _spy_red(*args: Any, _lk: threading.Lock = red_lock, _a: List[int] = act_red, _m: List[int] = max_red, _s: List[int] = seen_r, _b: Any = red_bar, **kwargs: Any) -> Any:
+                with _lk:
+                    _a[0] += 1; _m[0] = max(_m[0], _a[0]); _s[0] += 1; call_n = _s[0]
+                if _b is not None and call_n <= 2:
+                    _b.wait()
+                try: return orig_red(*args, **kwargs)
+                finally:
+                    with _lk: _a[0] -= 1
+            with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+                    patch("requests.Session.post", side_effect=_fake_iso_post), \
+                    patch.object(ValhallaIsochronesTool, "reduce_and_export_isochrones_atomic", side_effect=_spy_red):
                 c_p = dict(cfg, **{"global.valhalla_isochrone_tile_pipeline": pipe_w})
                 r_p = ValhallaIsochronesTool(config=c_p).execute(toi_override="uccle_churchill", skip_health_check=True, config_override=c_p, force_rebuild=True)
                 p_map = list_h3_res6_partitions(r_p["output_dir"])
                 snap_rows[pipe_w] = {t: self.db.execute(f"SELECT mode, origin_h3, target_res9, min_contour_min FROM read_parquet('{p_map[t].as_posix()}', hive_partitioning=false)").fetchall() for t in uccle_tiles}
                 assert all(ParquetContractValidator.validate_file(self.db, p_map[t], contract, require_misc=False, rule_tag="[REG-VAL-12]") for t in uccle_tiles)
-        assert max_red[0] == 1 and snap_rows[1] == snap_rows[3]
+                assert not list(r_p["output_dir"].glob("*.tmp.*"))
+            max_red_by_pipe[pipe_w] = max_red[0]
+        assert max_red_by_pipe[1] == 1 and max_red_by_pipe[3] == 2 and snap_rows[1] == snap_rows[3]
+        orig_pyr_red, pyr_contract = ValhallaIsochronesTool.reduce_and_export_pyramid_atomic, ParquetContractValidator().get_contract("valhalla_isochrones_pyramid")
+        pyr_rows: Dict[int, Dict[str, List[Any]]] = {}
+        max_pyr_red: Dict[int, int] = {}
+        for pipe_w in (1, 3):
+            p_lk, p_act, p_max, p_seen = threading.Lock(), [0], [0], [0]
+            p_bar = threading.Barrier(2, timeout=5.0) if pipe_w >= 2 else None
+            def _spy_pyr(*args: Any, _lk: threading.Lock = p_lk, _a: List[int] = p_act, _m: List[int] = p_max, _s: List[int] = p_seen, _b: Any = p_bar, **kwargs: Any) -> Any:
+                with _lk:
+                    _a[0] += 1; _m[0] = max(_m[0], _a[0]); _s[0] += 1; call_n = _s[0]
+                if _b is not None and call_n <= 2:
+                    _b.wait()
+                try: return orig_pyr_red(*args, **kwargs)
+                finally:
+                    with _lk: _a[0] -= 1
+            with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
+                    patch("requests.Session.post", side_effect=_fake_iso_post), \
+                    patch("core.mixins.infra_build_isochrones_res9.mixin_iso_fetcher.ProcessPoolExecutor", side_effect=_inproc_pool), \
+                    patch.object(ValhallaIsochronesTool, "reduce_and_export_pyramid_atomic", side_effect=_spy_pyr):
+                c_v3 = dict(cfg, **{"global.valhalla_isochrone_tile_pipeline": pipe_w, "global.valhalla_cache_dir": (sb / "infra/valhalla_cache_pyr_par").as_posix()})
+                r_v3 = ValhallaIsochronesTool(config=c_v3).execute(toi_override="uccle_churchill", skip_health_check=True, config_override=c_v3, cache_layout="h3_res6_v3", scope_filter="shared", force_rebuild=True)
+                v3_map = list_h3_res6_partitions(r_v3["shared_isochrones_dir"])
+                pyr_rows[pipe_w] = {t: self.db.execute(f"SELECT mode, origin_res, origin_h3, target_h3, target_res, min_contour_min FROM read_parquet('{v3_map[t].as_posix()}', hive_partitioning=false)").fetchall() for t in uccle_tiles}
+                assert all(ParquetContractValidator.validate_file(self.db, v3_map[t], pyr_contract, require_misc=False, rule_tag="[REG-VAL-12]") for t in uccle_tiles)
+                assert not list(r_v3["shared_isochrones_dir"].glob("*.tmp.*"))
+            max_pyr_red[pipe_w] = p_max[0]
+        assert max_pyr_red[1] == 1 and max_pyr_red[3] == 2 and pyr_rows[1] == pyr_rows[3]
         seen_t, orig_miss = [0], ValhallaIsochronesTool.build_tile_missing_origins
         def _boom_t2(*args: Any, **kwargs: Any) -> Any:
             seen_t[0] += 1

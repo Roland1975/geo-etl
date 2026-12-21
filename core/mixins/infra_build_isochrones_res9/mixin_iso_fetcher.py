@@ -142,10 +142,12 @@ class IsoFetcherMixin:
         ctx_id = "infra_build_transit_isochrones" if is_transit else "infra_build_isochrones_res9"
         sub_step = f"45.ISO transit ({n_tiles} r6)" if is_transit else (f"40.ISO shared ({n_tiles} r6)" if is_v3 else f"40.ISO legacy ({n_tiles} r6)")
         tracker = ProgressTracker(total=n_tiles, in_flight=min(tile_pipeline, n_tiles), unit="tile")
+        max_fetch_per_tile = 2
+        reduce_workers = 2 if tile_pipeline >= 2 else 1
         with spawn_thread_cap_env(), heartbeat_monitor(sub_step, ctx_id, tracker=tracker):
-            http_pool, chunk_pool = ThreadPoolExecutor(max_workers=max(1, http_workers)), ThreadPoolExecutor(max_workers=tile_pipeline)
+            http_pool, chunk_pool = ThreadPoolExecutor(max_workers=max(1, http_workers)), ThreadPoolExecutor(max_workers=max(1, tile_pipeline * max_fetch_per_tile))
             polyfill_pool = ProcessPoolExecutor(max_workers=max(1, polyfill_workers), mp_context=multiprocessing.get_context("spawn"), initializer=init_polyfill_worker_threads)
-            reduce_pool = ThreadPoolExecutor(max_workers=1)
+            reduce_pool = ThreadPoolExecutor(max_workers=reduce_workers)
             active_tiles: Dict[str, Dict[str, Any]] = {}
             ready_poly: Deque[Tuple[str, str, int, int, int, List[Tuple[int, str, int, bytes]], List[int]]] = deque()
             fetch_futs: Dict[Future[Any], Tuple[str, str, int, int, int]] = {}
@@ -162,11 +164,12 @@ class IsoFetcherMixin:
                             (prof, start + cur_idx, orig_items[start : start + chunk_size])
                             for prof in profiles for orig_items in (orig_by_key.get(str(prof[key_field]), []),) for start in range(0, len(orig_items), chunk_size)
                         )
-                        active_tiles[t_hex] = {"tile_path": t_path, "chunks_dir": t_dir, "rem_chunks": rem_chunks, "fetch_inflight": False, "ready_poly_cnt": 0, "poly_inflight": 0, "reducing": False}
-                    for t_hex, st in active_tiles.items():
-                        if not st["fetch_inflight"] and st["rem_chunks"] and (len(poly_futs) + len(ready_poly) < max_inflight):
-                            prof, base_idx, items = st["rem_chunks"].popleft(); st["fetch_inflight"] = True
-                            fetch_futs[chunk_pool.submit(self.fetch_isochrone_wkb_chunk, api_urls, items, prof, transit_dt, timeout_sec, http_workers, base_idx, http_pool=http_pool)] = (t_hex, str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"]), min(int(c) for c in prof["contours"]))
+                        active_tiles[t_hex] = {"tile_path": t_path, "chunks_dir": t_dir, "rem_chunks": rem_chunks, "fetch_inflight": 0, "ready_poly_cnt": 0, "poly_inflight": 0, "reducing": False}
+                    for _ in range(max_fetch_per_tile):
+                        for t_hex, st in active_tiles.items():
+                            if st["fetch_inflight"] < max_fetch_per_tile and st["rem_chunks"] and (len(poly_futs) + len(ready_poly) < max_inflight):
+                                prof, base_idx, items = st["rem_chunks"].popleft(); st["fetch_inflight"] += 1
+                                fetch_futs[chunk_pool.submit(self.fetch_isochrone_wkb_chunk, api_urls, items, prof, transit_dt, timeout_sec, http_workers, base_idx, http_pool=http_pool)] = (t_hex, str(prof["mode"]), int(prof["origin_res"]), int(prof["target_res"]), min(int(c) for c in prof["contours"]))
                     while ready_poly and len(poly_futs) < max_inflight:
                         t_hex, mode, o_res, t_res, min_c, wkb_rows, ok_origs = ready_poly.popleft()
                         st = active_tiles[t_hex]
@@ -174,7 +177,7 @@ class IsoFetcherMixin:
                         c_path = st["chunks_dir"] / f"chunk_{mode}_{chunk_idx:05d}.parquet"; chunk_idx += 1
                         poly_futs[polyfill_pool.submit(polyfill_worker_fn, wkb_rows, ok_origs, mode, o_res, t_res, min_c, c_path.as_posix(), rg_size, *((True,) if is_v3 else ()))] = t_hex
                     for t_hex, st in active_tiles.items():
-                        if not st["reducing"] and not st["rem_chunks"] and not st["fetch_inflight"] and st["ready_poly_cnt"] == 0 and st["poly_inflight"] == 0:
+                        if not st["reducing"] and not st["rem_chunks"] and st["fetch_inflight"] == 0 and st["ready_poly_cnt"] == 0 and st["poly_inflight"] == 0:
                             st["reducing"] = True
                             merge_ex = (not force_rebuild) and st["tile_path"].is_file()
                             tier_keys = [(str(p["mode"]), int(p["origin_res"]), int(p["target_res"])) for p in profiles]
@@ -184,7 +187,7 @@ class IsoFetcherMixin:
                     for fut in done:
                         if fut in fetch_futs:
                             t_hex, mode, o_res, t_res, min_c = fetch_futs.pop(fut)
-                            active_tiles[t_hex]["fetch_inflight"] = False
+                            active_tiles[t_hex]["fetch_inflight"] -= 1
                             wkb_rows, ok_origs, sk_400 = fut.result()
                             skipped_by_mode[mode] += sk_400
                             if wkb_rows or ok_origs:

@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -33,9 +34,10 @@ class IsoExporterMixin:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         rg_size = int(config["global.parquet_row_group_size"])
         chunk_files = sorted(chunks_dir.glob("*.parquet"))
-        tmp_out = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
+        tid = threading.get_ident()
+        tmp_out = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}.{tid}.{time.time_ns()}.parquet"
         eff_lock_dir = lock_dir if lock_dir is not None else out_path.parent
-        conn = get_duckdb_connection(config, context_id="build_valhalla_isochrones", memory_limit_override="4GB", threads_override=2)
+        conn = get_duckdb_connection(config, context_id=f"build_valhalla_isochrones_{tid}", memory_limit_override="4GB", threads_override=2)
         try:
             parts: List[str] = []
             if chunk_files:
@@ -68,16 +70,16 @@ class IsoExporterMixin:
                 )
             )
             tmp_esc = tmp_out.as_posix().replace("'", "''")
+            conn.execute(
+                f"COPY ("
+                f"SELECT origin_h3, origin_res, target_res9, mode, MIN(contour_min)::SMALLINT AS min_contour_min "
+                f"FROM ({union_sql}) GROUP BY origin_h3, origin_res, target_res9, mode "
+                f"ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC"
+                f") TO '{tmp_esc}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {rg_size})"
+            )
+            contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
+            ParquetContractValidator.validate_file(conn, tmp_out, contract, require_misc=False, rule_tag="[REG-VAL-12]")
             with valhalla_cache_write_lock(eff_lock_dir):
-                conn.execute(
-                    f"COPY ("
-                    f"SELECT origin_h3, origin_res, target_res9, mode, MIN(contour_min)::SMALLINT AS min_contour_min "
-                    f"FROM ({union_sql}) GROUP BY origin_h3, origin_res, target_res9, mode "
-                    f"ORDER BY mode ASC, origin_h3 ASC, target_res9 ASC"
-                    f") TO '{tmp_esc}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {rg_size})"
-                )
-                contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
-                ParquetContractValidator.validate_file(conn, tmp_out, contract, require_misc=False, rule_tag="[REG-VAL-12]")
                 os.replace(tmp_out, out_path)
 
             final_esc = out_path.as_posix().replace("'", "''")

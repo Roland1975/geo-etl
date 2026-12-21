@@ -1,7 +1,7 @@
 # core/mixins/infra_build_isochrones_res9/mixin_iso_pyramid.py
 
 from datetime import datetime, timezone
-import json, logging, os, shutil, time
+import json, logging, os, shutil, threading, time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import h3.api.basic_int as h3_int
@@ -49,9 +49,9 @@ class IsoPyramidMixin:
         config: Dict[str, Any], out_path: Path, lock_dir: Optional[Path] = None, pyramid_schema: bool = True,
     ) -> Dict[str, Any]:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        rg_size, eff_lock = int(config["global.parquet_row_group_size"]), (lock_dir if lock_dir is not None else out_path.parent)
-        tmp_out = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
-        conn = get_duckdb_connection(config, context_id="build_valhalla_isochrones", memory_limit_override="4GB", threads_override=2)
+        rg_size, eff_lock, tid = int(config["global.parquet_row_group_size"]), (lock_dir if lock_dir is not None else out_path.parent), threading.get_ident()
+        tmp_out = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}.{tid}.{time.time_ns()}.parquet"
+        conn = get_duckdb_connection(config, context_id=f"build_valhalla_isochrones_{tid}", memory_limit_override="4GB", threads_override=2)
         try:
             if pyramid_schema:
                 empty_sql = "SELECT CAST(NULL AS BIGINT) AS origin_h3, CAST(NULL AS SMALLINT) AS origin_res, CAST(NULL AS BIGINT) AS target_h3, CAST(NULL AS SMALLINT) AS target_res, CAST(NULL AS VARCHAR) AS mode, CAST(NULL AS SMALLINT) AS min_contour_min WHERE FALSE"
@@ -60,9 +60,9 @@ class IsoPyramidMixin:
                 empty_sql = "SELECT CAST(NULL AS BIGINT) AS origin_h3, CAST(NULL AS SMALLINT) AS origin_res, CAST(NULL AS BIGINT) AS target_res9, CAST(NULL AS VARCHAR) AS mode, CAST(NULL AS SMALLINT) AS min_contour_min WHERE FALSE"
                 contract = ParquetContractValidator.get_valhalla_isochrones_res9_contract()
             tmp_esc = tmp_out.as_posix().replace("'", "''")
+            conn.execute(f"COPY ({empty_sql}) TO '{tmp_esc}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {rg_size})")
+            ParquetContractValidator.validate_file(conn, tmp_out, contract, require_misc=False, rule_tag="[REG-VAL-12]")
             with valhalla_cache_write_lock(eff_lock):
-                conn.execute(f"COPY ({empty_sql}) TO '{tmp_esc}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {rg_size})")
-                ParquetContractValidator.validate_file(conn, tmp_out, contract, require_misc=False, rule_tag="[REG-VAL-12]")
                 os.replace(tmp_out, out_path)
             return {"status": "complete", "rows": 0, "size_bytes": int(out_path.stat().st_size) if out_path.is_file() else 0, "sentinel": True, "origins_r7": 0, "origins_r8": 0, "origins_r9": 0, "origins_r10": 0, "updated_at_utc": datetime.now(timezone.utc).isoformat()}
         except Exception as exc:
@@ -78,10 +78,10 @@ class IsoPyramidMixin:
         merge_same_tiers: bool = False, lock_dir: Optional[Path] = None,
     ) -> Dict[str, Any]:
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        rg_size, eff_lock = int(config["global.parquet_row_group_size"]), (lock_dir if lock_dir is not None else out_path.parent)
+        rg_size, eff_lock, tid = int(config["global.parquet_row_group_size"]), (lock_dir if lock_dir is not None else out_path.parent), threading.get_ident()
         chunk_files = sorted(chunks_dir.glob("*.parquet"))
-        tmp_out = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}.{time.time_ns()}.parquet"
-        conn = get_duckdb_connection(config, context_id="build_valhalla_isochrones", memory_limit_override="4GB", threads_override=2)
+        tmp_out = out_path.parent / f".{out_path.name}.tmp.{os.getpid()}.{tid}.{time.time_ns()}.parquet"
+        conn = get_duckdb_connection(config, context_id=f"build_valhalla_isochrones_{tid}", memory_limit_override="4GB", threads_override=2)
         try:
             parts: List[str] = []
             if chunk_files:
@@ -97,15 +97,15 @@ class IsoPyramidMixin:
                     parts.append(f"{base_sel} WHERE NOT ({conds})")
             union_sql = " UNION ALL ".join(parts) if parts else "SELECT CAST(NULL AS BIGINT) AS origin_h3, CAST(NULL AS SMALLINT) AS origin_res, CAST(NULL AS BIGINT) AS target_h3, CAST(NULL AS SMALLINT) AS target_res, CAST(NULL AS VARCHAR) AS mode, CAST(NULL AS SMALLINT) AS contour_min WHERE FALSE"
             tmp_esc = tmp_out.as_posix().replace("'", "''")
+            conn.execute(
+                f"COPY (SELECT origin_h3, origin_res, target_h3, target_res, mode, MIN(contour_min)::SMALLINT AS min_contour_min "
+                f"FROM ({union_sql}) GROUP BY origin_h3, origin_res, target_h3, target_res, mode "
+                f"ORDER BY mode ASC, origin_res ASC, origin_h3 ASC, target_h3 ASC) "
+                f"TO '{tmp_esc}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {rg_size})"
+            )
+            contract = ParquetContractValidator().get_contract("valhalla_isochrones_pyramid")
+            ParquetContractValidator.validate_file(conn, tmp_out, contract, require_misc=False, rule_tag="[REG-VAL-12]")
             with valhalla_cache_write_lock(eff_lock):
-                conn.execute(
-                    f"COPY (SELECT origin_h3, origin_res, target_h3, target_res, mode, MIN(contour_min)::SMALLINT AS min_contour_min "
-                    f"FROM ({union_sql}) GROUP BY origin_h3, origin_res, target_h3, target_res, mode "
-                    f"ORDER BY mode ASC, origin_res ASC, origin_h3 ASC, target_h3 ASC) "
-                    f"TO '{tmp_esc}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {rg_size})"
-                )
-                contract = ParquetContractValidator().get_contract("valhalla_isochrones_pyramid")
-                ParquetContractValidator.validate_file(conn, tmp_out, contract, require_misc=False, rule_tag="[REG-VAL-12]")
                 os.replace(tmp_out, out_path)
             final_esc = out_path.as_posix().replace("'", "''")
             t_rows = conn.execute(f"SELECT mode, origin_res::INTEGER, target_res::INTEGER, COUNT(DISTINCT origin_h3)::BIGINT, COUNT(*)::BIGINT, ROUND(COUNT(*)::DOUBLE / NULLIF(COUNT(DISTINCT origin_h3), 0), 2) FROM read_parquet('{final_esc}', hive_partitioning=false) GROUP BY 1, 2, 3 ORDER BY 1, 2, 3").fetchall()

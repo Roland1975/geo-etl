@@ -1,24 +1,20 @@
 # tests/reg/valhalla/test_REG_VAL_12_valhalla_isochrones_offline_res9.py
 
-import json
+from contextlib import contextmanager
+import json, os, threading
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterator, List, Tuple
 from unittest.mock import MagicMock, patch
-import h3.api.basic_int as h3_int
-import pyarrow.parquet as pq
-import pytest
-import shapely.geometry
-import yaml
+import h3.api.basic_int as h3_int, pyarrow.parquet as pq, pytest, shapely.geometry, yaml
 
 from config.settings import load_config
+from core.mixins.infra_build_isochrones_res9.mixin_iso_exporter import IsoExporterMixin
+from core.mixins.infra_build_isochrones_res9.mixin_iso_pyramid import IsoPyramidMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution import exec_batch_runner
+from core.utils.execution.exec_infra_locks import valhalla_cache_write_lock
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths, write_valhalla_cache_manifest
-from core.utils.execution.exec_valhalla_h3_partitions import (
-    build_h3_res6_tile_origins,
-    list_h3_res6_partitions,
-    resolve_partition_parquet_expr,
-)
+from core.utils.execution.exec_valhalla_h3_partitions import build_h3_res6_tile_origins, list_h3_res6_partitions, resolve_partition_parquet_expr
 from core.utils.execution.exec_valhalla_isochrone_mask import load_valhalla_routing_profiles_csv
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseValhallaTest
@@ -155,21 +151,60 @@ class TestRegVal12ValhallaIsochronesOfflineRes9(BaseValhallaTest):
         assert len(exec_batch_runner._ACTIVE_SESSIONS) == 0
 
         seen_pools: List[Any] = []
+        fetch_lk = threading.Lock(); tile_act: Dict[str, int] = {}; tile_max: Dict[str, int] = {}
+        tile_bars: Dict[str, Tuple[int, threading.Barrier]] = {}
         orig_fetch = tool.fetch_isochrone_wkb_chunk
 
         def _spy_fetch(*args: Any, **kwargs: Any) -> Any:
             seen_pools.append(kwargs.get("http_pool"))
-            return orig_fetch(*args, **kwargs)
+            t_k = f"{h3_int.cell_to_parent(args[1][0][0], 6):x}"
+            with fetch_lk:
+                tile_act[t_k] = tile_act.get(t_k, 0) + 1
+                tile_max[t_k] = max(tile_max.get(t_k, 0), tile_act[t_k])
+                seen_n, bar = tile_bars.get(t_k, (0, threading.Barrier(2, timeout=5.0)))
+                seen_n += 1; tile_bars[t_k] = (seen_n, bar)
+            if seen_n <= 2:
+                bar.wait()
+            try: return orig_fetch(*args, **kwargs)
+            finally:
+                with fetch_lk: tile_act[t_k] -= 1
 
-        cfg_mc = dict(cfg)
-        cfg_mc["global.valhalla_isochrone_chunk_size"] = 1
-        cfg_mc["global.valhalla_isochrone_tile_pipeline"] = 2
+        cfg_mc = dict(cfg, **{"global.valhalla_isochrone_chunk_size": 1, "global.valhalla_isochrone_tile_pipeline": 2})
         with patch("core.mixins.infra_build_isochrones_res9.mixin_iso_origins.build_h3_res6_tile_origins", side_effect=_mini_tile_origins), \
                 patch("requests.Session.post", side_effect=_fake_iso_post), \
                 patch.object(tool, "fetch_isochrone_wkb_chunk", side_effect=_spy_fetch):
             tool.execute(toi_override="mini_iso", modes_override="pedestrian", skip_health_check=True, config_override=cfg_mc)
         assert len(seen_pools) >= 2 and all(p is not None and p is seen_pools[0] for p in seen_pools)
+        assert tile_max and max(tile_max.values()) == 2 and all(v <= 2 for v in tile_max.values())
         assert len(exec_batch_runner._ACTIVE_SESSIONS) == 0
+
+        empty_chunks = self.tmp_path / "lock_probe_chunks"; empty_chunks.mkdir(parents=True, exist_ok=True)
+        orig_val, orig_rep = ParquetContractValidator.validate_file, os.replace
+        for fn_kind, lock_mod, call_fn in (
+            ("exp", "core.mixins.infra_build_isochrones_res9.mixin_iso_exporter.valhalla_cache_write_lock", lambda p: IsoExporterMixin.reduce_and_export_isochrones_atomic(cfg, empty_chunks, p, ("pedestrian",), merge_existing=False, lock_dir=empty_chunks)),
+            ("pyr", "core.mixins.infra_build_isochrones_res9.mixin_iso_pyramid.valhalla_cache_write_lock", lambda p: IsoPyramidMixin.reduce_and_export_pyramid_atomic(cfg, empty_chunks, p, (("pedestrian", 9, 9),), merge_existing=False, lock_dir=empty_chunks)),
+        ):
+            out_p, lk_held = self.tmp_path / f"lock_probe_{fn_kind}.parquet", [False]; ev_seq: List[str] = []
+
+            @contextmanager
+            def _spy_lock(c_dir: Path, timeout_sec: float = 0.0, _out: Path = out_p, _ev: List[str] = ev_seq, _h: List[bool] = lk_held) -> Iterator[Path]:
+                with valhalla_cache_write_lock(c_dir, timeout_sec=timeout_sec) as lp:
+                    tmps = list(_out.parent.glob(f".{_out.name}.tmp.*"))
+                    assert len(tmps) == 1 and f".{threading.get_ident()}." in tmps[0].name
+                    _h[0] = True; _ev.append("lock_enter")
+                    try: yield lp
+                    finally: _h[0] = False; _ev.append("lock_exit")
+
+            def _spy_val(*a: Any, _ev: List[str] = ev_seq, _h: List[bool] = lk_held, **kw: Any) -> Any:
+                assert not _h[0]; _ev.append("validate")
+                return orig_val(*a, **kw)
+
+            def _spy_rep(src: Any, dst: Any, _ev: List[str] = ev_seq, _h: List[bool] = lk_held) -> None:
+                assert _h[0]; _ev.append("replace"); orig_rep(src, dst)
+
+            with patch(lock_mod, side_effect=_spy_lock), patch.object(ParquetContractValidator, "validate_file", side_effect=_spy_val), patch("os.replace", side_effect=_spy_rep):
+                call_fn(out_p)
+            assert ev_seq == ["validate", "lock_enter", "replace", "lock_exit"] and out_p.is_file() and not list(out_p.parent.glob(f".{out_p.name}.tmp.*"))
         cfg_bad_pipe = dict(cfg)
         cfg_bad_pipe["global.valhalla_isochrone_tile_pipeline"] = 0
         with pytest.raises(ValueError, match="REG-VAL-12"):
