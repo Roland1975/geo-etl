@@ -24,47 +24,68 @@ class ExportAndAuditMixin:
     dag_id: str
     out_dir: Path
 
-    def _stream_merge_presorted_chunks(self, chunk_files: List[Path], out_parquet: Path, rg_size: int) -> int:
-        """[GLOBAL-ARC-43] [GLOBAL-ARC-50] Coalesces and merges presorted ZSTD chunks to exact rg_size in O(1) RAM."""
+    def _stream_merge_presorted_chunks(
+        self,
+        chunk_files: List[Path],
+        out_parquet: Path,
+        rg_size: int,
+        conn: Optional[duckdb.DuckDBPyConnection] = None,
+    ) -> int:
+        """[GLOBAL-ARC-43] [GLOBAL-ARC-50] Merges presorted ZSTD chunks via multi-thread DuckDB COPY or O(1) PyArrow fallback."""
         total_rows = sum(int(pq.read_metadata(cf).num_rows) for cf in chunk_files)
         eff_rg = max(1, int(rg_size))
         base_schema = pq.read_schema(chunk_files[0])
-        dict_cols = [f.name for f in base_schema if pa.types.is_string(f.type) or pa.types.is_large_string(f.type)]
+        schemas_homogeneous = all(pq.read_schema(cf).equals(base_schema, check_metadata=False) for cf in chunk_files[1:])
         tmp_out = out_parquet.with_suffix(".tmp.parquet")
         try:
-            with pq.ParquetWriter(
-                tmp_out.as_posix(),
-                base_schema,
-                compression="ZSTD",
-                compression_level=1,
-                use_dictionary=(dict_cols if dict_cols else False),
-            ) as writer:
-                if total_rows == 0:
-                    writer.write_table(base_schema.empty_table())
-                else:
-                    buf: List[pa.Table] = []
-                    buf_rows = 0
-                    for cf in chunk_files:
-                        pf = pq.ParquetFile(cf)
-                        for rg_idx in range(pf.num_row_groups):
-                            tbl = pf.read_row_group(rg_idx, use_threads=True)
-                            if tbl.num_rows <= 0:
-                                continue
-                            if not tbl.schema.equals(base_schema):
-                                tbl = tbl.cast(base_schema)
-                            buf.append(tbl)
-                            buf_rows += tbl.num_rows
-                            if buf_rows >= eff_rg:
-                                merged = buf[0] if len(buf) == 1 else pa.concat_tables(buf)
-                                offset = 0
-                                while merged.num_rows - offset >= eff_rg:
-                                    writer.write_table(merged.slice(offset, eff_rg), row_group_size=eff_rg)
-                                    offset += eff_rg
-                                rem = merged.num_rows - offset
-                                buf = [merged.slice(offset, rem)] if rem > 0 else []
-                                buf_rows = rem
-                    if buf_rows > 0:
-                        writer.write_table(buf[0] if len(buf) == 1 else pa.concat_tables(buf), row_group_size=eff_rg)
+            if conn is not None and total_rows > 0 and schemas_homogeneous:
+                prev_row = conn.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+                prev_preserve = str(prev_row[0]).lower() == "true" if prev_row else False
+                paths_sql = ", ".join("'" + cf.as_posix().replace("'", "''") + "'" for cf in chunk_files)
+                tmp_sql = tmp_out.as_posix().replace("'", "''")
+                try:
+                    conn.execute("PRAGMA preserve_insertion_order=true")
+                    conn.execute(
+                        f"COPY (SELECT * FROM read_parquet([{paths_sql}], hive_partitioning=false)) "
+                        f"TO '{tmp_sql}' (FORMAT PARQUET, COMPRESSION 'ZSTD', ROW_GROUP_SIZE {eff_rg})"
+                    )
+                finally:
+                    conn.execute(f"PRAGMA preserve_insertion_order={'true' if prev_preserve else 'false'}")
+            else:
+                dict_cols = [f.name for f in base_schema if pa.types.is_string(f.type) or pa.types.is_large_string(f.type)]
+                with pq.ParquetWriter(
+                    tmp_out.as_posix(),
+                    base_schema,
+                    compression="ZSTD",
+                    compression_level=1,
+                    use_dictionary=(dict_cols if dict_cols else False),
+                ) as writer:
+                    if total_rows == 0:
+                        writer.write_table(base_schema.empty_table())
+                    else:
+                        buf: List[pa.Table] = []
+                        buf_rows = 0
+                        for cf in chunk_files:
+                            pf = pq.ParquetFile(cf)
+                            for rg_idx in range(pf.num_row_groups):
+                                tbl = pf.read_row_group(rg_idx, use_threads=True)
+                                if tbl.num_rows <= 0:
+                                    continue
+                                if not tbl.schema.equals(base_schema):
+                                    tbl = tbl.cast(base_schema)
+                                buf.append(tbl)
+                                buf_rows += tbl.num_rows
+                                if buf_rows >= eff_rg:
+                                    merged = buf[0] if len(buf) == 1 else pa.concat_tables(buf)
+                                    offset = 0
+                                    while merged.num_rows - offset >= eff_rg:
+                                        writer.write_table(merged.slice(offset, eff_rg), row_group_size=eff_rg)
+                                        offset += eff_rg
+                                    rem = merged.num_rows - offset
+                                    buf = [merged.slice(offset, rem)] if rem > 0 else []
+                                    buf_rows = rem
+                        if buf_rows > 0:
+                            writer.write_table(buf[0] if len(buf) == 1 else pa.concat_tables(buf), row_group_size=eff_rg)
             os.replace(tmp_out, out_parquet)
         except Exception as e:
             tmp_out.unlink(missing_ok=True)
@@ -95,7 +116,7 @@ class ExportAndAuditMixin:
                     except KeyError as e:
                         raise KeyError("[GLOBAL-ARC-25] [GLOBAL-ARC-43] Missing 'global.parquet_row_group_size' in config.") from e
                     _ = strict_row_group
-                    count = self._stream_merge_presorted_chunks(chunk_files, out_parquet, rg_size)
+                    count = self._stream_merge_presorted_chunks(chunk_files, out_parquet, rg_size, conn=conn)
                     metric_crs = str(self.config["global.metric_crs"])
                     ParquetContractValidator.validate_file(
                         conn, out_parquet, contract, require_misc=require_misc, rule_tag=rule_tag, metric_crs=metric_crs

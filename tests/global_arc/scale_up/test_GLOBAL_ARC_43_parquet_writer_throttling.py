@@ -96,11 +96,76 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
         meta_ok = pq.read_metadata(out_ok)
         assert meta_ok.num_rows == 2 and meta_ok.row_group(0).column(0).compression.upper() == "ZSTD"
 
-        bad_dir = self.tmp_path / "presorted_bad"
-        self.given_parquet("t_bad0", sparse_contract, [{"origin_res11": c_high, "target_res11": c_high + 1, "mode": "'auto'", "travel_time_sec": 120, "network_dist_m": 500}], filename="presorted_bad/chunk_0000.parquet")
-        self.given_parquet("t_bad1", sparse_contract, [{"origin_res11": c_low, "target_res11": c_low + 1, "mode": "'pedestrian'", "travel_time_sec": 60, "network_dist_m": 100}], filename="presorted_bad/chunk_0001.parquet")
-        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
-            ex.export_and_validate(self.db, "unused_tbl", self.tmp_path / "merged_bad.parquet", sparse_contract, order_by="origin_res11, target_res11, mode", presorted_chunks_dir=bad_dir)
+        prev_cfg_row = self.db.execute("SELECT current_setting('preserve_insertion_order'), current_setting('threads')").fetchone()
+        prev_pio = str(prev_cfg_row[0]).lower() == "true" if prev_cfg_row else True
+        prev_thr = int(prev_cfg_row[1]) if prev_cfg_row else 1
+        try:
+            self.db.execute("PRAGMA preserve_insertion_order=false")
+            self.db.execute("PRAGMA threads=4")
+            multi_chunks = [
+                self.given_parquet(
+                    f"t_mrg_{ci}",
+                    sparse_contract,
+                    [
+                        {
+                            "origin_res11": c_low + ci * 10 + ri,
+                            "target_res11": c_low + ci * 10 + ri + 1,
+                            "mode": "'pedestrian'" if ri % 2 == 0 else "'auto'",
+                            "travel_time_sec": 30 + ci * 10 + ri,
+                            "network_dist_m": 100 + ci * 50 + ri,
+                        }
+                        for ri in range(3)
+                    ],
+                    filename=f"presorted_multi/chunk_{ci:04d}.parquet",
+                )
+                for ci in range(3)
+            ]
+            out_ddb, out_pa = self.tmp_path / "merged_multi_ddb.parquet", self.tmp_path / "merged_multi_pa.parquet"
+            assert ex._stream_merge_presorted_chunks(multi_chunks, out_ddb, 2, conn=self.db) == 9
+            pio_after_ok = self.db.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+            assert pio_after_ok is not None and str(pio_after_ok[0]).lower() == "false"
+            assert ex._stream_merge_presorted_chunks(multi_chunks, out_pa, 2, conn=None) == 9
+            meta_ddb = pq.read_metadata(out_ddb)
+            assert meta_ddb.num_rows == 9 and meta_ddb.num_row_groups > 1
+            assert all(meta_ddb.row_group(i).column(0).compression.upper() == "ZSTD" for i in range(meta_ddb.num_row_groups))
+            assert ParquetContractValidator.validate_file(self.db, out_ddb, sparse_contract, require_misc=False)
+            assert self.db.execute(f"SELECT COUNT(*) FROM (SELECT * FROM read_parquet('{out_ddb.as_posix()}') EXCEPT SELECT * FROM read_parquet('{out_pa.as_posix()}'))").fetchone() == (0,)
+            assert self.db.execute(f"SELECT COUNT(*) FROM (SELECT * FROM read_parquet('{out_pa.as_posix()}') EXCEPT SELECT * FROM read_parquet('{out_ddb.as_posix()}'))").fetchone() == (0,)
+            assert pq.read_table(out_ddb).to_pylist() == pq.read_table(out_pa).to_pylist()
+
+            # Error path: preserve_insertion_order=false must still be restored and tmp file cleaned up
+            missing_out = self.tmp_path / "no_such_dir" / "merged_err.parquet"
+            with pytest.raises(RuntimeError, match=r"\[GLOBAL-ARC-43\]"):
+                ex._stream_merge_presorted_chunks(multi_chunks, missing_out, 2, conn=self.db)
+            pio_after_err = self.db.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+            assert pio_after_err is not None and str(pio_after_err[0]).lower() == "false"
+            assert not missing_out.with_suffix(".tmp.parquet").exists()
+
+            # Heterogeneous schema fallback (SMALLINT vs INTEGER) & empty total_rows == 0 fallback
+            alt_tt = "INTEGER" if sparse_contract["travel_time_sec"].upper() == "SMALLINT" else "SMALLINT"
+            het_c0 = self.given_parquet("t_het0", sparse_contract, [{"origin_res11": c_low, "target_res11": c_low + 1, "mode": "'pedestrian'", "travel_time_sec": 60, "network_dist_m": 100}], filename="presorted_het/chunk_0000.parquet")
+            het_c1 = self.given_parquet("t_het1", {**sparse_contract, "travel_time_sec": alt_tt}, [{"origin_res11": c_high, "target_res11": c_high + 1, "mode": "'auto'", "travel_time_sec": f"120::{alt_tt}", "network_dist_m": 500}], filename="presorted_het/chunk_0001.parquet")
+            assert not pq.read_schema(het_c0).equals(pq.read_schema(het_c1), check_metadata=False)
+            out_het = self.tmp_path / "merged_het.parquet"
+            assert ex._stream_merge_presorted_chunks([het_c0, het_c1], out_het, 2, conn=self.db) == 2
+            assert ParquetContractValidator.validate_file(self.db, out_het, sparse_contract, require_misc=False)
+            assert pq.read_metadata(out_het).row_group(0).column(0).compression.upper() == "ZSTD"
+
+            emp_c0 = self.given_parquet("t_emp0", sparse_contract, [], filename="presorted_emp/chunk_0000.parquet")
+            out_emp = self.tmp_path / "merged_emp.parquet"
+            assert ex._stream_merge_presorted_chunks([emp_c0], out_emp, 2, conn=self.db) == 0
+            assert pq.read_metadata(out_emp).num_rows == 0 and ParquetContractValidator.validate_file(self.db, out_emp, sparse_contract, require_misc=False)
+
+            bad_dir = self.tmp_path / "presorted_bad"
+            self.given_parquet("t_bad0", sparse_contract, [{"origin_res11": c_high, "target_res11": c_high + 1, "mode": "'auto'", "travel_time_sec": 120, "network_dist_m": 500}], filename="presorted_bad/chunk_0000.parquet")
+            self.given_parquet("t_bad1", sparse_contract, [{"origin_res11": c_low, "target_res11": c_low + 1, "mode": "'pedestrian'", "travel_time_sec": 60, "network_dist_m": 100}], filename="presorted_bad/chunk_0001.parquet")
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
+                ex.export_and_validate(self.db, "unused_tbl", self.tmp_path / "merged_bad.parquet", sparse_contract, order_by="origin_res11, target_res11, mode", presorted_chunks_dir=bad_dir)
+            pio_after_bad = self.db.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+            assert pio_after_bad is not None and str(pio_after_bad[0]).lower() == "false"
+        finally:
+            self.db.execute(f"PRAGMA preserve_insertion_order={'true' if prev_pio else 'false'}")
+            self.db.execute(f"PRAGMA threads={prev_thr}")
 
         # 3. Functional test: Stage 37 Wave Streaming parity (h3_res6_wave_size=1 vs 256) + ZSTD chunks
         o1, o2 = int(h3.latlng_to_cell(50.8503, 4.3517, 11), 16), int(h3.latlng_to_cell(50.9500, 4.5500, 11), 16)
