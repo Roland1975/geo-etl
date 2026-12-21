@@ -81,11 +81,17 @@ class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRende
                 "dataset": plan_info["dataset"],
                 "overture_release": plan_info["overture_release"],
                 "active_stages": plan_info["active_stages"],
+                "force_rebuild": plan_info["force_rebuild"],
                 "stage_status": tele["stage_status"],
+                "stage_max_elapsed": tele["stage_max_elapsed"],
                 "active_stage": tele["active_stage"],
                 "sub_step": tele["sub_step"],
                 "run_elapsed_s": tele["run_elapsed_s"],
                 "stage_elapsed_s": tele["stage_elapsed_s"],
+                "stage_progress_frac": tele["stage_progress_frac"],
+                "wave_total": tele["wave_total"],
+                "wave_r6_size": tele["wave_r6_size"],
+                "iso_tiles_live": tele["iso_tiles_live"],
                 "progress_done": tele["progress_done"],
                 "progress_total": tele["progress_total"],
                 "rate_req_s": tele["rate_req_s"],
@@ -102,6 +108,8 @@ class LiveStatusTool(ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRende
         progress = self.compute_progress_and_eta(
             batch_info, dev_info, e2e_plan, etl_info, self.config, hist_medians
         )
+        if etl_info is not None:
+            etl_info["infra_cache_mode"] = progress["infra_cache_mode"]
         batch_out = dict(batch_info)
         if isinstance(batch_out.get("batch_dir"), Path):
             batch_out["batch_dir"] = batch_out["batch_dir"].as_posix()
