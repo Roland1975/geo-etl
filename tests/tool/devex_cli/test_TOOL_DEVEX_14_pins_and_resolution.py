@@ -196,6 +196,51 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         assert tool.unpin("iso", "broken_v1")["alias"] == "broken_v1" and not broken_link.is_symlink()
         assert tool.unpin("iso", "prod_v1")["alias"] == "prod_v1"
 
+        # 6b. Option B coexistence (commercial_v1_0 intact + commercial_v1_01 parallel) & dual transitive protection
+        tool.unpin("infra", "rev_v1")
+        tool.unpin("exports", "kit_v1")
+        rev_v101 = rev_dir / "REV_20261220_02.json"
+        rev_v101.write_text(json.dumps({
+            "revision_id": "REV_20261220_02", "producer_run_id": "INFRA_20261220T164242_be",
+            "build_id": "b668-lot294.1", "git_commit": "c9cbdeba",
+            "overture_release": "2026-11-18.0", "drop_date": "2026-12-09",
+            "tiles_hash": "1111aaaa2222bbbb", "osm_bundle_id": "benelux_fr_de",
+            "osm_graph_hash": "3333cccc4444dddd", "gtfs_bundle_hash": "5555eeee6666ffff",
+        }), encoding="utf-8")
+        iso_run_v101 = data_dir / "runs" / "iso" / "ISO_20261220T232422_2026-11-18.0_benelux_border_corridor_benelux_fr_de"
+        iso_run_v101.mkdir(parents=True)
+        (iso_run_v101 / "lineage_manifest.json").write_text(json.dumps({
+            "run_id": iso_run_v101.name, "build_id": "b668-lot294.1", "git_commit": "c9cbdeba",
+            "active_toi": "benelux_fr_de", "overture_dataset": "benelux_border_corridor",
+            "overture_release": "2026-11-18.0", "profile": "benelux_fr_de__gtfs_peak",
+            "drop_date": "2026-12-09", "tiles_hash": "1111aaaa2222bbbb", "valhalla_graph_hash": "1111aaaa2222bbbb",
+            "osm_bundle_id": "benelux_fr_de", "osm_graph_hash": "3333cccc4444dddd", "gtfs_bundle_hash": "5555eeee6666ffff",
+        }), encoding="utf-8")
+        exp_run_v101 = data_dir / "runs" / "exports" / "EXP_20261221T000011_v1.01"
+        exp_run_v101.mkdir(parents=True)
+        (exp_run_v101 / "lineage_manifest.json").write_text(
+            json.dumps({"run_id": exp_run_v101.name, "build_id": "b668-lot294.1", "git_commit": "c9cbdeba", "parent_iso_run_id": iso_run_v101.name}),
+            encoding="utf-8",
+        )
+        assert validate_pin_alias("commercial_v1_01", dag_name="exports") == "commercial_v1_01"
+        tool.pin("exports", "commercial_v1_0", exp_run.name)
+        v10_link = data_dir / "pins" / "exports" / "commercial_v1_0"
+        v10_origin_p = data_dir / "pins" / "_meta" / "exports" / "commercial_v1_0" / "pin_origin.json"
+        v10_raw_before, v10_origin_before = os.readlink(v10_link), v10_origin_p.read_text(encoding="utf-8")
+        tool.pin("exports", "commercial_v1_01", exp_run_v101.name)
+        assert os.readlink(v10_link) == v10_raw_before and v10_origin_p.read_text(encoding="utf-8") == v10_origin_before
+        assert resolve_run_dir(cfg, run_override="pin:commercial_v1_0", runs_base_dir=runs_dir, dag_name="exports") == exp_run.resolve()
+        assert resolve_run_dir(cfg, run_override="pin:exports/commercial_v1_01", runs_base_dir=runs_dir, dag_name="exports") == exp_run_v101.resolve()
+        casc_dual = collect_pinned_cascade_whitelist(data_dir)
+        wl_dual = casc_dual["whitelist"]
+        assert casc_dual["broken_pins"] == []
+        assert {exp_run.name, exp_run_v101.name, iso_run.name, iso_run_v101.name, "INFRA_20261212T010000_be", "INFRA_20261220T164242_be"} <= wl_dual["runs"]
+        assert {"REV_20261212_01", "REV_20261220_02"} <= wl_dual["infra_revisions"]
+        assert {"aaaa1111bbbb2222", "1111aaaa2222bbbb"} <= wl_dual["infra_valhalla_tiles"]
+        assert {"benelux_fr_de__cccc3333dddd4444", "benelux_fr_de__3333cccc4444dddd"} <= wl_dual["infra_valhalla_cache"]
+        assert {"eeee5555ffff6666", "5555eeee6666ffff"} <= wl_dual["infra_gtfs"]
+        assert {"2026-12-01", "2026-12-09"} <= wl_dual["drops"]
+
         # 7. Autonomous CLI without PYTHONPATH & Makefile surface
         no_pypath = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         cli_h = subprocess.run([sys.executable, "tools/manage_pins.py", "--help"], env=no_pypath, capture_output=True, text=True)

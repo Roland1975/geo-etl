@@ -27,7 +27,9 @@ specifications:
       4) tools/mixins/toggle_aliases/mixin_parent_pin_resolver.py (ParentPinResolverMixin, 0 base, 3 defs)
       dans tools/toggle_aliases.py résout pin:{alias} (--baseline-run/--parent-run), injecte parent_iso_run
       et hérite les 6 paramètres parent ISO depuis <parent_iso_run>/lineage_manifest.json.
-      5) 4 pins canoniques (overture/infra/iso baseline_benelux_fr_de + exports/commercial_v1_0) et
-      protection cascade 100% data/pins/ dans CleanWhitelistMixin._collect_whitelist().
+      5) Pins canoniques (overture/infra/iso baseline_benelux_fr_de) et coexistence Option B des aliases
+      commerciaux versionnés sous data/pins/exports/ (commercial_v1_0 conservé intact + commercial_v1_01 parallèle
+      sur release_v1.01) avec double protection transitive simultanée (exports -> iso -> infra révisions/runs/hashes)
+      dans collect_pinned_cascade_whitelist() / CleanWhitelistMixin._collect_whitelist().
     implementation: "core/utils/dag/pin_resolver.py, core/utils/dag/__init__.py, core/utils/utils_dag_routing.py, core/utils/dag/dag_run_paths.py, tools/manage_pins.py, tools/mixins/manage_pins/mixin_pin_provenance.py, tools/mixins/manage_pins/mixin_pin_origin_index.py, tools/mixins/manage_pins/mixin_pin_backfill.py, tools/mixins/manage_pins/__init__.py, tools/mixins/toggle_aliases/mixin_parent_pin_resolver.py, tools/mixins/toggle_aliases/__init__.py, tools/toggle_aliases.py, tools/mixins/clean_datalake/mixin_clean_whitelist.py & makefiles/00_helpers.mk"
     test_binding: "test_TOOL_DEVEX_14_pins_and_resolution.py, test_TOOL_DEVEX_14_pin_origin_and_index.py, test_TOOL_DEVEX_14_pin_backfill.py, test_TOOL_DEVEX_14_pin_provenance_fail_fast.py"
