@@ -55,7 +55,7 @@ class CockpitE2eIndexerMixin:
             dataset = str((dr.get("overture_dataset") if dr else "") or (mr.get("dataset") if mr else "") or "").strip()
             if dataset != CORRIDOR_DATASET: excluded += 1; continue
             on_disk = dr is not None; on_disk_c += 1 if on_disk else 0; metrics_only_c += 0 if on_disk else 1
-            dag_n = str((dr.get("dag_name") if dr else "") or (mr.get("dag_name") if mr else "") or "").strip().lower() or ("overture" if run_id.startswith("OVERTURE_") else ("infra" if run_id.startswith("INFRA_") else "iso"))
+            dag_n = str((dr.get("dag_name") if dr else "") or (mr.get("dag_name") if mr else "") or "").strip().lower() or ("overture" if run_id.startswith("OVERTURE_") else ("infra" if run_id.startswith("INFRA_") else ("exports" if run_id.startswith("EXP_") else "iso")))
             st = str((mr.get("status") if (mr and mr.get("status")) else "") or (dr.get("status") if dr else "") or "UNKNOWN").strip().upper()
             t_raw, c_raw = (mr.get("res6_tiles_count") if (mr and mr.get("res6_tiles_count") is not None) else (dr.get("res6_tiles_count") if dr else None)), (mr.get("res6_tiles_computed") if mr else None)
             tiles, tiles_comp = (CORRIDOR_FULL_TILES if dag_n == "overture" else (int(t_raw) if t_raw is not None else 0)), (int(c_raw) if c_raw is not None else None)
@@ -96,28 +96,28 @@ class CockpitE2eIndexerMixin:
             cresc_cells.append({"cell_id": cid, "palier": str(crow.get("palier") or ""), "axe": str(crow.get("axe") or ""), "title": str(crow.get("title") or ""), "status": cst, "run_id": crid, "active_toi": str(crow.get("active_toi") or ""), "overture_release": str(crow.get("overture_release") or ""), "drop_date": str(crow.get("drop_date") or ""), "res6_tiles_count": int(crow["res6_tiles_count"]) if crow.get("res6_tiles_count") is not None else 0})
         cresc_by_run = {k: sorted(set(v)) for k, v in cresc_by_run.items()}
         corridor_runs, mstats = cls._normalize_and_merge_corridor_runs(disk_runs, src["run_metrics_rows"], cresc_by_run)
-        by_dag: Dict[str, int] = {"overture": 0, "infra": 0, "iso": 0}; buckets: Dict[Tuple[str, str, str], Dict[str, List[Dict[str, Any]]]] = {}; ov_all_by_rel: Dict[str, List[Dict[str, Any]]] = {}; ov_orphan_by_rel: Dict[str, List[Dict[str, Any]]] = {}
+        by_dag: Dict[str, int] = {"overture": 0, "infra": 0, "iso": 0, "exports": 0}; buckets: Dict[Tuple[str, str, str], Dict[str, List[Dict[str, Any]]]] = {}; ov_all_by_rel: Dict[str, List[Dict[str, Any]]] = {}; ov_orphan_by_rel: Dict[str, List[Dict[str, Any]]] = {}
         for r in corridor_runs:
             dn, rel, dd, prof = str(r["dag_name"]), str(r["overture_release"]), str(r["drop_date"]), str(r["profile_id"]); by_dag[dn] = by_dag.get(dn, 0) + 1
             if dn == "overture":
                 ov_all_by_rel.setdefault(rel, []).append(r)
                 if not dd or not prof: ov_orphan_by_rel.setdefault(rel, []).append(r); continue
-            buckets.setdefault((rel, dd, prof), {"overture": [], "infra": [], "iso": []})[dn].append(r)
-        rel_down = {k[0] for k, g in buckets.items() if g["infra"] or g["iso"]}
-        for dk in [k for k, g in buckets.items() if not g["infra"] and not g["iso"] and k[0] in rel_down]:
+            buckets.setdefault((rel, dd, prof), {"overture": [], "infra": [], "iso": [], "exports": []}).setdefault(dn, []).append(r)
+        rel_down = {k[0] for k, g in buckets.items() if g["infra"] or g["iso"] or g["exports"]}
+        for dk in [k for k, g in buckets.items() if not g["infra"] and not g["iso"] and not g["exports"] and k[0] in rel_down]:
             ghost_ov = buckets.pop(dk)["overture"]
             for tg in (g for k, g in buckets.items() if k[0] == dk[0] and g["overture"]): tg["overture"].extend(o for o in ghost_ov if o["run_id"] not in {x["run_id"] for x in tg["overture"]})
         for rel, orphans in ov_orphan_by_rel.items():
             matched_keys = [k for k in buckets if k[0] == rel]
             for dk in matched_keys: buckets[dk]["overture"].extend(o for o in orphans if o["run_id"] not in {x["run_id"] for x in buckets[dk]["overture"]})
             if not matched_keys:
-                for o in orphans: buckets.setdefault((rel, str(o["drop_date"]), str(o["profile_id"])), {"overture": [], "infra": [], "iso": []})["overture"].append(o)
+                for o in orphans: buckets.setdefault((rel, str(o["drop_date"]), str(o["profile_id"])), {"overture": [], "infra": [], "iso": [], "exports": []})["overture"].append(o)
         act_rel, act_dd, act_prof = str(overture_store.get("active_release") or "").strip(), str(infra_store.get("drop_date") or "").strip(), str(infra_store.get("active_gtfs_profile") or "").strip()
         drops: List[Dict[str, Any]] = []
         for (rel, dd, prof), grp_d in buckets.items():
             ov_runs, ov_shared = (list(ov_all_by_rel[rel]), True) if (not grp_d["overture"] and rel in ov_all_by_rel) else (list(grp_d["overture"]), False)
             ov_runs.sort(key=lambda x: (str(x["ts_utc"]), str(x["run_id"])))
-            inf_runs, iso_runs = sorted(grp_d["infra"], key=lambda x: (str(x["ts_utc"]), str(x["run_id"]))), sorted(grp_d["iso"], key=lambda x: (str(x["ts_utc"]), str(x["run_id"])))
+            inf_runs, iso_runs, exp_runs = sorted(grp_d["infra"], key=lambda x: (str(x["ts_utc"]), str(x["run_id"]))), sorted(grp_d["iso"], key=lambda x: (str(x["ts_utc"]), str(x["run_id"]))), sorted(grp_d["exports"], key=lambda x: (str(x["ts_utc"]), str(x["run_id"])))
             is_act, high_water, inf_traj = bool(act_rel and act_prof and rel == act_rel and dd == act_dd and prof == act_prof), 0, []
             for ir in inf_runs:
                 t_c, comp_c, st_i = int(ir["res6_tiles_count"]), ir["res6_tiles_computed"], str(ir["status"])
@@ -133,14 +133,14 @@ class CockpitE2eIndexerMixin:
                 iso_miles.append({**rep, "repeat_count": len(ig), "on_disk_count": len(od_list), "metrics_only_count": len(ig) - len(od_list), "latest_on_disk_run_id": latest_od, "crescendo_cells": sorted({c for x in ig for c in x["crescendo_cells"]})})
             iso_miles.sort(key=lambda m: (int(m["res6_tiles_count"]), 0 if m["status"] == "SUCCESS" else 1, str(m["active_toi"])))
             iso_max = max((int(m["res6_tiles_count"]) for m in iso_miles if m["status"] == "SUCCESS"), default=0)
-            drop_runs = sorted([*ov_runs, *inf_runs, *iso_runs], key=lambda x: (str(x["ts_utc"]), str(x["run_id"])))
+            drop_runs = sorted([*ov_runs, *inf_runs, *iso_runs, *exp_runs], key=lambda x: (str(x["ts_utc"]), str(x["run_id"])))
             drops.append({
                 "drop_key": f"{rel} | {dd or '-'} | {prof or '-'}", "overture_release": rel, "drop_date": dd, "profile_id": prof, "is_active": is_act, "latest_ts_utc": max((str(x["ts_utc"]) for x in drop_runs), default=""),
-                "overture_attached_by_release": ov_shared, "overture_runs": ov_runs, "infra_trajectory": inf_traj, "iso_milestones": iso_miles, "runs": drop_runs,
+                "overture_attached_by_release": ov_shared, "overture_runs": ov_runs, "infra_trajectory": inf_traj, "iso_milestones": iso_miles, "exports_runs": exp_runs, "runs": drop_runs,
                 "gaps": cls._compute_coverage_gaps(iso_miles, CORRIDOR_FULL_TILES, GAP_MIN_DELTA_PCT), "infra_gaps": cls._compute_coverage_gaps(inf_traj, CORRIDOR_FULL_TILES, GAP_MIN_DELTA_PCT),
                 "infra_high_water_tiles": inf_hw, "infra_coverage_pct": round(min(100.0, (float(inf_hw) / float(CORRIDOR_FULL_TILES)) * 100.0), 2) if inf_hw > 0 else 0.0,
                 "iso_max_tiles": iso_max, "iso_coverage_pct": round(min(100.0, (float(iso_max) / float(CORRIDOR_FULL_TILES)) * 100.0), 2) if iso_max > 0 else 0.0,
-                "counts": {"total": len(drop_runs), "overture": len(ov_runs), "infra": len(inf_runs), "iso": len(iso_runs), "iso_milestones": len(iso_miles), "on_disk": sum(1 for x in drop_runs if x["on_disk"]), "metrics_only": sum(1 for x in drop_runs if not x["on_disk"])},
+                "counts": {"total": len(drop_runs), "overture": len(ov_runs), "infra": len(inf_runs), "iso": len(iso_runs), "exports": len(exp_runs), "iso_milestones": len(iso_miles), "on_disk": sum(1 for x in drop_runs if x["on_disk"]), "metrics_only": sum(1 for x in drop_runs if not x["on_disk"])},
             })
         drops.sort(key=lambda d: (1 if d["is_active"] else 0, str(d["latest_ts_utc"]), str(d["overture_release"]), str(d["drop_date"]), str(d["profile_id"])), reverse=True)
         act_d = next((d for d in drops if d["is_active"]), None)

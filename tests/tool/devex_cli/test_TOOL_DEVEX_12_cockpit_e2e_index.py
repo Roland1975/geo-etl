@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 from typing import Any, Dict, List
@@ -119,12 +120,14 @@ class TestToolDevex12CockpitE2eIndex(DevexCliSuiteMixin, BaseGeoETLTest):
         s = e2e["summary"]
         assert idx["summary"]["e2e_drops_count"] == 3 and idx["summary"]["e2e_corridor_runs"] == 17
         assert s["drops_count"] == 3 and s["corridor_runs_total"] == 17 and s["corridor_runs_on_disk"] == 3 and s["corridor_runs_metrics_only"] == 14
+        assert s["corridor_runs_by_dag"]["exports"] == 0
         assert s["excluded_non_corridor_runs"] == 2
         assert s["crescendo_done_corridor"] == 2 and s["crescendo_todo"] == 1 and s["crescendo_excluded_non_corridor"] == 1
 
         # Active drop first + orphan OVERTURE resolved to CORRIDOR_DATASET / 2682t (100.0%) in both e2e & runs index
         d0, d1, d2 = e2e["drops"]
         assert d0["is_active"] is True and d0["overture_release"] == rel_act and d0["drop_date"] == dd_act
+        assert d0["exports_runs"] == [] and d0["counts"]["exports"] == 0
         assert len(d0["overture_runs"]) == 1 and d0["overture_runs"][0]["coverage_pct"] == 100.0
         assert d0["overture_runs"][0]["active_toi"] == CORRIDOR_DATASET and d0["overture_runs"][0]["res6_tiles_count"] == 2682
         ov_run_idx = next(r for r in idx["runs"] if r["run_id"] == ov_disk)
@@ -183,6 +186,43 @@ class TestToolDevex12CockpitE2eIndex(DevexCliSuiteMixin, BaseGeoETLTest):
         payload = json.loads(proc.stdout)
         assert payload["summary"]["e2e_drops_count"] == 3 and payload["summary"]["e2e_corridor_runs"] == 17
         assert len(payload["e2e_timeline"]["drops"]) == 3 and payload["e2e_timeline"]["drops"][0]["gaps_count"] == 3
+
+        # Exports DAG (EXP_*) scenario: explicit dag_name='exports', empty dag_name prefix fallback, non-corridor exclusion & safe e2e.html rendering
+        exp_full = "EXP_20261207T200000_2026-11-18.0_benelux_fr_de_v1.01"
+        exp_part = "EXP_20261207T193000_2026-11-18.0_brussels_v1.01"
+        exp_non_corr = "EXP_20261207T210000_brussels_v1.01"
+        rm_with_exp = [
+            *rm_records,
+            {"run_id": exp_full, "dag_name": "exports", "ts_utc": "2026-12-07T20:00:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "benelux_fr_de", "res6_tiles_count": 2682, "res6_tiles_computed": 0},
+            {"run_id": exp_part, "dag_name": "", "ts_utc": "2026-12-07T19:30:00+00:00", "status": "SUCCESS", "dataset": CORRIDOR_DATASET, "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "brussels", "res6_tiles_count": 28, "res6_tiles_computed": 0},
+            {"run_id": exp_non_corr, "dag_name": "exports", "ts_utc": "2026-12-07T21:00:00+00:00", "status": "SUCCESS", "dataset": "brussels", "overture_release": rel_act, "drop_date": dd_act, "profile_id": prof, "active_toi": "brussels", "res6_tiles_count": 28, "res6_tiles_computed": 0},
+        ]
+        pq.write_table(pa.Table.from_pylist(rm_with_exp), (met_dir / "run_metrics.parquet").as_posix())
+        exp_out = ws / "data/cockpit_exp"
+        exp_idx = tool.execute(out_dir=exp_out)
+        exp_e2e = exp_idx["e2e_timeline"]
+        assert exp_e2e["summary"]["corridor_runs_by_dag"]["exports"] == 2 and exp_e2e["summary"]["excluded_non_corridor_runs"] == 3
+        exp_d0 = exp_e2e["drops"][0]
+        assert [r["run_id"] for r in exp_d0["exports_runs"]] == [exp_part, exp_full] and exp_d0["counts"]["exports"] == 2
+        assert exp_d0["e2e_ingestion"]["stages_count"] == 25 and round(sum(exp_d0["e2e_ingestion"]["by_dag"][d]["duration_pct"] for d in ("overture", "infra", "iso")), 1) == 100.0
+        exp_runs_by_id = {r["run_id"]: r for r in exp_d0["runs"]}
+        assert exp_runs_by_id[exp_full]["milestone_label"] == "EXPORTS commercial" and exp_runs_by_id[exp_part]["milestone_label"] == "EXPORTS brussels partial"
+        exp_e2e_txt = (exp_out / "e2e.html").read_text(encoding="utf-8")
+        assert '<option value="exports">EXPORTS</option>' in exp_e2e_txt and 'data-dag="exports"' in exp_e2e_txt and "EXPORTS=2" in exp_e2e_txt
+        assert f"<code>{exp_full}</code>" in exp_e2e_txt and f"<code>{exp_part}</code>" in exp_e2e_txt and exp_non_corr not in exp_e2e_txt
+        assert f"<code>{exp_full}</code></a>" not in exp_e2e_txt and "details/iso_EXP_" not in exp_e2e_txt
+        href_re = re.compile(r'href="([^"]+)"')
+        for gen_f in sorted(exp_out.rglob("*")):
+            if gen_f.is_file() and gen_f.suffix in (".html", ".css", ".js"):
+                txt = gen_f.read_text(encoding="utf-8")
+                assert re.search(r"(?:https?|file)://", txt, re.IGNORECASE) is None
+                if gen_f.suffix == ".html":
+                    for target_href in href_re.findall(txt):
+                        assert (gen_f.parent / target_href.split("?", 1)[0].split("#", 1)[0]).resolve().exists(), f"Broken href '{target_href}'"
+        syn_runs = [{**r, "on_disk": True} if r["run_id"] == exp_full else r for r in exp_d0["runs"]]
+        syn_exp_idx = {**exp_idx, "runs": [*exp_idx["runs"], {"run_id": exp_full, "dag_name": "exports"}], "e2e_timeline": {**exp_e2e, "drops": [{**exp_d0, "runs": syn_runs}, *exp_e2e["drops"][1:]]}}
+        syn_e2e_txt = tool.render_e2e_page(syn_exp_idx, exp_out, ws).read_text(encoding="utf-8")
+        assert f"<code>{exp_full}</code>" in syn_e2e_txt and f"<code>{exp_full}</code></a>" not in syn_e2e_txt and "details/iso_EXP_" not in syn_e2e_txt
 
         # Resilience on corrupt & missing parquet files (WARNING [TOOL-DEVEX-12], no crash), stage order & [GLOBAL-ARC-25]
         (met_dir / "run_metrics.parquet").write_bytes(b"NOT_A_PARQUET")

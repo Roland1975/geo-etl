@@ -124,9 +124,11 @@ class CockpitE2eTimelineMixin:
             badges = ('<span class="badge badge-ok">ACTIVE</span>' if d.get("is_active") else '<span class="badge badge-arch">HISTORICAL</span>') + (' <span class="badge badge-baseline">TRUE E2E BASELINE</span>' if (d.get("e2e_baseline") or {}).get("is_true_e2e") else ' <span class="badge badge-milestone">INCREMENTAL MILESTONE</span>') + (' <span class="badge badge-warn">Shared OVERTURE</span>' if d.get("overture_attached_by_release") else "")
             gap_parts = [f'{ft} &rarr; {tt} (+{float(g["delta_pct"]):.1f}%, {e(str(g.get("kind") or ""), quote=True)})' for g in (d.get("gaps") or []) for ft in [e(str(g["from_toi"]), quote=True) if g.get("from_toi") else f'{int(g.get("from_tiles") or 0):,}t'] for tt in [e(str(g["to_toi"]), quote=True) if g.get("to_toi") else f'{int(g.get("to_tiles") or 0):,}t']]
             gap_txt = " &middot; ".join(gap_parts) if gap_parts else f"No ISO coverage gaps &gt;= {GAP_MIN_DELTA_PCT:.1f}%."
+            exp_c = int(cnts.get("exports") or 0)
+            exp_kpi = f" &middot; EXPORTS={exp_c}" if exp_c > 0 else ""
             drop_cards.append(
                 f'<section class="card"><h2><code>{e(dk, quote=True)}</code> {badges}</h2>'
-                f'<div class="kpi-sub">OVERTURE={int(cnts.get("overture") or 0)}{" (OVERTURE drop: " + e(", ".join(ov_dd), quote=True) + ")" if ov_dd else ""} &middot; INFRA={int(cnts.get("infra") or 0)} ({int(d.get("infra_high_water_tiles") or 0):,}t / {float(d.get("infra_coverage_pct") or 0.0):.1f}%) &middot; ISO={int(cnts.get("iso") or 0)} ({int(cnts.get("iso_milestones") or 0)} milestones, {int(d.get("iso_max_tiles") or 0):,}t / {float(d.get("iso_coverage_pct") or 0.0):.1f}%) &middot; On Disk={int(cnts.get("on_disk") or 0)} / Metrics Only={int(cnts.get("metrics_only") or 0)}</div>'
+                f'<div class="kpi-sub">OVERTURE={int(cnts.get("overture") or 0)}{" (OVERTURE drop: " + e(", ".join(ov_dd), quote=True) + ")" if ov_dd else ""} &middot; INFRA={int(cnts.get("infra") or 0)} ({int(d.get("infra_high_water_tiles") or 0):,}t / {float(d.get("infra_coverage_pct") or 0.0):.1f}%) &middot; ISO={int(cnts.get("iso") or 0)} ({int(cnts.get("iso_milestones") or 0)} milestones, {int(d.get("iso_max_tiles") or 0):,}t / {float(d.get("iso_coverage_pct") or 0.0):.1f}%){exp_kpi} &middot; On Disk={int(cnts.get("on_disk") or 0)} / Metrics Only={int(cnts.get("metrics_only") or 0)}</div>'
                 f'<div class="svg-wrap">{cls._render_drop_timeline_svg(d, ctx)}</div>'
                 f'<div class="kpi-sub"><strong>Coverage Gaps (&gt;= {GAP_MIN_DELTA_PCT:.0f}%):</strong> {gap_txt}</div>'
                 f'{cls.render_drop_baseline_banner(d)}{cls.render_drop_ingestion_section(d, ctx)}</section>'
@@ -136,8 +138,9 @@ class CockpitE2eTimelineMixin:
             for r in (d.get("runs") or []):
                 rid, dn = str(r.get("run_id") or ""), str(r.get("dag_name") or "").lower()
                 st, stg = str(r.get("status") or "UNKNOWN").upper(), str(r.get("storage_mode") or "METRICS_ONLY"); status_set.add(st)
-                on_d = bool(r.get("on_disk")) and rid in ctx["idx_runs"]
-                rid_h = f'<a href="{e(cls.detail_page_relpath(_DAG_KIND_MAP.get(dn, "iso"), rid), quote=True)}"><code>{e(rid, quote=True)}</code></a>' if on_d else f"<code>{e(rid, quote=True)}</code>"
+                dag_kind = _DAG_KIND_MAP.get(dn, "")
+                on_d = bool(r.get("on_disk")) and bool(dag_kind) and rid in ctx["idx_runs"]
+                rid_h = f'<a href="{e(cls.detail_page_relpath(dag_kind, rid), quote=True)}"><code>{e(rid, quote=True)}</code></a>' if on_d else f"<code>{e(rid, quote=True)}</code>"
                 stg_b = '<span class="badge badge-ok">On Disk</span>' if r.get("on_disk") else '<span class="badge badge-metrics">Metrics Only</span>'
                 r_role, m_lbl = str(r.get("run_classification") or "INCREMENTAL_MILESTONE"), str(r.get("milestone_label") or "")
                 notes: List[str] = [f'<span class="badge {"badge-baseline" if r_role == "TRUE_E2E_BASELINE" else "badge-milestone"}">{e(m_lbl or r_role, quote=True)}</span>']
@@ -154,7 +157,7 @@ class CockpitE2eTimelineMixin:
                     f'<td>{e(str(r.get("ts_utc") or "-"), quote=True)}</td><td>{e(dur, quote=True)}</td><td>{e(rss, quote=True)}</td></tr>'
                 )
         if not drop_cards: drop_cards.append(f'<section class="card"><h2>No Corridor Drops Indexed</h2><p class="kpi-sub">No <code>{e(ds_name, quote=True)}</code> runs found in disk capsules or <code>run_metrics.parquet</code>.</p></section>')
-        opt_drop, opt_dag, opt_st = "".join(f'<option value="{e(v, quote=True)}">{e(v, quote=True)}</option>' for v in drop_opts), "".join(f'<option value="{v}">{v.upper()}</option>' for v in ("overture", "infra", "iso")), "".join(f'<option value="{e(v, quote=True)}">{e(v, quote=True)}</option>' for v in sorted(status_set))
+        opt_drop, opt_dag, opt_st = "".join(f'<option value="{e(v, quote=True)}">{e(v, quote=True)}</option>' for v in drop_opts), "".join(f'<option value="{v}">{v.upper()}</option>' for v in ("overture", "infra", "iso", "exports")), "".join(f'<option value="{e(v, quote=True)}">{e(v, quote=True)}</option>' for v in sorted(status_set))
         body = "\n".join([
             f'<div class="banner banner-ok e2e-scope-banner"><div><strong>E2E Corridor Scope:</strong> <code>{e(ds_name, quote=True)}</code> ({full_t:,} tiles) &middot; run_metrics=<code>{e(str(srcs.get("run_metrics_status") or "MISSING"), quote=True)}</code> &middot; crescendo=<code>{e(str(srcs.get("crescendo_status") or "MISSING"), quote=True)}</code> &middot; stage_metrics=<code>{e(str(srcs.get("stage_metrics_status") or "MISSING"), quote=True)}</code></div><div class="kpi-sub">Excluded non-corridor runs: {int(es.get("excluded_non_corridor_runs") or 0)}</div></div>',
             '<section class="kpi-grid">'

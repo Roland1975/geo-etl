@@ -149,6 +149,7 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         assert 'stage_metrics=<code>OK</code>' in e2e_txt and 'width="4.0"' in e2e_txt and "<th data-sort>Stage</th>" in e2e_txt
         assert "00_overture_fetch_raw" in e2e_txt and "50_infra_build_routing_pillars" in e2e_txt and "52_build_wide_feature_table_res12" in e2e_txt
         assert "e2e-scope-banner" in e2e_txt and "data-filterable" in e2e_txt and 'data-filter-col="drop"' in e2e_txt and 'data-filter-col="dag"' in e2e_txt
+        assert '<option value="exports">EXPORTS</option>' in e2e_txt and "EXPORTS=" not in e2e_txt
         assert 'data-filter-col="storage"' in e2e_txt and 'data-filter-col="status"' in e2e_txt and 'data-filter-col="role"' in e2e_txt
         assert 'stroke-dasharray="4 3"' in e2e_txt and 'fill-opacity="0.32"' in e2e_txt and "PURGED (FORECAST)" in e2e_txt and "FORECAST" in e2e_txt
         assert "e2e-baseline-strip" in e2e_txt and 'data-role="INCREMENTAL_MILESTONE"' in e2e_txt and "badge-milestone" in e2e_txt and "badge-forecast" in e2e_txt
