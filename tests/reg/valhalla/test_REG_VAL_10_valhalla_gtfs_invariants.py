@@ -1,13 +1,16 @@
 # tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py
 
 from contextlib import nullcontext
+import logging
 from pathlib import Path
 import re, types
+from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 import pytest, yaml
 
 from core.mixins.infra_build_valhalla_graph.mixin_infra_valhalla_docker import InfraValhallaDockerMixin
 from core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap import InfraAtomicSwapMixin
+from core.utils.dag.dag_dispatcher_runner import execute_dag_stages
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tools.build_transit_baseline import TransitBaselineTool
@@ -77,6 +80,9 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             "MALLOC_ARENA_MAX=4",
             "--no-deps",
             "valhalla-restart",
+            "20g",
+            "dag_dispatcher_runner.py",
+            "exec_infra_locks.py",
         ):
             assert token in desc_10, f"REG_VAL_10.yaml description missing invariant token: {token}"
 
@@ -146,3 +152,68 @@ class TestRegVal10ValhallaGtfsInvariants(BaseGeoETLTest):
             InfraValhallaDockerMixin.run_valhalla_docker_substep("img:v1", "1000:1000", [("/h", "/c", "ro")], "echo boom", "20.2_test", self.tmp_path)
         cname_err = m_pop_err.call_args.args[0][m_pop_err.call_args.args[0].index("--name") + 1]
         assert err_p.kill.call_count == 1 and m_rm_err.call_args.args[0] == ["docker", "rm", "-f", cname_err]
+
+        # [REG-VAL-10] [OPS-VALHALLA-MEM] Hermetic auto-restart S40/S45 -> S50 in execute_dag_stages()
+        dmod = "core.utils.dag.dag_dispatcher_runner"
+        infra_stages = (
+            "infra_build_isochrones_res9",
+            "infra_build_transit_isochrones",
+            "infra_build_routing_pillars",
+            "infra_build_transit_probes",
+        )
+        base_disp_cfg: Dict[str, Any] = {
+            **restart_cfg,
+            "engine.mode": "disk",
+            "infra_swap_and_healthcheck.skip_docker_recreate": False,
+        }
+        for k in list(base_disp_cfg.keys()):
+            if k.endswith(".enabled"):
+                base_disp_cfg[k] = False
+
+        def _run_dispatch(dag_n: str, enabled_ids: tuple[str, ...], overrides: Dict[str, Any]) -> tuple[List[str], List[Dict[str, Any]]]:
+            cfg_case = {**base_disp_cfg, **overrides}
+            for sid in enabled_ids:
+                cfg_case[f"{sid}.enabled"] = True
+            trace: List[str] = []
+            restarts: List[Dict[str, Any]] = []
+            fake_mod = types.SimpleNamespace(run=lambda _c, _r, did, _inp: trace.append(f"run:{did}"))
+            fake_spec = {"name": dag_n, "execution_order": list(infra_stages if dag_n == "infra" else ("build_h3_grid_res12",))}
+
+            def _fake_restart(c: Dict[str, Any], **kw: Any) -> Dict[str, Any]:
+                trace.append(f"restart:{kw.get('action')}")
+                restarts.append({"action": kw.get("action"), "log": kw.get("log")})
+                return {"action": kw.get("action"), "docker_recreated": True}
+
+            with patch(f"{dmod}.get_dag_spec", return_value=fake_spec), \
+                    patch(f"{dmod}.init_telemetry_db"), \
+                    patch(f"{dmod}.get_stage_dir_name", side_effect=lambda _c, did, dag_name=None: did), \
+                    patch(f"{dmod}.resolve_dependencies", return_value={}), \
+                    patch(f"{dmod}.log_step_context"), \
+                    patch(f"{dmod}.format_stage_initial_telemetry", return_value="init"), \
+                    patch(f"{dmod}.format_stage_summary_telemetry", return_value="sum"), \
+                    patch(f"{dmod}.heartbeat_monitor", return_value=nullcontext()), \
+                    patch(f"{dmod}.restart_valhalla_services", side_effect=_fake_restart), \
+                    patch(f"{dmod}.importlib.import_module", return_value=fake_mod):
+                execute_dag_stages(cfg_case, self.tmp_path, logging.getLogger("test.reg_val_10"), dag_name=dag_n)
+            return trace, restarts
+
+        tr_both, rs_both = _run_dispatch("infra", infra_stages, {})
+        assert tr_both == [
+            "run:infra_build_isochrones_res9",
+            "run:infra_build_transit_isochrones",
+            "restart:recreate",
+            "run:infra_build_routing_pillars",
+            "run:infra_build_transit_probes",
+        ] and len(rs_both) == 1 and rs_both[0]["action"] == "recreate"
+
+        tr_s40, rs_s40 = _run_dispatch("infra", ("infra_build_isochrones_res9", "infra_build_routing_pillars"), {})
+        assert tr_s40 == ["run:infra_build_isochrones_res9", "restart:recreate", "run:infra_build_routing_pillars"] and len(rs_s40) == 1
+
+        tr_s45, rs_s45 = _run_dispatch("infra", ("infra_build_transit_isochrones", "infra_build_routing_pillars"), {})
+        assert tr_s45 == ["run:infra_build_transit_isochrones", "restart:recreate", "run:infra_build_routing_pillars"] and len(rs_s45) == 1
+
+        _, rs_s50_only = _run_dispatch("infra", ("infra_build_routing_pillars", "infra_build_transit_probes"), {})
+        _, rs_mem = _run_dispatch("infra", infra_stages, {"engine.mode": "memory"})
+        _, rs_skip = _run_dispatch("infra", infra_stages, {"infra_swap_and_healthcheck.skip_docker_recreate": True})
+        _, rs_iso = _run_dispatch("iso", ("build_h3_grid_res12",), {})
+        assert not rs_s50_only and not rs_mem and not rs_skip and not rs_iso

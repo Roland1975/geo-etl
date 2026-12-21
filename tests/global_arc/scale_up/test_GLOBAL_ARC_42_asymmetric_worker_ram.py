@@ -95,7 +95,7 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
         compose_doc = yaml.safe_load(Path("docker-compose.yml").read_text(encoding="utf-8"))
         for svc_name in ("valhalla", "valhalla-2"):
             svc = compose_doc["services"][svc_name]
-            assert "mem_limit" in svc and "16g" in str(svc["mem_limit"])
+            assert "mem_limit" in svc and "20g" in str(svc["mem_limit"])
             ep_str = " ".join(svc["entrypoint"])
             assert "jq" in ep_str and "/tmp/valhalla_runtime.json" in ep_str and "clear_reserved_memory" in ep_str
             assert "VALHALLA_CONCURRENCY:-12" in ep_str

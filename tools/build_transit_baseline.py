@@ -8,8 +8,7 @@ from typing import Any, Dict, Optional
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config.settings import StrictConfig, get_latest_override_file, load_config
-from core.utils.execution.exec_infra_locks import infra_swap_lock, resolve_infra_swap_lock_path
-from core.utils.logging.docker_cgroup_stats import sample_valhalla_cgroup_rss
+from core.utils.execution.exec_infra_locks import infra_swap_lock, restart_valhalla_services
 from core.utils.utils_execution import prune_valhalla_cache
 from tools.base_tool import BaseCLITool
 from tools.mixins.build_transit_baseline import (
@@ -56,24 +55,13 @@ class TransitBaselineTool(
     @classmethod
     def restart_valhalla_services(cls, config: Dict[str, Any], skip_docker_recreate: Optional[bool] = None, action: str = "recreate") -> Dict[str, Any]:
         """[REG-VAL-10] [REG-VAL-06] [TOOL-DEVEX-06] [GLOBAL-ARC-46] Recreate, start or stop Dual-Valhalla containers under infra_swap_lock with cgroup v2 RSS telemetry."""
-        if action not in ("recreate", "start", "stop"):
-            logger.error(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Unsupported Valhalla lifecycle action={action!r} (expected 'recreate', 'start', 'stop').")
-            raise ValueError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-27] Unsupported Valhalla lifecycle action={action!r} (expected 'recreate', 'start', 'stop').")
-        from core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap import InfraAtomicSwapMixin
-
-        compose_file = str(config["infra_swap_and_healthcheck.compose_file"]).strip().strip('"').strip("'")
-        services = [str(s).strip() for s in config["infra_swap_and_healthcheck.valhalla_services"] if str(s).strip()]
-        w_max = int(config["infra_swap_and_healthcheck.health_wait_max_sec"])
-        r_int = int(config["infra_swap_and_healthcheck.health_retry_interval_sec"])
-        eff_skip = bool(config["infra_swap_and_healthcheck.skip_docker_recreate"]) if skip_docker_recreate is None else bool(skip_docker_recreate)
-        with infra_swap_lock(resolve_infra_swap_lock_path(config), exclusive=True):
-            rss_before = sample_valhalla_cgroup_rss(services)
-            if not eff_skip:
-                InfraAtomicSwapMixin.run_docker_compose_recreate(compose_file, services, action=action)
-            endpoints: Dict[str, Any] = {} if action == "stop" else InfraAtomicSwapMixin.poll_valhalla_multimodal_health(config, w_max, r_int)
-            rss_telemetry = sample_valhalla_cgroup_rss(services, before=rss_before)
-        logger.info(f"[REG-VAL-10] [REG-VAL-06] [TOOL-DEVEX-06] [GLOBAL-ARC-46] Dual-Valhalla {action} complete (services={services}, docker_recreated={not eff_skip}, endpoints={len(endpoints)}, rss=({rss_telemetry['summary']})).")
-        return {"action": action, "services": services, "compose_file": compose_file, "docker_recreated": not eff_skip, "endpoints": endpoints, "cgroup_rss": rss_telemetry}
+        return restart_valhalla_services(
+            config,
+            skip_docker_recreate=skip_docker_recreate,
+            action=action,
+            lock_ctx_factory=infra_swap_lock,
+            log=logger,
+        )
 
     def execute(
         self, config_override: Optional[Dict[str, Any]] = None, check_valhalla: bool = False, check_prereqs_only: bool = False,

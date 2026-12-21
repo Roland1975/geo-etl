@@ -67,8 +67,10 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
         assert not (set(emitted_targets) & set(EXCLUDED_DEPRECATED_AND_ALIASES))
         assert d_out.index("make overture-diff") < d_out.index("make overture-promote")
         assert "sync_ini=0" in d_out and "make sources-fetch target_drop=auto only=osm" in d_out
-        assert d_out.index("make valhalla-restart") < d_out.index('make infra-activate stages=40-55')
-        assert d_out.index("make infra-promote") < d_out.index("make valhalla-stop") < d_out.index("make etl")
+        assert d_out.count("[DRY-RUN] make valhalla-restart") == 2
+        vr1 = d_out.index("[DRY-RUN] make valhalla-restart")
+        vr2 = d_out.index("[DRY-RUN] make valhalla-restart", vr1 + 1)
+        assert vr1 < d_out.index("make infra-activate stages=40-55") < vr2 < d_out.index("make infra-promote") < d_out.index("make valhalla-stop") < d_out.index("make etl")
         assert "make infra-check offline=1" in d_out and "make cockpit" in d_out
         slice_vars = ("RUN_OVERTURE", "RUN_INFRA_0_30", "RUN_INFRA_40_55", "RUN_INFRA_PROMOTE", "RUN_ISO", "RUN_COCKPIT", "INFRA_STAGES_40_55")
         assert all(v in res_fwd["script"] and v in h_out.stdout for v in slice_vars)
@@ -77,7 +79,10 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
         d_s2b = subprocess.run(["bash", str(fwd_out), "--dry-run"], env={**os.environ, "RUN_OVERTURE": "0", "RUN_INFRA_0_30": "0", "INFRA_STAGES_40_55": "50-55"}, capture_output=True, text=True, check=True).stdout
         assert all(t not in d_s2b for t in ("make overture", "make sources-discover", "make infra-prepare", "stages=0-30")) and all(t in d_s2b for t in ("make valhalla-restart", "stages=50-55", "make infra-promote", "make valhalla-stop", "make etl", "make cockpit"))
         d_no40 = subprocess.run(["bash", str(fwd_out), "--dry-run"], env={**os.environ, "RUN_INFRA_40_55": "0"}, capture_output=True, text=True, check=True).stdout
-        assert "make valhalla-restart" not in d_no40 and "stages=40-55" not in d_no40 and "make infra-promote" in d_no40
+        assert d_no40.count("[DRY-RUN] make valhalla-restart") == 1 and "stages=40-55" not in d_no40
+        assert d_no40.index("make valhalla-restart") < d_no40.index("make infra-promote")
+        d_no40_np = subprocess.run(["bash", str(fwd_out), "--dry-run"], env={**os.environ, "RUN_INFRA_40_55": "0", "RUN_INFRA_PROMOTE": "0"}, capture_output=True, text=True, check=True).stdout
+        assert "make valhalla-restart" not in d_no40_np and "make infra-promote" not in d_no40_np
 
         # 3. Runtime auto resolvers (STAC + offline fallback + UTC + manifest/prepared/config + Fail-Fast)
         ws = self.tmp_path / "ws_repro"

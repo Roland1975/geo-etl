@@ -166,6 +166,8 @@ class ReproduceRendererMixin:
             ])
         lines.extend([
             'if [[ "${RUN_INFRA_PROMOTE}" == "1" ]]; then',
+            "  # [OPS-VALHALLA-MEM] [REG-VAL-10] Restart Dual-Valhalla (~0.3 GiB/container) BEFORE infra-promote to reclaim Stage 50/55 RSS",
+            "  run_cmd make valhalla-restart",
             '  run_cmd make infra-promote profile="${PROFILE}"',
             "  # [OPS-VALHALLA-MEM] Strictly stop Dual-Valhalla (~31 GiB RAM freed) AFTER infra-promote and BEFORE make etl",
             "  run_cmd make valhalla-stop",

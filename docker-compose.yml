@@ -74,7 +74,7 @@ services:
     ports:
       - "8002:8002"
     user: "1000:1000"
-    mem_limit: ${VALHALLA_MEM_LIMIT:-16g}
+    mem_limit: ${VALHALLA_MEM_LIMIT:-20g}
     entrypoint: ["bash", "-c", "jq --argjson clear $${VALHALLA_THOR_CLEAR_MEM:-true} --argjson mcs $${VALHALLA_MAX_CACHE_SIZE:-2147483648} '.thor.clear_reserved_memory = $$clear | .mjolnir.max_cache_size = $$mcs' /custom_files/valhalla.json > /tmp/valhalla_runtime.json && exec valhalla_service /tmp/valhalla_runtime.json $${VALHALLA_CONCURRENCY:-12}"]
     ulimits:
       nofile:
@@ -102,7 +102,7 @@ services:
     ports:
       - "8003:8002"
     user: "1000:1000"
-    mem_limit: ${VALHALLA_MEM_LIMIT:-16g}
+    mem_limit: ${VALHALLA_MEM_LIMIT:-20g}
     entrypoint: ["bash", "-c", "jq --argjson clear $${VALHALLA_THOR_CLEAR_MEM:-true} --argjson mcs $${VALHALLA_MAX_CACHE_SIZE:-2147483648} '.thor.clear_reserved_memory = $$clear | .mjolnir.max_cache_size = $$mcs' /custom_files/valhalla.json > /tmp/valhalla_runtime.json && exec valhalla_service /tmp/valhalla_runtime.json $${VALHALLA_CONCURRENCY:-12}"]
     ulimits:
       nofile:

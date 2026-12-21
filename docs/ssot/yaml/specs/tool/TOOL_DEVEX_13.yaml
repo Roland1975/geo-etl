@@ -22,7 +22,8 @@ specifications:
       5) Rendu Bash portable (set -euo pipefail, 100 % anglais, --dry-run défaut/--execute/--help,
       bannière '# Generator Cmd : make reproduce-script ...' avec out_path relatif, stages="0-60" sous
       FETCH_OVERTURE=="1", overture-diff avant overture-promote sync_ini=0, [OPS-VALHALLA-MEM]
-      valhalla-restart/valhalla-stop/infra-check offline=1, make cockpit ; cible make reproduce-script).
+      valhalla-restart pré-40-55 et pré-infra-promote dans RUN_INFRA_PROMOTE, valhalla-stop et
+      infra-check offline=1, make cockpit ; cible make reproduce-script).
       6) Hooks non-bloquants & Cockpit : refresh_after_promote() après overture-promote/infra-promote,
       hook main.py sur tout run overture/infra/iso/exports (garde not base_dir.is_absolute() et
       active_toi != 'test_toi') et pilule relative reproduce_e2e.sh dans CockpitDetailPagesMixin.
