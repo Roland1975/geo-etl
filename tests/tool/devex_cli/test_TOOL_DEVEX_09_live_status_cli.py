@@ -18,26 +18,22 @@ from tools.mixins.audit_workspace import EXPECTED_MIXIN_SUBDIRS
 from tools.mixins.batch_scheduler.mixin_batch_queue import BATCH_QUEUE_SCHEMA
 from tools.batch_scheduler import BATCH_STATE_SCHEMA
 from tools.mixins.live_status import (
-    DEFAULT_SHM_STATS_PATH,
-    EtaAndRendererMixin,
-    EtlTelemetryProbeMixin,
-    MAX_COMPACT_BYTES,
-    MAX_COMPACT_LINES,
-    ProcAndBatchProbeMixin,
+    AsciiRendererMixin, CommandResolverMixin, DEFAULT_SHM_STATS_PATH, EtaAndRendererMixin,
+    EtlTelemetryProbeMixin, MAX_ASCII_BYTES, MAX_ASCII_LINES, MAX_COMPACT_BYTES, MAX_COMPACT_LINES, ProcAndBatchProbeMixin,
 )
 
 
 class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
-    """[TOOL-DEVEX-09] [TOOL-DEVEX-16] [GLOBAL-ARC-46] Isolated tests for LiveStatusTool & its 3 read-only mixins."""
+    """[TOOL-DEVEX-09] [TOOL-DEVEX-16] [GLOBAL-ARC-46] Isolated tests for LiveStatusTool & its 5 read-only mixins."""
 
     def test_TOOL_DEVEX_09_live_status_cli(self) -> None:
-        # 1) MRO, TOOL_MIXIN_SUBDIRS registration, 0 psutil/sqlite3, Fail-Fast [GLOBAL-ARC-25]
-        assert issubclass(LiveStatusTool, (ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, EtaAndRendererMixin, BaseCLITool))
+        # 1) MRO, TOOL_MIXIN_SUBDIRS registration, 0 psutil/sqlite3/duckdb, Fail-Fast [GLOBAL-ARC-25]
+        assert issubclass(LiveStatusTool, (ProcAndBatchProbeMixin, EtlTelemetryProbeMixin, CommandResolverMixin, EtaAndRendererMixin, AsciiRendererMixin, BaseCLITool))
         assert "tools/mixins/live_status" in EXPECTED_MIXIN_SUBDIRS
-        for rel in ("tools/live_status.py", "tools/mixins/live_status/__init__.py", "tools/mixins/live_status/mixin_proc_and_batch_probe.py", "tools/mixins/live_status/mixin_etl_telemetry_probe.py", "tools/mixins/live_status/mixin_eta_and_renderer.py"):
+        for rel in ("tools/live_status.py", "tools/mixins/live_status/__init__.py", "tools/mixins/live_status/mixin_proc_and_batch_probe.py", "tools/mixins/live_status/mixin_etl_telemetry_probe.py", "tools/mixins/live_status/mixin_command_resolver.py", "tools/mixins/live_status/mixin_eta_and_renderer.py", "tools/mixins/live_status/mixin_ascii_renderer.py"):
             tree = ast.parse(Path(rel).read_text(encoding="utf-8"), filename=rel)
             imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-            assert "psutil" not in imported and "sqlite3" not in imported, f"Forbidden import in {rel}: {imported}"
+            assert not ({"psutil", "sqlite3", "duckdb"} & imported), f"Forbidden import in {rel}: {imported}"
 
         with pytest.raises(KeyError):
             ProcAndBatchProbeMixin.detect_live_deviations({"found": False}, {}, StrictConfig({}))
@@ -84,17 +80,17 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
 
             tool = LiveStatusTool(root_dir=root, config=CONFIG)
             snap_before = sorted((p.relative_to(root).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file())
-            buf_txt, buf_js = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(buf_txt):
-                rc_txt = tool.execute(proc_dir=proc_dir, shm_path=root / "missing_shm.json")
-            with contextlib.redirect_stdout(buf_js):
-                rc_js = tool.execute(json_output=True, proc_dir=proc_dir, shm_path=root / "missing_shm.json")
+            buf_asc, buf_cmp, buf_js = io.StringIO(), io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(buf_asc): rc_asc = tool.execute(proc_dir=proc_dir, shm_path=root / "missing_shm.json")
+            with contextlib.redirect_stdout(buf_cmp): rc_cmp = tool.execute(compact=True, proc_dir=proc_dir, shm_path=root / "missing_shm.json")
+            with contextlib.redirect_stdout(buf_js): rc_js = tool.execute(json_output=True, proc_dir=proc_dir, shm_path=root / "missing_shm.json")
             snap_after = sorted((p.relative_to(root).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file())
-            assert rc_txt == 0 and rc_js == 0 and snap_before == snap_after
-            out_txt = buf_txt.getvalue()
-            assert "should_never_leak" not in out_txt and "should_never_leak" not in buf_js.getvalue()
-            for blk in ("LOT    :", "GLOBAL :", "PLAN   :", "ACTIVE :"):
-                assert blk in out_txt
+            assert rc_asc == 0 and rc_cmp == 0 and rc_js == 0 and snap_before == snap_after
+            out_asc, out_txt = buf_asc.getvalue(), buf_cmp.getvalue()
+            assert "should_never_leak" not in out_asc and "should_never_leak" not in out_txt and "should_never_leak" not in buf_js.getvalue()
+            assert all(tok in out_asc for tok in ("SUMMARY", "PLAN", "ACTIVE", "+-", "none (batch)", "make batch-plan om=om-write", "| INV", "| RUN", "| QA"))
+            assert len(out_asc.splitlines()) <= MAX_ASCII_LINES and len(out_asc.encode("utf-8")) <= MAX_ASCII_BYTES
+            assert all(blk in out_txt for blk in ("LOT    :", "GLOBAL :", "PLAN   :", "ACTIVE :"))
             assert len(out_txt.splitlines()) <= MAX_COMPACT_LINES and len(out_txt.encode("utf-8")) <= MAX_COMPACT_BYTES
             assert "INV:OK" in out_txt and "RUN:RUN" in out_txt and "QA:PEND" in out_txt
             payload_js = json.loads(buf_js.getvalue())
@@ -176,7 +172,7 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
         # 6) Subprocess CLI --help without PYTHONPATH
         clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         res = subprocess.run([sys.executable, "tools/live_status.py", "--help"], capture_output=True, text=True, env=clean_env, check=False)
-        assert res.returncode == 0 and "--lot" in res.stdout and "--json" in res.stdout and DEFAULT_SHM_STATS_PATH.name == "geo_etl_docker_stats.json"
+        assert res.returncode == 0 and "--lot" in res.stdout and "--compact" in res.stdout and "--json" in res.stdout and DEFAULT_SHM_STATS_PATH.name == "geo_etl_docker_stats.json"
 
         # 7) Makefile target make status, origin command line guards, make help parity & SSOT/docs sync
         repo_root = Path(__file__).resolve().parents[3]
@@ -187,26 +183,26 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
         assert mh.validate_makefile_docs() == []
         assert "make status" in mh.render_help()
         help_ex = mh.render_help(show_examples=True)
-        assert "$ make status" in help_ex and "$ make status json=1" in help_ex
+        assert "$ make status" in help_ex and "$ make status compact=1" in help_ex and "$ make status json=1" in help_ex
 
         dry_base = subprocess.run(["make", "-n", "status"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert "python3 tools/live_status.py" in dry_base and "docker exec" not in dry_base and "--lot" not in dry_base and "--run" not in dry_base and "--json" not in dry_base
-        dry_env = subprocess.run(["make", "-n", "status"], cwd=str(repo_root), env={**os.environ, "lot": "ENV_LOT", "run": "ENV_RUN", "json": "1"}, capture_output=True, text=True, check=True).stdout
-        assert "--lot" not in dry_env and "--run" not in dry_env and "--json" not in dry_env
-        dry_opts = subprocess.run(["make", "-n", "status", "lot=286.2", "run=ISO_DEMO", "json=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert '--lot "286.2"' in dry_opts and '--run "ISO_DEMO"' in dry_opts and "--json" in dry_opts
-        dry_no_json = subprocess.run(["make", "-n", "status", "json=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert "--json" not in dry_no_json
+        assert "python3 tools/live_status.py" in dry_base and "docker exec" not in dry_base and "--lot" not in dry_base and "--run" not in dry_base and "--compact" not in dry_base and "--json" not in dry_base
+        dry_env = subprocess.run(["make", "-n", "status"], cwd=str(repo_root), env={**os.environ, "lot": "ENV_LOT", "run": "ENV_RUN", "compact": "1", "json": "1"}, capture_output=True, text=True, check=True).stdout
+        assert "--lot" not in dry_env and "--run" not in dry_env and "--compact" not in dry_env and "--json" not in dry_env
+        dry_opts = subprocess.run(["make", "-n", "status", "lot=286.2", "run=ISO_DEMO", "compact=1", "json=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert '--lot "286.2"' in dry_opts and '--run "ISO_DEMO"' in dry_opts and "--compact" in dry_opts and "--json" in dry_opts
+        dry_no_flags = subprocess.run(["make", "-n", "status", "compact=0", "json=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert "--compact" not in dry_no_flags and "--json" not in dry_no_flags
 
         mp_raw = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 14000
         mp_doc = yaml.safe_load(mp_raw)
-        assert any("make status" in str(v) for v in mp_doc["cli_investigation_routing"].values())
+        assert any("make status" in str(v) and "compact=1" in str(v) for v in mp_doc["cli_investigation_routing"].values())
 
         spec09_raw = (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_09.yaml").read_text(encoding="utf-8")
-        assert len(spec09_raw.splitlines()) <= 45 and len(spec09_raw.encode("utf-8")) <= 24576 and "make status" in spec09_raw
+        assert len(spec09_raw.splitlines()) <= 45 and len(spec09_raw.encode("utf-8")) <= 24576 and "make status" in spec09_raw and "compact=1" in spec09_raw
         guide_raw = (repo_root / "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md").read_text(encoding="utf-8")
-        assert "make status" in guide_raw
+        assert "make status" in guide_raw and "compact=1" in guide_raw
 
         # 8) Uppercase events matching, FINISHED terminal convergence, --run isolation & RUNNING_INV phase guard
         with tempfile.TemporaryDirectory() as tmp3:
@@ -237,7 +233,8 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
             assert fin_snap["batch"]["found"] is False and fin_snap["etl"]["is_standalone"] is True and fin_snap["e2e_plan"] is None
             assert fin_snap["progress"]["pct"] == 100.0 and fin_snap["progress"]["eta_s"] == 0.0 and fin_snap["progress"]["eta_label"] == "0s"
             assert all(it["status"] == "OK" for it in fin_snap["progress"]["plan_items"]) and len(fin_snap["progress"]["plan_items"]) == 2
-            assert "STANDALONE ETL" in txt3 and "100.0%" in txt3 and "ETA 0s" in txt3 and "b656-lot288.3" not in txt3 and "passes=" not in txt3 and "tok=" not in txt3
+            assert "STANDALONE ETL" in txt3 and "100.0%" in txt3 and "ETA 0s" in txt3 and "+-" in txt3 and "b656-lot288.3" not in txt3 and "passes=" not in txt3 and "tok=" not in txt3
+            assert len(txt3.splitlines()) <= MAX_ASCII_LINES and len(txt3.encode("utf-8")) <= MAX_ASCII_BYTES
             iso_wip = r3 / "data/runs/iso/ISO_20261220T130500_2026-11-18.0_benelux_border_corridor_arlon_luxembourg"
             (iso_wip / "logs").mkdir(parents=True, exist_ok=True)
             (iso_wip / "settings.ini").write_text("[global]\nactive_toi = arlon_luxembourg\n", encoding="utf-8")

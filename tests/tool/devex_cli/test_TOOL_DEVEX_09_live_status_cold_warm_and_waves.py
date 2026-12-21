@@ -15,6 +15,8 @@ from tools.live_status import LiveStatusTool
 from tools.mixins.live_status import (
     EtaAndRendererMixin,
     EtlTelemetryProbeMixin,
+    MAX_ASCII_BYTES,
+    MAX_ASCII_LINES,
     MAX_COMPACT_BYTES,
     MAX_COMPACT_LINES,
 )
@@ -186,16 +188,20 @@ class TestToolDevex09LiveStatusColdWarmAndWaves(BaseGeoETLTest):
                 s55_pcts.append(float(snap55["progress"]["pct"]))
             assert s55_pcts[1] >= s55_pcts[0] and s55_pcts[2] >= s55_pcts[1], f"Stage 55 non-monotonic: {s55_pcts}"
 
-            # 4) Compact renderer <= 16 L & <= 2048 B, 0 disk writes, TOOL_DEVEX_09.yaml test_binding & budgets
+            # 4) Default ASCII renderer (<=48L/6KB) + compact renderer (<=16L/2KB), 0 disk writes, TOOL_DEVEX_09.yaml ceilings
             snap_before = sorted((p.relative_to(root).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file())
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                rc = tool.execute(run=run_s50.name, proc_dir=proc_empty, shm_path=no_shm)
+            buf_asc, buf_cmp = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(buf_asc):
+                rc_asc = tool.execute(run=run_s50.name, proc_dir=proc_empty, shm_path=no_shm)
+            with contextlib.redirect_stdout(buf_cmp):
+                rc_cmp = tool.execute(run=run_s50.name, compact=True, proc_dir=proc_empty, shm_path=no_shm)
             snap_after = sorted((p.relative_to(root).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file())
-            out_txt = buf.getvalue()
-            assert rc == 0 and snap_before == snap_after
-            assert len(out_txt.splitlines()) <= MAX_COMPACT_LINES and len(out_txt.encode("utf-8")) <= MAX_COMPACT_BYTES
-            assert "[cold]" in out_txt
+            out_asc, out_cmp = buf_asc.getvalue(), buf_cmp.getvalue()
+            assert rc_asc == 0 and rc_cmp == 0 and snap_before == snap_after
+            assert len(out_asc.splitlines()) <= MAX_ASCII_LINES and len(out_asc.encode("utf-8")) <= MAX_ASCII_BYTES
+            assert "[cold]" in out_asc and "+-" in out_asc and all(sid in out_asc for sid in stages_40_55)
+            assert len(out_cmp.splitlines()) <= MAX_COMPACT_LINES and len(out_cmp.encode("utf-8")) <= MAX_COMPACT_BYTES
+            assert "[cold]" in out_cmp
 
         spec_path = Path(__file__).resolve().parents[3] / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_09.yaml"
         spec_raw = spec_path.read_text(encoding="utf-8")

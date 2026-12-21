@@ -101,12 +101,13 @@ Lorsque `run_batch.sh` détecte un exit prématuré sur `phase=run`, `phase=qa` 
 
 ### 4.1 Supervision Live Status, Scheduler & Logs de Capsule
 ```bash
-# Sonde live unifiée lecture seule (LOT/GLOBAL/PLAN/ACTIVE <= 16 L, <= 2 KB, hôte tuxedo2 /proc + conteneur geo-etl)
+# Sonde live unifiée lecture seule (multi-tableaux ASCII SUMMARY/PLAN vertical/ACTIVE <= 48 L / 6 KB par défaut, hôte tuxedo2 /proc + conteneur geo-etl)
 # Détecte en direct RUNNING_HEAL (Tier-2), RUNNING_AUTO_RESUME (Couche 3) et applique le garde-fou 99% spawn
 make status
 make status lot=286.2
 make status run=ISO_20261220T110152_2026-11-18.0_benelux_border_corridor_arlon_luxembourg
-make status json=1
+make status compact=1  # Rendu compact 4 blocs legacy (<= 16 L, <= 2 KB)
+make status json=1     # Payload JSON structuré complet
 
 # Vue synthétique de la file (10 derniers lots, colonne RANK, LOT, STATUS, DURATION_M, EXIT)
 make batch-status

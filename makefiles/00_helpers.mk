@@ -9,16 +9,18 @@
 help:
 	@python3 tools/make_help.py $(if $(filter 1 true TRUE yes,$(examples)),--examples,)
 
-# Purpose: Display compact read-only live status for active batch, 4-DAG ETL capsules, and self-heal/auto-resume
+# Purpose: Display read-only multi-table ASCII live status for active batch, 4-DAG ETL capsules, and self-heal/auto-resume
 # Examples:
 #   make status
 #   make status lot=286.2
 #   make status run=ISO_20261220T110152_2026-11-18.0_benelux_border_corridor_arlon_luxembourg
+#   make status compact=1
 #   make status json=1
 status:
 	@python3 tools/live_status.py \
 		$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
 		$(if $(filter command line,$(origin run)),--run "$(run)",) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin compact)),$(compact),)),--compact,) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin json)),$(json),)),--json,)
 
 # Purpose: Run full 4/4 QA Tollgate with automatic Git-tree stamp cache (force=1 bypasses stamp)

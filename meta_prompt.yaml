@@ -112,7 +112,7 @@ cli_investigation_routing:
   datalake_clean: "make datalake-clean [apply=1] [include_archives=1] ([TOOL-DEVEX-03])"
   reproduce_script: "make reproduce-script [run=...|toi=...] [out=...] ([TOOL-DEVEX-13])"
   pins_management: "make pin/unpin/pins ([TOOL-DEVEX-14])"
-  live_status: "make status [lot=...|run=...] [json=1] ([TOOL-DEVEX-09])"
+  live_status: "make status [lot=...|run=...] [compact=1] [json=1] ([TOOL-DEVEX-09])"
 
 git_forensics_routing:
   rule: "Sondes Git lecture seule (0 mutation en READ_ONLY/READ_ONLY_PLAN)."

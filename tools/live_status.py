@@ -12,11 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.base_tool import BaseCLITool, now_brussels
 from tools.mixins.live_status import (
+    AsciiRendererMixin,
     CommandResolverMixin,
     DEFAULT_HEAL_PRIORS_S,
     DEFAULT_SHM_STATS_PATH,
     EtaAndRendererMixin,
     EtlTelemetryProbeMixin,
+    MAX_ASCII_BYTES,
+    MAX_ASCII_LINES,
     MAX_COMPACT_BYTES,
     MAX_COMPACT_LINES,
     ProcAndBatchProbeMixin,
@@ -29,6 +32,7 @@ class LiveStatusTool(
     EtlTelemetryProbeMixin,
     CommandResolverMixin,
     EtaAndRendererMixin,
+    AsciiRendererMixin,
     BaseCLITool,
 ):
     """[TOOL-DEVEX-09] [GLOBAL-ARC-31] Read-only CLI probe unifying Batch, 4-DAG ETL telemetry, E2E plans & heal/AR."""
@@ -36,6 +40,8 @@ class LiveStatusTool(
     SHM_STATS_PATH = DEFAULT_SHM_STATS_PATH
     HEAL_PRIORS_S = DEFAULT_HEAL_PRIORS_S
     SHORT_WEIGHTS = SHORT_LOT_PHASE_WEIGHTS
+    ASCII_MAX_LINES = MAX_ASCII_LINES
+    ASCII_MAX_BYTES = MAX_ASCII_BYTES
     COMPACT_MAX_LINES = MAX_COMPACT_LINES
     COMPACT_MAX_BYTES = MAX_COMPACT_BYTES
 
@@ -151,15 +157,18 @@ class LiveStatusTool(
         lot: Optional[str] = None,
         run: Optional[str] = None,
         json_output: bool = False,
+        compact: bool = False,
         proc_dir: Path = Path("/proc"),
         shm_path: Path = DEFAULT_SHM_STATS_PATH,
     ) -> int:
-        """Collects live status and prints either compact 4-block text or JSON to stdout (0 disk writes)."""
+        """Collects live status and prints multi-table ASCII (default), compact text, or JSON to stdout (0 disk writes)."""
         payload = self.collect_status(lot=lot, run=run, proc_dir=proc_dir, shm_path=shm_path)
         if json_output:
             print(json.dumps(payload, indent=2, sort_keys=True, default=str))
-        else:
+        elif compact:
             print(self.render_compact_status(payload), end="")
+        else:
+            print(self.render_ascii_status(payload), end="")
         return 0
 
 
@@ -170,6 +179,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     parser.add_argument("--lot", default=None, help="Filter by batch_id, lotN.M, N.M, or N.")
     parser.add_argument("--run", default=None, help="Inspect a specific ETL run_id or run directory.")
+    parser.add_argument("--compact", action="store_true", dest="compact", help="Emit legacy 4-block compact text (<=16L, <=2KB).")
     parser.add_argument("--json", action="store_true", dest="json_output", help="Emit structured JSON payload.")
     parser.add_argument("--root-dir", default=".", help="Workspace root directory (default: current directory).")
     parser.add_argument("--proc-dir", default="/proc", help="Procfs root directory (default: /proc).")
@@ -184,6 +194,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         lot=args.lot,
         run=args.run,
         json_output=bool(args.json_output),
+        compact=bool(args.compact),
         proc_dir=Path(args.proc_dir),
         shm_path=Path(args.shm_path),
     )
