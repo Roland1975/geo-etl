@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from config.settings import CONFIG, get_latest_override_file, load_config
-from core.utils.utils_config import parse_toi_ring_slug, resolve_toi_context
+from core.utils.utils_config import load_toi_typology_catalog, parse_toi_ring_slug, resolve_toi_context
 from core.utils.execution.exec_gtfs_profiles import load_gtfs_profiles_cfg, resolve_active_gtfs_profile
 from core.utils.utils_dag_routing import get_dag_spec
 from core.utils.utils_execution import resolve_active_overture_release
@@ -29,8 +29,11 @@ class ToggleCliActionsMixin:
         halo_km = float(spec["halo_buffer_km"]) if spec is not None else float(base_config["global.halo_buffer_km"])
         req_bbox = compute_halo_bbox(toi_bbox, halo_km)
         req_xmin, req_ymin, req_xmax, req_ymax = req_bbox
-        default_ds = str(spec["ring_overture_dataset"]).strip() if (spec is not None and "ring_overture_dataset" in spec) else resolved_toi
-        resolved_dataset = str(dataset_override).strip() if (dataset_override is not None and str(dataset_override).strip()) else default_ds
+        if dataset_override is not None and str(dataset_override).strip(): resolved_dataset = str(dataset_override).strip()
+        elif spec is not None and "ring_overture_dataset" in spec: resolved_dataset = str(spec["ring_overture_dataset"]).strip()
+        else:
+            typ_catalog = load_toi_typology_catalog(base_config)
+            resolved_dataset = str(typ_catalog[resolved_toi]["overture_dataset"]).strip() if resolved_toi in typ_catalog else resolved_toi
         is_dl = resolved_dataset in ("datalake", "regional_datalake")
         ds_k = "global.overture_datalake_bbox" if (is_dl and ("global.overture_datalake_bbox" in base_config or "global.overture_datalake_bbox" in CONFIG)) else f"global.toi_{resolved_dataset}"
         if ds_k in base_config:
@@ -161,10 +164,14 @@ class ToggleCliActionsMixin:
             stage_headers = {"overture_fetch_raw": f"candidate_release = {resolved_cand_rel}\ncandidate_dataset = {resolved_cand_ds}\nlean_mode = {bool(lean_mode)}"}
             triplet_glob = f"{prefix}_*_{resolved_cand_rel}_{resolved_cand_ds}"
         else:
-            if dataset_override is not None and str(dataset_override).strip():
-                extra_global_lines.append(f"overture_source_dataset = {cls._resolve_and_validate_dataset_bounds(resolved_toi, dataset_override, base_config)}")
-            if release_override is not None and str(release_override).strip():
-                extra_global_lines.append(f"overture_release = {str(release_override).strip()}")
+            if bool(dag_spec["requires_overture_preflight"]):
+                resolved_dataset = cls._resolve_and_validate_dataset_bounds(resolved_toi, dataset_override, base_config)
+                resolved_release = cls._resolve_override_param(release_override, "global.overture_release", base_config, "").strip().strip('"').strip("'")
+                if not resolved_release: raise KeyError("[GLOBAL-ARC-25] [GLOBAL-CFG-2] Missing required key 'global.overture_release'.")
+                extra_global_lines.extend([f"overture_release = {resolved_release}", f"overture_source_dataset = {resolved_dataset}"])
+            else:
+                if dataset_override is not None and str(dataset_override).strip(): extra_global_lines.append(f"overture_source_dataset = {cls._resolve_and_validate_dataset_bounds(resolved_toi, dataset_override, base_config)}")
+                if release_override is not None and str(release_override).strip(): extra_global_lines.append(f"overture_release = {str(release_override).strip()}")
             field_vals = [resolved_toi if fk == "global.active_toi" else cls._resolve_override_param(None, fk, base_config, "*") for fk in run_id_fields]
             triplet_glob = f"{prefix}_*_{'_'.join(field_vals)}" if field_vals else f"{prefix}_*"
 
