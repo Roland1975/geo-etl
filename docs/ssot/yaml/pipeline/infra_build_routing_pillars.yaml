@@ -35,7 +35,7 @@ steps:
         description: "Liste des endpoints HTTP Dual-Valhalla (/sources_to_targets) routés en least-in-flight avec tie-breaker Round-Robin et failover exclusif."
       - key: "infra_build_routing_pillars.valhalla_io_workers"
         tag: "[REG-VAL-09]"
-        description: "Nombre de workers HTTP parallèles pour le dispatch matriciel Valhalla."
+        description: "Nombre de workers HTTP parallèles pour le dispatch matriciel Valhalla (28)."
       - key: "infra_build_routing_pillars.valhalla_timeout_sec"
         tag: "[REG-VAL-09]"
         description: "Timeout HTTP lecture (s) par requête /sources_to_targets."
@@ -89,7 +89,7 @@ steps:
         description: "Nombre de tuiles H3 Res 6 traitées par vague en mémoire bornée (64) avec purge explicite DuckDB inter-vagues (DROP VIEW/TABLE IF EXISTS)."
       - key: "infra_build_routing_pillars.pillars_memory_limit_gb"
         tag: "[GLOBAL-ARC-43]"
-        description: "Plafond mémoire DuckDB (GB) dédié à Stage 50 (32 GB)."
+        description: "Plafond mémoire DuckDB (GB) dédié à Stage 50 (44 GB)."
       - key: "infra_build_routing_pillars.force_rebuild_pillars"
         tag: "[REG-VAL-11]"
         description: "Force le recalcul des tuiles H3 Res 6 même lorsque les empreintes de lignage correspondent."
@@ -118,7 +118,7 @@ steps:
           - "Defer atomic infra_manifest.json publication ('deferred_to_stage55') when infra_build_transit_probes (Stage 55) is enabled; otherwise publish infra_manifest.json atomically as fallback with overture_{release,dataset,origins_hash,targets_hash}, routing_cfg_hash, osm_graph_hash and v3_tables_complete."
     business_logic: >
       L'étape `infra_build_routing_pillars` (INFRA Stage 50, passes `50.1..50.3`) réconcilie le socle `OVERTURE v3`
-      (`derived/routing/`) et la baseline GTFS (`transit_stop_baseline.parquet`) sous plafond DuckDB `32 GB` avec vagues
+      (`derived/routing/`) et la baseline GTFS (`transit_stop_baseline.parquet`) sous plafond DuckDB `44 GB` avec vagues
       `h3_res6_wave_size = 64` et purge explicite `DROP VIEW/TABLE IF EXISTS` (post-50.1, `finally` inter-vagues
       50.2/50.3 et post-50.3) : elle produit les cibles 0D transit (`targets_0d_transit_res11`, 17 colonnes scalaires) et
       réalise la fusion NMS `k=3` (`nms_n1_transit_hub_surface` + `nms_n3_urban_core_hub` en parité exacte avec

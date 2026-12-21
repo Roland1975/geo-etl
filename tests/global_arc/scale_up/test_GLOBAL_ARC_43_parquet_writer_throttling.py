@@ -73,12 +73,12 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
         if violations:
             pytest.fail("[GLOBAL-ARC-43] Parquet Writer Throttling violation:\n  - " + "\n  - ".join(violations))
 
-        # 1. Prod config checks: [GLOBAL-ARC-42] 72GB/3GB co-resident cap & Stage 37 h3_res6_wave_size=128
+        # 1. Prod config checks: [GLOBAL-ARC-42] 72GB/3GB co-resident cap & Stage 37 h3_res6_wave_size=256
         prod_cfg = load_config("ini", override_dir_name=None)
         va_prof = json.loads(prod_cfg["engine.profiles.very_aggressive"]) if isinstance(prod_cfg["engine.profiles.very_aggressive"], str) else prod_cfg["engine.profiles.very_aggressive"]
         assert va_prof["max_memory_global"] == "72GB" and va_prof["max_memory_per_thread"] == "3GB"
         assert int(va_prof["io_max_workers"]) == 128 and int(va_prof["spatial_batch_size_io"]) == 500
-        assert int(prod_cfg["backprop_tt_edges_res12.h3_res6_wave_size"]) == 128
+        assert int(prod_cfg["backprop_tt_edges_res12.h3_res6_wave_size"]) == 256
 
         # 2. Functional test: ExportAndAuditMixin.export_and_validate(..., presorted_chunks_dir=...)
         sparse_contract = ParquetContractValidator.get_valhalla_edges_res11_cache_contract()
@@ -102,7 +102,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
             ex.export_and_validate(self.db, "unused_tbl", self.tmp_path / "merged_bad.parquet", sparse_contract, order_by="origin_res11, target_res11, mode", presorted_chunks_dir=bad_dir)
 
-        # 3. Functional test: Stage 37 Wave Streaming parity (h3_res6_wave_size=1 vs 128) + ZSTD chunks
+        # 3. Functional test: Stage 37 Wave Streaming parity (h3_res6_wave_size=1 vs 256) + ZSTD chunks
         o1, o2 = int(h3.latlng_to_cell(50.8503, 4.3517, 11), 16), int(h3.latlng_to_cell(50.9500, 4.5500, 11), 16)
         t1, t2 = int(h3.latlng_to_cell(50.8515, 4.3530, 11), 16), int(h3.latlng_to_cell(50.9512, 4.5515, 11), 16)
         c12_1 = int(h3.cell_to_children(f"{o1:x}", 12)[0], 16)
@@ -131,7 +131,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
         self.given_table("t37_sp", sparse_contract, sp_rows)
 
         results: Dict[int, Any] = {}
-        for w_sz in (1, 128):
+        for w_sz in (1, 256):
             cfg = dict(self.config, **{"backprop_tt_edges_res12.h3_res6_wave_size": w_sz, "backprop_tt_edges_res12.export_ascii_reports": True})
             rep_dir = self.tmp_path / f"rep_w{w_sz}"
             proc = BackpropTtEdgesRes12Processor(self.db, cfg)
@@ -146,4 +146,4 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
                 proc.cleanup()
                 for vn in ("tmp_empty_37_t1d", "tmp_empty_37_t2d_s1", "tmp_empty_37_t2d_sn", "tmp_empty_37_macro"):
                     self.db.execute(f"DROP VIEW IF EXISTS {vn}")
-        assert len(results[1]) > 0 and results[1] == results[128]
+        assert len(results[1]) > 0 and results[1] == results[256]

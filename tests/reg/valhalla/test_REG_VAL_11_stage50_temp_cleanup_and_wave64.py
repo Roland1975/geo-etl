@@ -19,12 +19,12 @@ class TestRegVal11Stage50TempCleanupAndWave64(BaseValhallaTest):
     """[REG-VAL-11] & [GLOBAL-ARC-43] Stage 50/55 DuckDB inter-pass/inter-wave temp cleanup, wave=64 INI & hash invariance."""
 
     def test_REG_VAL_11_stage50_temp_cleanup_and_wave64(self) -> None:
-        # (1) Production INI defaults: Stage 50 (64, 32) & Stage 55 (64, 32)
+        # (1) Production INI defaults: Stage 50 (64, 44) & Stage 55 (64, 16)
         prod_cfg = load_config(apply_override=False)
         assert int(prod_cfg["infra_build_routing_pillars.h3_res6_wave_size"]) == 64
-        assert int(prod_cfg["infra_build_routing_pillars.pillars_memory_limit_gb"]) == 32
+        assert int(prod_cfg["infra_build_routing_pillars.pillars_memory_limit_gb"]) == 44
         assert int(prod_cfg["infra_build_transit_probes.h3_res6_wave_size"]) == 64
-        assert int(prod_cfg["infra_build_transit_probes.probes_memory_limit_gb"]) == 32
+        assert int(prod_cfg["infra_build_transit_probes.probes_memory_limit_gb"]) == 16
 
         # (2) routing_cfg_hash cryptographic invariance across wave_size/memory_limit & parity with Stage 50 loader
         cfg_32 = dict(prod_cfg, **{"infra_build_routing_pillars.h3_res6_wave_size": 32, "infra_build_routing_pillars.pillars_memory_limit_gb": 4})

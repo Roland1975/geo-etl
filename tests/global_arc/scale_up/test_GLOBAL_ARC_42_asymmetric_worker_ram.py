@@ -99,8 +99,8 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert "mem_limit" in svc and "20g" in str(svc["mem_limit"])
             ep_str = " ".join(svc["entrypoint"])
             assert "jq" in ep_str and "/tmp/valhalla_runtime.json" in ep_str and "clear_reserved_memory" in ep_str
-            assert "VALHALLA_CONCURRENCY:-12" in ep_str
-            assert any("VALHALLA_CONCURRENCY" in str(e) and "12" in str(e) for e in svc["environment"])
+            assert "VALHALLA_CONCURRENCY:-14" in ep_str
+            assert any("VALHALLA_CONCURRENCY" in str(e) and "14" in str(e) for e in svc["environment"])
             assert any("MALLOC_ARENA_MAX" in str(e) and "4" in str(e) for e in svc["environment"])
             assert "VALHALLA_MAX_CACHE_SIZE:-2147483648" in ep_str
             assert any("VALHALLA_MAX_CACHE_SIZE" in str(e) and "2147483648" in str(e) for e in svc["environment"])

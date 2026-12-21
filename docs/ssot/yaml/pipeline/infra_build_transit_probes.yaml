@@ -23,7 +23,7 @@ steps:
         description: "Liste Round-Robin des endpoints HTTP Dual-Valhalla (/route multimodal et repli auto)."
       - key: "infra_build_transit_probes.valhalla_io_workers"
         tag: "[REG-VAL-06]"
-        description: "Nombre de workers HTTP parallèles pour le dispatch des sondes /route Valhalla."
+        description: "Nombre de workers HTTP parallèles pour le dispatch des sondes /route Valhalla (28)."
       - key: "infra_build_transit_probes.valhalla_timeout_sec"
         tag: "[REG-VAL-06]"
         description: "Timeout HTTP lecture (s) par requête /route."
@@ -32,7 +32,7 @@ steps:
         description: "Nombre de tuiles H3 Res 6 traitées par vague en mémoire bornée (64) avec purge explicite DuckDB inter-vagues."
       - key: "infra_build_transit_probes.probes_memory_limit_gb"
         tag: "[REG-VAL-11]"
-        description: "Plafond mémoire DuckDB (GB) dédié à Stage 55 (32 GB)."
+        description: "Plafond mémoire DuckDB (GB) dédié à Stage 55 (16 GB)."
       - key: "infra_build_transit_probes.force_rebuild_transit_probes"
         tag: "[REG-VAL-11]"
         description: "Force le recalcul des tuiles transit_probes_res9_cache même lorsque les empreintes de lignage correspondent."
@@ -52,7 +52,7 @@ steps:
       - id: "1"
         name: "Intrinsic Block-Res8 -> Parent-Res9 Transit Probes (iso_transit 60m) [REG-VAL-06] [REG-VAL-11]"
         details:
-          - "Elect 1 intrinsic representative per block_res8 (0 active_toi, 0 cap 256) on a fresh DuckDB connection (32 GB cap, wave_size=64, explicit DROP TABLE IF EXISTS cleanup)."
+          - "Elect 1 intrinsic representative per block_res8 (0 active_toi, 0 cap 256) on a fresh DuckDB connection (16 GB cap, wave_size=64, explicit DROP TABLE IF EXISTS cleanup)."
           - "Reuse Stage 50 macro_edges_res9_cache auto travel times, short-circuit multimodal /route outside iso_transit(60m), bound synthesis <= 7200s & 0 ratio > 50x, fan-out to parent_res9 and write profile-scoped transit_probes_res9_cache with 0-row ZSTD sentinels (Complete = N/N)."
       - id: "2"
         name: "Atomic Infra Manifest Publication & Cache Map Refresh [REG-VAL-11] [GLOBAL-ARC-52]"
@@ -60,7 +60,7 @@ steps:
           - "Publish infra_manifest.json, revisions/REV_*.json and profiles/<profile_id>.json atomically with cache_layout='h3_res6_v3', 5-table v3 cache_res6_hash (parity with capsule_lineage.py), overture_{release,dataset,origins_hash,targets_hash}, routing_cfg_hash, osm_graph_hash and v3_tables_complete, and refresh export_infra_maps()."
     business_logic: >
       L'étape `infra_build_transit_probes` (INFRA Stage 55) isole les sondes intrinsèques GTFS `transit_probes_res9_cache`
-      et la publication atomique finale d'`infra_manifest.json` sur une connexion DuckDB fraîche (plafond `32 GB`, vagues
+      et la publication atomique finale d'`infra_manifest.json` sur une connexion DuckDB fraîche (plafond `16 GB`, vagues
       `h3_res6_wave_size = 64`, purge explicite `DROP TABLE IF EXISTS` en `try/finally`) [REG-VAL-06] [REG-VAL-11]. Elle
       consomme les cibles et pôles NMS de Stage 50 (`targets_0d_transit_res11`, `elected_nms_poles_infra_res11`),
       réutilise les temps auto de `macro_edges_res9_cache`, court-circuite `/route` multimodal hors `iso_transit(60m)` de

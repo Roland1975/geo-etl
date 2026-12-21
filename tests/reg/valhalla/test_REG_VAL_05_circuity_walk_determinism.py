@@ -172,7 +172,7 @@ class TestRegVal05CircuityWalkDeterminism(BaseValhallaTest):
         assert "src_prio" in s1_txt and "transit_cats AS (" in s2_txt and "ped_edges AS MATERIALIZED (" in s2_txt and "win_magnets AS MATERIALIZED (" in s2_txt and re.search(r"SUM\([^\n]*ORDER\s+BY\s+entity_idx\s+ASC\)::DOUBLE\s+AS\s+gravity_food_walk", s2_txt, flags=re.IGNORECASE) is not None
 
         prod_cfg = load_config("ini", override_dir_name=None)
-        assert int(prod_cfg["backprop_tt_edges_res12.z_order_window_size"]) == 200000 and int(prod_cfg["compute_tt_matrix_res12.z_order_window_size"]) == 250000
+        assert int(prod_cfg["backprop_tt_edges_res12.z_order_window_size"]) == 400000 and int(prod_cfg["compute_tt_matrix_res12.z_order_window_size"]) == 500000
         self.given_table("mock_det_omap2", ParquetContractValidator().get_contract("ov_origin_res12_to_res11_map"), [
             {"h3_res12": f"{c12_o}::BIGINT", "origin_res11": f"{c11_o}::BIGINT", "anchor_res12": f"{c12_o}::BIGINT", "h3_res9": f"{c9_o}::BIGINT", "h3_res8": f"{c8_o}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},
             {"h3_res12": f"{c12_t1}::BIGINT", "origin_res11": f"{c11_t1}::BIGINT", "anchor_res12": f"{c12_t1}::BIGINT", "h3_res9": f"{c9_t1}::BIGINT", "h3_res8": f"{c8_t1}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "5.0"},
@@ -182,7 +182,7 @@ class TestRegVal05CircuityWalkDeterminism(BaseValhallaTest):
             {"parent_res9": f"{c9_t1}::BIGINT", "target_res11": f"{c11_o}::BIGINT", "mode": "'auto'", "travel_time_sec": "-1::SMALLINT", "network_dist_m": "-1"},
         ])
         win_snaps: List[List[Tuple[Any, ...]]] = []
-        for mode_e, w_sz in (("memory", 1), ("memory", 250000), ("disk", 1), ("disk", 250000)):
+        for mode_e, w_sz in (("memory", 1), ("memory", 500000), ("disk", 1), ("disk", 500000)):
             cfg_w = {**self.config, "engine.mode": mode_e, "compute_tt_matrix_res12.z_order_window_size": w_sz, "engine.temp_dir": (self.tmp_path / f"w_{mode_e}_{w_sz}").as_posix()}
             p_w, out_w = ComputeTtMatrixRes12Processor(self.db, config=cfg_w), f"out_tt_win_{mode_e}_{w_sz}"
             try:
