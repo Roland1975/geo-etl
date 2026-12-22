@@ -30,6 +30,7 @@ class TestGlobalArc14InfraPillarsGuard(BaseValhallaTest):
         osm_rel, gtfs_rel, ov_rel = str(cfg["global.osm_release"]).strip().strip('"').strip("'"), str(cfg["global.gtfs_release"]).strip().strip('"').strip("'"), "2026-11-18.0"
         cfg.update({
             "global.active_toi": "uccle_churchill", "global.overture_release": ov_rel, "global.overture_source_dataset": "brussels",
+            "global.output_base_dir": (self.tmp_path / "data" / "runs").as_posix(),
             "global.infra_manifest_path": (infra_root / "manifests" / "infra_manifest.json").as_posix(),
             "global.valhalla_tiles_base_dir": (infra_root / "valhalla_tiles").as_posix(),
             "global.valhalla_cache_dir": (infra_root / "valhalla_cache").as_posix(),
@@ -63,7 +64,12 @@ class TestGlobalArc14InfraPillarsGuard(BaseValhallaTest):
 
         orig_h, tgt_h = "1111222233334444", "5555666677778888"
         ov_ds_dir = ov_root / ov_rel / "brussels"
-        (ov_ds_dir / "derived" / "routing").mkdir(parents=True, exist_ok=True)
+        ov_ds_dir.mkdir(parents=True, exist_ok=True)
+        ov_cap = self.tmp_path / "data" / "runs" / "overture" / f"OVERTURE_20261222T120000_{ov_rel}_brussels"
+        (ov_cap / "derived" / "routing").mkdir(parents=True, exist_ok=True)
+        ov_man_p = Path(cfg["global.overture_manifest_path"])
+        ov_man_p.parent.mkdir(parents=True, exist_ok=True)
+        ov_man_p.write_text(json.dumps({"schema_version": "overture_v3", "active_release": ov_rel, "datasets": {"brussels": {"schema_version": "overture_v3", "derived_run_id": ov_cap.name}}}), encoding="utf-8")
         ov_ds_man = ov_ds_dir / "dataset_manifest.json"
         ov_ds_man.write_text(json.dumps({"schema_version": "overture_v3", "overture_origins_hash": orig_h, "overture_targets_hash": tgt_h}), encoding="utf-8")
 
@@ -173,9 +179,10 @@ class TestGlobalArc14InfraPillarsGuard(BaseValhallaTest):
         assert tr_expr is not None and "hive_partitioning=false" in tr_expr and tr_paths == [tr_p]
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
             resolve_infra_v3_table_expr(cfg, "unknown_v3_table")
-        ov_orig_p = ov_ds_dir / "derived" / "routing" / "ov_origins_res11.parquet"
+        ov_orig_p = ov_cap / "derived" / "routing" / "ov_origins_res11.parquet"
         ov_orig_p.write_bytes(p_sp.read_bytes())
         assert resolve_overture_v3_routing_path(cfg, "ov_origins_res11.parquet") == ov_orig_p and resolve_overture_v3_routing_path(cfg, "missing_file.parquet") is None
+        assert not (ov_ds_dir / "derived").exists()
 
         pm_p = Path(v3p["profile_manifest_path"])
         pm_d = json.loads(pm_p.read_text(encoding="utf-8"))

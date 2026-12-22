@@ -1,5 +1,6 @@
 # tests/reg/super_entity/test_REG_SUPER_01_enrich_gtfs_layer.py
 
+import json
 from pathlib import Path
 from typing import Any, Dict, List
 import h3
@@ -21,12 +22,19 @@ class TestRegSuper01EnrichGtfsLayer(BaseGeoETLTest):
         rel, ds = "2026-11-18.0", "brussels"
         ov_root = self.tmp_path / "data" / "in" / "overture"
         tb_root = self.tmp_path / "data" / "infra" / "transit_baseline"
-        run_dir = self.tmp_path / "data" / "runs" / "iso" / "ISO_STAGE15_TEST"
+        runs_base = self.tmp_path / "data" / "runs"
+        ov_run_id = f"OVERTURE_20261222T120000_{rel}_{ds}"
+        man_path = ov_root / "manifests" / "overture_manifest.json"
+        man_path.parent.mkdir(parents=True, exist_ok=True)
+        man_path.write_text(json.dumps({"schema_version": "overture_v3", "active_release": rel, "datasets": {ds: {"schema_version": "overture_v3", "derived_run_id": ov_run_id}}}), encoding="utf-8")
+        run_dir = runs_base / "iso" / "ISO_STAGE15_TEST"
         run_dir.mkdir(parents=True, exist_ok=True)
 
         cfg: Dict[str, Any] = dict(self.config)
         cfg.update({
+            "global.output_base_dir": runs_base.as_posix(),
             "global.overture_base_dir": ov_root.as_posix(),
+            "global.overture_manifest_path": man_path.as_posix(),
             "global.transit_baseline_dir": tb_root.as_posix(),
             "global.active_toi": "brussels",
             "global.pinned_res6_scope": "",
@@ -78,8 +86,9 @@ class TestRegSuper01EnrichGtfsLayer(BaseGeoETLTest):
             })
         self.given_parquet(
             "mock_s15_ov_mags", validator.get_contract("ov_road_magnets_res12"), mag_rows,
-            filename=f"data/in/overture/{rel}/{ds}/derived/morphology/ov_road_magnets_res12.parquet",
+            filename=f"data/runs/overture/{ov_run_id}/derived/morphology/ov_road_magnets_res12.parquet",
         )
+        assert not (ov_root / rel / ds / "derived").exists()
 
         # 2. Seed GTFS stops: 1 stop <= 45m from mag_bru_1 (~15m), 1 stop > 45m (~95m), 1 stop outside TOI (Antwerp)
         stop_c = ParquetContractValidator.get_transit_stop_baseline_contract()

@@ -8,7 +8,7 @@ contracts:
     contract_id: "address_profile_by_cell"
     theme: "profiles"
     type: "address_profile_by_cell"
-    file_pattern: "data/in/overture/{release}/{dataset}/derived/profiles/address_profile_by_cell.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/profiles/address_profile_by_cell.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Flat Profile)"
@@ -51,7 +51,7 @@ contracts:
     contract_id: "address_unmatched_residuals"
     theme: "profiles"
     type: "address_unmatched_residuals"
-    file_pattern: "data/in/overture/{release}/{dataset}/derived/profiles/address_unmatched_residuals.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/profiles/address_unmatched_residuals.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Flat Profile)"
@@ -76,7 +76,7 @@ contracts:
     contract_id: "building_3d_calibration"
     theme: "profiles"
     type: "building_3d_calibration"
-    file_pattern: "data/in/overture/{release}/{dataset}/derived/profiles/building_3d_calibration.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/profiles/building_3d_calibration.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Flat Profile)"
@@ -111,7 +111,7 @@ contracts:
     contract_id: "poi_brand_catalog_full"
     theme: "profiles"
     type: "poi_brand_catalog_full"
-    file_pattern: "data/in/overture/{release}/{dataset}/derived/profiles/poi_brand_catalog_full.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/profiles/poi_brand_catalog_full.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Flat Profile)"
@@ -148,7 +148,7 @@ contracts:
     contract_id: "poi_brand_chains"
     theme: "profiles"
     type: "poi_brand_chains"
-    file_pattern: "data/in/overture/{release}/{dataset}/derived/profiles/poi_brand_chains.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/profiles/poi_brand_chains.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Flat Profile)"
@@ -177,7 +177,7 @@ contracts:
     contract_id: "places_quality_calibration"
     theme: "profiles"
     type: "places_quality_calibration"
-    file_pattern: "data/in/overture/{release}/{dataset}/derived/profiles/places_quality_calibration.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/profiles/places_quality_calibration.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Flat Profile)"

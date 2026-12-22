@@ -49,6 +49,7 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
 
         cfg: Dict[str, Any] = dict(self.config)
         cfg.update({
+            "global.output_base_dir": (self.tmp_path / "runs").as_posix(),
             "global.overture_base_dir": ov_root.as_posix(),
             "global.overture_manifest_path": man_path.as_posix(),
             "global.overture_release": rel1,
@@ -106,8 +107,9 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[REG-DL-03\].*WARN"):
             tool.execute(overture_promote=True, release=rel2, force_warn=False)
 
+        cap_v2 = self.tmp_path / "runs" / "overture" / f"OVERTURE_20261128T100000_{rel2}_{ds}"
         for sub, m_fn, keys in _DERIVED_SEED:
-            sd = ov_root / rel2 / ds / "derived" / sub
+            sd = cap_v2 / "derived" / sub
             sd.mkdir(parents=True, exist_ok=True)
             arts: Dict[str, Any] = {}
             for k in keys:
@@ -121,8 +123,10 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
         tmp_ini.write_text("[ingest_overture_transit]\noverture_release = 2026-10-21.0\n", encoding="utf-8")
         prom_warn = tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=True, ini_path=tmp_ini)
         assert prom_warn["release"] == rel2 and prom_warn["previous_revision_id"] == rev1 and prom_warn["ini_synced"] is True
-        assert json.loads(man_path.read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
-        assert json.loads(ds2_man.read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
+        assert not (ov_root / rel2 / ds / "derived").exists()
+        ov_doc_v2, ds2_doc_v2 = json.loads(man_path.read_text(encoding="utf-8")), json.loads(ds2_man.read_text(encoding="utf-8"))
+        assert ov_doc_v2["schema_version"] == "overture_v2" and ov_doc_v2["datasets"][ds]["derived_run_id"] == cap_v2.name and ov_doc_v2["datasets"][ds]["derived_dir"] == (cap_v2 / "derived").as_posix()
+        assert ds2_doc_v2["schema_version"] == "overture_v1" and not any(k.startswith("derived_") for k in ds2_doc_v2)
         assert os.readlink(ov_root / "active") == rel2
         assert f"overture_release = {rel2}" in tmp_ini.read_text(encoding="utf-8")
         assert tmp_ini.with_name("ingest_overture_transit.ini.bak").is_file()
@@ -162,6 +166,7 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
             (["overture-check", "release=2026-11-18.0"], ("--overture-check",), ()),
             (["overture-diff", "release=2026-11-18.0"], ("--overture-diff",), ()),
             (["overture-promote", "release=2026-11-18.0", "force_warn=0", "sync_ini=0"], ("--overture-promote",), ("--force-warn", "--sync-ini")),
+            (["overture-promote", "release=2026-11-18.0", "run=OVERTURE_TEST"], ("--overture-promote", '--run \\"OVERTURE_TEST\\"'), ()),
             (["overture-rollback", "sync_ini=0"], ("--overture-rollback",), ("--sync-ini",)),
             (["overture-bootstrap", "dry_run=0"], ("--overture-bootstrap",), ("--dry-run",)),
             (["fetch-overture", "lean=0", "all=0"], ("DEPRECATED", "overture-activate"), ("--lean", "--all")),
@@ -172,54 +177,53 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
             for token in must_not:
                 assert token not in out, f"Unexpected '{token}' in make -n {make_args}: {out}"
 
-        # 8. overture_v3 promote (4 derived dirs, SANS sync_ini), partial-v3 Fail-Fast, check/status/bootstrap & rollback v3->v2
+        # 8. overture_v3 promote (4 derived dirs in capsule, SANS sync_ini), partial-v3 Fail-Fast, check/status/bootstrap & rollback v3->v2
+        cap_v3 = self.tmp_path / "runs" / "overture" / f"OVERTURE_20261128T120000_{rel2}_{ds}"
+        for sub, m_fn, keys in _DERIVED_SEED:
+            sd3 = cap_v3 / "derived" / sub; sd3.mkdir(parents=True, exist_ok=True); arts3: Dict[str, Any] = {}
+            for k in keys:
+                fp = sd3 / f"{k}.parquet"; pq.write_table(tbl2, fp, compression="ZSTD")
+                arts3[k] = {"filename": fp.name, "row_count": 3, "size_bytes": fp.stat().st_size, "sha256": hashlib.sha256(fp.read_bytes()).hexdigest()}
+            (sd3 / m_fn).write_text(json.dumps({"manifest_schema": f"overture_{sub}_v1", "artifacts": arts3}), encoding="utf-8")
         morph_keys = ("ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_division_lookup", "ov_highway_access_targets", "ov_super_magnet_features", "ov_magnet_bosa_stats_res12", "ov_magnet_nuisances_res12", "ov_road_canopy_res9")
         rout_keys = ("ov_origins_res11", "ov_origin_res12_to_res11_map", "targets_0d_overture_res11", "ov_targets_1d_line_res11", "ov_targets_2d_single_street", "ov_targets_2d_multi_street", "ov_elected_nms_poles_res11", "overture_n3_cell_masses_res9")
         wkb_keys = {"ov_road_topology_res12", "ov_road_magnets_res12", "ov_building_3d_bosa_res12", "ov_targets_2d_single_street", "ov_targets_2d_multi_street"}
         tbl2_wkb = pa.table({"id": ["b1", "b2", "b3"], "geometry": pa.array([b"\x01", b"\x02", b"\x03"], type=pa.binary())}).replace_schema_metadata({b"geo": b'{"primary_column":"geometry"}'})
-        morph_dir = ov_root / rel2 / ds / "derived" / "morphology"
-        morph_dir.mkdir(parents=True, exist_ok=True)
-        m_arts: Dict[str, Any] = {}
+        morph_dir = cap_v3 / "derived" / "morphology"; morph_dir.mkdir(parents=True, exist_ok=True); m_arts: Dict[str, Any] = {}
         for k in morph_keys:
-            fp = morph_dir / f"{k}.parquet"
-            pq.write_table(tbl2_wkb if k in wkb_keys else tbl2, fp, compression="ZSTD")
+            fp = morph_dir / f"{k}.parquet"; pq.write_table(tbl2_wkb if k in wkb_keys else tbl2, fp, compression="ZSTD")
             m_arts[k] = {"filename": fp.name, "row_count": 3, "size_bytes": fp.stat().st_size, "sha256": hashlib.sha256(fp.read_bytes()).hexdigest()}
         (morph_dir / "morphology_manifest.json").write_text(json.dumps({"manifest_schema": "overture_morphology_v1", "artifacts": m_arts}), encoding="utf-8")
         with pytest.raises(FileNotFoundError, match=r"\[REG-DL-03\].*\[GLOBAL-ARC-14\]"):
-            tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=False)
+            tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=False, run_id=cap_v3.name)
 
-        rout_dir = ov_root / rel2 / ds / "derived" / "routing"
-        rout_dir.mkdir(parents=True, exist_ok=True)
-        r_arts: Dict[str, Any] = {}
+        rout_dir = cap_v3 / "derived" / "routing"; rout_dir.mkdir(parents=True, exist_ok=True); r_arts: Dict[str, Any] = {}
         for k in rout_keys:
-            fp = rout_dir / f"{k}.parquet"
-            pq.write_table(tbl2_wkb if k in wkb_keys else tbl2, fp, compression="ZSTD")
+            fp = rout_dir / f"{k}.parquet"; pq.write_table(tbl2_wkb if k in wkb_keys else tbl2, fp, compression="ZSTD")
             r_arts[k] = {"filename": fp.name, "row_count": 3, "size_bytes": fp.stat().st_size, "sha256": hashlib.sha256(fp.read_bytes()).hexdigest()}
         (rout_dir / "routing_manifest.json").write_text(json.dumps({"manifest_schema": "overture_routing_v1", "artifacts": r_arts}), encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[REG-DL-03\].*\[GLOBAL-ARC-14\]"):
-            tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=False)
-        p_cat = ov_root / rel2 / ds / "derived" / "profiles" / "poi_brand_catalog_full.parquet"
-        pq.write_table(tbl2, p_cat, compression="ZSTD")
-        pm_p = ov_root / rel2 / ds / "derived" / "profiles" / "profiles_manifest.json"
-        pm_doc = json.loads(pm_p.read_text(encoding="utf-8"))
+            tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=False, run_id=cap_v3.name)
+        p_cat = cap_v3 / "derived" / "profiles" / "poi_brand_catalog_full.parquet"; pq.write_table(tbl2, p_cat, compression="ZSTD")
+        pm_p = cap_v3 / "derived" / "profiles" / "profiles_manifest.json"; pm_doc = json.loads(pm_p.read_text(encoding="utf-8"))
         pm_doc["artifacts"]["poi_brand_catalog_full"] = {"filename": p_cat.name, "row_count": 3, "size_bytes": p_cat.stat().st_size, "sha256": hashlib.sha256(p_cat.read_bytes()).hexdigest()}
         pm_p.write_text(json.dumps(pm_doc), encoding="utf-8")
-        prom_v3 = tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=False)
+        prom_v3 = tool.execute(overture_promote=True, release=rel2, force_warn=True, sync_ini=False, run_id=cap_v3.name)
         assert prom_v3["schema_version"] == "overture_v3" and prom_v3["ini_synced"] is False
-        ov_doc_v3 = json.loads(man_path.read_text(encoding="utf-8"))
-        ds_doc_v3 = json.loads(ds2_man.read_text(encoding="utf-8"))
-        assert ov_doc_v3["schema_version"] == "overture_v3" and ds_doc_v3["schema_version"] == "overture_v3" and len(ds_doc_v3["derived_profiles"]["artifacts"]) == 6
+        ov_doc_v3, ds_doc_v3 = json.loads(man_path.read_text(encoding="utf-8")), json.loads(ds2_man.read_text(encoding="utf-8"))
+        ds_ent_v3 = ov_doc_v3["datasets"][ds]
+        assert ov_doc_v3["schema_version"] == "overture_v3" and ds_ent_v3["schema_version"] == "overture_v3" and len(ds_ent_v3["derived_profiles"]["artifacts"]) == 6
+        assert ds_ent_v3["derived_run_id"] == cap_v3.name and ds_ent_v3["derived_dir"] == (cap_v3 / "derived").as_posix()
+        assert ds_doc_v3["schema_version"] == "overture_v1" and not any(k.startswith("derived_") for k in ds_doc_v3) and not (ov_root / rel2 / ds / "derived").exists()
         rm_p3 = json.loads((ov_root / rel2 / "release_manifest.json").read_text(encoding="utf-8"))
         assert rm_p3["schema_version"] == "overture_v3" and rm_p3["producer_action"] == "promote" and rm_p3["revision_id"] == prom_v3["revision_id"]
-        for sec in ("derived_divisions", "derived_profiles", "derived_morphology", "derived_routing"):
-            assert sec in ds_doc_v3 and sec in ov_doc_v3["datasets"][ds]
-        assert len(ds_doc_v3["overture_origins_hash"]) == 16 and len(ds_doc_v3["overture_targets_hash"]) == 16
-        assert tool.execute(overture_status=True)["schema_version"] == "overture_v3"
-        assert tool.execute(overture_check=True, release=rel2, dataset=ds)["status"] == "OK"
-        boot_v3 = tool.execute(overture_bootstrap=True, release=rel2, dry_run=True)
-        assert boot_v3["schema_version"] == "overture_v3"
+        assert all(sec in ds_ent_v3 for sec in ("derived_divisions", "derived_profiles", "derived_morphology", "derived_routing"))
+        assert len(ds_ent_v3["overture_origins_hash"]) == 16 and len(ds_ent_v3["overture_targets_hash"]) == 16
+        assert tool.execute(overture_status=True)["schema_version"] == "overture_v3" and tool.execute(overture_check=True, release=rel2, dataset=ds)["status"] == "OK"
+        assert tool.execute(overture_bootstrap=True, release=rel2, dry_run=True)["schema_version"] == "overture_v3"
         rb_v2 = tool.execute(overture_rollback=True, rev=rev2)
-        assert rb_v2["rolled_back_to_revision"] == rev2 and json.loads(man_path.read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
+        rb_doc = json.loads(man_path.read_text(encoding="utf-8"))
+        assert rb_v2["rolled_back_to_revision"] == rev2 and rb_doc["schema_version"] == "overture_v2" and rb_doc["datasets"][ds]["derived_run_id"] == cap_v2.name
 
         # 9. Fail-Fast traceability guard (empty build_id / unknown git_commit) on bootstrap, promote & rollback
         bad_tr = {"build_id": "", "git_commit": "unknown", "lot_id": "manual", "batch_id": "manual"}

@@ -1,5 +1,6 @@
 # tests/reg/wide_tables/mixin_wide_tables.py
 
+import json
 from pathlib import Path
 from typing import Dict, List, Sequence, Tuple
 import h3
@@ -64,16 +65,24 @@ class WideTablesSuiteMixin(BaseGeoETLTest):
         self.db.execute(f"COPY {table_name} TO '{out_path.as_posix()}' (FORMAT PARQUET)")
 
     def init_overture_v3_dirs(self, sub_name: str = "ov_v3") -> Tuple[Path, Path]:
-        """Configures isolated OVERTURE v3 derived/{morphology,routing} directories inside tmp_path."""
+        """Configures isolated OVERTURE v3 capsule derived/{morphology,routing} directories inside tmp_path."""
         ov_base = self.tmp_path / sub_name
+        runs_base = self.tmp_path / f"{sub_name}_runs"
         rel = resolve_active_overture_release(self.config)
         self.config["global.overture_release"] = rel
         ds = str(self.config["global.overture_source_dataset"]).strip().strip('"').strip("'")
-        self.config["global.overture_base_dir"] = ov_base.as_posix()
-        morph_dir = ov_base / rel / ds / "derived" / "morphology"
-        rout_dir = ov_base / rel / ds / "derived" / "routing"
+        ov_run_id = f"OVERTURE_20261222T120000_{rel}_{ds}"
+        ov_cap = runs_base / "overture" / ov_run_id
+        morph_dir = ov_cap / "derived" / "morphology"
+        rout_dir = ov_cap / "derived" / "routing"
         morph_dir.mkdir(parents=True, exist_ok=True)
         rout_dir.mkdir(parents=True, exist_ok=True)
+        man_path = ov_base / "manifests" / "overture_manifest.json"
+        man_path.parent.mkdir(parents=True, exist_ok=True)
+        man_path.write_text(json.dumps({"schema_version": "overture_v3", "active_release": rel, "datasets": {ds: {"schema_version": "overture_v3", "derived_run_id": ov_run_id}}}), encoding="utf-8")
+        self.config["global.overture_base_dir"] = ov_base.as_posix()
+        self.config["global.output_base_dir"] = runs_base.as_posix()
+        self.config["global.overture_manifest_path"] = man_path.as_posix()
         return morph_dir, rout_dir
 
     @staticmethod

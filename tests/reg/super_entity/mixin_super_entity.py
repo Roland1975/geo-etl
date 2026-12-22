@@ -1,5 +1,6 @@
 # tests/reg/super_entity/mixin_super_entity.py
 
+import json
 from pathlib import Path
 from typing import Dict, Tuple
 
@@ -18,12 +19,20 @@ class SuperEntitySuiteMixin(BaseGeoETLTest):
         rel, ds = "2026-11-18.0", "test_super"
         ov_base = self.tmp_path / "data" / "in" / "overture"
         ds_dir = ov_base / rel / ds
-        div_dir = ds_dir / "derived" / "divisions"
+        ds_dir.mkdir(parents=True, exist_ok=True)
+        runs_base = self.tmp_path / "data" / "runs"
+        ov_run_dir = runs_base / "overture" / f"OVERTURE_20261222T120000_{rel}_{ds}"
+        div_dir = ov_run_dir / "derived" / "divisions"
         div_dir.mkdir(parents=True, exist_ok=True)
-        run_dir = self.tmp_path / "data" / "runs" / "ISO_SUPER_TEST"
+        run_dir = runs_base / "ISO_SUPER_TEST"
         run_dir.mkdir(parents=True, exist_ok=True)
+        man_path = ov_base / "manifests" / "overture_manifest.json"
+        man_path.parent.mkdir(parents=True, exist_ok=True)
+        man_path.write_text(json.dumps({"schema_version": "overture_v3", "active_release": rel, "datasets": {ds: {"schema_version": "overture_v3", "derived_run_id": ov_run_dir.name}}}), encoding="utf-8")
 
+        self.config["global.output_base_dir"] = runs_base.as_posix()
         self.config["global.overture_base_dir"] = ov_base.as_posix()
+        self.config["global.overture_manifest_path"] = man_path.as_posix()
         self.config["global.overture_release"] = rel
         self.config["global.overture_source_dataset"] = ds
         self.config["overture_fetch_raw.candidate_release"] = rel
@@ -118,4 +127,4 @@ class SuperEntitySuiteMixin(BaseGeoETLTest):
         )
         (tb_dir / "transit_stop_baseline.parquet").write_bytes(p_stop.read_bytes())
         (tb_dir / "transit_route_baseline.parquet").write_bytes(p_route.read_bytes())
-        return run_dir, {"dataset_dir": ds_dir, "derived_divisions": div_dir, "transit_baseline": tb_dir}
+        return run_dir, {"dataset_dir": ds_dir, "derived_divisions": div_dir, "overture_run_dir": ov_run_dir, "transit_baseline": tb_dir}

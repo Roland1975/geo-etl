@@ -8,7 +8,7 @@ contracts:
     contract_id: "overture_division_level_contour"
     theme: "divisions"
     type: "overture_contour"
-    file_pattern: "data/in/overture/{release}/{dataset}/derived/divisions/division_L*.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/divisions/division_L*.parquet"
     metadata:
       target_crs: "{metric_crs}"
       geometry: "Strict Multipart"
@@ -52,7 +52,7 @@ contracts:
     contract_id: "overture_division_h3_res9_bridge"
     theme: "divisions"
     type: "overture_bridge"
-    file_pattern: "data/in/overture/{release}/{dataset}/derived/divisions/division_h3_res{res}_bridge.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/divisions/division_h3_res{res}_bridge.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Tabular Flat Bridge)"
@@ -93,7 +93,7 @@ contracts:
     contract_id: "country_envelopes"
     theme: "divisions"
     type: "country_envelopes"
-    file_pattern: "data/in/overture/{release}/{dataset}/derived/divisions/country_envelopes.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/divisions/country_envelopes.parquet"
     metadata:
       target_crs: "{metric_crs}"
       geometry: "Strict Multipart"

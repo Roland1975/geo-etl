@@ -1,10 +1,12 @@
 # tests/reg/valhalla/mixin_valhalla.py
 
+import json
 from pathlib import Path
 from typing import Any, Dict, Tuple
 import h3
 
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
 from core.utils.execution.exec_valhalla_v3_layout import (
     format_h3_res6_v3_partition_filename,
     resolve_valhalla_v3_cache_paths,
@@ -38,12 +40,19 @@ class ValhallaSuiteMixin(BaseValhallaTest):
         c8_c = r8_c if isinstance(r8_c, int) else int(r8_c, 16)
 
         ov_root = self.tmp_path / "ov_v3_mixin"
+        runs_base = self.tmp_path / "data" / "runs"
         ov_rel = "2026-11-18.0"
+        ov_cap = runs_base / "overture" / f"OVERTURE_20261222T120000_{ov_rel}_brussels"
+        man_path = ov_root / "manifests" / "overture_manifest.json"
+        man_path.parent.mkdir(parents=True, exist_ok=True)
+        man_path.write_text(json.dumps({"schema_version": "overture_v3", "active_release": ov_rel, "datasets": {"brussels": {"schema_version": "overture_v3", "derived_run_id": ov_cap.name}}}), encoding="utf-8")
         self.config["global.overture_base_dir"] = ov_root.as_posix()
+        self.config["global.output_base_dir"] = runs_base.as_posix()
+        self.config["global.overture_manifest_path"] = man_path.as_posix()
         self.config["global.overture_release"] = ov_rel
         self.config["global.overture_source_dataset"] = "brussels"
-        ov_morph = ov_root / ov_rel / "brussels" / "derived" / "morphology"
-        ov_rt = ov_root / ov_rel / "brussels" / "derived" / "routing"
+        ov_morph = ov_cap / "derived" / "morphology"
+        ov_rt = ov_cap / "derived" / "routing"
         daas_dir = get_stage_run_dir(self.config, run_dir, "build_daas_index_res12")
         for d in (ov_morph, ov_rt, daas_dir):
             d.mkdir(parents=True, exist_ok=True)
@@ -110,7 +119,7 @@ class ValhallaSuiteMixin(BaseValhallaTest):
 
     def verify_routing_stages_35_to_37(self, run_dir: Path) -> None:
         """[REG-VAL-05] Materializes INFRA v3 H3 Res 6 pillars and runs Zero-HTTP Stage 37 backpropagation."""
-        ov_rt = Path(str(self.config["global.overture_base_dir"])) / "2026-11-18.0" / "brussels" / "derived" / "routing"
+        ov_rt = resolve_overture_derived_root(self.config, release="2026-11-18.0", dataset="brussels") / "routing"
         p31, p37 = (get_stage_run_dir(self.config, run_dir, s) for s in ("prep_targets_0d_point", "backprop_tt_edges_res12"))
         orig_rows = self.db.execute(f"SELECT DISTINCT origin_res11::BIGINT, h3_res9::BIGINT FROM read_parquet('{(ov_rt / 'ov_origins_res11.parquet').as_posix()}')").fetchall()
         tgt_r11 = {int(r[0]) for pq_p, col in ((p31 / "targets_0d_point_res11.parquet", "target_res11"), (ov_rt / "ov_targets_1d_line_res11.parquet", "target_res11"), (ov_rt / "ov_targets_2d_single_street.parquet", "target_node_id"), (ov_rt / "ov_targets_2d_multi_street.parquet", "target_node_id")) if pq_p.exists() for r in self.db.execute(f"SELECT DISTINCT {col}::BIGINT FROM read_parquet('{pq_p.as_posix()}')").fetchall()}

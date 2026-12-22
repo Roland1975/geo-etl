@@ -47,7 +47,9 @@ class TestGlobalArc14OverturePreflightGuard(BaseGeoETLTest):
     def test_GLOBAL_ARC_14_overture_preflight_guard(self) -> None:
         ov_root, rel, ds = self.tmp_path / "overture", "2026-10-21.0", "brussels"
         ds_dir = ov_root / rel / ds
-        div_dir, prof_dir = ds_dir / "derived" / "divisions", ds_dir / "derived" / "profiles"
+        ds_dir.mkdir(parents=True, exist_ok=True)
+        ov_cap = self.tmp_path / "runs" / "overture" / f"OVERTURE_20261128T180000_{rel}_{ds}"
+        div_dir, prof_dir = ov_cap / "derived" / "divisions", ov_cap / "derived" / "profiles"
         div_dir.mkdir(parents=True, exist_ok=True)
         prof_dir.mkdir(parents=True, exist_ok=True)
         man_path = ov_root / "manifests" / "overture_manifest.json"
@@ -103,38 +105,50 @@ class TestGlobalArc14OverturePreflightGuard(BaseGeoETLTest):
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
             verify_overture_preflight(cfg, ["build_daas_index_res12"])
 
-        # 3. Reject legacy overture_v1 in overture_manifest.json and in dataset_manifest.json
+        # 3. Reject legacy overture_v1 in overture_manifest.json, capsule ds_entry & legacy dataset_manifest.json
         os.symlink(rel, ov_root / "active")
         ds_man_p = ds_dir / "dataset_manifest.json"
-        ds_man_v2 = {
+        ds_man_v1 = {"schema_version": "overture_v1", "contract_compatible": True, "diff_severity": "INFO", "files": files_meta}
+        ds_ent_v2 = {
             "schema_version": "overture_v2", "contract_compatible": True, "diff_severity": "INFO",
-            "files": files_meta, "derived_divisions": div_sec, "derived_profiles": prof_sec,
+            "derived_run_id": ov_cap.name, "derived_dir": (ov_cap / "derived").as_posix(),
+            "derived_divisions": div_sec, "derived_profiles": prof_sec,
         }
         ov_man_v2 = {
             "schema_version": "overture_v2", "active_release": rel,
             "revision_id": "OVERTURE_REV_20261128T180000_2026-10-21.0",
-            "datasets": {ds: {"contract_compatible": True, "diff_severity": "INFO", "derived_divisions": div_sec, "derived_profiles": prof_sec}},
+            "datasets": {ds: ds_ent_v2},
         }
-        ds_man_p.write_text(json.dumps(ds_man_v2), encoding="utf-8")
+        ds_man_p.write_text(json.dumps(ds_man_v1), encoding="utf-8")
         man_path.write_text(json.dumps(dict(ov_man_v2, schema_version="overture_v1")), encoding="utf-8")
         cfg_active = dict(cfg, **{"global.overture_release": "active"})
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\].*overture_v2"):
             verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
 
-        man_path.write_text(json.dumps(ov_man_v2), encoding="utf-8")
-        ds_man_p.write_text(json.dumps(dict(ds_man_v2, schema_version="overture_v1")), encoding="utf-8")
+        man_path.write_text(json.dumps(dict(ov_man_v2, datasets={ds: dict(ds_ent_v2, schema_version="overture_v1")})), encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\].*overture_v2"):
             verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
-        ds_man_p.write_text(json.dumps(ds_man_v2), encoding="utf-8")
 
-        # 4. Valid overture_v2 passes for Stage 21 (6 raw schemas) and Stage 15 (derived only, 0 raw schemas)
+        ds_ent_no_cap = {k: v for k, v in ds_ent_v2.items() if k not in ("derived_run_id", "derived_dir")}
+        man_path.write_text(json.dumps(dict(ov_man_v2, datasets={ds: ds_ent_no_cap})), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\].*overture_v2"):
+            verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
+        man_path.write_text(json.dumps(ov_man_v2), encoding="utf-8")
+
+        # 4. Valid overture_v2 passes in capsule mode (Stage 21 + Stage 15 + Stage 55) & missing derived_run_id fails fast
         act_res = verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
         assert act_res["checked"] is True and act_res["schema_version"] == "overture_v2"
+        assert act_res["derived_run_id"] == ov_cap.name and act_res["derived_root"] == (ov_cap / "derived").as_posix()
+        assert not (ds_dir / "derived").exists()
         assert len(act_res["schemas_checked"]) == 6 and act_res["derived_divisions_checked"] == 7 and act_res["derived_profiles_checked"] == 5
         s15_res = verify_overture_preflight(cfg_active, ["enrich_gtfs_layer_res12"])
         assert s15_res["checked"] is True and s15_res["schemas_checked"] == [] and s15_res["derived_divisions_checked"] == 7
         s55_res = verify_overture_preflight(dict(cfg_active, **{"infra_build_transit_probes.enabled": True}), ["infra_build_transit_probes"])
         assert s55_res["checked"] is True and s55_res["schemas_checked"] == []
+        man_path.write_text(json.dumps(dict(ov_man_v2, datasets={ds: dict(ds_ent_v2, derived_run_id="OVERTURE_MISSING_CAPSULE")})), encoding="utf-8")
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
+            verify_overture_preflight(cfg_active, ["build_daas_index_res12"])
+        man_path.write_text(json.dumps(ov_man_v2), encoding="utf-8")
 
         # 5. Derived Fail-Fast: missing, empty, corrupted, SHA-256 tampered, incomplete manifest
         env_pq = div_dir / "country_envelopes.parquet"

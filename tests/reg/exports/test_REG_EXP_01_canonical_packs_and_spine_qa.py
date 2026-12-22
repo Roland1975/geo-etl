@@ -96,12 +96,11 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
             {"pole_id": "'p_far'", "pole_stratum_slug": "'nms_n3_urban_core_hub'", "level_id": "'N3'", "elected_cell_h3": far_r9, "elected_h3_res": 9, "selection_regime": "'URBAN_ABS'", "r3_score_loco": 77.0, "entity_count_in_ring3": 5, "target_res11": r11s[0] + 2, "target_res9": far_r9, "target_res8": r8s[0], "x_3812": cells[0][4] + 80000.0, "y_3812": cells[0][5] + 80000.0, "lon": 9.0, "lat": 52.5},
         ]
 
-        runs_base = self.tmp_path / "data" / "runs"
-        iso_run_dir = runs_base / "iso" / "ISO_20261213T090000_2026-11-18.0_brussels_brussels"
-        ov_base = self.tmp_path / "overture"
+        runs_base, ov_base = self.tmp_path / "data" / "runs", self.tmp_path / "overture"
+        iso_run_dir, ov_run_dir = runs_base / "iso" / "ISO_20261213T090000_2026-11-18.0_brussels_brussels", runs_base / "overture" / "OVERTURE_20261213T080000_2026-11-18.0_brussels"
         ov_ds = ov_base / "2026-11-18.0" / "brussels"
-        iso_run_dir.mkdir(parents=True, exist_ok=True)
-        (iso_run_dir / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "dag_name": "iso", "active_toi": "brussels", "overture_release": "2026-11-18.0", "overture_dataset": "brussels", "res6_scope": ["861fa4047ffffff"]}), encoding="utf-8")
+        iso_run_dir.mkdir(parents=True, exist_ok=True); ov_ds.mkdir(parents=True, exist_ok=True)
+        (iso_run_dir / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "dag_name": "iso", "active_toi": "brussels", "overture_release": "2026-11-18.0", "overture_dataset": "brussels", "overture_run_id": ov_run_dir.name, "res6_scope": ["861fa4047ffffff"]}), encoding="utf-8")
 
         src_specs: Tuple[Tuple[str, Path, Dict[str, str], List[Dict[str, Any]], str], ...] = (
             ("super_magnet_index", iso_run_dir / get_stage_dir_name(self.config, "build_daas_index_res12") / "super_magnet_index.parquet", V.get_super_magnet_index_contract(), mag_rows, "mag"),
@@ -111,12 +110,12 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
             ("res12_tt_matrix", iso_run_dir / get_stage_dir_name(self.config, "compute_tt_matrix_res12") / "res12_tt_matrix.parquet", V.get_tt_matrix_res12_contract(), tt_rows, "ttm"),
             ("wide_feature_bool_res12", iso_run_dir / get_stage_dir_name(self.config, "build_wide_feature_table_res12") / "wide_feature_bool_res12.parquet", wb_ctr, wb_rows, "wb"),
             ("wide_feature_count_res12", iso_run_dir / get_stage_dir_name(self.config, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet", wc_ctr, wc_rows, "wc"),
-            ("ov_division_lookup", ov_ds / "derived/morphology/ov_division_lookup.parquet", v3.get_contract("ov_division_lookup"), div_lkp_rows, "dlkp"),
-            ("division_h3_res9_bridge", ov_ds / "derived/divisions/division_h3_res9_bridge.parquet", V.get_overture_division_bridge_contract(), div_br_rows, "dbr"),
-            ("ov_origin_res12_to_res11_map", ov_ds / "derived/routing/ov_origin_res12_to_res11_map.parquet", v3.get_contract("ov_origin_res12_to_res11_map"), omap_rows, "omap"),
-            ("ov_targets_1d_line_res11", ov_ds / "derived/routing/ov_targets_1d_line_res11.parquet", v3.get_contract("ov_targets_1d_line_res11"), [], "t1d"),
-            ("ov_targets_2d_single_street", ov_ds / "derived/routing/ov_targets_2d_single_street.parquet", v3.get_contract("ov_targets_2d_single_street"), [], "t2s1"),
-            ("ov_targets_2d_multi_street", ov_ds / "derived/routing/ov_targets_2d_multi_street.parquet", v3.get_contract("ov_targets_2d_multi_street"), [], "t2sn"),
+            ("ov_division_lookup", ov_run_dir / "derived/morphology/ov_division_lookup.parquet", v3.get_contract("ov_division_lookup"), div_lkp_rows, "dlkp"),
+            ("division_h3_res9_bridge", ov_run_dir / "derived/divisions/division_h3_res9_bridge.parquet", V.get_overture_division_bridge_contract(), div_br_rows, "dbr"),
+            ("ov_origin_res12_to_res11_map", ov_run_dir / "derived/routing/ov_origin_res12_to_res11_map.parquet", v3.get_contract("ov_origin_res12_to_res11_map"), omap_rows, "omap"),
+            ("ov_targets_1d_line_res11", ov_run_dir / "derived/routing/ov_targets_1d_line_res11.parquet", v3.get_contract("ov_targets_1d_line_res11"), [], "t1d"),
+            ("ov_targets_2d_single_street", ov_run_dir / "derived/routing/ov_targets_2d_single_street.parquet", v3.get_contract("ov_targets_2d_single_street"), [], "t2s1"),
+            ("ov_targets_2d_multi_street", ov_run_dir / "derived/routing/ov_targets_2d_multi_street.parquet", v3.get_contract("ov_targets_2d_multi_street"), [], "t2sn"),
         )
         src_tbls: Dict[str, Path] = {}
         for skey, dst_p, ctr, srows, stag in src_specs:
@@ -214,6 +213,7 @@ class TestRegExp01CanonicalPacksAndSpineQa(BaseGeoETLTest):
         exp_run_dir.mkdir(parents=True, exist_ok=True)
         cfg_e2e = dict(cfg_p, **{"exp_build_canonical_packs.max_rows_per_file": 2500000, "exp_build_canonical_packs.chunk_threshold_mb": 500})
         ExpBuildCanonicalPacksExecutor(cfg_e2e, exp_run_dir, "exp_build_canonical_packs", {}).execute()
+        assert not (ov_ds / "derived").exists()
         assert (exp_run_dir / "release_v1.0/data/canonical/pack_spine_res12/territory=be_national/part-00000.parquet").is_file() and (exp_run_dir / "release_v1.0/data/canonical/poles_hierarchy_ref/territory=be_national/poles_hierarchy_ref.parquet").is_file() and (exp_run_dir / "10_exp_build_canonical_packs/reports/audit_exp_canonical_packs.parquet").is_file()
 
         # 5) Stratified ZSTD probe in _export_pack_zorder_chunked (skip part-00000 above 1.10x threshold, monolith below, error cleanup)

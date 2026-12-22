@@ -1,5 +1,6 @@
 # tests/reg/valhalla/test_REG_VAL_05_tt_matrix_res12.py
 
+import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import h3
@@ -9,6 +10,7 @@ from core.base_processor import BaseProcessor
 from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.mixins.backprop_tt_edges_res12 import BackpropRes12AuditMixin
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
 from core.utils.dag.infra_pillars_guard import resolve_infra_v3_table_expr
 from core.utils.execution.exec_valhalla_v3_layout import format_h3_res6_v3_partition_filename, resolve_valhalla_v3_cache_paths
 from core.utils.utils_execution import get_stage_run_dir
@@ -45,7 +47,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         )
         self.db.execute(f"COPY mock_mag_idx TO '{(daas_dir / 'super_magnet_index.parquet').as_posix()}' (FORMAT PARQUET)")
         self.verify_prep_stages_30_to_34(run_dir, c12_a, c12_b, c9, c8)
-        ov_base_dir = Path(str(self.config["global.overture_base_dir"])) / "2026-11-18.0" / "brussels" / "derived"
+        ov_base_dir = resolve_overture_derived_root(self.config, release="2026-11-18.0", dataset="brussels")
         ov_rt, ov_morph = ov_base_dir / "routing", ov_base_dir / "morphology"
         assert self.db.execute(f"SELECT flow_direction, d_orig_offset_m FROM read_parquet('{(ov_rt / 'ov_origin_res12_to_res11_map.parquet').as_posix()}') WHERE h3_res12 = {c12_b}").fetchone() == ("ONEWAY_FWD", 10.0)
 
@@ -151,10 +153,14 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         modes_no_tc = {str(r[2]) for r in rows_w1}
         assert "transit" not in modes_no_tc and "pedestrian" in modes_no_tc
 
-        # E2E V3 direct-read in Stages 37-38 (0 HTTP, INFRA v3 H3 Res 6 partitions with -1 negative cache + no d=0 + OVERTURE v3 derived/routing/)
+        # E2E V3 direct-read in Stages 37-38 (0 HTTP, INFRA v3 H3 Res 6 partitions with -1 negative cache + no d=0 + OVERTURE v3 capsule derived/routing/)
         tile_hex, ov_rel = f"{c6:x}", "2026-11-18.0"
-        v3_cache_root, ov_root = self.tmp_path / "v3_cache", self.tmp_path / "v3_overture"
-        cfg_v3 = {**self.config, "global.valhalla_cache_dir": v3_cache_root.as_posix(), "global.overture_base_dir": ov_root.as_posix(), "global.overture_release": ov_rel, "global.overture_source_dataset": "brussels", "global.active_toi": "uccle_churchill", "global.pinned_res6_scope": tile_hex}
+        v3_cache_root, ov_root, v3_runs = self.tmp_path / "v3_cache", self.tmp_path / "v3_overture", self.tmp_path / "v3_runs"
+        ov_v3_cap = v3_runs / "overture" / f"OVERTURE_20261222T120001_{ov_rel}_brussels"
+        ov_v3_man = ov_root / "manifests" / "overture_manifest.json"
+        ov_v3_man.parent.mkdir(parents=True, exist_ok=True)
+        ov_v3_man.write_text(json.dumps({"schema_version": "overture_v3", "active_release": ov_rel, "datasets": {"brussels": {"schema_version": "overture_v3", "derived_run_id": ov_v3_cap.name}}}), encoding="utf-8")
+        cfg_v3 = {**self.config, "global.valhalla_cache_dir": v3_cache_root.as_posix(), "global.overture_base_dir": ov_root.as_posix(), "global.output_base_dir": v3_runs.as_posix(), "global.overture_manifest_path": ov_v3_man.as_posix(), "global.overture_release": ov_rel, "global.overture_source_dataset": "brussels", "global.active_toi": "uccle_churchill", "global.pinned_res6_scope": tile_hex}
         v3p = resolve_valhalla_v3_cache_paths(cfg_v3)
         for dk in ("edges_res11_dir", "macro_edges_res9_dir", "transit_probes_res9_dir"): Path(v3p[dk]).mkdir(parents=True, exist_ok=True)
         p_sp_v3 = self.given_parquet("v3_e2e_sp", ParquetContractValidator.get_valhalla_edges_res11_cache_contract(), [{"origin_res11": c11_a, "target_res11": c11_a, "mode": "'pedestrian'", "travel_time_sec": -1, "network_dist_m": -1}, {"origin_res11": c11_a, "target_res11": c11_a, "mode": "'auto'", "travel_time_sec": -1, "network_dist_m": -1}], filename="v3_e2e_sp.parquet")
@@ -163,7 +169,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
         (Path(v3p["edges_res11_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "edges_res11", str(v3p["osm_graph_hash"]))).write_bytes(p_sp_v3.read_bytes())
         (Path(v3p["macro_edges_res9_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "macro_edges_res9", str(v3p["osm_graph_hash"]))).write_bytes(p_mc_v3.read_bytes())
         (Path(v3p["transit_probes_res9_dir"]) / format_h3_res6_v3_partition_filename(tile_hex, "transit_probes_res9", str(v3p["gtfs_bundle_hash"]))).write_bytes(p_pr_v3.read_bytes())
-        ov_rt_dir = ov_root / ov_rel / "brussels" / "derived" / "routing"
+        ov_rt_dir = ov_v3_cap / "derived" / "routing"
         ov_rt_dir.mkdir(parents=True, exist_ok=True)
         for src_p, dst_name in (
             (ov_rt / "ov_origins_res11.parquet", "ov_origins_res11.parquet"), (ov_rt / "ov_origin_res12_to_res11_map.parquet", "ov_origin_res12_to_res11_map.parquet"),
@@ -172,6 +178,7 @@ class TestRegVal05TtMatrixRes12(ValhallaSuiteMixin, BaseValhallaTest):
             (pyr_dir / "elected_nms_poles_res11.parquet", "ov_elected_nms_poles_res11.parquet"),
         ):
             (ov_rt_dir / dst_name).write_bytes(src_p.read_bytes())
+        assert not (ov_root / ov_rel / "brussels" / "derived").exists()
         mock_post.side_effect = AssertionError("0 HTTP allowed in V3 direct-read Stages 37-38")
         run_v3 = self.tmp_path / "data" / "runs" / "ISO_TT_RES12_V3_DIRECT"
         run_backprop_tt_edges_res12(cfg_v3, run_v3, "backprop_tt_edges_res12", {})

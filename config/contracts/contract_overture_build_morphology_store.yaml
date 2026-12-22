@@ -8,7 +8,7 @@ contracts:
     executor: "exec_overture_build_road_network"
     theme: "overture_morphology"
     type: "ov_road_topology_res12"
-    file_pattern: "derived/morphology/ov_road_topology_res12.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/morphology/ov_road_topology_res12.parquet"
     metadata:
       target_crs: "{metric_crs}"
       geometry: "Strict Multipart Point (0D Projected Segment Point for QGIS)"
@@ -55,7 +55,7 @@ contracts:
     executor: "exec_overture_build_road_network"
     theme: "overture_morphology"
     type: "ov_road_magnets_res12"
-    file_pattern: "derived/morphology/ov_road_magnets_res12.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/morphology/ov_road_magnets_res12.parquet"
     metadata:
       target_crs: "{metric_crs}"
       geometry: "Strict Multipart Point (0D Road Magnet for QGIS)"
@@ -110,7 +110,7 @@ contracts:
     executor: "exec_overture_build_morphology_store"
     theme: "overture_morphology"
     type: "ov_building_3d_bosa_res12"
-    file_pattern: "derived/morphology/ov_building_3d_bosa_res12.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/morphology/ov_building_3d_bosa_res12.parquet"
     metadata:
       target_crs: "{metric_crs}"
       geometry: "Strict Multipart Point (0D Building Centroid for QGIS)"
@@ -183,7 +183,7 @@ contracts:
     executor: "exec_overture_build_road_network"
     theme: "overture_morphology"
     type: "ov_division_lookup"
-    file_pattern: "derived/morphology/ov_division_lookup.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/morphology/ov_division_lookup.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (xxh64 Division Lookup, 1NF)"
@@ -270,7 +270,7 @@ contracts:
     executor: "exec_overture_build_road_network"
     theme: "overture_morphology"
     type: "ov_highway_access_targets"
-    file_pattern: "derived/morphology/ov_highway_access_targets.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/morphology/ov_highway_access_targets.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Scalar Projected & OGC:CRS84 Coordinates)"
@@ -299,7 +299,7 @@ contracts:
     executor: "exec_overture_build_morphology_store"
     theme: "overture_morphology"
     type: "ov_super_magnet_features"
-    file_pattern: "derived/morphology/ov_super_magnet_features.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/morphology/ov_super_magnet_features.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Overture-Only 1-M Facade Magnet Links, 0 GTFS)"
@@ -366,7 +366,7 @@ contracts:
     executor: "exec_overture_build_morphology_store"
     theme: "overture_morphology"
     type: "ov_magnet_bosa_stats_res12"
-    file_pattern: "derived/morphology/ov_magnet_bosa_stats_res12.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/morphology/ov_magnet_bosa_stats_res12.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Overture-Only 1:1 H3 Res 12 Magnet BOSA & Entity Counts, 0 GTFS)"
@@ -421,7 +421,7 @@ contracts:
     executor: "exec_overture_build_morphology_store"
     theme: "overture_morphology"
     type: "ov_magnet_nuisances_res12"
-    file_pattern: "derived/morphology/ov_magnet_nuisances_res12.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/morphology/ov_magnet_nuisances_res12.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Overture-Only 1:1 H3 Res 12 Nuisance & Perimeter Distances, 0 GTFS)"
@@ -454,7 +454,7 @@ contracts:
     executor: "exec_overture_build_morphology_store"
     theme: "overture_morphology"
     type: "ov_road_canopy_res9"
-    file_pattern: "derived/morphology/ov_road_canopy_res9.parquet"
+    file_pattern: "data/runs/overture/OVERTURE_*/derived/morphology/ov_road_canopy_res9.parquet"
     metadata:
       target_crs: "None"
       geometry: "None (Dataset-Scoped H3 Res 9 Road Canopy & Green Coverage, 1NF)"
