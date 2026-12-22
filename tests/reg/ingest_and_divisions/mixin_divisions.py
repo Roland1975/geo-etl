@@ -106,7 +106,7 @@ class DivisionStoreSuiteMixin(BaseGeoETLTest):
         })
         ov_run = self.tmp_path / "data" / "runs" / "OVERTURE_STAGE30_DIV_TEST"
         run_overture_build_division_store(cfg, ov_run, "overture_build_division_store", {})
-        derived_dir = ov_ds_dir / "derived" / "divisions"
+        derived_dir = ov_run / "derived" / "divisions"
         assert ParquetContractValidator.validate_file(
             self.db, derived_dir / "division_h3_res9_bridge.parquet",
             ParquetContractValidator.get_overture_division_bridge_contract(), require_misc=False,

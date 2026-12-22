@@ -58,7 +58,8 @@ class TestRegDl02RailHaloAndL5Clip(BaseGeoETLTest):
         ov_cfg = dict(self.config, **{"overture_fetch_raw.candidate_release": "2026-10-21.0", "overture_fetch_raw.candidate_dataset": "test_halo", "global.toi_test_halo": [4.340, 50.808, 4.375, 50.818]})
         ov_run = self.tmp_path / "data/runs/OVERTURE_DL02_TEST"
         run_overture_build_division_store(ov_cfg, ov_run, "overture_build_division_store", {})
-        bridge_pq = ov_dir / "derived" / "divisions" / "division_h3_res9_bridge.parquet"
+        assert not (ov_dir / "derived").exists()
+        bridge_pq = ov_run / "derived" / "divisions" / "division_h3_res9_bridge.parquet"
         orphan_l5_cells = self.db.execute(
             f"SELECT COUNT(*) FROM ("
             f"SELECT h3_cell, BOOL_OR(hierarchy_level < 5) AS has_upper "

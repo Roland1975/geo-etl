@@ -26,7 +26,6 @@ class OvertureBuildDivisionStoreExecutor(BaseExecutor):
             "division_levels_cfg_csv",
             "point_fallback_buffer_m",
             "export_ascii_reports",
-            "persistent_fallback_dir",
             "overture_fetch_raw.candidate_release",
             "overture_fetch_raw.candidate_dataset",
             "global.overture_base_dir",
@@ -46,7 +45,7 @@ class OvertureBuildDivisionStoreExecutor(BaseExecutor):
         dataset = str(self.config["overture_fetch_raw.candidate_dataset"]).strip()
         base_dir = Path(str(self.config["global.overture_base_dir"]).strip())
         target_dir = base_dir / release / dataset
-        derived_dir = target_dir / "derived" / "divisions"
+        derived_dir = self.run_dir / "derived" / "divisions"
         bbox_key = f"global.toi_{dataset}"
         try:
             dataset_bbox = [float(x) for x in self.config[bbox_key]]

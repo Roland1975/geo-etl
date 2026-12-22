@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core.logic_overture_profile_territory_rules import OvertureTerritoryProfilerProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_dag_routing import materialize_derived_hardlinks
 from core.utils.utils_execution import overture_swap_lock, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
@@ -32,7 +33,6 @@ class OvertureProfileTerritoryRulesExecutor(BaseExecutor):
             "residuals_top_k",
             "min_chain_occurrences",
             "export_ascii_reports",
-            "persistent_fallback_dir",
             "overture_fetch_raw.candidate_release",
             "overture_fetch_raw.candidate_dataset",
             "global.overture_base_dir",
@@ -52,9 +52,23 @@ class OvertureProfileTerritoryRulesExecutor(BaseExecutor):
         dataset = str(self.config["overture_fetch_raw.candidate_dataset"]).strip()
         base_dir = Path(str(self.config["global.overture_base_dir"]).strip())
         target_dir = base_dir / release / dataset
-        derived_dir = target_dir / "derived" / "profiles"
+        derived_root = self.run_dir / "derived"
+        derived_dir = derived_root / "profiles"
+        local_div_dir = derived_root / "divisions"
+        div_bridge_pq = local_div_dir / "division_h3_res9_bridge.parquet"
+        if not div_bridge_pq.is_file() and upstream_dir is not None:
+            src_derived_root: Optional[Path] = None
+            if (upstream_dir / "division_h3_res9_bridge.parquet").is_file() and upstream_dir.name == "divisions":
+                src_derived_root = upstream_dir.parent
+            elif (upstream_dir.parent / "derived" / "divisions" / "division_h3_res9_bridge.parquet").is_file():
+                src_derived_root = upstream_dir.parent / "derived"
+            if src_derived_root is not None:
+                hl_counts = materialize_derived_hardlinks(src_derived_root, derived_root, subdirs=("divisions",))
+                logger.info(
+                    f"[REG-DL-03] Materialized upstream Stage 30 divisions into '{local_div_dir.as_posix()}' "
+                    f"from '{src_derived_root.as_posix()}' (linked={hl_counts['linked']}, copied={hl_counts['copied']}, skipped={hl_counts['skipped']})."
+                )
 
-        div_bridge_pq = target_dir / "derived" / "divisions" / "division_h3_res9_bridge.parquet"
         raw_addr_pq = target_dir / f"raw_addresses_address_{dataset}.parquet"
         raw_bld_pq = target_dir / f"raw_buildings_building_{dataset}.parquet"
         raw_plc_pq = target_dir / f"raw_places_place_{dataset}.parquet"
@@ -63,7 +77,7 @@ class OvertureProfileTerritoryRulesExecutor(BaseExecutor):
         missing = [p for p in (div_bridge_pq, raw_addr_pq, raw_bld_pq, raw_plc_pq) if not p.is_file()]
         if missing:
             raise FileNotFoundError(
-                f"[REG-DL-03] Missing mandatory Stage 40 inputs under '{target_dir.as_posix()}': "
+                f"[REG-DL-03] Missing mandatory Stage 40 inputs (capsule='{derived_root.as_posix()}', raw='{target_dir.as_posix()}'): "
                 f"{[p.name for p in missing]}."
             )
 

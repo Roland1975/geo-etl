@@ -27,12 +27,9 @@ steps:
       - key: "overture_build_division_store.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Exporte audit_overture_divisions.parquet et 01_report_overture_division_store.txt."
-      - key: "overture_build_division_store.persistent_fallback_dir"
-        tag: "[GLOBAL-ARC-52]"
-        description: "Gabarit déclaratif du répertoire cible persistant derived/divisions pour toggle_aliases."
     data_flow:
       read: "raw_divisions_division_<dataset>.parquet, raw_divisions_division_area_<dataset>.parquet et config/csv/division_levels_cfg.csv (100% des règles multi-pays)."
-      write: "derived/divisions/{division_L1..L5.parquet, division_h3_res9_bridge.parquet, country_envelopes.parquet, divisions_manifest.json} + audit_overture_divisions.parquet & 01_report_overture_division_store.txt."
+      write: "{run_dir}/derived/divisions/{division_L1..L5.parquet, division_h3_res9_bridge.parquet, country_envelopes.parquet, divisions_manifest.json} + audit_overture_divisions.parquet & 01_report_overture_division_store.txt."
     tasks:
       - id: "1"
         name: "Multi-Country Hierarchy Reconciliation, Ostbelgien DE & L4_LU County Fix [REG-DL-01] [REG-DL-03]"

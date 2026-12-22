@@ -29,7 +29,6 @@ class TestRegDl01OvertureStage30Divisions(BaseGeoETLTest):
         cfg["overture_build_division_store.division_levels_cfg_csv"] = "config/csv/division_levels_cfg.csv"
         cfg["overture_build_division_store.point_fallback_buffer_m"] = 25.0
         cfg["overture_build_division_store.export_ascii_reports"] = True
-        cfg["overture_build_division_store.persistent_fallback_dir"] = (target_dir / "derived" / "divisions").as_posix()
         cfg["global.export_parquet"] = True
 
         pg_in = "ST_GeomFromText('POLYGON((4.34 50.80, 4.38 50.80, 4.38 50.84, 4.34 50.84, 4.34 50.80))')::GEOMETRY('OGC:CRS84')"
@@ -98,7 +97,8 @@ class TestRegDl01OvertureStage30Divisions(BaseGeoETLTest):
 
         run_ov_div_store(cfg, run_dir, "overture_build_division_store", {})
 
-        derived_dir = target_dir / "derived" / "divisions"
+        assert not (target_dir / "derived").exists()
+        derived_dir = run_dir / "derived" / "divisions"
         l4_pq = derived_dir / "division_L4_locality.parquet"
         l5_pq = derived_dir / "division_L5_neighborhood.parquet"
         bridge_pq = derived_dir / "division_h3_res9_bridge.parquet"

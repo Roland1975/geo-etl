@@ -42,12 +42,9 @@ steps:
       - key: "overture_profile_territory_rules.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Exporte audit_overture_territory_profiles.parquet et 01_report_overture_territory_profiles.txt."
-      - key: "overture_profile_territory_rules.persistent_fallback_dir"
-        tag: "[GLOBAL-ARC-52]"
-        description: "Gabarit déclaratif du répertoire cible persistant derived/profiles pour toggle_aliases."
     data_flow:
-      read: "derived/divisions/division_h3_res9_bridge.parquet, raw_addresses_address_<ds>.parquet, raw_buildings_building_<ds>.parquet, raw_buildings_building_part_<ds>.parquet (optionnel Arbitrage 4A), raw_places_place_<ds>.parquet, building_3d_rules_cfg.csv, street_lexical_rules_cfg.csv & brands_affluence_cfg.csv."
-      write: "derived/profiles/{address_profile_by_cell,address_unmatched_residuals,building_3d_calibration,poi_brand_catalog_full,poi_brand_chains,places_quality_calibration}.parquet, derived/profiles/{poi_brand_chains_review,address_unmatched_residuals,building_3d_calibration,places_quality_calibration}.csv, profiles_manifest.json (SHA-256 6 Parquets + 4 CSVs) + audit_overture_territory_profiles.parquet & 01_report_overture_territory_profiles.txt."
+      read: "{run_dir}/derived/divisions/division_h3_res9_bridge.parquet (ou hardlink amont via inputs_dict), raw_addresses_address_<ds>.parquet, raw_buildings_building_<ds>.parquet, raw_buildings_building_part_<ds>.parquet (optionnel Arbitrage 4A), raw_places_place_<ds>.parquet, building_3d_rules_cfg.csv, street_lexical_rules_cfg.csv & brands_affluence_cfg.csv."
+      write: "{run_dir}/derived/profiles/{address_profile_by_cell,address_unmatched_residuals,building_3d_calibration,poi_brand_catalog_full,poi_brand_chains,places_quality_calibration}.parquet, {run_dir}/derived/profiles/{poi_brand_chains_review,address_unmatched_residuals,building_3d_calibration,places_quality_calibration}.csv, profiles_manifest.json (SHA-256 6 Parquets + 4 CSVs) + audit_overture_territory_profiles.parquet & 01_report_overture_territory_profiles.txt."
     tasks:
       - id: "1"
         name: "Streaming Address & Top-K Residuals Profiling [REG-DL-03] [GLOBAL-ARC-45] [GLOBAL-ARC-49]"

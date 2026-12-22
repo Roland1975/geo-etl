@@ -34,14 +34,17 @@ class TestRegDl03OvertureStage40AndV2Manifest(BaseGeoETLTest):
         rel, ds = "2026-10-21.0", "crossborder_mock"
         ov_root = self.tmp_path / "data" / "in" / "overture"
         ds_dir = ov_root / rel / ds
-        div_dir = ds_dir / "derived" / "divisions"
-        div_dir.mkdir(parents=True, exist_ok=True)
-        run_dir = self.tmp_path / "data" / "runs" / "OVERTURE_STAGE40_TEST"
+        runs_root = self.tmp_path / "data" / "runs"
+        prev_run = runs_root / "overture" / f"OVERTURE_20261222T090000_{rel}_{ds}"
+        run_dir = runs_root / "overture" / f"OVERTURE_20261222T100000_{rel}_{ds}"
+        prev_div_dir = prev_run / "derived" / "divisions"
+        prev_div_dir.mkdir(parents=True, exist_ok=True)
         run_dir.mkdir(parents=True, exist_ok=True)
         man_path = ov_root / "manifests" / "overture_manifest.json"
 
         cfg: Dict[str, Any] = dict(self.config)
         cfg.update({
+            "global.output_base_dir": runs_root.as_posix(),
             "global.overture_base_dir": ov_root.as_posix(), "global.overture_manifest_path": man_path.as_posix(),
             "global.overture_swap_lock_path": (ov_root / ".overture_swap.lock").as_posix(), "global.export_parquet": True,
             "overture_fetch_raw.candidate_release": rel, "overture_fetch_raw.candidate_dataset": ds,
@@ -50,7 +53,6 @@ class TestRegDl03OvertureStage40AndV2Manifest(BaseGeoETLTest):
             "overture_profile_territory_rules.profiler_memory_limit_gb": 4, "overture_profile_territory_rules.unit_3d_signal_min_pct": 5.0,
             "overture_profile_territory_rules.warn_unit_unmatched_pct": 5.0, "overture_profile_territory_rules.residuals_top_k": 100,
             "overture_profile_territory_rules.min_chain_occurrences": 2, "overture_profile_territory_rules.export_ascii_reports": True,
-            "overture_profile_territory_rules.persistent_fallback_dir": (ds_dir / "derived" / "profiles").as_posix(),
         })
         pts = {"BE": (50.84, 4.35, "BE-BRU", "FR_NL"), "FR": (50.63, 3.06, "FR-HDF", "FR"), "NL": (50.85, 5.69, "NL-LI", "NL"), "DE": (50.77, 6.08, "DE-NW", "DE"), "LU": (49.61, 6.13, "LU-LU", "FR_DE_LB")}
         bridge_rows: List[Dict[str, Any]] = []
@@ -65,7 +67,7 @@ class TestRegDl03OvertureStage40AndV2Manifest(BaseGeoETLTest):
             })
         self.given_parquet(
             "mock_ov_bridge", ParquetContractValidator.get_overture_division_bridge_contract(), bridge_rows,
-            filename=f"data/in/overture/{rel}/{ds}/derived/divisions/division_h3_res9_bridge.parquet",
+            filename=f"data/runs/overture/{prev_run.name}/derived/divisions/division_h3_res9_bridge.parquet",
         )
 
         addr_c = {
@@ -106,9 +108,18 @@ class TestRegDl03OvertureStage40AndV2Manifest(BaseGeoETLTest):
         ]
         self.given_parquet("mock_ov_plc", plc_c, plc_rows, filename=f"data/in/overture/{rel}/{ds}/raw_places_place_{ds}.parquet")
 
-        # 1. Execute Stage 40 & validate 6 Z-Ordered Parquets + 4 derived CSVs + profiles_manifest.json + WARN probe
-        run_ov_stage40(cfg, run_dir, "overture_profile_territory_rules", {})
-        prof_dir = ds_dir / "derived" / "profiles"
+        # 1. Fail-Fast when divisions missing (no local derived/divisions and empty inputs_dict)
+        empty_run = runs_root / "overture" / f"OVERTURE_20261222T080000_{rel}_{ds}"
+        empty_run.mkdir(parents=True, exist_ok=True)
+        with pytest.raises(FileNotFoundError, match=r"\[REG-DL-03\]"):
+            run_ov_stage40(cfg, empty_run, "overture_profile_territory_rules", {})
+
+        # 1b. Execute incremental Stage 40 (hardlink divisions from prev_run) & validate 6 Parquets + 4 CSVs + manifest
+        run_ov_stage40(cfg, run_dir, "overture_profile_territory_rules", {"overture_build_division_store": prev_div_dir})
+        assert not (ds_dir / "derived").exists()
+        div_dir = run_dir / "derived" / "divisions"
+        assert (prev_div_dir / "division_h3_res9_bridge.parquet").stat().st_ino == (div_dir / "division_h3_res9_bridge.parquet").stat().st_ino
+        prof_dir = run_dir / "derived" / "profiles"
         p_man = json.loads((prof_dir / "profiles_manifest.json").read_text(encoding="utf-8"))
         assert p_man["manifest_schema"] == "overture_profiles_v1" and len(p_man["artifacts"]) == 6 and "poi_brand_catalog_full" in p_man["artifacts"] and len(p_man["derived_csvs"]) == 4
 
@@ -182,13 +193,18 @@ class TestRegDl03OvertureStage40AndV2Manifest(BaseGeoETLTest):
 
         prom1 = tool.execute(overture_promote=True, release=rel, dataset=ds)
         assert prom1["schema_version"] == "overture_v2" and ds in prom1["datasets"]
-        assert json.loads((ds_dir / "dataset_manifest.json").read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
+        ov_m1 = json.loads(man_path.read_text(encoding="utf-8"))
+        assert ov_m1["datasets"][ds]["derived_run_id"] == run_dir.name and ov_m1["datasets"][ds]["derived_dir"] == (run_dir / "derived").as_posix()
+        ds_m1 = json.loads((ds_dir / "dataset_manifest.json").read_text(encoding="utf-8"))
+        assert ds_m1["schema_version"] == "overture_v1" and not any(k.startswith("derived_") for k in ds_m1)
+        assert not (ds_dir / "derived").exists()
 
-        # Seed second dataset & verify filtered promote merges without erasing first dataset
+        # Seed second dataset capsule & verify filtered promote merges without erasing first dataset
         ds2 = "brussels"
         ds2_dir = ov_root / rel / ds2
+        ds2_run = runs_root / "overture" / f"OVERTURE_20261222T100500_{rel}_{ds2}"
         for sub, keys in (("divisions", _DIV_KEYS), ("profiles", [(k, f"{k}.parquet") for k in p_man["artifacts"]])):
-            sd = ds2_dir / "derived" / sub
+            sd = ds2_run / "derived" / sub
             sd.mkdir(parents=True, exist_ok=True)
             arts = {}
             for k, fn in keys:
@@ -197,10 +213,14 @@ class TestRegDl03OvertureStage40AndV2Manifest(BaseGeoETLTest):
                 with fp.open("rb") as fh:
                     arts[k] = {"filename": fn, "row_count": 1, "size_bytes": fp.stat().st_size, "sha256": hashlib.file_digest(fh, "sha256").hexdigest()}
             (sd / f"{sub}_manifest.json").write_text(json.dumps({"manifest_schema": f"overture_{sub}_v1", "artifacts": arts}), encoding="utf-8")
+        ds2_dir.mkdir(parents=True, exist_ok=True)
         for sk in _ACTIVE_8:
             pq.write_table(pa.table({"id": ["y1"]}), ds2_dir / f"raw_{sk}_{ds2}.parquet", compression="SNAPPY")
         (ds2_dir / "dataset_manifest.json").write_text(json.dumps({"schema_version": "overture_v1", "contract_compatible": True, "diff_severity": "INFO"}), encoding="utf-8")
 
         prom2 = tool.execute(overture_promote=True, release=rel, dataset=ds2)
         assert set(prom2["datasets"]) == {ds, ds2}
-        assert json.loads(man_path.read_text(encoding="utf-8"))["schema_version"] == "overture_v2"
+        ov_m2 = json.loads(man_path.read_text(encoding="utf-8"))
+        assert ov_m2["schema_version"] == "overture_v2" and ov_m2["datasets"][ds2]["derived_run_id"] == ds2_run.name
+        assert json.loads((ds2_dir / "dataset_manifest.json").read_text(encoding="utf-8"))["schema_version"] == "overture_v1"
+        assert not (ds2_dir / "derived").exists()

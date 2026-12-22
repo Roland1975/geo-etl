@@ -16,6 +16,7 @@ class TestRegDl01DivisionStoreAndCube(DivisionStoreSuiteMixin, BaseGeoETLTest):
         ov_root = self.tmp_path / "data" / "in" / "overture"
         rel, ds = "2026-10-21.0", "brussels"
         derived_dir, _cfg = self.build_stage30_derived_divisions(ov_root, rel, ds)
+        assert not (ov_root / rel / ds / "derived").exists()
 
         for fname in (
             "division_L1_country.parquet",
