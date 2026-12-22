@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 
 from core.logic_overture_build_morphology_store import OvertureMorphologyStoreProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_dag_routing import materialize_derived_hardlinks
 from core.utils.utils_execution import overture_swap_lock, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
@@ -66,6 +67,20 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
         for cid in cids:
             self._flush_phase2_table(conn, out_tables, derived_dir, validator, cid, p2_by_id, flushed_cids, drop_after=True)
 
+    @staticmethod
+    def _resolve_src_derived_root(up_dir: Optional[Path], sub: str) -> Optional[Path]:
+        if up_dir is None:
+            return None
+        if up_dir.name == sub and up_dir.is_dir():
+            return up_dir.parent
+        if (up_dir / "derived" / sub).is_dir():
+            return up_dir / "derived"
+        if (up_dir.parent / "derived" / sub).is_dir():
+            return up_dir.parent / "derived"
+        if (up_dir / sub).is_dir():
+            return up_dir
+        return None
+
     def execute(self) -> None:
         logger.info(f"Starting Executor: OVERTURE Stage 50 Morphology Store under stage '{self.dag_id}'.")
         self.require_config_keys(
@@ -82,7 +97,6 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
             "h3_res8_halo_ring_k",
             "morphology_memory_limit_gb",
             "export_ascii_reports",
-            "persistent_fallback_dir",
             "overture_fetch_raw.candidate_release",
             "overture_fetch_raw.candidate_dataset",
             "global.overture_base_dir",
@@ -98,17 +112,50 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
         dataset = str(self.config["overture_fetch_raw.candidate_dataset"]).strip()
         base_dir = Path(str(self.config["global.overture_base_dir"]).strip())
         target_dir = base_dir / release / dataset
-        derived_dir = target_dir / "derived" / "morphology"
+        derived_root = self.run_dir / "derived"
+        derived_dir = derived_root / "morphology"
+
+        prof_up = self.inputs_dict["overture_profile_territory_rules"] if "overture_profile_territory_rules" in self.inputs_dict else None
+        road_up = self.inputs_dict["overture_build_road_network"] if "overture_build_road_network" in self.inputs_dict else None
+        prof_src = self._resolve_src_derived_root(prof_up, "profiles")
+        road_src = self._resolve_src_derived_root(road_up, "morphology")
+
+        for sub in ("profiles", "divisions"):
+            local_sub = derived_root / sub
+            if local_sub.is_dir() and any(local_sub.iterdir()):
+                continue
+            src = next(
+                (s for s in (prof_src, road_src) if s is not None and s.resolve() != derived_root.resolve() and (s / sub).is_dir()),
+                None,
+            )
+            if src is not None:
+                hl = materialize_derived_hardlinks(src, derived_root, subdirs=(sub,))
+                logger.info(
+                    f"[REG-DL-03] Materialized upstream '{sub}' into '{local_sub.as_posix()}' "
+                    f"from '{src.as_posix()}' (linked={hl['linked']}, copied={hl['copied']}, skipped={hl['skipped']})."
+                )
+
+        phase1_paths: Dict[str, Path] = {cid: derived_dir / fname for cid, fname in _PHASE1_FILES}
+        if any(not p.is_file() for p in phase1_paths.values()) and road_src is not None and road_src.resolve() != derived_root.resolve():
+            hl = materialize_derived_hardlinks(road_src, derived_root, subdirs=("morphology",))
+            # [REG-DL-03] Unlink stale Phase 2 hardlinks before DuckDB COPY O_TRUNC to preserve upstream capsule immutability
+            for cid in _PHASE2_TABLES:
+                (derived_dir / f"{cid}.parquet").unlink(missing_ok=True)
+            (derived_dir / "morphology_manifest.json").unlink(missing_ok=True)
+            logger.info(
+                f"[REG-DL-03] Materialized Phase 1 morphology hardlinks into '{derived_dir.as_posix()}' "
+                f"from '{road_src.as_posix()}' (linked={hl['linked']}, copied={hl['copied']}, skipped={hl['skipped']}; unlinked Phase 2 targets)."
+            )
 
         req_raw: Dict[str, Path] = {
             sk: target_dir / f"raw_{sk}_{dataset}.parquet"
             for sk in ("transportation_segment", "addresses_address", "buildings_building", "base_land_use", "places_place")
         }
-        phase1_paths: Dict[str, Path] = {cid: derived_dir / fname for cid, fname in _PHASE1_FILES}
         missing = [p for p in (*req_raw.values(), *phase1_paths.values()) if not p.is_file()]
         if missing:
             raise FileNotFoundError(
-                f"[REG-DL-03] Missing mandatory Stage 50 inputs under '{target_dir.as_posix()}': {[p.name for p in missing]}."
+                f"[REG-DL-03] Missing mandatory Stage 50 inputs (capsule='{derived_root.as_posix()}', raw='{target_dir.as_posix()}'): "
+                f"{[p.name for p in missing]}."
             )
 
         raw_water_pq = target_dir / f"raw_base_water_{dataset}.parquet"
@@ -119,9 +166,9 @@ class OvertureBuildMorphologyStoreExecutor(BaseExecutor):
             "ov_road_topology_res12": f"read_parquet('{phase1_paths['ov_road_topology_res12'].as_posix()}')",
             "ov_road_magnets_res12": f"read_parquet('{phase1_paths['ov_road_magnets_res12'].as_posix()}')",
         }
-        addr_prof_pq = target_dir / "derived" / "profiles" / "address_profile_by_cell.parquet"
+        addr_prof_pq = derived_root / "profiles" / "address_profile_by_cell.parquet"
         addr_prof_expr: Optional[str] = f"read_parquet('{addr_prof_pq.as_posix()}')" if addr_prof_pq.is_file() else None
-        div_bridge_pq = target_dir / "derived" / "divisions" / "division_h3_res9_bridge.parquet"
+        div_bridge_pq = derived_root / "divisions" / "division_h3_res9_bridge.parquet"
         div_bridge_expr: Optional[str] = f"read_parquet('{div_bridge_pq.as_posix()}')" if div_bridge_pq.is_file() else None
 
         metric_crs = str(self.config["global.metric_crs"])

@@ -42,12 +42,9 @@ steps:
       - key: "overture_build_road_network.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Exporte audit_overture_road_network.parquet et 01_report_overture_road_network.txt."
-      - key: "overture_build_road_network.persistent_fallback_dir"
-        tag: "[GLOBAL-ARC-52]"
-        description: "Gabarit déclaratif du répertoire cible persistant derived/morphology pour toggle_aliases."
     data_flow:
-      read: "raw_transportation_segment_<ds>.parquet, derived/divisions/{division_h3_res9_bridge,division_L1..L5*}.parquet et 4 CSVs SSOT."
-      write: "derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12,ov_division_lookup,ov_highway_access_targets}.parquet, road_network_manifest.json (SHA-256) + audit_overture_road_network.parquet & 01_report_overture_road_network.txt."
+      read: "raw_transportation_segment_<ds>.parquet, {run_dir}/derived/divisions/{division_h3_res9_bridge,division_L1..L5*}.parquet et 4 CSVs SSOT."
+      write: "{run_dir}/derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12,ov_division_lookup,ov_highway_access_targets}.parquet, road_network_manifest.json (SHA-256) + audit_overture_road_network.parquet & 01_report_overture_road_network.txt."
     tasks:
       - id: "1"
         name: "Overture-Only Roads 1:N, Magnets 1:1, 0D Divisions & Highway Targets [REG-DL-03] [REG-SUPER-01] [GLOBAL-ARC-36] [GLOBAL-ARC-50]"

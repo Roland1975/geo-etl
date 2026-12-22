@@ -4,6 +4,7 @@ import pyarrow.parquet as pq
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint
+from core.utils.utils_dag_routing import materialize_derived_hardlinks
 from core.utils.utils_execution import get_stage_run_dir
 from executors.exec_build_daas_index_res12 import run as run_build_daas_index_res12
 from executors.exec_enrich_gtfs_layer_res12 import run as run_enrich_gtfs_layer_res12
@@ -23,12 +24,13 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
     def test_REG_SUPER_01_super_magnet_store_4_stages_and_audit_reports(self) -> None:
         run_dir, ctx = self.setup_super_entity_run_inputs()
         ds_dir = ctx["dataset_dir"]
-        morph_dir = ds_dir / "derived" / "morphology"
 
-        # 1) OVERTURE Stages 48 -> 50: 8 Overture-only morphology GeoParquets (0 GTFS)
+        # 1) OVERTURE Stages 48 -> 50: 8 Overture-only morphology GeoParquets (0 GTFS) in capsule derived/
         ov_run = self.tmp_path / "data" / "runs" / "OVERTURE_SUPER_TEST"
-        run_overture_build_road_network(self.config, ov_run, "overture_build_road_network", {})
+        morph_dir = ov_run / "derived" / "morphology"
+        run_overture_build_road_network(self.config, ov_run, "overture_build_road_network", {"overture_build_division_store": ctx["derived_divisions"]})
         run_overture_build_morphology_store(self.config, ov_run, "overture_build_morphology_store", {})
+        assert not (ds_dir / "derived" / "morphology").exists()
         v3 = ParquetContractValidator(metric_crs="EPSG:3035")
         for cid in (
             "ov_road_topology_res12", "ov_road_magnets_res12", "ov_division_lookup",
@@ -79,7 +81,8 @@ class TestRegSuper01MagnetStoreRes12(SuperEntitySuiteMixin, BaseGeoETLTest):
         nuis_hdr = [ln for ln in open("config/csv/local_nuisances_cfg.csv", encoding="utf-8") if ln.strip() and not ln.lstrip().startswith("#")][0]
         assert "fallback_max_dist_m" in nuis_hdr
 
-        # 2) ISO Stage 15: GTFS delta enrichment (stops/routes -> 3 GTFS delta tables)
+        # 2) Transitional test bridge for legacy ISO consumers (until Lot 5 switches dag_stage_paths) & ISO Stage 15
+        materialize_derived_hardlinks(ov_run / "derived", ds_dir / "derived", subdirs=("morphology",))
         tb_dir = ctx["transit_baseline"]
         gtfs_hash, _ = compute_gtfs_bundle_fingerprint(self.config)
         self.config["global.transit_baseline_dir"] = tb_dir.parent.as_posix()

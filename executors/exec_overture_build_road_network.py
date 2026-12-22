@@ -2,11 +2,12 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.logic_overture_build_division_store import OvertureDivisionStoreProcessor
 from core.logic_overture_build_road_network import OvertureRoadNetworkProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_dag_routing import materialize_derived_hardlinks
 from core.utils.utils_execution import overture_swap_lock, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
@@ -27,6 +28,20 @@ class OvertureBuildRoadNetworkExecutor(BaseExecutor):
     DAG OVERTURE Stage 48: Overture-only 1:N road topology, 1:1 H3 Res 12 road magnets, 0D divisions & highway targets.
     """
 
+    @staticmethod
+    def _resolve_src_derived_root(up_dir: Optional[Path], sub: str) -> Optional[Path]:
+        if up_dir is None:
+            return None
+        if up_dir.name == sub and up_dir.is_dir():
+            return up_dir.parent
+        if (up_dir / "derived" / sub).is_dir():
+            return up_dir / "derived"
+        if (up_dir.parent / "derived" / sub).is_dir():
+            return up_dir.parent / "derived"
+        if (up_dir / sub).is_dir():
+            return up_dir
+        return None
+
     def execute(self) -> None:
         logger.info(f"Starting Executor: OVERTURE Stage 48 Road Network Store under stage '{self.dag_id}'.")
         self.require_config_keys(
@@ -38,7 +53,6 @@ class OvertureBuildRoadNetworkExecutor(BaseExecutor):
             "true_intersection_max_dist_m",
             "road_network_memory_limit_gb",
             "export_ascii_reports",
-            "persistent_fallback_dir",
             "overture_fetch_raw.candidate_release",
             "overture_fetch_raw.candidate_dataset",
             "global.overture_base_dir",
@@ -46,25 +60,44 @@ class OvertureBuildRoadNetworkExecutor(BaseExecutor):
             "global.default_country_iso2",
             "global.export_parquet",
         )
-        if "overture_build_division_store" in self.inputs_dict:
+        upstream_div = (
+            self.inputs_dict["overture_build_division_store"]
+            if "overture_build_division_store" in self.inputs_dict
+            else None
+        )
+        if upstream_div is not None:
             logger.info(
                 f"[REG-DL-03] Consuming upstream overture_build_division_store context: "
-                f"{self.inputs_dict['overture_build_division_store'].as_posix()}"
+                f"{upstream_div.as_posix()}"
             )
 
         release = str(self.config["overture_fetch_raw.candidate_release"]).strip()
         dataset = str(self.config["overture_fetch_raw.candidate_dataset"]).strip()
         base_dir = Path(str(self.config["global.overture_base_dir"]).strip())
         target_dir = base_dir / release / dataset
-        derived_dir = target_dir / "derived" / "morphology"
-        div_dir = target_dir / "derived" / "divisions"
+        derived_root = self.run_dir / "derived"
+        derived_dir = derived_root / "morphology"
+        div_dir = derived_root / "divisions"
+        div_bridge_pq = div_dir / "division_h3_res9_bridge.parquet"
+
+        if not div_bridge_pq.is_file() and upstream_div is not None:
+            src_root = self._resolve_src_derived_root(upstream_div, "divisions")
+            if src_root is not None and src_root.resolve() != derived_root.resolve():
+                subdirs: List[str] = ["divisions"]
+                if (src_root / "profiles").is_dir() and not (derived_root / "profiles").is_dir():
+                    subdirs.append("profiles")
+                hl_counts = materialize_derived_hardlinks(src_root, derived_root, subdirs=subdirs)
+                logger.info(
+                    f"[REG-DL-03] Materialized upstream derived subdirs {subdirs} into '{derived_root.as_posix()}' "
+                    f"from '{src_root.as_posix()}' (linked={hl_counts['linked']}, copied={hl_counts['copied']}, skipped={hl_counts['skipped']})."
+                )
 
         raw_roads_pq = target_dir / f"raw_transportation_segment_{dataset}.parquet"
-        div_bridge_pq = div_dir / "division_h3_res9_bridge.parquet"
         missing = [p for p in (raw_roads_pq, div_bridge_pq) if not p.is_file()]
         if missing:
             raise FileNotFoundError(
-                f"[REG-DL-03] Missing mandatory Stage 48 inputs under '{target_dir.as_posix()}': {[p.name for p in missing]}."
+                f"[REG-DL-03] Missing mandatory Stage 48 inputs (capsule='{derived_root.as_posix()}', raw='{target_dir.as_posix()}'): "
+                f"{[p.name for p in missing]}."
             )
 
         div_contours: Dict[int, str] = {}

@@ -207,7 +207,15 @@ class TestGlobalArc52OvertureDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest
         assert iso_sp["requires_overture_preflight"] is True and iso_sp["requires_footprint_preflight"] is True and iso_sp["requires_iso_parent_preflight"] is False
         assert inf_sp["requires_overture_preflight"] is True and inf_sp["requires_footprint_preflight"] is True and inf_sp["requires_iso_parent_preflight"] is False
         assert ov_sp["requires_overture_preflight"] is False and ov_sp["requires_footprint_preflight"] is False and ov_sp["requires_iso_parent_preflight"] is False
-        assert "overture_build_division_store.persistent_fallback_dir" not in prod_cfg
-        assert "overture_profile_territory_rules.persistent_fallback_dir" not in prod_cfg
-        assert "overture_fetch_raw.persistent_fallback_dir" in prod_cfg
+        for sid in (
+            "overture_build_division_store",
+            "overture_profile_territory_rules",
+            "overture_build_road_network",
+            "overture_build_morphology_store",
+            "overture_build_habitable_origins",
+            "overture_build_routing_targets",
+        ):
+            assert f"{sid}.persistent_fallback_dir" not in prod_cfg
+        for sid in ("overture_fetch_raw", "overture_validate_contracts", "overture_diff_and_audit"):
+            assert f"{sid}.persistent_fallback_dir" in prod_cfg
         assert "active_dag in (" not in Path("main.py").read_text(encoding="utf-8")

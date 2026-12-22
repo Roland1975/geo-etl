@@ -2,10 +2,11 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.logic_overture_build_habitable_origins import OvertureHabitableOriginsProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_dag_routing import materialize_derived_hardlinks
 from core.utils.utils_execution import overture_swap_lock, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
@@ -24,40 +25,73 @@ class OvertureBuildHabitableOriginsExecutor(BaseExecutor):
     DAG OVERTURE Stage 58: Dataset-scoped 7-class habitable origins (Res 10/9/8/7/6) and 1:1 Res 12 -> Res 11 offset map.
     """
 
+    @staticmethod
+    def _resolve_src_derived_root(up_dir: Optional[Path], sub: str) -> Optional[Path]:
+        if up_dir is None:
+            return None
+        if up_dir.name == sub and up_dir.is_dir():
+            return up_dir.parent
+        if (up_dir / "derived" / sub).is_dir():
+            return up_dir / "derived"
+        if (up_dir.parent / "derived" / sub).is_dir():
+            return up_dir.parent / "derived"
+        if (up_dir / sub).is_dir():
+            return up_dir
+        return None
+
     def execute(self) -> None:
         logger.info(f"Starting Executor: OVERTURE Stage 58 Habitable Origins under stage '{self.dag_id}'.")
         self.require_config_keys(
             "road_magnets_cfg_csv",
             "habitable_origins_memory_limit_gb",
             "export_ascii_reports",
-            "persistent_fallback_dir",
             "overture_fetch_raw.candidate_release",
             "overture_fetch_raw.candidate_dataset",
             "global.overture_base_dir",
             "global.metric_crs",
             "global.export_parquet",
         )
-        if "overture_build_road_network" in self.inputs_dict:
+        upstream_road = (
+            self.inputs_dict["overture_build_road_network"]
+            if "overture_build_road_network" in self.inputs_dict
+            else None
+        )
+        if upstream_road is not None:
             logger.info(
                 f"[REG-DL-03] Consuming upstream overture_build_road_network context: "
-                f"{self.inputs_dict['overture_build_road_network'].as_posix()}"
+                f"{upstream_road.as_posix()}"
             )
 
         release = str(self.config["overture_fetch_raw.candidate_release"]).strip()
         dataset = str(self.config["overture_fetch_raw.candidate_dataset"]).strip()
-        base_dir = Path(str(self.config["global.overture_base_dir"]).strip())
-        target_dir = base_dir / release / dataset
-        morph_dir = target_dir / "derived" / "morphology"
-        derived_dir = target_dir / "derived" / "routing"
+        derived_root = self.run_dir / "derived"
+        morph_dir = derived_root / "morphology"
+        derived_dir = derived_root / "routing"
 
         req_morph: Dict[str, Path] = {
             cid: morph_dir / f"{cid}.parquet"
             for cid in ("ov_road_topology_res12", "ov_road_magnets_res12")
         }
+        road_src = self._resolve_src_derived_root(upstream_road, "morphology")
+        if road_src is not None and road_src.resolve() != derived_root.resolve():
+            needed_subs: List[str] = []
+            for sub in ("divisions", "profiles"):
+                local_sub = derived_root / sub
+                if (road_src / sub).is_dir() and (not local_sub.is_dir() or not any(local_sub.iterdir())):
+                    needed_subs.append(sub)
+            if any(not p.is_file() for p in req_morph.values()) and (road_src / "morphology").is_dir():
+                needed_subs.append("morphology")
+            if needed_subs:
+                hl = materialize_derived_hardlinks(road_src, derived_root, subdirs=needed_subs)
+                logger.info(
+                    f"[REG-DL-03] Materialized upstream derived subdirs {needed_subs} into '{derived_root.as_posix()}' "
+                    f"from '{road_src.as_posix()}' (linked={hl['linked']}, copied={hl['copied']}, skipped={hl['skipped']})."
+                )
+
         missing = [p for p in req_morph.values() if not p.is_file()]
         if missing:
             raise FileNotFoundError(
-                f"[REG-DL-03] Missing mandatory Stage 58 inputs under '{target_dir.as_posix()}': {[p.name for p in missing]}."
+                f"[REG-DL-03] Missing mandatory Stage 58 inputs under capsule '{derived_root.as_posix()}': {[p.name for p in missing]}."
             )
 
         morph_exprs = {cid: f"read_parquet('{p.as_posix()}')" for cid, p in req_morph.items()}

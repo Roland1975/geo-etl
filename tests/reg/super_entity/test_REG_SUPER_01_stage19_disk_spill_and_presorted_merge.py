@@ -6,6 +6,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_dag_routing import materialize_derived_hardlinks
 from core.utils.utils_execution import get_stage_run_dir
 from executors.base_executor import BaseExecutor
 from executors.exec_build_daas_index_res12 import run as run_build_daas_index_res12
@@ -23,10 +24,14 @@ class TestRegSuper01Stage19DiskSpillAndPresortedMerge(SuperEntitySuiteMixin, Bas
     """
 
     def test_REG_SUPER_01_stage19_disk_spill_and_presorted_merge(self) -> None:
-        _, _ = self.setup_super_entity_run_inputs()
+        _, ctx = self.setup_super_entity_run_inputs()
+        ds_dir = ctx["dataset_dir"]
         ov_run = self.tmp_path / "data" / "runs" / "OVERTURE_SPILL_TEST"
-        run_overture_build_road_network(self.config, ov_run, "overture_build_road_network", {})
+        run_overture_build_road_network(self.config, ov_run, "overture_build_road_network", {"overture_build_division_store": ctx["derived_divisions"]})
         run_overture_build_morphology_store(self.config, ov_run, "overture_build_morphology_store", {})
+        assert (ov_run / "derived" / "morphology" / "morphology_manifest.json").is_file()
+        assert not (ds_dir / "derived" / "morphology").exists()
+        materialize_derived_hardlinks(ov_run / "derived", ds_dir / "derived", subdirs=("morphology",))
 
         # 1) O(1) streaming ParquetWriter merge of pre-sorted ZSTD chunks
         ctr = ParquetContractValidator().get_contract("ov_division_lookup")

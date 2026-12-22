@@ -209,3 +209,13 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         assert any("outside DAG 'iso'" in e and "infra_b" in e for e in cross_errs)
         p_cfg1 = self.get_prod_config(); p_cfg1["dags.registry"].append("mut"); p_cfg2 = self.get_prod_config()
         assert type(p_cfg2).__name__ == "StrictConfig" and list_registered_dags(p_cfg2) == ["iso", "infra", "overture", "exports"]
+        ov_cap_runs = self.tmp_path / "ov_cap_runs"
+        ov_cap = ov_cap_runs / "OVERTURE_20261222T120000_2026-11-18.0_brussels"
+        for sub, man_fn in (("morphology", "road_network_manifest.json"), ("morphology", "morphology_manifest.json"), ("routing", "origins_manifest.json"), ("routing", "routing_manifest.json")):
+            (ov_cap / "derived" / sub).mkdir(parents=True, exist_ok=True)
+            (ov_cap / "derived" / sub / man_fn).write_text("{}", encoding="utf-8")
+        for sid, exp_sub in (
+            ("overture_build_road_network", "morphology"), ("overture_build_morphology_store", "morphology"),
+            ("overture_build_habitable_origins", "routing"), ("overture_build_routing_targets", "routing"),
+        ):
+            assert _resolve_stage_fallback(sid, p_cfg2, ov_cap_runs, "OVERTURE_*_2026-11-18.0_brussels", {}) == ov_cap / "derived" / exp_sub

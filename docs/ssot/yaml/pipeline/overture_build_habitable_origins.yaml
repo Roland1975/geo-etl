@@ -27,12 +27,9 @@ steps:
       - key: "overture_build_habitable_origins.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Exporte audit_overture_habitable_origins.parquet et 01_report_overture_habitable_origins.txt."
-      - key: "overture_build_habitable_origins.persistent_fallback_dir"
-        tag: "[GLOBAL-ARC-52]"
-        description: "Gabarit déclaratif du répertoire cible persistant derived/routing pour toggle_aliases."
     data_flow:
-      read: "derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12}.parquet et config/csv/road_magnets_cfg.csv."
-      write: "derived/routing/{ov_origins_res11,ov_origin_res12_to_res11_map}.parquet, origins_manifest.json (SHA-256) + audit_overture_habitable_origins.parquet & 01_report_overture_habitable_origins.txt."
+      read: "{run_dir}/derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12}.parquet et config/csv/road_magnets_cfg.csv."
+      write: "{run_dir}/derived/routing/{ov_origins_res11,ov_origin_res12_to_res11_map}.parquet, origins_manifest.json (SHA-256) + audit_overture_habitable_origins.parquet & 01_report_overture_habitable_origins.txt."
     tasks:
       - id: "1"
         name: "Habitable Origins (7 Classes + H3 Res 10..6) & Res 12->11 Offset Map [REG-DL-03] [REG-VAL-08] [GLOBAL-ARC-36] [GLOBAL-ARC-45] [GLOBAL-ARC-50]"

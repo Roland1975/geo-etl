@@ -2,11 +2,12 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
 from core.logic_overture_build_routing_targets import OvertureRoutingTargetsProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.utils_dag_routing import materialize_derived_hardlinks
 from core.utils.utils_execution import overture_swap_lock, trigger_continuous_audits
 from executors.base_executor import BaseExecutor
 
@@ -34,6 +35,20 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
     and N3 Res 9 cell masses (0 GTFS), consuming Stage 58 origins Parquets and publishing 8/8 routing_manifest.json.
     """
 
+    @staticmethod
+    def _resolve_src_derived_root(up_dir: Optional[Path], sub: str) -> Optional[Path]:
+        if up_dir is None:
+            return None
+        if up_dir.name == sub and up_dir.is_dir():
+            return up_dir.parent
+        if (up_dir / "derived" / sub).is_dir():
+            return up_dir / "derived"
+        if (up_dir.parent / "derived" / sub).is_dir():
+            return up_dir.parent / "derived"
+        if (up_dir / sub).is_dir():
+            return up_dir
+        return None
+
     def execute(self) -> None:
         logger.info(f"Starting Executor: OVERTURE Stage 60 Routing Targets under stage '{self.dag_id}'.")
         self.require_config_keys(
@@ -51,7 +66,6 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
             "path_crossing_max_dist_m",
             "routing_targets_memory_limit_gb",
             "export_ascii_reports",
-            "persistent_fallback_dir",
             "overture_fetch_raw.candidate_release",
             "overture_fetch_raw.candidate_dataset",
             "global.overture_base_dir",
@@ -66,14 +80,57 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
         dataset = str(self.config["overture_fetch_raw.candidate_dataset"]).strip()
         base_dir = Path(str(self.config["global.overture_base_dir"]).strip())
         target_dir = base_dir / release / dataset
-        morph_dir = target_dir / "derived" / "morphology"
-        derived_dir = target_dir / "derived" / "routing"
+        derived_root = self.run_dir / "derived"
+        morph_dir = derived_root / "morphology"
+        derived_dir = derived_root / "routing"
+
+        morph_up = self.inputs_dict["overture_build_morphology_store"] if "overture_build_morphology_store" in self.inputs_dict else None
+        prof_up = self.inputs_dict["overture_profile_territory_rules"] if "overture_profile_territory_rules" in self.inputs_dict else None
+        orig_up = self.inputs_dict["overture_build_habitable_origins"] if "overture_build_habitable_origins" in self.inputs_dict else None
+        morph_src = self._resolve_src_derived_root(morph_up, "morphology")
+        prof_src = self._resolve_src_derived_root(prof_up, "profiles")
+        orig_src = self._resolve_src_derived_root(orig_up, "routing")
 
         req_morph: Dict[str, Path] = {
             cid: morph_dir / f"{cid}.parquet"
             for cid in ("ov_road_topology_res12", "ov_highway_access_targets", "ov_super_magnet_features")
         }
+        for sub, candidates in (
+            ("divisions", (prof_src, morph_src, orig_src)),
+            ("profiles", (prof_src, morph_src, orig_src)),
+            ("morphology", (morph_src, orig_src, prof_src)),
+        ):
+            local_sub = derived_root / sub
+            is_missing = (
+                any(not p.is_file() for p in req_morph.values())
+                if sub == "morphology"
+                else (not local_sub.is_dir() or not any(local_sub.iterdir()))
+            )
+            if not is_missing:
+                continue
+            src = next(
+                (s for s in candidates if s is not None and s.resolve() != derived_root.resolve() and (s / sub).is_dir()),
+                None,
+            )
+            if src is not None:
+                hl = materialize_derived_hardlinks(src, derived_root, subdirs=(sub,))
+                logger.info(
+                    f"[REG-DL-03] Materialized upstream '{sub}' into '{local_sub.as_posix()}' "
+                    f"from '{src.as_posix()}' (linked={hl['linked']}, copied={hl['copied']}, skipped={hl['skipped']})."
+                )
+
         origins_paths: Dict[str, Path] = {cid: derived_dir / fname for cid, fname in _ORIGINS_FILES}
+        if any(not p.is_file() for p in origins_paths.values()) and orig_src is not None and orig_src.resolve() != derived_root.resolve():
+            hl = materialize_derived_hardlinks(orig_src, derived_root, subdirs=("routing",))
+            # [REG-DL-03] Unlink stale Stage 60 targets before DuckDB COPY O_TRUNC to preserve upstream capsule immutability
+            for cid in _TARGET_TABLES:
+                (derived_dir / f"{cid}.parquet").unlink(missing_ok=True)
+            (derived_dir / "routing_manifest.json").unlink(missing_ok=True)
+            logger.info(
+                f"[REG-DL-03] Materialized Stage 58 origins hardlinks into '{derived_dir.as_posix()}' "
+                f"from '{orig_src.as_posix()}' (linked={hl['linked']}, copied={hl['copied']}, skipped={hl['skipped']}; unlinked Stage 60 targets)."
+            )
+
         req_raw: Dict[str, Path] = {
             sk: target_dir / f"raw_{sk}_{dataset}.parquet"
             for sk in ("buildings_building", "base_land_use", "addresses_address", "transportation_segment")
@@ -81,10 +138,11 @@ class OvertureBuildRoutingTargetsExecutor(BaseExecutor):
         missing = [p for p in (*req_morph.values(), *origins_paths.values(), *req_raw.values()) if not p.is_file()]
         if missing:
             raise FileNotFoundError(
-                f"[REG-DL-03] Missing mandatory Stage 60 inputs under '{target_dir.as_posix()}': {[p.name for p in missing]}."
+                f"[REG-DL-03] Missing mandatory Stage 60 inputs (capsule='{derived_root.as_posix()}', raw='{target_dir.as_posix()}'): "
+                f"{[p.name for p in missing]}."
             )
 
-        brand_cat_pq = target_dir / "derived" / "profiles" / "poi_brand_catalog_full.parquet"
+        brand_cat_pq = derived_root / "profiles" / "poi_brand_catalog_full.parquet"
         if brand_cat_pq.is_file():
             logger.info(f"[REG-DL-03] Optional Stage 40 brand catalog detected: {brand_cat_pq.name}")
 

@@ -51,12 +51,9 @@ steps:
       - key: "overture_build_morphology_store.export_ascii_reports"
         tag: "[TOOL-AUDIT-00]"
         description: "Exporte audit_overture_morphology_store.parquet et 01_report_overture_morphology_store.txt."
-      - key: "overture_build_morphology_store.persistent_fallback_dir"
-        tag: "[GLOBAL-ARC-52]"
-        description: "Gabarit déclaratif du répertoire cible persistant derived/morphology pour toggle_aliases."
     data_flow:
-      read: "derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12,ov_division_lookup,ov_highway_access_targets}.parquet (Stage 48), raw_{transportation_segment,addresses_address,buildings_building,base_land_use,places_place,base_water}_<ds>.parquet, derived/profiles/address_profile_by_cell.parquet (optionnel), derived/divisions/division_h3_res9_bridge.parquet (optionnel) et 8 CSVs SSOT (6 Stage 50 + road_magnets/daas_variables Stage 48, 0 GTFS)."
-      write: "derived/morphology/{ov_building_3d_bosa_res12,ov_super_magnet_features,ov_magnet_bosa_stats_res12,ov_magnet_nuisances_res12,ov_road_canopy_res9}.parquet, morphology_manifest.json 9/9 (SHA-256) + audit_overture_morphology_store.parquet & 01_report_overture_morphology_store.txt."
+      read: "{run_dir}/derived/morphology/{ov_road_topology_res12,ov_road_magnets_res12,ov_division_lookup,ov_highway_access_targets}.parquet (Stage 48), raw_{transportation_segment,addresses_address,buildings_building,base_land_use,places_place,base_water}_<ds>.parquet, {run_dir}/derived/profiles/address_profile_by_cell.parquet (optionnel), {run_dir}/derived/divisions/division_h3_res9_bridge.parquet (optionnel) et 8 CSVs SSOT (6 Stage 50 + road_magnets/daas_variables Stage 48, 0 GTFS)."
+      write: "{run_dir}/derived/morphology/{ov_building_3d_bosa_res12,ov_super_magnet_features,ov_magnet_bosa_stats_res12,ov_magnet_nuisances_res12,ov_road_canopy_res9}.parquet, morphology_manifest.json 9/9 (SHA-256) + audit_overture_morphology_store.parquet & 01_report_overture_morphology_store.txt."
     tasks:
       - id: "1"
         name: "Fresh-DuckDB 1-M Facade Snapping (0 GTFS), BOSA 3D Lock, 7 Nuisances, Res 9 Road Canopy & 9/9 Manifest [REG-DL-03] [GLOBAL-ARC-36] [GLOBAL-ARC-50]"

@@ -3,6 +3,7 @@
 import hashlib
 import json
 from typing import Any, Dict, List
+from unittest.mock import patch
 import h3
 import pytest
 
@@ -35,7 +36,8 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         rel, ds = "2026-11-18.0", "brussels_morph_mock"
         ov_root = self.tmp_path / "data" / "in" / "overture"
         ds_dir = ov_root / rel / ds
-        div_dir, prof_dir = ds_dir / "derived" / "divisions", ds_dir / "derived" / "profiles"
+        prev_run = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE40_PREV"
+        div_dir, prof_dir = prev_run / "derived" / "divisions", prev_run / "derived" / "profiles"
         div_dir.mkdir(parents=True, exist_ok=True); prof_dir.mkdir(parents=True, exist_ok=True)
         run_dir = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE50_TEST"
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -48,13 +50,11 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
             "overture_fetch_raw.candidate_release": rel, "overture_fetch_raw.candidate_dataset": ds,
             "overture_build_road_network.road_network_memory_limit_gb": 4,
             "overture_build_road_network.export_ascii_reports": True,
-            "overture_build_road_network.persistent_fallback_dir": (ds_dir / "derived" / "morphology").as_posix(),
             "overture_build_morphology_store.morphology_memory_limit_gb": 4,
             "overture_build_morphology_store.export_ascii_reports": True,
-            "overture_build_morphology_store.persistent_fallback_dir": (ds_dir / "derived" / "morphology").as_posix(),
         })
 
-        # 1. Seed derived/divisions (bridge + L1..L5) & derived/profiles/address_profile_by_cell
+        # 1. Seed derived/divisions (bridge + L1..L5) & derived/profiles/address_profile_by_cell in upstream capsule
         h9 = int(h3.latlng_to_cell(50.8466, 4.3528, 9), 16)
         h8 = int(h3.cell_to_parent(h3.int_to_str(h9), 8), 16)
         bridge_rows: List[Dict[str, Any]] = []
@@ -67,18 +67,18 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
             })
         self.given_parquet(
             "mock_s50_bridge", ParquetContractValidator.get_overture_division_bridge_contract(), bridge_rows,
-            filename=f"data/in/overture/{rel}/{ds}/derived/divisions/division_h3_res9_bridge.parquet",
+            filename="data/runs/overture/OVERTURE_STAGE40_PREV/derived/divisions/division_h3_res9_bridge.parquet",
         )
         poly_l5 = "ST_Multi(ST_Transform(ST_GeomFromText('POLYGON((4.350 50.844,4.356 50.844,4.356 50.849,4.350 50.849,4.350 50.844))'), 'OGC:CRS84', 'EPSG:3035', true))::GEOMETRY('EPSG:3035')"
         self.given_parquet(
             "mock_s50_l5", ParquetContractValidator.get_overture_division_contour_contract(metric_crs="EPSG:3035"),
             [{"division_id": "'div_l5_pent'", "parent_division_id": "'div_l4_bru'", "hierarchy_level": "5", "subtype": "'neighborhood'", "country": "'BE'", "region": "'BE-BRU'", "language_zone": "'FR_NL'", "name": "'Pentagone'", "name_fr": "'Pentagone'", "name_nl": "'Vijfhoek'", "name_de": "NULL", "name_lb": "NULL", "name_local": "'Pentagone'", "is_point_fallback": "FALSE", "area_km2": "1.2", "geometry": poly_l5}],
-            filename=f"data/in/overture/{rel}/{ds}/derived/divisions/division_L5_neighborhood.parquet",
+            filename="data/runs/overture/OVERTURE_STAGE40_PREV/derived/divisions/division_L5_neighborhood.parquet",
         )
         self.given_parquet(
             "mock_s50_addr_prof", ParquetContractValidator.get_address_profile_by_cell_contract(),
             [{"country_iso2": "'BE'", "region_scope": "'BE-BRU'", "language_zone": "'FR_NL'", "source_dataset": "'BOSA'", "n_addresses": "10", "pct_unit": "80.0", "pct_unit_floor_decoded": "80.0", "pct_unit_excluded": "0.0", "pct_unit_unmatched": "0.0", "pct_street_eszett": "0.0", "pct_street_bilingual_dash": "100.0", "has_unit_3d_signal": "TRUE", "postcode_regex_dominant": "'DDDD'", "n_distinct_postcodes": "1", "sample_streets": "'Rue Haute'", "sample_units": "'0101'"}],
-            filename=f"data/in/overture/{rel}/{ds}/derived/profiles/address_profile_by_cell.parquet",
+            filename="data/runs/overture/OVERTURE_STAGE40_PREV/derived/profiles/address_profile_by_cell.parquet",
         )
 
         # 2. Seed 5 raw Overture Parquets (roads, addresses, buildings, land_use, places)
@@ -114,7 +114,10 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
             run_ov_stage50(cfg, run_dir, "overture_build_morphology_store", {"overture_profile_territory_rules": prof_dir})
 
         run_ov_stage48(cfg, run_dir, "overture_build_road_network", {"overture_build_division_store": div_dir})
-        morph_dir = ds_dir / "derived" / "morphology"
+        morph_dir = run_dir / "derived" / "morphology"
+        assert not (ds_dir / "derived").exists()
+        assert (run_dir / "derived" / "divisions" / "division_h3_res9_bridge.parquet").stat().st_ino == (div_dir / "division_h3_res9_bridge.parquet").stat().st_ino
+        assert (run_dir / "derived" / "profiles" / "address_profile_by_cell.parquet").stat().st_ino == (prof_dir / "address_profile_by_cell.parquet").stat().st_ino
         rn_man = json.loads((morph_dir / "road_network_manifest.json").read_text(encoding="utf-8"))
         assert rn_man["manifest_schema"] == "overture_road_network_v1" and set(rn_man["artifacts"]) == set(_PHASE1_4)
         for cid, meta in rn_man["artifacts"].items():
@@ -124,6 +127,7 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         assert "PROBE_QGIS_WKB_DOUBLE_GUARD" in rn_rep and "artifacts=4/4" in rn_rep
 
         run_ov_stage50(cfg, run_dir, "overture_build_morphology_store", {"overture_profile_territory_rules": prof_dir, "overture_build_road_network": morph_dir})
+        assert not (ds_dir / "derived").exists()
         validator = ParquetContractValidator(metric_crs="EPSG:3035")
         for cid in _EXPECTED_9:
             pq_f = morph_dir / f"{cid}.parquet"
@@ -151,7 +155,8 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         gtfs_pq = self.given_parquet("mock_gtfs_26c", validator.get_contract("gtfs_magnet_features"), [{"entity_id": "'stop_1'", "entity_role": "'TRANSIT_STOP'", "h3_res12": "100", "h3_res9": str(h9)}], filename="gtfs_magnet_features.parquet")
         mx = UpstreamFilesMixin()
         mx.config = dict(cfg, **{"global.overture_release": rel, "global.overture_source_dataset": ds, "global.active_toi": "brussels"})
-        u_expr = mx.resolve_overture_v3_expr("ov_super_magnet_features.parquet", subdir="morphology", scope="none", extra_expr=f"read_parquet('{gtfs_pq.as_posix()}')")
+        with patch("executors.mixins.base_executor.mixin_upstream_files.resolve_overture_v3_routing_path", return_value=morph_dir / "ov_super_magnet_features.parquet"):
+            u_expr = mx.resolve_overture_v3_expr("ov_super_magnet_features.parquet", subdir="morphology", scope="none", extra_expr=f"read_parquet('{gtfs_pq.as_posix()}')")
         assert u_expr is not None and "union_by_name=true" in u_expr
         u_chk = self.db.execute(f"SELECT COUNT(*) FILTER (WHERE entity_role = 'TRANSIT_STOP'), COUNT(*) FILTER (WHERE brand_wikidata = 'Q1184173') FROM {u_expr}").fetchone()
         assert u_chk == (1, 1)
@@ -183,6 +188,21 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         )
         assert hook_seq == ["2a", "2b"] and hook_cnts["ov_building_3d_bosa_res12"] >= 1 and hook_cnts["ov_magnet_nuisances_res12"] >= 1 and hook_cnts["ov_road_canopy_res9"] >= 1
 
+        # 3b. Incremental Stage 50 alone: zero-copy hardlinks on Phase 1 + untouched subdirs, distinct inodes on Phase 2 & upstream SHA-256 intact
+        orig_hashes = {fn: hashlib.sha256((morph_dir / fn).read_bytes()).hexdigest() for fn in (*(f"{c}.parquet" for c in _EXPECTED_9), "morphology_manifest.json")}
+        inc_run = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE50_INC"
+        run_ov_stage50(cfg, inc_run, "overture_build_morphology_store", {"overture_profile_territory_rules": run_dir / "derived" / "profiles", "overture_build_road_network": morph_dir})
+        inc_morph = inc_run / "derived" / "morphology"
+        assert not (ds_dir / "derived").exists() and (inc_run / "derived" / "divisions" / "division_h3_res9_bridge.parquet").stat().st_ino == (div_dir / "division_h3_res9_bridge.parquet").stat().st_ino
+        assert (inc_run / "derived" / "profiles" / "address_profile_by_cell.parquet").stat().st_ino == (prof_dir / "address_profile_by_cell.parquet").stat().st_ino
+        for cid in _PHASE1_4:
+            assert (inc_morph / f"{cid}.parquet").stat().st_ino == (morph_dir / f"{cid}.parquet").stat().st_ino
+        for cid in (set(_EXPECTED_9) - set(_PHASE1_4)):
+            assert (inc_morph / f"{cid}.parquet").stat().st_ino != (morph_dir / f"{cid}.parquet").stat().st_ino
+        assert (inc_morph / "morphology_manifest.json").stat().st_ino != (morph_dir / "morphology_manifest.json").stat().st_ino
+        for fn, exp_h in orig_hashes.items():
+            assert hashlib.sha256((morph_dir / fn).read_bytes()).hexdigest() == exp_h
+
         # 4. Negative rejections: WKB on scalar [GLOBAL-ARC-36], nested 1NF [GLOBAL-ARC-45] & reversed Z-Order [GLOBAL-ARC-50]
         nuis_c, rcan_c = validator.get_contract("ov_magnet_nuisances_res12"), validator.get_contract("ov_road_canopy_res9")
         bad_wkb = self.given_parquet("mock_bad_scalar_wkb", {**nuis_c, "geometry": "GEOMETRY('EPSG:3035')"}, [{"magnet_id": "'m1'", "h3_res12": "100", "h3_res9": "10", "h3_res8": "1", "dist_motorway_track_m": "100.0", "dist_primary_track_m": "100.0", "dist_industrial_m": "100.0", "dist_nightlife_m": "100.0", "dist_park_perim_m": "100.0", "dist_campus_perim_m": "100.0", "dist_aerodrome_perim_m": "100.0", "geometry": "ST_Multi(ST_Point(3920000, 3090000))::GEOMETRY('EPSG:3035')"}], filename="bad_scalar_wkb.parquet")
@@ -195,17 +215,19 @@ class TestRegDl03OvertureV3MorphologyWkb(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
             validator.validate_file(self.db, bad_z, rcan_c, require_misc=False)
 
-        # 5. Empty-state resilience (0-row roads Stage 48 -> Stage 50 -> 9 typed 0-row Parquets)
+        # 5. Empty-state resilience (0-row roads Stage 48 -> Stage 50 -> 9 typed 0-row Parquets in capsule derived/)
         ds_empty = "empty_morph_mock"
         e_dir = ov_root / rel / ds_empty
-        (e_dir / "derived" / "divisions").mkdir(parents=True, exist_ok=True)
-        for fn, ctr in ((f"raw_transportation_segment_{ds_empty}.parquet", road_c), (f"raw_addresses_address_{ds_empty}.parquet", addr_c), (f"raw_buildings_building_{ds_empty}.parquet", bld_c), (f"raw_base_land_use_{ds_empty}.parquet", lu_c), (f"raw_places_place_{ds_empty}.parquet", poi_c), ("derived/divisions/division_h3_res9_bridge.parquet", ParquetContractValidator.get_overture_division_bridge_contract())):
-            self.given_parquet(f"mock_e_{fn.replace('/', '_').replace('.', '_')}", ctr, [], filename=f"data/in/overture/{rel}/{ds_empty}/{fn}")
-        cfg_e = dict(cfg, **{"overture_fetch_raw.candidate_dataset": ds_empty})
         e_run = self.tmp_path / "data" / "runs" / "overture" / "OVERTURE_STAGE50_EMPTY"
+        (e_run / "derived" / "divisions").mkdir(parents=True, exist_ok=True)
+        for fn, ctr in ((f"raw_transportation_segment_{ds_empty}.parquet", road_c), (f"raw_addresses_address_{ds_empty}.parquet", addr_c), (f"raw_buildings_building_{ds_empty}.parquet", bld_c), (f"raw_base_land_use_{ds_empty}.parquet", lu_c), (f"raw_places_place_{ds_empty}.parquet", poi_c)):
+            self.given_parquet(f"mock_e_{fn.replace('/', '_').replace('.', '_')}", ctr, [], filename=f"data/in/overture/{rel}/{ds_empty}/{fn}")
+        self.given_parquet("mock_e_div_bridge", ParquetContractValidator.get_overture_division_bridge_contract(), [], filename="data/runs/overture/OVERTURE_STAGE50_EMPTY/derived/divisions/division_h3_res9_bridge.parquet")
+        cfg_e = dict(cfg, **{"overture_fetch_raw.candidate_dataset": ds_empty})
         run_ov_stage48(cfg_e, e_run, "overture_build_road_network", {})
         run_ov_stage50(cfg_e, e_run, "overture_build_morphology_store", {})
+        assert not (e_dir / "derived").exists()
         for cid in _EXPECTED_9:
-            epq = e_dir / "derived" / "morphology" / f"{cid}.parquet"
+            epq = e_run / "derived" / "morphology" / f"{cid}.parquet"
             assert epq.is_file() and validator.validate_file(self.db, epq, validator.get_contract(cid), require_misc=False)
             assert int((self.db.execute(f"SELECT COUNT(*) FROM read_parquet('{epq.as_posix()}')").fetchone() or (1,))[0]) == 0
