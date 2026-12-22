@@ -11,7 +11,6 @@ logger = logging.getLogger(__name__)
 
 PIN_DAG_KEYS: Tuple[str, ...] = ("overture_raw", "overture", "infra", "iso", "exports")
 VALID_PIN_DAGS: Tuple[str, ...] = PIN_DAG_KEYS
-_LEGACY_PIN_DAGS: Tuple[str, ...] = ("overture", "infra", "iso", "exports")
 RELEASE_ID_RE = re.compile(r"^v\d+\.\d{2}$")
 BETA_ID_RE = re.compile(r"^v\d+\.\d{2}_beta\d{3}$")
 PIN_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
@@ -32,7 +31,7 @@ def validate_pin_alias(alias: str, dag_name: Optional[str] = None) -> str:
 def resolve_pin_path(
     ref: str, data_dir: Path, dag_name: Optional[str] = None, allow_bare_alias: bool = False,
 ) -> Optional[Path]:
-    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] Resolves Git-like pin:{release|latest}/{dag}, pin:sentinels/{name}, or temporary legacy pin."""
+    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] Resolves Git-like pin:{release|latest}/{dag} or pin:sentinels/{name} references."""
     raw = str(ref).strip().strip('"').strip("'")
     if not raw: return None
     is_explicit = raw.startswith(PIN_PREFIX)
@@ -58,29 +57,19 @@ def resolve_pin_path(
                 if eff_dag is not None and eff_dag != dag_part: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin DAG mismatch for {ref!r}: expected '{eff_dag}', got '{dag_part}'.")
                 rel_head, rel_dag = head, dag_part
             else:
-                dag_part = head.lower()
-                clean_alias = validate_pin_alias(tail, dag_name=dag_part)
-                if eff_dag is not None and eff_dag != dag_part: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin DAG mismatch for {ref!r}: expected '{eff_dag}', got '{dag_part}'.")
-                pin_link = pins_root / dag_part / clean_alias
+                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unsupported legacy or malformed pin reference {ref!r} (expected pin:<release|latest>/<dag> or pin:sentinels/<name>).")
         elif body == LATEST_LINK_NAME or RELEASE_ID_RE.match(body) or BETA_ID_RE.match(body):
             if eff_dag is None: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Release pin {ref!r} requires explicit dag_name or '/<dag>' suffix.")
             rel_head, rel_dag = body, eff_dag
         else:
-            clean_alias = validate_pin_alias(body, dag_name=eff_dag)
-            matches = [(d, pins_root / d / clean_alias) for d in ([eff_dag] if eff_dag else list(_LEGACY_PIN_DAGS)) if (pins_root / d / clean_alias).is_symlink() or (pins_root / d / clean_alias).exists()]
-            if not matches: raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin not found: {ref!r} (searched '{pins_root.as_posix()}').")
-            if len(matches) > 1: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Ambiguous pin alias '{clean_alias}' across DAGs {[d for d, _ in matches]}.")
-            pin_link = matches[0][1]
+            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unsupported legacy pin alias {ref!r} (expected pin:<release|latest>/<dag> or pin:sentinels/<name>).")
     else:
         if not allow_bare_alias or ".." in raw or not PIN_NAME_RE.match(raw): return None
         if raw == LATEST_LINK_NAME or RELEASE_ID_RE.match(raw) or BETA_ID_RE.match(raw):
             if eff_dag is None: return None
             rel_head, rel_dag = raw, eff_dag
         else:
-            matches = [(d, pins_root / d / raw) for d in ([eff_dag] if eff_dag else list(_LEGACY_PIN_DAGS)) if (pins_root / d / raw).is_symlink() or (pins_root / d / raw).exists()]
-            if not matches: return None
-            if len(matches) > 1: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Ambiguous pin alias '{raw}' across DAGs {[d for d, _ in matches]}.")
-            pin_link = matches[0][1]
+            return None
 
     if rel_head is not None and rel_dag is not None:
         if rel_head == LATEST_LINK_NAME:
@@ -112,7 +101,7 @@ def resolve_pin_path(
 def list_all_pins(
     data_dir: Path, dag_name: Optional[str] = None, release_filter: Optional[str] = None, include_betas: bool = True,
 ) -> List[Dict[str, Any]]:
-    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] Inventories Git-like release/beta, sentinel, and temporary legacy pins under data/pins/."""
+    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] Inventories Git-like release/beta and sentinel pins under data/pins/."""
     eff_dag = str(dag_name).strip().lower() if (dag_name is not None and str(dag_name).strip()) else None
     if eff_dag is not None and eff_dag not in VALID_PIN_DAGS: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid pin DAG {dag_name!r} (expected one of {list(VALID_PIN_DAGS)}).")
     eff_rel = str(release_filter).strip() if (release_filter is not None and str(release_filter).strip()) else None
@@ -148,10 +137,6 @@ def list_all_pins(
     sent_dir = pins_root / SENTINELS_DIRNAME
     if sent_dir.is_dir() and (eff_rel is None or eff_rel == SENTINELS_DIRNAME) and (eff_dag is None or eff_dag == "iso"):
         queue.extend(("sentinel", SENTINELS_DIRNAME, "SENTINEL", False, "iso", lk.name, lk, {"ownership": "OWN"}) for lk in sorted(sent_dir.iterdir(), key=lambda p: p.name) if lk.is_symlink())
-    if eff_rel is None:
-        for dk in ([eff_dag] if (eff_dag in _LEGACY_PIN_DAGS) else (list(_LEGACY_PIN_DAGS) if eff_dag is None else [])):
-            if (pins_root / dk).is_dir():
-                queue.extend(("legacy", None, "LEGACY", False, dk, lk.name, lk, {"ownership": "-"}) for lk in sorted((pins_root / dk).iterdir(), key=lambda p: p.name) if lk.is_symlink())
 
     rows: List[Dict[str, Any]] = []
     for kind, rel_id, rel_status, is_lat, d, alias, link, meta in queue:
@@ -194,7 +179,7 @@ def list_all_pins(
 def collect_pinned_cascade_whitelist(
     data_dir: Path, infra_revisions_dir: Optional[Path] = None, keep_betas: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
-    """[TOOL-DEVEX-14] Computes 5-DAG transitive Data Lake whitelist protection for RELEASE, kept BETA, sentinels, and legacy pins."""
+    """[TOOL-DEVEX-14] Computes 5-DAG transitive Data Lake whitelist protection for RELEASE, kept BETA, and sentinel pins."""
     wl: Dict[str, Set[str]] = {k: set() for k in ("overture_releases", "overture_revisions", "infra_revisions", "infra_valhalla_cache", "infra_valhalla_tiles", "infra_gtfs", "drops", "runs")}
     keep_beta_set: Set[str] = {str(b).strip() for b in (keep_betas or ()) if str(b).strip()}
     pins_root = Path(data_dir) / "pins"

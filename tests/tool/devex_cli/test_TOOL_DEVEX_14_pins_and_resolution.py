@@ -137,7 +137,7 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         r_sent = tool.pin(sentinel="sentinel_uccle_commune", target=iso_sent.name)
         assert r_sent["sentinel"] == "sentinel_uccle_commune" and not Path(r_sent["raw_target"]).is_absolute()
 
-        # Temporary legacy read shim (still needed until Lot 3b)
+        # Legacy pin directory on disk must be strictly ignored by inventory and rejected Fail-Fast on resolution
         leg_dir = data_dir / "pins" / "iso"
         leg_dir.mkdir(parents=True, exist_ok=True)
         os.symlink(f"../../runs/iso/{iso_run.name}", leg_dir / "legacy_baseline")
@@ -150,8 +150,10 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         assert resolve_run_dir(cfg, run_override="pin:latest/overture_raw", runs_base_dir=runs_dir, dag_name="overture_raw") == ov_raw.resolve()
         assert resolve_run_dir(cfg, run_override="pin:v1.04_beta001/iso", runs_base_dir=runs_dir) == iso_beta.resolve()
         assert resolve_run_dir(cfg, run_override="pin:sentinels/sentinel_uccle_commune", runs_base_dir=runs_dir) == iso_sent.resolve()
-        assert resolve_run_dir(cfg, run_override="pin:legacy_baseline", runs_base_dir=runs_dir) == iso_run.resolve()
-        assert resolve_run_dir(cfg, run_override="pin:iso/legacy_baseline", runs_base_dir=runs_dir) == iso_run.resolve()
+        for legacy_ref in ("pin:legacy_baseline", "pin:iso/legacy_baseline"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+                resolve_run_dir(cfg, run_override=legacy_ref, runs_base_dir=runs_dir)
+        assert not any(row["kind"] == "legacy" for row in list_all_pins(data_dir, include_betas=True))
         assert InspectCapsuleTool(root_dir=self.tmp_path, config=cfg).resolve_run_dir(run_override="pin:latest/iso", runs_base_dir=runs_dir) == iso_run.resolve()
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
             resolve_pin_path("pin:latest", data_dir)
@@ -177,7 +179,7 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
             baseline_run_override="pin:latest/iso", parent_run_override="pin:v1.03/iso",
         )
         ov_cfg = load_config(ini_dir_name=ini_dir.as_posix(), override_dir_name=(self.tmp_path / "ov_pins").as_posix(), apply_override=True)
-        assert ov_cfg["global.pinned_baseline_run"] == iso_run.name and ov_cfg["global.parent_iso_run"] == iso_run.name
+        assert ov_cfg["global.pinned_baseline_run"] == iso_run.name and ov_cfg["global.parent_iso_run"] == iso_run.name and ov_cfg["global.overture_run_id"] == ov_cap.name
         assert issubclass(ToggleAliasesTool, ParentPinResolverMixin)
 
         # 5. collect_pinned_cascade_whitelist (5 DAGs + beta_purgeable + keep_betas + sentinels + broken pin warning)

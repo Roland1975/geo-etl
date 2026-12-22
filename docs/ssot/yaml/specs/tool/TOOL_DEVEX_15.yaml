@@ -17,7 +17,7 @@ specifications:
       sous heartbeat_monitor et vérifie sandbox_validation_report.json (incl. flat_portal).
       2) ExpSandboxCommandsMixin (mixin_exp_sandbox_commands.py) construit command_inventory (5 clés),
       porte le CLI propre de make sandbox-validate (portals=datarade, 0 one-liner python -c ; défaut
-      catalog_version = v1.02 dans config/ini/exp_build_canonical_packs.ini : run=pin:commercial_v1_02
+      catalog_version = v1.02 dans config/ini/exp_build_canonical_packs.ini : run=pin:latest/exports
       résout nativement release_v1.02, ciblage ponctuel v1.0/v1.01 via release_dir= ou override runtime),
       synchronise atomiquement les 56 PNGs (14 x 1600x900 : 12 assets + coverage_map_datarade + commercial_lots_map + miroir
       + 42 x 1200x560 sous datarade/docs/portal/assets/*.png), ré-indexe SHA-256 et data_files_count
@@ -25,8 +25,8 @@ specifications:
       (racine + datarade), inscrit sandbox_image_digest dans lineage_manifest.json et émet le résumé
       docs/guides/qa_and_exports/geo_sandbox_test_guide.md dans 01_report_exp_validate_sandbox_and_publish.txt.
       3) Garde-fou Fail-Fast de certification commerciale pure : verify_commercial_certification_guard()
-      n'émet CERTIFIED_COMMERCIAL (+ commande make pin dag=exports alias=commercial_v1_0 target=<EXP_RUN_ID>
-      force=1 ; 0 symlink data/exports/active) que si release_mode == COMMERCIAL ET la capsule parente ISO
+      n'émet CERTIFIED_COMMERCIAL (+ commande make pin release=<vX.XX> overture=<OVERTURE_*> infra=<REV_*>
+      iso=<ISO_*> exports=<EXP_RUN_ID> verdict=<go_report.md> ; 0 symlink data/exports/active) que si release_mode == COMMERCIAL ET la capsule parente ISO
       porte active_toi == benelux_fr_de (dataset hors TEST_ONLY) ; sinon BLOCKED_TEST_ONLY / ValueError.
       4) Surface CLI dédiée makefiles/04_dag_exports.mk (5 cibles .PHONY 100% anglais : exports,
       exp-activate, exp-docs [rejeu incrémental stages="30-40" + hydratation staging zéro-copie],

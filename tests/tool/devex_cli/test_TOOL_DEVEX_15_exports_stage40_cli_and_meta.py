@@ -96,7 +96,7 @@ class TestToolDevex15ExportsStage40CliAndMeta(DevexCliSuiteMixin, BaseGeoETLTest
             p_cfg = {**cfg, "global.output_base_dir": (ws / "data/runs").as_posix(), "global.overture_base_dir": (ws / "data/in/overture").as_posix(), "exp_build_canonical_packs.parent_iso_run": iso_ok.name, "exp_build_canonical_packs.release_mode": "COMMERCIAL"}
             res_ok = ExpValidateSandboxAndPublishProcessor(self.db, p_cfg).process_validate_sandbox_and_publish(exp_run_dir, stage40_out, rel_dir, root_dir=ws)
             assert res_ok["summary"]["promotion_status"] == "CERTIFIED_COMMERCIAL" and res_ok["summary"]["certified"] is True and res_ok["summary"]["pngs_synced"] == 4 and res_ok["summary"]["manifests_refreshed"] == 2 and res_ok["summary"]["active_portals"] == ["datarade"]
-            assert res_ok["summary"]["recommended_pin_cmd"] == f"make pin dag=exports alias=commercial_v1_0 target={exp_run_dir.name} force=1"
+            assert res_ok["summary"]["recommended_pin_cmd"] == f"make pin release=<vX.XX> overture=<OVERTURE_*> infra=<REV_*> iso=<ISO_*> exports={exp_run_dir.name} verdict=<go_report.md>"
             p_doc = json.loads(pmf.read_text(encoding="utf-8"))
             p_map = {e["path"]: e for e in p_doc["files"]}
             assert p_doc["files_count"] == len(p_doc["files"]) == 6 and p_doc["kit_files_count"] == 4 and p_doc["data_files_count"] == 2 and p_doc["deliverable_files_count"] == 1 and p_doc["qa_companion_txt_count"] == 1
@@ -141,13 +141,16 @@ class TestToolDevex15ExportsStage40CliAndMeta(DevexCliSuiteMixin, BaseGeoETLTest
         assert m_run.call_count == 1 and m_run.call_args.kwargs["portals"] == "datarade" and m_run.call_args.kwargs["gates"] == "1a,4,5"
         mod_cmd, exp_v102_dir = "core.mixins.exp_validate_sandbox_and_publish.mixin_exp_sandbox_commands", self.tmp_path / "EXP_V102"
         with patch(f"{mod_cmd}.load_config", return_value=cfg), patch(f"{mod_cmd}.resolve_run_dir", return_value=exp_v102_dir), patch(f"{mod_p}.ExpSandboxDockerMixin.run_sandbox_docker", return_value={"status": "PASS"}) as m_run_v102, contextlib.redirect_stdout(io.StringIO()):
-            assert ExpSandboxCommandsMixin.run_sandbox_validate_cli(["--run", "pin:commercial_v1_02", "--gates", "1a"]) == 0
+            assert ExpSandboxCommandsMixin.run_sandbox_validate_cli(["--run", "pin:latest/exports", "--gates", "1a"]) == 0
         assert m_run_v102.call_count == 1 and m_run_v102.call_args.kwargs["release_dir"] == (exp_v102_dir / "release_v1.02").resolve() and m_run_v102.call_args.kwargs["gates"] == "1a"
 
-        assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == [] and "data/exports/active" not in (repo_root / "makefiles/04_dag_exports.mk").read_text(encoding="utf-8")
+        mk_exp_txt = (repo_root / "makefiles/04_dag_exports.mk").read_text(encoding="utf-8")
+        assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == [] and "data/exports/active" not in mk_exp_txt
+        assert "pin:baseline_benelux_fr_de" not in mk_exp_txt and "pin:commercial_v1_0" not in mk_exp_txt
         for mk_cmd, needle in (
             (["make", "-n", "exports"], "main.py --dag exports"),
             (["make", "-n", "exp-activate", "stages=10-40", "parent_run=ISO_DEMO"], "tools/toggle_aliases.py --dag exports"),
+            (["make", "-n", "exp-docs"], "pin:latest/iso"),
             (["make", "-n", "exp-docs"], "30-40"),
             (["make", "-n", "sandbox-build"], "--profile sandbox build geo-sandbox"),
             (["make", "-n", "sandbox-validate", "run=EXP_DEMO", "portals=datarade"], "mixin_exp_sandbox_commands.py"),

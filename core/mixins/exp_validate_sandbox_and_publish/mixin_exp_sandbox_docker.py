@@ -158,7 +158,7 @@ class ExpSandboxDockerMixin:
             logger.error(tagged_msg)
             raise FileNotFoundError(tagged_msg)
         run_id = Path(run_dir).name
-        recommended_pin_cmd = f"make pin dag=exports alias=commercial_v1_0 target={run_id} force=1"
+        recommended_pin_cmd = f"make pin release=<vX.XX> overture=<OVERTURE_*> infra=<REV_*> iso=<ISO_*> exports={run_id} verdict=<go_report.md>"
         logger.info("[REG-EXP-04] [TOOL-DEVEX-15] Commercial certification PASSED for %s (mode=%s, parent_toi=%s). Pin with: %s", run_id, mode_up, toi_clean, recommended_pin_cmd)
         return {"certified": True, "promotion_status": "CERTIFIED_COMMERCIAL", "run_id": run_id, "release_dir": rel_p.as_posix(), "recommended_pin_cmd": recommended_pin_cmd}
 

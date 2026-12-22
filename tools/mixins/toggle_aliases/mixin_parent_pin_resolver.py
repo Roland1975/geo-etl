@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 _PARENT_LINEAGE_INHERIT_MAP: Tuple[Tuple[str, str], ...] = (
     ("overture_release", "overture_release"),
     ("overture_source_dataset", "overture_dataset"),
+    ("overture_run_id", "overture_run_id"),
     ("active_toi", "active_toi"),
     ("active_gtfs_profile", "profile"),
     ("active_osm_bundle", "osm_bundle_id"),
@@ -21,7 +22,7 @@ _PARENT_LINEAGE_INHERIT_MAP: Tuple[Tuple[str, str], ...] = (
 
 
 class ParentPinResolverMixin:
-    """[TOOL-DEVEX-05] [TOOL-DEVEX-14] [GLOBAL-ARC-27] Transparent pin:{alias} and --parent-run override resolver mixin."""
+    """[TOOL-DEVEX-05] [TOOL-DEVEX-14] [GLOBAL-ARC-27] Transparent pin:{release|latest}/{dag} and --parent-run override resolver mixin."""
 
     @staticmethod
     def resolve_cli_run_pin(

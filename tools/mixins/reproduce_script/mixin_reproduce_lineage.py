@@ -105,7 +105,7 @@ class ReproduceLineageMixin:
         ov_doc: Dict[str, Any] = json.loads(ov_man_p.read_text(encoding="utf-8")) if ov_man_p.is_file() else {}
         inf_doc: Dict[str, Any] = json.loads(inf_man_p.read_text(encoding="utf-8")) if inf_man_p.is_file() else {}
         prep_doc: Dict[str, Any] = json.loads((inf_prep_p / "active" / "infra_prepared_manifest.json").read_text(encoding="utf-8")) if (inf_prep_p / "active" / "infra_prepared_manifest.json").is_file() else {}
-        ov_en, ov_stages, inf_en, inf_0_30, inf_s_0_30, inf_40_55, inf_s_40_55, iso_en, iso_stages = True, "0-60", False, False, "0-30", False, "40-55", False, ""
+        ov_en, ov_stages, inf_en, inf_0_30, inf_s_0_30, inf_40_55, inf_s_40_55, iso_en, iso_stages, ov_run_id = True, "0-60", False, False, "0-30", False, "40-55", False, "", (cap_dir.name if target_dag == "overture" else str(lin_doc.get("overture_run_id") or "").strip())
         prov: Dict[str, str] = {"overture": "skipped", "infra": "skipped", "iso": "skipped"}
 
         if target_dag == "overture":
@@ -146,7 +146,8 @@ class ReproduceLineageMixin:
             release, dataset = release or str(inf_doc.get("overture_release") or ov_doc.get("active_release") or "").strip(), dataset or str(inf_doc.get("overture_dataset") or "").strip()
             ds_p = (ov_base / release / dataset / "dataset_manifest.json") if (release and dataset) else None
             ds_doc: Dict[str, Any] = json.loads(ds_p.read_text(encoding="utf-8")) if (ds_p is not None and ds_p.is_file()) else {}
-            ov_prod = str(ds_doc.get("producer_run_id") or ov_doc.get("datasets", {}).get(dataset, {}).get("producer_run_id") or "").strip()
+            ov_ds_meta: Dict[str, Any] = m if isinstance(ov_doc.get("datasets"), dict) and isinstance((m := ov_doc["datasets"].get(dataset)), dict) else {}
+            ov_prod = str(lin_doc.get("overture_run_id") or ov_ds_meta.get("derived_run_id") or ds_doc.get("derived_run_id") or ds_doc.get("producer_run_id") or ov_ds_meta.get("producer_run_id") or "").strip()
             ov_cap = next((p for p in (runs_base / "overture" / ov_prod, runs_base / "overture" / "_archive" / ov_prod, runs_base / ov_prod) if ov_prod and p.is_dir()), None) or (next(iter(sorted((p for ad in (runs_base / "overture", runs_base / "overture" / "_archive") if ad.is_dir() for p in ad.iterdir() if p.is_dir() and p.name.startswith("OVERTURE_") and f"_{release}_{dataset}" in p.name), key=lambda d: d.name, reverse=True)), None) if (release and dataset) else None)
             if ov_cap is not None:
                 o_order = list(get_dag_spec(config, "overture")["execution_order"])
@@ -154,9 +155,9 @@ class ReproduceLineageMixin:
                 if (o_p := (o_files[-1] if o_files else ((ov_cap / "settings.ini") if (ov_cap / "settings.ini").is_file() else None))) is not None: o_ini.read(o_p, encoding="utf-8")
                 o_act = [int(s["idx"]) for s in o_order if (not o_ini.has_option(str(s["id"]), "enabled")) or o_ini[str(s["id"])]["enabled"].strip().lower() == "true"] or o_all
                 ov_stages = "0-60" if o_act == o_all else (f"{o_act[0]}-{o_act[-1]}" if len(o_act) >= 3 and o_all[o_all.index(o_act[0]):o_all.index(o_act[-1]) + 1] == o_act else ",".join(str(i) for i in o_act))
-                lean_mode, prov["overture"] = (o_ini["overture_fetch_raw"]["lean_mode"].strip().lower() == "true" if o_ini.has_option("overture_fetch_raw", "lean_mode") else bool(ds_doc.get("lean_mode", False))), f"capsule:{ov_cap.name}"
+                lean_mode, ov_run_id, prov["overture"] = (o_ini["overture_fetch_raw"]["lean_mode"].strip().lower() == "true" if o_ini.has_option("overture_fetch_raw", "lean_mode") else bool(ds_doc.get("lean_mode", False))), ov_cap.name, f"capsule:{ov_cap.name}"
             else:
-                ov_stages, lean_mode, prov["overture"] = "0-60", bool(ds_doc.get("lean_mode", False)), "active_overture_manifest"
+                ov_stages, lean_mode, ov_run_id, prov["overture"] = "0-60", bool(ds_doc.get("lean_mode", False)), ov_prod, "active_overture_manifest"
 
         release = release or str(ov_doc.get("active_release") or "").strip() or "auto"
         drop_date = drop_date or str(inf_doc.get("drop_date") or prep_doc.get("drop_id") or "").strip() or str(config["global.active_infra_drop"]).strip().strip('"').strip("'")
@@ -167,7 +168,7 @@ class ReproduceLineageMixin:
         return {
             "mode": "reverse", "target_dag": target_dag, "run_id": cap_dir.name, "capsule_rel_path": cap_rel,
             "toi": toi, "dataset": dataset or toi, "profile": profile, "osm_bundle_id": osm_bundle_id, "release": release,
-            "drop_date": drop_date, "fetch_overture": ov_stages.startswith("0"), "fetch_osm": False, "fetch_gtfs": False,
+            "overture_run_id": ov_run_id, "drop_date": drop_date, "fetch_overture": ov_stages.startswith("0"), "fetch_osm": False, "fetch_gtfs": False,
             "lean_mode": lean_mode, "overture_enabled": ov_en, "overture_stages": ov_stages, "infra_enabled": inf_en,
             "infra_run_0_30": inf_0_30, "infra_stages_0_30": inf_s_0_30, "infra_run_40_55": inf_40_55, "infra_stages_40_55": inf_s_40_55,
             "iso_enabled": iso_en, "iso_stages": iso_stages, "pinned_baseline_run": pin_base, "pinned_graph_hash": pin_hash, "pinned_res6_scope": pin_r6, "provenance": prov,

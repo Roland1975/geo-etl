@@ -188,20 +188,42 @@ class TestToolDevex13ReproduceHooksAndCockpit(BaseGeoETLTest):
         assert issubclass(ReproduceScriptTool, ReproduceExportsMixin) and len(exp_cls) == 1 and exp_cls[0].bases == [] and sum(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) for n in ast.walk(exp_mt)) == 2
         p_iso, exp_cap = ws / f"data/runs/iso/ISO_20261213T155142_{rel}_{ds}_benelux_fr_de", ws / f"data/runs/exports/EXP_20261213T160000_{rel}_{ds}_benelux_fr_de_v1.0"
         p_iso.mkdir(parents=True, exist_ok=True); exp_cap.mkdir(parents=True, exist_ok=True)
-        (p_iso / "lineage_manifest.json").write_text(json.dumps({"dag_name": "iso", "run_id": p_iso.name, "overture_release": rel, "overture_dataset": ds, "active_toi": "benelux_fr_de", "profile": prof_id, "drop_date": "2026-12-04"}), encoding="utf-8")
-        (exp_cap / "lineage_manifest.json").write_text(json.dumps({"dag_name": "exports", "run_id": exp_cap.name, "parent_iso_run_id": p_iso.name, "overture_release": rel, "overture_dataset": ds, "active_toi": "benelux_fr_de", "profile": prof_id, "drop_date": "2026-12-04"}), encoding="utf-8")
+        (p_iso / "lineage_manifest.json").write_text(json.dumps({"dag_name": "iso", "run_id": p_iso.name, "overture_release": rel, "overture_dataset": ds, "overture_run_id": ov_prod.name, "active_toi": "benelux_fr_de", "profile": prof_id, "drop_date": "2026-12-04"}), encoding="utf-8")
+        (exp_cap / "lineage_manifest.json").write_text(json.dumps({"dag_name": "exports", "run_id": exp_cap.name, "parent_iso_run_id": p_iso.name, "overture_release": rel, "overture_dataset": ds, "overture_run_id": ov_prod.name, "active_toi": "benelux_fr_de", "profile": prof_id, "drop_date": "2026-12-04"}), encoding="utf-8")
         repro_tool = ReproduceScriptTool(root_dir=ws, config={**ws_cfg, "global.overture_source_dataset": "uccle_churchill", "exp_build_canonical_packs.parent_iso_run": ""})
         res_exp = repro_tool.execute(run_id=exp_cap.name, dag_name="exports", out_path=exp_cap / "reproduce_e2e.sh")
         sc = res_exp["script"]
-        assert res_exp["target_dag"] == "exports" and res_exp["dataset"] == ds and 'DATASET="${DATASET:-benelux_border_corridor}"' in sc
+        assert res_exp["target_dag"] == "exports" and res_exp["dataset"] == ds and res_exp["provenance"]["overture"] == f"capsule:{ov_prod.name}"
+        assert 'DATASET="${DATASET:-benelux_border_corridor}"' in sc
         assert 'make iso-activate stages="0-100"' in sc and "# PHASE 4: EXPORTS" in sc and sc.index("# PHASE 4: EXPORTS") < sc.index("# PHASE 5: Datalake Cockpit") and f'PARENT_ISO_RUN="${{PARENT_ISO_RUN:-{p_iso.name}}}"' in sc
         assert subprocess.run(["bash", "-n", str(exp_cap / "reproduce_e2e.sh")], capture_output=True, text=True).returncode == 0
         dry_all = subprocess.run(["bash", str(exp_cap / "reproduce_e2e.sh"), "--dry-run"], capture_output=True, text=True)
         dry_no_exp = subprocess.run(["bash", str(exp_cap / "reproduce_e2e.sh"), "--dry-run"], env={**os.environ, "RUN_EXPORTS": "0"}, capture_output=True, text=True)
         assert dry_all.returncode == 0 and "make exp-activate" in dry_all.stdout and "make exports" in dry_all.stdout and "make exports" not in dry_no_exp.stdout
+        pins_v103 = ws / "data/pins/v1.03"
+        pins_v103.mkdir(parents=True, exist_ok=True)
+        os.symlink(f"../../runs/iso/{p_iso.name}", pins_v103 / "iso")
+        os.symlink("v1.03", ws / "data/pins/latest")
+        exp_pin = ws / f"data/runs/exports/EXP_20261213T160200_{rel}_{ds}_benelux_fr_de_v1.0"
+        exp_pin.mkdir(parents=True, exist_ok=True)
+        (exp_pin / "lineage_manifest.json").write_text(json.dumps({"dag_name": "exports", "run_id": exp_pin.name, "parent_iso_run_id": "pin:latest/iso", "overture_release": rel, "overture_dataset": ds, "active_toi": "benelux_fr_de"}), encoding="utf-8")
+        pin_ctx = repro_tool.resolve_exports_capsule_chain(ws_cfg, ws, exp_ctx=repro_tool.resolve_capsule_lineage_chain(ws_cfg, ws, run_override=exp_pin.name, dag_name="exports"))
+        assert pin_ctx["parent_iso_run_id"] == p_iso.name and pin_ctx["overture_run_id"] == ov_prod.name
+        res_pin = repro_tool.execute(run_id=exp_pin.name, dag_name="exports", out_path=exp_pin / "reproduce_e2e.sh")
+        assert res_pin["provenance"]["overture"] == f"capsule:{ov_prod.name}" and f'PARENT_ISO_RUN="${{PARENT_ISO_RUN:-{p_iso.name}}}"' in res_pin["script"]
+        (ws / "data/in/overture/manifests/overture_manifest.json").write_text(json.dumps({"schema_version": "overture_v3", "active_release": rel, "datasets": {ds: {"derived_run_id": ov_prod.name}}}), encoding="utf-8")
+        (p_iso / "lineage_manifest.json").write_text(json.dumps({"dag_name": "iso", "run_id": p_iso.name, "overture_release": rel, "overture_dataset": ds, "active_toi": "benelux_fr_de", "profile": prof_id, "drop_date": "2026-12-04"}), encoding="utf-8")
+        assert repro_tool.resolve_capsule_lineage_chain(ws_cfg, ws, run_override="pin:latest/iso", dag_name="iso")["overture_run_id"] == ov_prod.name
         (p_iso / "lineage_manifest.json").unlink(); p_iso.rmdir()
+        fb_ctx = repro_tool.resolve_exports_capsule_chain(ws_cfg, ws, exp_ctx=repro_tool.resolve_capsule_lineage_chain(ws_cfg, ws, run_override=exp_cap.name, dag_name="exports"))
+        assert fb_ctx["overture_run_id"] == ov_prod.name and fb_ctx["parent_iso_run_id"] == p_iso.name
         res_fb = repro_tool.execute(run_id=exp_cap.name, dag_name="exports")
         assert res_fb["provenance"]["iso"] == f"parent_ref:{p_iso.name}" and res_fb["dataset"] == ds and 'make iso-activate stages="0-100"' in res_fb["script"]
+        exp_leg = ws / "data/runs/exports/EXP_20261213T160400_legpin"
+        exp_leg.mkdir(parents=True, exist_ok=True)
+        (exp_leg / "lineage_manifest.json").write_text(json.dumps({"dag_name": "exports", "run_id": exp_leg.name, "parent_iso_run_id": "pin:legacy_baseline"}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+            repro_tool.execute(run_id=exp_leg.name, dag_name="exports")
         exp_bad = ws / "data/runs/exports/EXP_20261213T160500_noparent"
         exp_bad.mkdir(parents=True, exist_ok=True)
         (exp_bad / "lineage_manifest.json").write_text(json.dumps({"dag_name": "exports", "run_id": exp_bad.name}), encoding="utf-8")

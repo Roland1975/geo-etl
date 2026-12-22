@@ -53,10 +53,12 @@ class ReproduceExportsMixin:
             logger.error("[TOOL-DEVEX-13] [GLOBAL-ARC-27] Missing parent_iso_run_id for EXPORTS capsule '%s'.", exp_cap_dir.name)
             raise ValueError(f"[TOOL-DEVEX-13] [GLOBAL-ARC-27] Missing parent_iso_run_id for EXPORTS capsule '{exp_cap_dir.name}'.")
 
+        resolved_parent_iso = parent_iso_run_id
         try:
             parent_ctx = cls.resolve_capsule_lineage_chain(config, root_dir, run_override=parent_iso_run_id, dag_name="iso")
             merged: Dict[str, Any] = dict(parent_ctx)
             parent_prov: Dict[str, str] = dict(parent_ctx["provenance"])
+            resolved_parent_iso = str(parent_ctx["run_id"]).strip() or parent_iso_run_id
         except FileNotFoundError as exc:
             logger.warning(
                 "[TOOL-DEVEX-13] [REG-EXP-01] Parent ISO capsule '%s' not found on disk (%s); falling back to EXPORTS lineage.",
@@ -71,6 +73,7 @@ class ReproduceExportsMixin:
                 ("profile", "profile"),
                 ("osm_bundle_id", "osm_bundle_id"),
                 ("drop_date", "drop_date"),
+                ("overture_run_id", "overture_run_id"),
             ):
                 lin_v = str(exp_lin.get(lin_k) or "").strip().strip('"').strip("'")
                 if lin_v:
@@ -95,7 +98,7 @@ class ReproduceExportsMixin:
         merged["capsule_rel_path"] = cap_rel
         merged["exports_enabled"] = True
         merged["exports_stages"] = exports_stages
-        merged["parent_iso_run_id"] = parent_iso_run_id
+        merged["parent_iso_run_id"] = resolved_parent_iso
         merged["provenance"] = {**parent_prov, "exports": f"capsule:{exp_cap_dir.name}"}
         return merged
 

@@ -11,7 +11,7 @@ specifications:
       0 _meta/, 0 pins-backfill) :
       1) core/utils/dag/pin_resolver.py (4/4 defs, 0 nested, ré-exporté par core/utils/dag/__init__.py &
       core/utils/utils_dag_routing.py) expose validate_pin_alias, resolve_pin_path (pin:{release|latest}/{dag},
-      pin:sentinels/{name}, pin:latest avec dag_name, shim lecture legacy temporaire, Fail-Fast [TOOL-DEVEX-14]),
+      pin:sentinels/{name}, pin:latest avec dag_name, 0 shim legacy, Fail-Fast [TOOL-DEVEX-14]),
       list_all_pins (release_filter, include_betas, is_latest, ownership OWN/INH) et
       collect_pinned_cascade_whitelist (5 DAGs, keep_betas, beta_purgeable, cascade overture_run_id/parent_iso_run_id).
       2) core/utils/dag/dag_run_paths.py (4/4 defs) résout pin:{release|latest}/{dag}, pin:sentinels/{name} et
@@ -31,6 +31,6 @@ specifications:
       synchronise data/pins/latest (RELEASE seul + recalcul sur unpin), reconstruit data/pins/INDEX.md en 4 sections
       (Official Releases, Active Betas, Sentinels, History PIN_HISTORY_START/END) et rend l'ASCII Stop-Loss <= 4096 B.
       4) tools/mixins/toggle_aliases/mixin_parent_pin_resolver.py (ParentPinResolverMixin, 0 base, 3 defs) résout
-      les références pin: dans tools/toggle_aliases.py (--baseline-run/--parent-run).
+      les références pin: dans tools/toggle_aliases.py (--baseline-run/--parent-run) et hérite overture_run_id.
     implementation: "core/utils/dag/pin_resolver.py, core/utils/dag/__init__.py, core/utils/utils_dag_routing.py, core/utils/dag/dag_run_paths.py, tools/manage_pins.py, tools/mixins/manage_pins/mixin_pin_provenance.py, tools/mixins/manage_pins/mixin_pin_origin_index.py, tools/mixins/manage_pins/mixin_pin_backfill.py, tools/mixins/manage_pins/__init__.py, tools/mixins/toggle_aliases/mixin_parent_pin_resolver.py, tools/mixins/toggle_aliases/__init__.py, tools/toggle_aliases.py, tools/mixins/clean_datalake/mixin_clean_whitelist.py & makefiles/00_helpers.mk"
     test_binding: "test_TOOL_DEVEX_14_pins_and_resolution.py, test_TOOL_DEVEX_14_pin_origin_and_index.py, test_TOOL_DEVEX_14_pin_backfill.py, test_TOOL_DEVEX_14_pin_provenance_fail_fast.py"

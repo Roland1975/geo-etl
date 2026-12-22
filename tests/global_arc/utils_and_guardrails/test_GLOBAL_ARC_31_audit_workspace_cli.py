@@ -92,7 +92,7 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
 
         (self.tmp_path / "config/ini").mkdir(parents=True, exist_ok=True)
         (self.tmp_path / "config/ini/bad_ini.ini").write_text("; config/ini/bad_ini.ini\n[sec]\nkey = 1\n", encoding="utf-8")
-        (self.tmp_path / "config/ini/good_ini.ini").write_text("; config/ini/good_ini.ini\n; [GLOBAL-ARC-25]\n; ISO_20261212T125842_ignored\n[sec]\nparent_iso_run = pin:baseline_benelux_fr_de\n", encoding="utf-8")
+        (self.tmp_path / "config/ini/good_ini.ini").write_text("; config/ini/good_ini.ini\n; [GLOBAL-ARC-25]\n; ISO_20261212T125842_ignored\n[sec]\nparent_iso_run = pin:latest/iso\n", encoding="utf-8")
         buf_ini = io.StringIO()
         with contextlib.redirect_stdout(buf_ini):
             assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["config/ini/bad_ini.ini"]) == 1

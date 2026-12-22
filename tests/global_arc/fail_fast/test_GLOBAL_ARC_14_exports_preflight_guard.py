@@ -89,19 +89,26 @@ class TestGlobalArc14ExportsPreflightGuard(BaseGeoETLTest):
         }
         (iso_dir / "lineage_manifest.json").write_text(json.dumps(lin_doc), encoding="utf-8")
 
-        # 1. Parent resolution (run_id, pin:{alias}, pin:iso/{alias}) & Fail-Fast rejections
-        pins_iso = data_root / "pins" / "iso"
-        pins_iso.mkdir(parents=True, exist_ok=True)
-        os.symlink(f"../../runs/iso/{iso_id}", pins_iso / "prod_v1")
-        os.symlink("../../runs/iso/ISO_BROKEN_TARGET", pins_iso / "broken_v1")
+        # 1. Parent resolution (run_id, pin:{release|latest}/iso, pin:latest) & Fail-Fast rejections
+        pins_v103 = data_root / "pins" / "v1.03"
+        pins_beta = data_root / "pins" / "v1.04_beta001"
+        pins_v103.mkdir(parents=True, exist_ok=True)
+        pins_beta.mkdir(parents=True, exist_ok=True)
+        os.symlink(f"../../runs/iso/{iso_id}", pins_v103 / "iso")
+        os.symlink("v1.03", data_root / "pins" / "latest")
+        os.symlink("../../runs/iso/ISO_BROKEN_TARGET", pins_beta / "iso")
         assert resolve_parent_iso_run_dir(cfg).resolve() == iso_dir.resolve()
-        assert resolve_parent_iso_run_dir(cfg, parent_ref_override="pin:prod_v1").resolve() == iso_dir.resolve()
-        assert resolve_parent_iso_run_dir(cfg, parent_ref_override="pin:iso/prod_v1").resolve() == iso_dir.resolve()
+        assert resolve_parent_iso_run_dir(cfg, parent_ref_override="pin:latest/iso").resolve() == iso_dir.resolve()
+        assert resolve_parent_iso_run_dir(cfg, parent_ref_override="pin:v1.03/iso").resolve() == iso_dir.resolve()
+        assert resolve_parent_iso_run_dir(cfg, parent_ref_override="pin:latest").resolve() == iso_dir.resolve()
         cfg_no_ref = {k: v for k, v in cfg.items() if k not in ("exp_build_canonical_packs.parent_iso_run", "global.parent_iso_run")}
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-EXP-01\]"):
             resolve_parent_iso_run_dir(cfg_no_ref)
         with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-EXP-01\]"):
-            resolve_parent_iso_run_dir(cfg, parent_ref_override="pin:broken_v1")
+            resolve_parent_iso_run_dir(cfg, parent_ref_override="pin:v1.04_beta001/iso")
+        for legacy_ref in ("pin:prod_v1", "pin:iso/prod_v1"):
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-EXP-01\]"):
+                resolve_parent_iso_run_dir(cfg, parent_ref_override=legacy_ref)
         infra_dir = runs_base / "infra" / "INFRA_20261212T100000_fake"
         infra_dir.mkdir(parents=True, exist_ok=True)
         (infra_dir / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "dag_name": "infra"}), encoding="utf-8")
@@ -180,7 +187,7 @@ class TestGlobalArc14ExportsPreflightGuard(BaseGeoETLTest):
         for d_name, r_nm in (("iso", "ISO_LIN"), ("infra", "INFRA_LIN"), ("overture", "OVERTURE_LIN")):
             m = build_lineage_manifest(self.tmp_path / r_nm, cfg, dag_name=d_name)
             assert len(m) == 28 and exp_5_keys.isdisjoint(m.keys())
-        cfg_exp_lin = dict(cfg, **{"exp_build_canonical_packs.parent_iso_run": "pin:prod_v1", "exp_validate_sandbox_and_publish.sandbox_image_digest": "sha256:abc123"})
+        cfg_exp_lin = dict(cfg, **{"exp_build_canonical_packs.parent_iso_run": "pin:latest/iso", "exp_validate_sandbox_and_publish.sandbox_image_digest": "sha256:abc123"})
         m_exp = build_lineage_manifest(self.tmp_path / "EXP_LIN", cfg_exp_lin, dag_name="exports")
         assert len(m_exp) == 33 and exp_5_keys.issubset(m_exp.keys())
         assert m_exp["parent_iso_run_id"] == iso_id and m_exp["catalog_version"] == "v1.0" and m_exp["sandbox_image_digest"] == "sha256:abc123"
@@ -223,14 +230,17 @@ class TestGlobalArc14ExportsPreflightGuard(BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
             ParquetContractValidator.validate_file(self.db, p_uns, c_spine, require_misc=False)
 
-        # 7. Prod INI default pin:baseline_benelux_fr_de & make exp-activate default/override symmetry
+        # 7. Prod INI default pin:latest/iso & make exp-activate/exp-docs default/override symmetry
         repo_root = Path(__file__).resolve().parents[3]
-        assert self.get_prod_config()["exp_build_canonical_packs.parent_iso_run"] == "pin:baseline_benelux_fr_de"
+        assert self.get_prod_config()["exp_build_canonical_packs.parent_iso_run"] == "pin:latest/iso"
         exp_ini_txt = (repo_root / "config/ini/exp_build_canonical_packs.ini").read_text(encoding="utf-8")
         exp_mk_txt = (repo_root / "makefiles/04_dag_exports.mk").read_text(encoding="utf-8")
-        assert "parent_iso_run = pin:baseline_benelux_fr_de" in exp_ini_txt
+        assert "parent_iso_run = pin:latest/iso" in exp_ini_txt
+        assert "pin:baseline_benelux_fr_de" not in exp_ini_txt and "pin:baseline_benelux_fr_de" not in exp_mk_txt
         assert "ISO_20261212T125842" not in exp_ini_txt and "ISO_20261212T125842" not in exp_mk_txt
         mk_def = subprocess.run(["make", "-n", "exp-activate", "stages=10-40"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        mk_docs = subprocess.run(["make", "-n", "exp-docs"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         mk_ovr = subprocess.run(["make", "-n", "exp-activate", "stages=10-40", "parent_run=ISO_CUSTOM"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert '--parent-run' in mk_def and 'pin:baseline_benelux_fr_de' in mk_def
-        assert '--parent-run' in mk_ovr and 'ISO_CUSTOM' in mk_ovr
+        assert "--parent-run" in mk_def and "pin:latest/iso" in mk_def
+        assert "--parent-run" in mk_docs and "pin:latest/iso" in mk_docs
+        assert "--parent-run" in mk_ovr and "ISO_CUSTOM" in mk_ovr
