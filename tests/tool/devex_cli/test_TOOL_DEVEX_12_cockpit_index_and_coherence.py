@@ -93,6 +93,12 @@ class TestToolDevex12CockpitIndexAndCoherence(DevexCliSuiteMixin, BaseGeoETLTest
         pm_doc = {"schema_version": "infra_v3", "cache_layout": "h3_res6_v3", "profile_id": prof_id, "osm_graph_hash": osm_h, "tiles_hash": tiles_h, "gtfs_bundle_hash": gtfs_h, "routing_cfg_hash": rcfg_h, "overture_origins_hash": orig_h_c, "overture_targets_hash": tgt_h_c, "tables": {k: {"tiles": tile_stats[k]} for k in ("transit_isochrones", "transit_probes_res9_cache")}}
         cm_path.write_text(json.dumps(cm_doc), encoding="utf-8")
         pm_path.write_text(json.dumps(pm_doc), encoding="utf-8")
+        # Residual 0/0 sibling profile manifests sorted before & after active gtfs_bundle_hash must not overwrite active profile
+        for stale_gtfs in ("0000000000000000", "ff99999999999999"):
+            stale_dir = v3_cdir / f"profiles/{prof_id}__{stale_gtfs}"
+            stale_dir.mkdir(parents=True, exist_ok=True)
+            stale_pm = {**pm_doc, "gtfs_bundle_hash": stale_gtfs, "tables": {"transit_isochrones": {"tiles": {}}, "transit_probes_res9_cache": {"tiles": {}}}}
+            (stale_dir / "profile_cache_manifest.json").write_text(json.dumps(stale_pm), encoding="utf-8")
 
         inf_run_id = "INFRA_20261207T203201_2026-12-04_benelux_fr_de__gtfs_peak_brussels"
         inf_rev_id = f"REV_20261207T203225_{prof_id}_{tiles_h}"
@@ -138,10 +144,18 @@ class TestToolDevex12CockpitIndexAndCoherence(DevexCliSuiteMixin, BaseGeoETLTest
         tool = DatalakeCockpitTool(root_dir=ws, config=cfg)
         with patch("pyarrow.parquet.read_metadata", side_effect=AssertionError("pq.read_metadata must NOT be called")):
             idx = tool.build_index(include_archive=True)
+            assert idx["infra"]["complete_4_tables_status"] == "OK"
+            assert idx["infra"]["tables"]["transit_isochrones"]["complete"] == 2
+            assert idx["infra"]["tables"]["transit_probes_res9_cache"]["complete"] == 2
+            assert idx["infra"]["tables"]["valhalla_isochrones_pyramid"]["complete"] == 2
+            assert idx["infra"]["tile_meta_index"][prof_id]["gtfs_bundle_hash"] == gtfs_h
+            assert idx["infra"]["tile_meta_index"][prof_id]["table_dirs"]["transit_isochrones"].endswith(f"/{prof_id}__{gtfs_h}/transit_isochrones")
+            assert idx["infra"]["tile_meta_index"][prof_id]["table_dirs"]["transit_probes_res9_cache"].endswith(f"/{prof_id}__{gtfs_h}/transit_probes_res9_cache")
             memo: Dict[Tuple[str, str, str, Tuple[str, ...]], str] = {}
             h_first = tool.compute_toi_scoped_cache_res6_hash(idx["infra"], [t1], prof_id, memo)
             assert h_first == expected_t1_hash and len(memo) == 1
             assert tool.compute_toi_scoped_cache_res6_hash(idx["infra"], [t1], prof_id, memo) == expected_t1_hash and len(memo) == 1
+            assert tool.compute_toi_scoped_cache_res6_hash(idx["infra"], [t1], prof_id, {}) == expected_t1_hash
 
         # Overture ABSENT/LEGACY vs 6/6 OK
         assert idx["overture"]["symlink_target"] == rel and len(idx["overture"]["revisions"]) == 1

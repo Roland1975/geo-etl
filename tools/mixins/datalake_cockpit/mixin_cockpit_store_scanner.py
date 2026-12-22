@@ -104,10 +104,8 @@ class CockpitStoreScannerMixin:
 
     @classmethod
     def scan_infra_store(cls: Any, root_dir: Path, config: Mapping[str, Any], overture_store: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-        raw_im = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
-        im_path = raw_im if raw_im.is_absolute() else (root_dir / raw_im)
-        raw_vc = Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
-        vcache_dir = raw_vc if raw_vc.is_absolute() else (root_dir / raw_vc)
+        raw_im, raw_vc = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'")), Path(str(config["global.valhalla_cache_dir"]).strip().strip('"').strip("'"))
+        im_path, vcache_dir = (raw_im if raw_im.is_absolute() else (root_dir / raw_im)), (raw_vc if raw_vc.is_absolute() else (root_dir / raw_vc))
         im_doc_opt, im_status = cls._read_json_safe(im_path)
         im_doc: Dict[str, Any] = im_doc_opt or {}
         hashes: Dict[str, str] = {k: str(im_doc.get(k) or "").strip().lower() for k in CANONICAL_9_HASH_KEYS}
@@ -120,20 +118,28 @@ class CockpitStoreScannerMixin:
         v3_cdir = (Path(raw_v3_c) if Path(raw_v3_c).is_absolute() else (root_dir / raw_v3_c)) if raw_v3_c else (vcache_dir / f"{osm_bundle_id}__{hashes['osm_graph_hash']}" if (osm_bundle_id and hashes["osm_graph_hash"]) else vcache_dir)
         v3_pdir = (Path(raw_v3_p) if Path(raw_v3_p).is_absolute() else (root_dir / raw_v3_p)) if raw_v3_p else (v3_cdir / "profiles" / f"{active_profile}__{hashes['gtfs_bundle_hash']}" if (active_profile and hashes["gtfs_bundle_hash"]) else v3_cdir / "profiles")
 
-        cm_doc_opt, cm_status = cls._read_json_safe(v3_cdir / "cache_manifest.json")
-        cm_doc: Dict[str, Any] = cm_doc_opt or {}
+        cm_doc_opt, cm_status = cls._read_json_safe(v3_cdir / "cache_manifest.json"); cm_doc: Dict[str, Any] = cm_doc_opt or {}
         cm_tables: Dict[str, Any] = cm_doc["tables"] if isinstance(cm_doc.get("tables"), dict) else {}
         prof_cands: List[Path] = sorted((v3_cdir / "profiles").glob("*/profile_cache_manifest.json")) if (v3_cdir / "profiles").is_dir() else []
-        if (v3_pdir / "profile_cache_manifest.json").is_file() and (v3_pdir / "profile_cache_manifest.json") not in prof_cands:
-            prof_cands.append(v3_pdir / "profile_cache_manifest.json")
-
+        active_pm_p = v3_pdir / "profile_cache_manifest.json"
+        active_pm_exists = active_pm_p.is_file()
+        active_pm_resolved: Optional[Path] = active_pm_p.resolve() if active_pm_exists else None
+        if active_pm_resolved is not None and all(c.resolve() != active_pm_resolved for c in prof_cands): prof_cands.append(active_pm_p)
         tile_meta_index: Dict[str, Dict[str, Any]] = {}
-        active_pm_doc: Dict[str, Any] = {}
+        act_doc_opt, act_st = cls._read_json_safe(active_pm_p) if active_pm_exists else (None, "MISSING")
+        active_pm_locked = active_pm_exists and act_st == "OK" and isinstance(act_doc_opt, dict)
+        active_pm_doc: Dict[str, Any] = act_doc_opt if (active_pm_locked and isinstance(act_doc_opt, dict)) else {}
         for pm_p in prof_cands:
             pdoc, pst = cls._read_json_safe(pm_p)
             if pst != "OK" or not isinstance(pdoc, dict): continue
             pid = str(pdoc.get("profile_id") or "").strip() or pm_p.parent.name.split("__")[0]
-            if pid == active_profile or not active_pm_doc: active_pm_doc = pdoc
+            p_gtfs = str(pdoc.get("gtfs_bundle_hash") or "").strip().lower()
+            is_active_pm = active_pm_resolved is not None and pm_p.resolve() == active_pm_resolved
+            gtfs_match = bool(hashes["gtfs_bundle_hash"]) and p_gtfs == hashes["gtfs_bundle_hash"]
+            if not active_pm_exists and not active_pm_locked:
+                if pid == active_profile and gtfs_match: active_pm_doc, active_pm_locked = pdoc, True
+                elif not active_pm_doc: active_pm_doc = pdoc
+            if (pid == active_profile and active_pm_exists and not is_active_pm) or (pid in tile_meta_index and not gtfs_match and (pid != active_profile or not active_pm_exists)): continue
             ptables: Dict[str, Any] = pdoc["tables"] if isinstance(pdoc.get("tables"), dict) else {}
             t_idx: Dict[str, Dict[str, Dict[str, int]]] = {}
             for tn, src_m in (("edges_res11_cache", cm_tables), ("macro_edges_res9_cache", cm_tables), ("shared_isochrones", cm_tables), ("transit_isochrones", ptables), ("transit_probes_res9_cache", ptables)):
@@ -158,8 +164,7 @@ class CockpitStoreScannerMixin:
         check_pairs = [(hk, hv) for hk, hv in (("overture_origins_hash", exp_orig), ("overture_targets_hash", exp_tgt), ("routing_cfg_hash", exp_rcfg)) if hv]
 
         pm_tables: Dict[str, Any] = active_pm_doc["tables"] if isinstance(active_pm_doc.get("tables"), dict) else {}
-        tables_stats: Dict[str, Dict[str, Any]] = {}
-        tm_by_tbl: Dict[str, Dict[str, Any]] = {}
+        tables_stats: Dict[str, Dict[str, Any]] = {}; tm_by_tbl: Dict[str, Dict[str, Any]] = {}
         for tname, scope, src_m in (("shared_isochrones", "shared", cm_tables), ("edges_res11_cache", "shared", cm_tables), ("macro_edges_res9_cache", "shared", cm_tables), ("transit_isochrones", "profile", pm_tables), ("transit_probes_res9_cache", "profile", pm_tables)):
             te = src_m.get(tname)
             tm_d: Dict[str, Any] = te["tiles"] if (isinstance(te, dict) and isinstance(te.get("tiles"), dict)) else {}
