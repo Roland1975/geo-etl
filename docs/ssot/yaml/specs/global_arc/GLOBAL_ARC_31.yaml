@@ -25,7 +25,7 @@ specifications:
       Supporte un mode ciblé rapide (< 0,5 s) via tools/audit_workspace.py --dirty [--files ...] contrôlant
       plafonds, en-têtes 1 ligne, AST mixins/core/utils/SQL (rejet Fail-Fast de tout def/async def imbriqué
       dans StemAstAuditorMixin et _execute_targeted ; modèle top-level _heartbeat_loop dans exec_perf_logger.py),
-      [INI HYGIENE], [YAML SYNTAX], raises tagués, signatures/SQL inline et imports inutilisés, et exempte
+      [INI HYGIENE] (y compris _HARDCODED_RUN_ID_RE dans ExceptionAndSignatureAuditorMixin.collect_ini_hygiene_issues() interdisant tout Run ID horodaté (ISO|INFRA|OVERTURE|EXP)_YYYYMMDDTHHMMSS sur ligne non-commentaire de config/ini/*.ini), [YAML SYNTAX], raises tagués, signatures/SQL inline et imports inutilisés, et exempte
       docs/missions/(?:0[5-9][0-9]|[1-9][0-9]{2})_*.md de [SSOT 7-LAYER] tout en maintenant l'en-tête 1 ligne.
       Affiche Build: {build_id} sur docs/ssot/, formalise git_forensics_routing, b<RANK>-lot<N>.<M>: <slug> et
       tmp/.check_qa_stamp.json, factorise resolve_overture_derived_divisions_dir et resolve_overture_v3_routing_path

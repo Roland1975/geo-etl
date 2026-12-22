@@ -24,41 +24,18 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         over_rows = run_fractal_audit(root_dir=Path("."), include_all=False, files_filter=["core/base_processor.py", "tools/audit_workspace.py", "core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql"])
         assert len(over_rows) == 3 and all(r[6] == "OK" for r in over_rows)
 
-        sim_rows = run_fractal_audit(
-            root_dir=Path("."),
-            prod_sim=80,
-            sql_sim=30,
-            include_all=False,
-            files_filter=[
-                "core/base_processor.py",
-                "core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql",
-            ],
-        )
+        sim_rows = run_fractal_audit(root_dir=Path("."), prod_sim=80, sql_sim=30, include_all=False, files_filter=["core/base_processor.py", "core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql"])
         assert len(sim_rows) > 0 and all(r[6] == "OVER" for r in sim_rows)
 
         for sub in EXPECTED_MIXIN_SUBDIRS:
             sub_dir = self.tmp_path / sub
             sub_dir.mkdir(parents=True, exist_ok=True)
-            (sub_dir / "__init__.py").write_text(
-                f"# {sub}/__init__.py\n", encoding="utf-8"
-            )
+            (sub_dir / "__init__.py").write_text(f"# {sub}/__init__.py\n", encoding="utf-8")
 
         valid_mixin = self.tmp_path / "core/mixins/base_processor/mixin_sample.py"
-        valid_mixin.write_text(
-            "# core/mixins/base_processor/mixin_sample.py\n\n"
-            "class SampleMixin:\n"
-            "    def sample_helper(self) -> int:\n"
-            "        return 1\n",
-            encoding="utf-8",
-        )
-
+        valid_mixin.write_text("# core/mixins/base_processor/mixin_sample.py\n\nclass SampleMixin:\n    def sample_helper(self) -> int:\n        return 1\n", encoding="utf-8")
         stray_flat = self.tmp_path / "tools/mixins/stray_flat_mixin.py"
-        stray_flat.write_text(
-            "# tools/mixins/stray_flat_mixin.py\n\n"
-            "def legacy_fn() -> int:\n"
-            "    return 0\n",
-            encoding="utf-8",
-        )
+        stray_flat.write_text("# tools/mixins/stray_flat_mixin.py\n\ndef legacy_fn() -> int:\n    return 0\n", encoding="utf-8")
 
         assert run_workspace_audit(root_dir=self.tmp_path, clean_stray=False) == 1
         assert stray_flat.exists()
@@ -115,12 +92,19 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
 
         (self.tmp_path / "config/ini").mkdir(parents=True, exist_ok=True)
         (self.tmp_path / "config/ini/bad_ini.ini").write_text("; config/ini/bad_ini.ini\n[sec]\nkey = 1\n", encoding="utf-8")
-        (self.tmp_path / "config/ini/good_ini.ini").write_text("; config/ini/good_ini.ini\n; [GLOBAL-ARC-25]\n[sec]\nkey = 1\n", encoding="utf-8")
+        (self.tmp_path / "config/ini/good_ini.ini").write_text("; config/ini/good_ini.ini\n; [GLOBAL-ARC-25]\n; ISO_20261212T125842_ignored\n[sec]\nparent_iso_run = pin:baseline_benelux_fr_de\n", encoding="utf-8")
         buf_ini = io.StringIO()
         with contextlib.redirect_stdout(buf_ini):
             assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["config/ini/bad_ini.ini"]) == 1
-        assert "[INI HYGIENE]" in buf_ini.getvalue()
-        assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["config/ini/good_ini.ini"]) == 0
+        assert "[INI HYGIENE]" in buf_ini.getvalue() and run_workspace_audit(root_dir=self.tmp_path, files_filter=["config/ini/good_ini.ini"]) == 0
+        assert not any("good_ini.ini" in e for e in AuditWorkspaceTool.collect_ini_hygiene_issues(self.tmp_path, 140))
+        for bad_rid in ("ISO_20261212T125842_2026-11-18.0_benelux_border_corridor_benelux_fr_de", "INFRA_20261220T164242_be", "OVERTURE_20261220T164242_x", "EXP_20261221T000011_v1.01"):
+            (self.tmp_path / "config/ini/bad_rid.ini").write_text(f"; config/ini/bad_rid.ini\n; [GLOBAL-ARC-25]\n[sec]\nref = {bad_rid}\n", encoding="utf-8")
+            assert any("bad_rid.ini:4:" in e and "hardcoded timestamped run_id" in e for e in AuditWorkspaceTool.collect_ini_hygiene_issues(self.tmp_path, 140))
+            buf_rid = io.StringIO()
+            with contextlib.redirect_stdout(buf_rid):
+                assert run_workspace_audit(root_dir=self.tmp_path, files_filter=["config/ini/bad_rid.ini"]) == 1
+            assert "[INI HYGIENE]" in buf_rid.getvalue()
 
         (self.tmp_path / "config/contracts").mkdir(parents=True, exist_ok=True)
         (self.tmp_path / "config/contracts/bad_syntax.yaml").write_text("# config/contracts/bad_syntax.yaml\na: [1, 2\n", encoding="utf-8")

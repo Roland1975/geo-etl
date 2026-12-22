@@ -17,7 +17,7 @@ steps:
         description: "Liste vide [] (résolution parentale ISO/Overture assurée en pré-vol par exports_preflight_guard.py)."
       - key: "exp_build_canonical_packs.parent_iso_run"
         tag: "[REG-EXP-01]"
-        description: "Identifiant de capsule ISO parente, chemin absolu/relatif ou alias épinglé pin:{alias} (baseline commerciale benelux_fr_de)."
+        description: "Identifiant de capsule ISO parente, chemin absolu/relatif ou alias épinglé pin:{alias} ; défaut canonique pin:baseline_benelux_fr_de (0 Run ID horodaté figé dans config/ini/*.ini, aligné sur make exp-activate et make exp-docs)."
       - key: "exp_build_canonical_packs.catalog_version"
         tag: "[REG-EXP-01]"
         description: "Version sémantique du catalogue commercial (défaut v1.02 ; ex. v1.0/v1.01 via override runtime) inscrite dans release_<version>/ et Parquet KV_METADATA."

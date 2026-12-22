@@ -8,6 +8,7 @@ import yaml
 _INI_TAG_COMMENT_RE = re.compile(r"^\s*[;#]\s*\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
 _TAG_ID_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_-]+)\]")
 _INLINE_SQL_RE = re.compile(r"\b(?:SELECT|WITH|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP\s+)?(?:TABLE|VIEW|MACRO)|INSERT\s+INTO)\b", re.IGNORECASE)
+_HARDCODED_RUN_ID_RE = re.compile(r"\b(?:ISO|INFRA|OVERTURE|EXP)_\d{8}T\d{6}(?=_|\b)")
 _HARDCODED_STAGE_IDX_RE: Optional[re.Pattern[str]] = None
 _DEFAULT_EXC_RULES_CACHE: Optional[Tuple[Dict[Tuple[str, str], Tuple[str, ...]], FrozenSet[str], FrozenSet[str]]] = None
 
@@ -49,6 +50,11 @@ class ExceptionAndSignatureAuditorMixin:
             rel, lines = ini_path.relative_to(root_dir).as_posix(), ini_path.read_text(encoding="utf-8").splitlines()
             if len(lines) > max_ini_lines: issues.append(f"{rel}: {len(lines)} lines > max_ini_lines={max_ini_lines}")
             if not any(_INI_TAG_COMMENT_RE.match(ln) for ln in lines): issues.append(f"{rel}: missing '; [TAG]' architectural comment header")
+            for idx, ln in enumerate(lines, 1):
+                stripped = ln.strip()
+                if not stripped or stripped.startswith((";", "#", "[")): continue
+                if (m := _HARDCODED_RUN_ID_RE.search(stripped)) is not None:
+                    issues.append(f"{rel}:{idx}: hardcoded timestamped run_id '{m.group(0)}' forbidden (use pin:{{alias}}) [GLOBAL-ARC-25] [GLOBAL-ARC-31]")
         return issues
 
     @staticmethod

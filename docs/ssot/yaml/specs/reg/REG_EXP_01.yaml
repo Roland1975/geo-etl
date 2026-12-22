@@ -13,7 +13,9 @@ specifications:
       + 8 PRIVATE_OFFER V1..V6 dont 2 bassins FR-BE + 2 FREE_SAMPLE EUR 0 / yr ; tarification annuelle stricte 'EUR <int> / yr', 0 '/ purchase', garde Fail-Fast
       hiérarchique Verticale/Bloc < PRO_FULL < ENTERPRISE par couple (target_portal, territory_slug)) et commercial_columns_cfg.csv (5 blocs B1..B5, colonnes SSOT unit
       & description, typage strict INT32/INT64/FLOAT/DOUBLE/BOOLEAN/VARCHAR, 0 UINT*/INT8/INT16, 0 colonne interne bannie, OGC:CRS84). 3) Symétrie [dags.exports]
-      run_id_fields (global.overture_source_dataset inclus), héritage parent ISO dans capsule_lineage.py (0 fuite uccle_churchill en COMMERCIAL), gouvernance exclusive
+      run_id_fields (global.overture_source_dataset inclus), héritage parent ISO dans capsule_lineage.py (0 fuite uccle_churchill en COMMERCIAL), défaut canonique
+      parent_iso_run = pin:baseline_benelux_fr_de dans exp_build_canonical_packs.ini et symétrie make exp-activate / make exp-docs (--parent-run
+      pin:baseline_benelux_fr_de par défaut), gouvernance exclusive
       par data/pins/exports/commercial_v1_0 (0 symlink actif legacy dans CleanWhitelistMixin, AGENTS.md, Charte et Guide Sandbox) et garde-fous statiques étendus
       (geo_sandbox_test_guide.md, datarade_business_sql_templates.yaml (copie SSOT docs/), business_sql_preview_rows=10, BUSINESS_USE_CASES_AND_SQL.md +
       docs/portal/assets/, 50 SQL multi-tables (15+9) incl. quick_alternative_sql (PRO_FULL 3+3) / 42 couples SVG+PNG 1200x560 épurés, concave_hull Option 2
@@ -26,5 +28,5 @@ specifications:
       poles_hierarchy_ref 16c (country_iso2, municipality_name), export territory={slug} des 10 packs canoniques (Z-Order 2.5M > 500 MB, sonde ZSTD stratifiée
       déterministe sur 10 déciles h3_res12 = 10×10 000 lignes / 1 row group supprimée en finally sautant part-00000 si est_total_mb > chunk_threshold_mb * 1.10 avec
       garde-fou exact size0_mb > chunk_threshold_mb en dessous, KV_METADATA 4 clés, 0 WKB res12) et assertions QA.
-    implementation: "docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md, docs/guides/qa_and_exports/geo_sandbox_test_guide.md, AGENTS.md, config/csv/commercial_*_cfg.csv, core/utils/config/exports_catalog_loader.py, core/utils/time_capsule/capsule_lineage.py, core/sql/exp_build_canonical_packs/*.sql, core/mixins/exp_build_canonical_packs/*.py, core/logic_exp_build_canonical_packs.py & executors/exec_exp_build_canonical_packs.py"
+    implementation: "docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md, docs/guides/qa_and_exports/geo_sandbox_test_guide.md, AGENTS.md, makefiles/04_dag_exports.mk, config/csv/commercial_*_cfg.csv, core/utils/config/exports_catalog_loader.py, core/utils/time_capsule/capsule_lineage.py, core/sql/exp_build_canonical_packs/*.sql, core/mixins/exp_build_canonical_packs/*.py, core/logic_exp_build_canonical_packs.py & executors/exec_exp_build_canonical_packs.py"
     test_binding: "test_REG_EXP_01_commercial_exports_invariants.py, test_REG_EXP_01_canonical_packs_and_spine_qa.py"

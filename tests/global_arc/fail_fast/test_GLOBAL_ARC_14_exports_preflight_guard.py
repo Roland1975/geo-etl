@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 from typing import Any, Dict, Tuple
 from unittest.mock import patch
 import pyarrow as pa
@@ -204,3 +205,15 @@ class TestGlobalArc14ExportsPreflightGuard(BaseGeoETLTest):
         p_uns = self.given_parquet("exp_uns", c_spine, [{"h3_res12": 20}, {"h3_res12": 10}], filename="exp_uns.parquet")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-50\]"):
             ParquetContractValidator.validate_file(self.db, p_uns, c_spine, require_misc=False)
+
+        # 7. Prod INI default pin:baseline_benelux_fr_de & make exp-activate default/override symmetry
+        repo_root = Path(__file__).resolve().parents[3]
+        assert self.get_prod_config()["exp_build_canonical_packs.parent_iso_run"] == "pin:baseline_benelux_fr_de"
+        exp_ini_txt = (repo_root / "config/ini/exp_build_canonical_packs.ini").read_text(encoding="utf-8")
+        exp_mk_txt = (repo_root / "makefiles/04_dag_exports.mk").read_text(encoding="utf-8")
+        assert "parent_iso_run = pin:baseline_benelux_fr_de" in exp_ini_txt
+        assert "ISO_20261212T125842" not in exp_ini_txt and "ISO_20261212T125842" not in exp_mk_txt
+        mk_def = subprocess.run(["make", "-n", "exp-activate", "stages=10-40"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        mk_ovr = subprocess.run(["make", "-n", "exp-activate", "stages=10-40", "parent_run=ISO_CUSTOM"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert '--parent-run' in mk_def and 'pin:baseline_benelux_fr_de' in mk_def
+        assert '--parent-run' in mk_ovr and 'ISO_CUSTOM' in mk_ovr
