@@ -166,7 +166,9 @@ class TestRegExp01CommercialExportsInvariants(ExportsSuiteMixin, BaseGeoETLTest)
             assert "data/exports/active" not in doc_txt, f"Legacy data/exports/active reference found in {rel_doc}"
         for rel_doc, doc_txt in (("AGENTS.md", agents_txt), ("COMMERCIAL_EXPORTS_CHARTER.md", charter_txt), ("meta_prompt.yaml", meta_txt), ("geo_sandbox_test_guide.md", guide_txt)):
             assert "docs/business_sql/" not in doc_txt and "docs/portal/routes/" not in doc_txt, f"Legacy docs/business_sql/ or docs/portal/routes/ reference found in {rel_doc}"
-        for tok in ("MASTER_CATALOG_AND_PRICING_MATRIX.md", "PORTAL_OFFERS_AND_PRICING_MATRIX.md", "EUR", "/ yr", "data/pins/exports/commercial_v1_0"):
+        for rel_doc, doc_txt in (("AGENTS.md", agents_txt), ("COMMERCIAL_EXPORTS_CHARTER.md", charter_txt), ("geo_sandbox_test_guide.md", guide_txt)):
+            assert "data/pins/exports/commercial_v1_0" not in doc_txt and "pin:baseline_benelux_fr_de" not in doc_txt, f"Legacy pin reference found in {rel_doc}"
+        for tok in ("MASTER_CATALOG_AND_PRICING_MATRIX.md", "PORTAL_OFFERS_AND_PRICING_MATRIX.md", "EUR", "/ yr", "data/pins/v*/exports", "data/pins/latest/exports"):
             assert tok in agents_txt, f"Missing AGENTS.md autonomous governance token: {tok}"
         for gtok in ("PORTAL_OFFERS_AND_PRICING_MATRIX.md", "external_data_ref", "missing_autonomous_data_dir", "forbidden_shared_data_dir", "CERTIFIED_COMMERCIAL", "BLOCKED_TEST_ONLY", "verify_commercial_certification_guard"):
             assert gtok in guide_txt, f"Missing geo_sandbox_test_guide.md autonomous governance token: {gtok}"

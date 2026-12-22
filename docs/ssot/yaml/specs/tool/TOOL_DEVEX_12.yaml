@@ -4,24 +4,24 @@ specifications:
     perimeters: ["DEVEX", "GLOBAL"]
     title: "Datalake Cockpit Index Builder, 9-Key Triangle Coherence, Offline HTML Portal, make cockpit CLI & Post-Run Hook"
     description: >-
-      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 12 micro-mixins orthogonaux dans tools/mixins/datalake_cockpit/
-      enregistrés dans TOOL_MIXIN_SUBDIRS, 0 pq.read_metadata() sur le scan nominal, 0 .get() sur config, lecture seule par défaut si --out/--snapshot-run absents,
+      Fournit DatalakeCockpitTool (tools/datalake_cockpit.py héritant de BaseCLITool et assemblant 13 micro-mixins orthogonaux dans tools/mixins/datalake_cockpit/
+      dont CockpitReleasePinsMixin, enregistrés dans TOOL_MIXIN_SUBDIRS, 0 pq.read_metadata() sur le scan nominal, 0 .get() sur config, lecture seule par défaut si --out/--snapshot-run absents,
       destination portail par défaut data/cockpit/ via resolve_default_out_dir()) : 1) CockpitStoreScannerMixin : scan JSON O(1) du socle OVERTURE v3
-      (overture_manifest.json, symlink active, OVERTURE_REV_*.json, dataset_manifest.json + producer_run_id lu sur dataset_manifest/overture_manifest, et 6 manifestes
+      (overture_manifest.json, symlink active, OVERTURE_REV_*.json, dataset_manifest.json + producer_run_id/derived_run_id, résolution capsule via resolve_overture_derived_root() et 6 manifestes
       dérivés dont derived/routing/origins_manifest.json classé ABSENT/LEGACY dès que routing_manifest.json est OK avec ov_origins_res11) et du socle INFRA v3
       h3_res6_v3 (infra_manifest.json, cache_manifest.json, profiles/*/profile_cache_manifest.json avec priorité stricte à v3_pdir/profile_cache_manifest.json et au
       gtfs_bundle_hash actif dans CockpitStoreScannerMixin.scan_infra_store() empêchant l'écrasement alphabétique par les sous-dossiers profiles/* résiduels, REV_*.json, table_dirs aligné sur
       shared_routing/{edges_res11_cache,macro_edges_res9_cache} pour le repli disque compute_toi_scoped_cache_res6_hash & liens relatifs HTML, couverture shared vs
       profile, sentinelles, calcul Stale_Hash sur les 3 tables piliers et Complete_4_Tables). 2) CockpitRunsIndexerMixin : inventaire unifié des capsules actives et
-      _archive/ sur iso/infra/overture enrichi par run_metrics.parquet (39c), résolution rétroactive du scope OVERTURE (active_toi=dataset, res6_tiles_count=2682 sur
-      benelux_border_corridor), inférence release/dataset depuis run_id, et rétro-mapping 4 niveaux Build/Lot/Batch. 3) CockpitCoherenceMixin, CockpitE2eIndexerMixin,
+      _archive/ sur iso/infra/overture/exports (support EXP_* / exp_run dans CockpitRunsIndexerMixin, CockpitLayoutAssetsMixin & CockpitDetailPagesMixin) enrichi par run_metrics.parquet (39c), résolution rétroactive du scope OVERTURE (active_toi=dataset, res6_tiles_count=2682 sur
+      benelux_border_corridor), inférence release/dataset depuis run_id, et rétro-mapping 4 niveaux Build/Lot/Batch. 3) CockpitCoherenceMixin, CockpitReleasePinsMixin, CockpitE2eIndexerMixin,
       CockpitE2eIngestionMixin & CockpitE2eBaselineMixin : matrice 9 clés (ALIGNED/DRIFTED/TRIANGLE_DRIFT, cache_res6_hash scopé TOI, fallback OVERTURE
       active_overture_manifest), graphe 1-N, e2e_timeline benelux_border_corridor (OVERTURE 2682t + support DAG exports : repli préfixe EXP_, by_dag["exports"],
       exports_runs, counts["exports"], préservation normalisation 25/25), ingestion O(1) stage_metrics.parquet (16c : propagation duckdb_spill_mb/app_chunks_mb avec repli None sur 14c/FORECAST) complétée 25/25 à froid via priors SSOT
       [metrics_forecast] (PURGED (FORECAST) + DELTA/WARM -> FORECAST, OVERTURE->INFRA->ISO=100.0%, tiles/min, RAM/spill + DuckDB Spill/App Chunks dans tooltips SVG et table E2E, résilience MISSING/CORRUPT),
       classification TRUE_E2E_BASELINE vs INCREMENTAL_MILESTONE (libellé EXPORTS commercial / EXPORTS <toi> partial) & comparateur inter-E2E. 4) CockpitHtmlRenderer
       (CockpitE2eTimelineMixin, CockpitE2eVerticalSvgMixin, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin) :
-      rendu statique multi-pages (5 vues dont e2e.html avec SVG 0%-100%, bandeau e2e-baseline-strip (flex-wrap:wrap;gap:0.4rem + >span anti-troncature), sous-titre
+      rendu statique multi-pages (5 vues dont e2e.html piloté par CockpitReleasePinsMixin sur data/pins/v*/release.json + latest [table Official Pinned Releases, 5 pointeurs OWN/INH/LATEST, SVG vertical par release, branche repliable <details class="beta-branch"> fermée par défaut, exclusion sentinels/], SVG 0%-100%, bandeau e2e-baseline-strip (flex-wrap:wrap;gap:0.4rem + >span anti-troncature), sous-titre
       OVERTURE drop: <date> si distinct, compteur conditionnel EXPORTS=N, filtre opt_dag incluant exports et garde anti-lien détail cassé sur _DAG_KIND_MAP, SVG
       vertical inline e2e-vsvg 100% barres pointillées 4 3 FORECAST, bandeau e2e-dag-strip obs/reconstruit, filtre data-role, table triable data-sort, sous-pistes
       INFRA & --iso dark/light) 100 % Vanilla HTML5/CSS/JS anglais (0 http(s)://, 0 file://, 0 xmlns=), chemins relatifs rel_fs_href, thème sombre/clair, filtres/tri

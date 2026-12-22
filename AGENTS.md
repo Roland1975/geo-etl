@@ -11,7 +11,7 @@ Complète `meta_prompt.yaml` (règles d'ingénierie, budgets fractals, routage C
 5. **Territoires `territory={slug}`** : `10` territoires dans `config/csv/commercial_territories_cfg.csv` (`0` pack `NL`/`DE`) ; caveats frontaliers (`49.30N`/`6.95E`/`51.80N`, GTFS `6.75E`).
 6. **Livrables & portail (`make exp-docs`)** : `PUBLISH_PLAYBOOK_DATARADE.md`, `DATA_DICTIONARY.csv`, `BUSINESS_USE_CASES_AND_SQL.md`, `MASTER_CATALOG_AND_PRICING_MATRIX.md`, `PORTAL_OFFERS_AND_PRICING_MATRIX.md` et `docs/portal/index.html` (détails : `docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`).
 7. **Kit plat `01..06`, `.txt` & `geo-sandbox`** : hardlinks zéro-copie sous `release_v1.0/datarade/data/...`, `.txt` 1:1 distingués dans `s3_upload_manifest.json`, SVG/PNG `0 %` violet, validation Stage 40 (`docs/guides/qa_and_exports/geo_sandbox_test_guide.md`).
-8. **Symétrie `EXP_*`, E2E & pins** : héritage parent ISO, `reproduce_e2e.sh` et gouvernance exclusive `data/pins/exports/commercial_v1_0` (`0` symlink legacy ; `tools/clean_datalake.py`).
+8. **Symétrie `EXP_*`, E2E & pins** : héritage parent ISO (défaut `pin:latest/iso`), `reproduce_e2e.sh` et gouvernance exclusive `data/pins/v*/exports` & `data/pins/latest/exports` (`release.json` `5` DAGs, `sentinels/`, `0` symlink legacy ni `_meta/` ; `tools/clean_datalake.py`).
 
 ## [Harnais Batch — Gouvernance Self-Healing & Auto-Resume 1× ([TOOL-DEVEX-16])]
 

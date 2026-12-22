@@ -14,9 +14,9 @@ specifications:
       hiérarchique Verticale/Bloc < PRO_FULL < ENTERPRISE par couple (target_portal, territory_slug)) et commercial_columns_cfg.csv (5 blocs B1..B5, colonnes SSOT unit
       & description, typage strict INT32/INT64/FLOAT/DOUBLE/BOOLEAN/VARCHAR, 0 UINT*/INT8/INT16, 0 colonne interne bannie, OGC:CRS84). 3) Symétrie [dags.exports]
       run_id_fields (global.overture_source_dataset inclus), héritage parent ISO dans capsule_lineage.py (0 fuite uccle_churchill en COMMERCIAL), défaut canonique
-      parent_iso_run = pin:baseline_benelux_fr_de dans exp_build_canonical_packs.ini et symétrie make exp-activate / make exp-docs (--parent-run
-      pin:baseline_benelux_fr_de par défaut), gouvernance exclusive
-      par data/pins/exports/commercial_v1_0 (0 symlink actif legacy dans CleanWhitelistMixin, AGENTS.md, Charte et Guide Sandbox) et garde-fous statiques étendus
+      parent_iso_run = pin:latest/iso dans exp_build_canonical_packs.ini et symétrie make exp-activate / make exp-docs (--parent-run
+      pin:latest/iso par défaut), gouvernance exclusive Git-like release_pin_v1 (5 DAGs)
+      par data/pins/v*/exports & data/pins/latest/exports (0 symlink actif legacy dans CleanWhitelistMixin, AGENTS.md, Charte et Guide Sandbox) et garde-fous statiques étendus
       (geo_sandbox_test_guide.md, datarade_business_sql_templates.yaml (copie SSOT docs/), business_sql_preview_rows=10, BUSINESS_USE_CASES_AND_SQL.md +
       docs/portal/assets/, 50 SQL multi-tables (15+9) incl. quick_alternative_sql (PRO_FULL 3+3) / 42 couples SVG+PNG 1200x560 épurés, concave_hull Option 2
       (CONCAVE_HULL_BUFFER_M=300m) 0 trou, 19 villes, DATA_DICTIONARY.csv 11c/31c Res9, 16 requis Datarade + forbidden_legacy_business_sql_dir/portal_routes_dir +
