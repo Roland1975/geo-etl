@@ -50,7 +50,7 @@ def resolve_v3_lineage_hashes(
     overture_dataset: str = "",
     v3_info: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, str]:
-    """[GLOBAL-ARC-4] [REG-VAL-11] [REG-DL-03] Resolves the 4 V3 lineage hashes deterministically without cross-release contamination."""
+    """[GLOBAL-ARC-4] [REG-VAL-11] [REG-DL-03] Resolves the 4 V3 lineage hashes plus overture_run_id deterministically without cross-release contamination."""
     eff_v3: Optional[Dict[str, Any]] = dict(v3_info) if v3_info is not None else None
     if eff_v3 is None and "global.active_gtfs_profile" in config and "global.valhalla_cache_dir" in config and "global.valhalla_cache_schema_version" in config:
         try: eff_v3 = resolve_valhalla_v3_cache_paths(dict(config))
@@ -103,21 +103,14 @@ def resolve_v3_lineage_hashes(
         ov_ds = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
     active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'") if "global.active_toi" in config else (str(config["global.toi_name"]).strip().strip('"').strip("'") if "global.toi_name" in config else "")
 
-    orig_h, tgt_h, eff_ds = "", "", ov_ds
+    orig_h, tgt_h, ov_run_id, eff_ds = "", "", "", ov_ds
+    ov_base: Optional[Path] = None
     if "global.overture_base_dir" in config and ov_rel:
         ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         if (not eff_ds or not (ov_base / ov_rel / eff_ds).is_dir()) and active_toi and (ov_base / ov_rel / active_toi).is_dir():
             eff_ds = active_toi
-        if eff_ds and (ds_man_p := ov_base / ov_rel / eff_ds / "dataset_manifest.json").is_file():
-            try:
-                ds_doc = json.loads(ds_man_p.read_text(encoding="utf-8"))
-                if isinstance(ds_doc, dict):
-                    orig_h = str(ds_doc.get("overture_origins_hash") or "").strip().lower()
-                    tgt_h = str(ds_doc.get("overture_targets_hash") or "").strip().lower()
-            except (OSError, ValueError) as exc:
-                logger.warning("[GLOBAL-ARC-4] [REG-DL-03] Ignoring unreadable dataset manifest %s: %s", ds_man_p, exc)
 
-    if (not orig_h or not tgt_h) and ov_rel and "global.overture_manifest_path" in config:
+    if ov_rel and "global.overture_manifest_path" in config:
         om_p = Path(str(config["global.overture_manifest_path"]).strip().strip('"').strip("'"))
         if om_p.is_file():
             try:
@@ -127,15 +120,28 @@ def resolve_v3_lineage_hashes(
                     ds_key = ov_ds if ov_ds in om_ds_map else (eff_ds if eff_ds in om_ds_map else "")
                     ds_ent = om_ds_map.get(ds_key) if ds_key else None
                     if isinstance(ds_ent, dict):
-                        if not orig_h: orig_h = str(ds_ent.get("overture_origins_hash") or "").strip().lower()
-                        if not tgt_h: tgt_h = str(ds_ent.get("overture_targets_hash") or "").strip().lower()
+                        orig_h = str(ds_ent.get("overture_origins_hash") or "").strip().lower()
+                        tgt_h = str(ds_ent.get("overture_targets_hash") or "").strip().lower()
+                        ov_run_id = str(ds_ent.get("derived_run_id") or "").strip()
             except (OSError, ValueError) as exc:
                 logger.warning("[GLOBAL-ARC-4] [REG-DL-03] Ignoring unreadable overture manifest %s: %s", om_p, exc)
 
+    if (not orig_h or not tgt_h or not ov_run_id) and ov_base is not None and eff_ds:
+        if (ds_man_p := ov_base / ov_rel / eff_ds / "dataset_manifest.json").is_file():
+            try:
+                ds_doc = json.loads(ds_man_p.read_text(encoding="utf-8"))
+                if isinstance(ds_doc, dict):
+                    if not orig_h: orig_h = str(ds_doc.get("overture_origins_hash") or "").strip().lower()
+                    if not tgt_h: tgt_h = str(ds_doc.get("overture_targets_hash") or "").strip().lower()
+                    if not ov_run_id: ov_run_id = str(ds_doc.get("derived_run_id") or "").strip()
+            except (OSError, ValueError) as exc:
+                logger.warning("[GLOBAL-ARC-4] [REG-DL-03] Ignoring unreadable dataset manifest %s: %s", ds_man_p, exc)
+
     im_rel, im_ds = str(im_doc.get("overture_release") or "").strip(), str(im_doc.get("overture_dataset") or "").strip()
-    if (not orig_h or not tgt_h) and im_doc and (not ov_rel or ov_rel == im_rel) and (not ov_ds or ov_ds == im_ds or (eff_ds and eff_ds == im_ds)):
+    if (not orig_h or not tgt_h or not ov_run_id) and im_doc and (not ov_rel or ov_rel == im_rel) and (not ov_ds or ov_ds == im_ds or (eff_ds and eff_ds == im_ds)):
         if not orig_h: orig_h = str(im_doc.get("overture_origins_hash") or "").strip().lower()
         if not tgt_h: tgt_h = str(im_doc.get("overture_targets_hash") or "").strip().lower()
+        if not ov_run_id: ov_run_id = str(im_doc.get("overture_run_id") or "").strip()
     if not orig_h or not tgt_h:
         for src_doc in (cm_doc, pm_doc):
             if not src_doc: continue
@@ -143,7 +149,10 @@ def resolve_v3_lineage_hashes(
             if not ov_rel or src_rel == ov_rel or (not src_rel and (not im_rel or im_rel == ov_rel)):
                 if not orig_h: orig_h = str(src_doc.get("overture_origins_hash") or "").strip().lower()
                 if not tgt_h: tgt_h = str(src_doc.get("overture_targets_hash") or "").strip().lower()
-    return {"osm_graph_hash": osm_graph_hash, "overture_origins_hash": orig_h, "overture_targets_hash": tgt_h, "routing_cfg_hash": routing_cfg_hash}
+    return {
+        "osm_graph_hash": osm_graph_hash, "overture_origins_hash": orig_h,
+        "overture_targets_hash": tgt_h, "routing_cfg_hash": routing_cfg_hash, "overture_run_id": ov_run_id,
+    }
 
 
 def extract_capsule_traceability_fields(

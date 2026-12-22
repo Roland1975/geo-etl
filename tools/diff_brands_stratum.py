@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
-from core.utils.utils_dag_routing import get_stage_dir_name
+from core.utils.utils_dag_routing import get_stage_dir_name, resolve_overture_derived_root
 from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.impact_graph.mixin_ssot_impact_resolver import SsotImpactResolverMixin
@@ -41,17 +41,18 @@ class DiffBrandsStratumTool(BaseCLITool):
                     pats.append(pat)
         return pats
 
-    def _resolve_brand_catalog(self, rel_or_path: str, dataset: str) -> Path:
+    def _resolve_brand_catalog(self, rel_or_path: str, dataset: str, runs_base_dir: Optional[Path] = None) -> Path:
         direct = Path(rel_or_path)
-        if direct.is_file():
-            return direct
-        ov_base = Path(self.config["global.overture_base_dir"])
-        if not ov_base.is_absolute():
-            ov_base = self.root_dir / ov_base
-        prof_dir = ov_base / rel_or_path / dataset / "derived/profiles"
+        if direct.is_file(): return direct
+        if direct.is_dir() and (direct / "derived" / "profiles").is_dir():
+            prof_dir = direct / "derived" / "profiles"
+        else:
+            try:
+                prof_dir = resolve_overture_derived_root(self.config, release=rel_or_path, dataset=dataset, root_dir=self.root_dir, runs_base_dir=runs_base_dir, ds_entry=None if "global.overture_manifest_path" in self.config else {}) / "profiles"
+            except FileNotFoundError as exc:
+                raise FileNotFoundError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Brand catalog Parquet not found for '{rel_or_path}' dataset='{dataset}': {exc}") from exc
         for name in ("poi_brand_catalog_full.parquet", "poi_brand_chains.parquet"):
-            if (prof_dir / name).is_file():
-                return prof_dir / name
+            if (prof_dir / name).is_file(): return prof_dir / name
         raise FileNotFoundError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] Brand catalog Parquet not found for '{rel_or_path}' dataset='{dataset}' in '{prof_dir.as_posix()}'.")
 
     @staticmethod
@@ -64,8 +65,9 @@ class DiffBrandsStratumTool(BaseCLITool):
                 return fam
         return None
 
-    def _diff_overture_brands(self, conn: Any, rel_a: str, rel_b: str, dataset: str) -> Dict[str, Any]:
-        pa_path, pb_path = self._resolve_brand_catalog(rel_a, dataset), self._resolve_brand_catalog(rel_b, dataset)
+    def _diff_overture_brands(self, conn: Any, rel_a: str, rel_b: str, dataset: str, runs_base_dir: Optional[Path] = None) -> Dict[str, Any]:
+        pa_path = self._resolve_brand_catalog(rel_a, dataset, runs_base_dir=runs_base_dir)
+        pb_path = self._resolve_brand_catalog(rel_b, dataset, runs_base_dir=runs_base_dir)
         patterns = self._load_active_brand_patterns()
         loaded: List[Dict[str, Tuple[str, str, int, Optional[str]]]] = []
         for pq_p in (pa_path, pb_path):
@@ -151,7 +153,7 @@ class DiffBrandsStratumTool(BaseCLITool):
         iso_res: Optional[Dict[str, Any]] = None
         try:
             if rel_a and rel_b:
-                ov_res = self._diff_overture_brands(conn, rel_a, rel_b, dataset)
+                ov_res = self._diff_overture_brands(conn, rel_a, rel_b, dataset, runs_base_dir=runs_base_dir)
             if run_a and run_b:
                 iso_res = self._diff_iso_runs(conn, run_a, run_b, runs_base_dir, drift_threshold_pct)
         finally:

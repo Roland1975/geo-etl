@@ -172,6 +172,7 @@ class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
         (p_iso_dir / "lineage_manifest.json").write_text(json.dumps({
             "schema_version": "lineage_v1", "dag_name": "iso", "run_id": p_iso_id,
             "overture_release": "2026-11-18.0", "overture_dataset": "benelux_border_corridor",
+            "overture_run_id": "OVERTURE_20261213T100000_2026-11-18.0_benelux_border_corridor",
             "active_toi": "benelux_fr_de", "profile": "benelux_fr_de__gtfs_peak",
             "osm_bundle_id": "benelux_fr_de__osm", "drop_date": "2026-12-04",
             "tiles_hash": "t" * 16, "gtfs_bundle_hash": "g" * 16, "osm_graph_hash": "o" * 16,
@@ -199,5 +200,6 @@ class TestGlobalArc52ExportsDagRegistry(BaseGeoETLTest):
                     "global.valhalla_cache_dir": (self.tmp_path / "vc").as_posix(), "global.valhalla_tiles_base_dir": (self.tmp_path / "vt").as_posix(),
                     "global.infra_manifest_path": (self.tmp_path / "im.json").as_posix(), "global.infra_prepared_dir": (self.tmp_path / "ip").as_posix(), "global.gtfs_root_dir": (self.tmp_path / "gtfs").as_posix()}
         exp_lin = build_lineage_manifest(runs_base / "exports/EXP_TEST", leak_cfg, dag_name="exports")
-        assert len(exp_lin) == 32 and exp_lin["overture_dataset"] == "benelux_border_corridor" and exp_lin["active_toi"] == "benelux_fr_de"
+        assert len(exp_lin) == 33 and exp_lin["overture_dataset"] == "benelux_border_corridor" and exp_lin["active_toi"] == "benelux_fr_de"
+        assert exp_lin["overture_run_id"] == "OVERTURE_20261213T100000_2026-11-18.0_benelux_border_corridor"
         assert exp_lin["tiles_hash"] == "t" * 16 and exp_lin["gtfs_bundle_hash"] == "g" * 16 and exp_lin["overture_origins_hash"] == "1" * 16 and exp_lin["res6_scope"] == ["861fa4407ffffff"]

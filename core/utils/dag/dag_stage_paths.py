@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any, List, Mapping, Optional
 
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
 from core.utils.dag.dag_registry import get_dag_spec, list_registered_dags
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
 
@@ -48,14 +49,21 @@ def resolve_overture_v3_routing_path(
     sub = str(subdir).strip().strip("/")
     if not fname or not sub:
         return None
-    ov_base = Path(str(config["global.overture_base_dir"]).strip().strip('"').strip("'"))
     resolved_rel = resolve_active_overture_release(config)
     dataset = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
     active_toi = str(config["global.active_toi"]).strip().strip('"').strip("'")
-    if not (ov_base / resolved_rel / dataset).is_dir() and (ov_base / resolved_rel / active_toi).is_dir():
-        dataset = active_toi
-    cand = ov_base / resolved_rel / dataset / "derived" / sub / fname
-    return cand if cand.is_file() else None
+    ds_entry: Optional[Mapping[str, Any]] = None if "global.overture_manifest_path" in config else {}
+    for cand_ds in dict.fromkeys(c for c in (dataset, active_toi) if c):
+        try:
+            derived_root = resolve_overture_derived_root(
+                config, release=resolved_rel, dataset=cand_ds, ds_entry=ds_entry
+            )
+        except FileNotFoundError:
+            continue
+        cand = derived_root / sub / fname
+        if cand.is_file():
+            return cand
+    return None
 
 
 def resolve_overture_derived_divisions_dir(
@@ -70,11 +78,6 @@ def resolve_overture_derived_divisions_dir(
         or "global.overture_source_dataset" not in config
     ):
         return None
-    ov_base_raw = str(config["global.overture_base_dir"]).strip().strip('"').strip("'")
-    ov_base_cand = root_dir / ov_base_raw
-    ov_base = ov_base_cand if ov_base_cand.is_dir() else Path(ov_base_raw)
-    if not ov_base.is_dir():
-        return None
     ds_name = str(config["global.overture_source_dataset"]).strip().strip('"').strip("'")
     try:
         rel_name = resolve_active_overture_release(config)
@@ -82,5 +85,12 @@ def resolve_overture_derived_divisions_dir(
         return None
     if not rel_name or not ds_name:
         return None
-    derived_div_dir = ov_base / rel_name / ds_name / "derived" / "divisions"
+    ds_entry: Optional[Mapping[str, Any]] = None if "global.overture_manifest_path" in config else {}
+    try:
+        derived_root = resolve_overture_derived_root(
+            config, release=rel_name, dataset=ds_name, root_dir=root_dir, ds_entry=ds_entry
+        )
+    except (FileNotFoundError, KeyError, ValueError):
+        return None
+    derived_div_dir = derived_root / "divisions"
     return derived_div_dir if derived_div_dir.is_dir() else None

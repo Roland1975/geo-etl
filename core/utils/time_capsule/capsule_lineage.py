@@ -64,7 +64,7 @@ def compute_cache_res6_hash(
 def build_lineage_manifest(
     run_dir: Path, config: Mapping[str, Any], dag_name: Optional[str] = None, build_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """[GLOBAL-ARC-4] [REG-VAL-11] Builds the 27-key SSOT lineage_v1 manifest dictionary for a run capsule."""
+    """[GLOBAL-ARC-4] [REG-VAL-11] Builds the 28-key SSOT lineage_v1 manifest dictionary for a run capsule."""
     active_dag = str(get_dag_spec(dict(config), dag_name)["name"]) if "dags.registry" in config else str(dag_name or "iso").strip()
 
     overture_release = ""
@@ -194,7 +194,9 @@ def build_lineage_manifest(
         "schema_version": "lineage_v1", "build_id": trace["build_id"], "lot_id": trace["lot_id"],
         "batch_id": trace["batch_id"], "git_commit": trace["git_commit"], "run_id": Path(run_dir).name,
         "dag_name": active_dag, "created_at_utc": datetime.now(timezone.utc).isoformat(),
-        "overture_release": overture_release, "overture_dataset": overture_dataset, "drop_date": drop_date,
+        "overture_release": overture_release, "overture_dataset": overture_dataset,
+        "overture_run_id": Path(run_dir).name if active_dag == "overture" else v3_hashes["overture_run_id"],
+        "drop_date": drop_date,
         "osm_bundle_id": osm_bundle_id, "osm_pbf_hash": osm_pbf_hash, "gtfs_bundle_hash": gtfs_bundle_hash,
         "tiles_hash": tiles_hash, "valhalla_graph_hash": valhalla_graph_hash, "cache_res6_hash": cache_res6_hash,
         "osm_graph_hash": v3_hashes["osm_graph_hash"], "overture_origins_hash": v3_hashes["overture_origins_hash"],
@@ -230,7 +232,7 @@ def build_lineage_manifest(
                 logger.warning("[GLOBAL-ARC-4] [REG-EXP-01] Falling back to raw parent_iso_run_id for '%s': %s", raw_parent, exc)
                 parent_iso_run_id = Path(raw_parent).name
         if parent_dir is not None and isinstance(p_lin, dict):
-            for k in ("overture_release", "overture_dataset", "drop_date", "osm_bundle_id", "osm_pbf_hash", "gtfs_bundle_hash", "tiles_hash", "valhalla_graph_hash", "cache_res6_hash", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash", "profile", "active_toi"):
+            for k in ("overture_release", "overture_dataset", "overture_run_id", "drop_date", "osm_bundle_id", "osm_pbf_hash", "gtfs_bundle_hash", "tiles_hash", "valhalla_graph_hash", "cache_res6_hash", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash", "profile", "active_toi"):
                 if str(p_lin.get(k) or "").strip(): manifest[k] = str(p_lin[k]).strip()
             if isinstance(p_lin.get("res6_scope"), list) and p_lin["res6_scope"]: manifest["res6_scope"] = [str(t).strip().lower() for t in p_lin["res6_scope"] if str(t).strip()]
         catalog_version = str(config["exp_build_canonical_packs.catalog_version"]).strip().strip('"').strip("'") if "exp_build_canonical_packs.catalog_version" in config and str(config["exp_build_canonical_packs.catalog_version"]).strip() else (str(config["global.catalog_version"]).strip().strip('"').strip("'") if "global.catalog_version" in config and str(config["global.catalog_version"]).strip() else "")

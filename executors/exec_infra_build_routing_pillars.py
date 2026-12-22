@@ -3,10 +3,11 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core.logic_infra_build_routing_pillars import InfraBuildRoutingPillarsProcessor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
 from core.utils.dag.overture_v3_guard import compute_overture_v3_hashes
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
@@ -71,20 +72,31 @@ class InfraBuildRoutingPillarsExecutor(BaseExecutor):
             logger.error(f"[REG-VAL-11] Missing transit_stop_baseline.parquet at {stop_pq.as_posix()}.")
             raise FileNotFoundError(f"[REG-VAL-11] Missing transit_stop_baseline.parquet at {stop_pq.as_posix()}.")
 
-        ov_base = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
         ov_release = resolve_active_overture_release(self.config)
         ov_dataset = str(self.config["global.overture_source_dataset"]).strip().strip('"').strip("'")
-        ov_routing_dir = ov_base / ov_release / ov_dataset / "derived" / "routing"
-        ov_man_p = ov_routing_dir / "routing_manifest.json"
-        if not ov_man_p.is_file():
-            active_toi = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
-            alt_dir = ov_base / ov_release / active_toi / "derived" / "routing"
-            if (alt_dir / "routing_manifest.json").is_file():
-                logger.info(f"[REG-VAL-11] Stage 50 Overture dataset fallback '{ov_dataset}' -> active_toi='{active_toi}'.")
-                ov_dataset, ov_routing_dir, ov_man_p = active_toi, alt_dir, alt_dir / "routing_manifest.json"
-        if not ov_man_p.is_file():
-            logger.error(f"[REG-VAL-11] Missing OVERTURE v3 routing_manifest.json at {ov_man_p.as_posix()}.")
-            raise FileNotFoundError(f"[REG-VAL-11] Missing OVERTURE v3 routing_manifest.json at {ov_man_p.as_posix()}.")
+        active_toi = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
+        ds_entry: Optional[Dict[str, Any]] = None if "global.overture_manifest_path" in self.config else {}
+        ov_routing_dir: Optional[Path] = None
+        ov_man_p: Optional[Path] = None
+        for cand_ds in dict.fromkeys(c for c in (ov_dataset, active_toi) if c):
+            try:
+                derived_root = resolve_overture_derived_root(
+                    self.config, release=ov_release, dataset=cand_ds, ds_entry=ds_entry
+                )
+            except FileNotFoundError:
+                continue
+            cand_dir = derived_root / "routing"
+            cand_man = cand_dir / "routing_manifest.json"
+            if cand_man.is_file():
+                if cand_ds != ov_dataset:
+                    logger.info(f"[REG-VAL-11] Stage 50 Overture dataset fallback '{ov_dataset}' -> active_toi='{cand_ds}'.")
+                    ov_dataset = cand_ds
+                ov_routing_dir, ov_man_p = cand_dir, cand_man
+                break
+        if ov_routing_dir is None or ov_man_p is None:
+            tagged_msg = f"[REG-VAL-11] Missing OVERTURE v3 routing_manifest.json for '{ov_release}/{ov_dataset}' (fallback active_toi='{active_toi}')."
+            logger.error(tagged_msg)
+            raise FileNotFoundError(tagged_msg)
         ov_man = json.loads(ov_man_p.read_text(encoding="utf-8"))
         ov_hashes = compute_overture_v3_hashes(ov_release, ov_dataset, ov_man["artifacts"], config=self.config)
 

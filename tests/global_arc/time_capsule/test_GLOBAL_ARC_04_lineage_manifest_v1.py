@@ -137,16 +137,16 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
         for hk in (*canonical_9_hashes, *trace_4_keys):
             assert prof_copy[hk] == infra_doc[hk] == rev_copy[hk]
 
-        # 5. Exact parity infra_manifest.json <-> lineage_manifest.json (27 keys) + traceability batch/manual/historical fallback
-        expected_27_keys = {
+        # 5. Exact parity infra_manifest.json <-> lineage_manifest.json (28 keys) + traceability batch/manual/historical fallback
+        expected_28_keys = {
             "schema_version", "build_id", "lot_id", "batch_id", "git_commit", "run_id", "dag_name", "created_at_utc",
-            "overture_release", "overture_dataset", "drop_date", "osm_bundle_id", *canonical_9_hashes,
+            "overture_release", "overture_dataset", "overture_run_id", "drop_date", "osm_bundle_id", *canonical_9_hashes,
             "profile", "active_toi", "res6_scope", "pinned_baseline_run", "pinned_graph_hash", "pinned_res6_scope",
         }
         p_yml, s_yml, c_yml = self.mock_yaml_payloads()
         head_sha = resolve_git_commit_sha()
         v3_h = resolve_v3_lineage_hashes(cfg)
-        assert set(v3_h.keys()) == {"osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash"}
+        assert set(v3_h.keys()) == {"osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash", "overture_run_id"}
         with (
             patch.dict(os.environ, {"GEO_ETL_BUILD_ID": "b211-lot144.1", "GEO_ETL_BATCH_ID": "ISO_20261207_222631_lot144.1"}),
             patch("core.utils.time_capsule.capsule_artifact_freezer.build_consolidated_yaml", side_effect=[p_yml, s_yml, p_yml, s_yml, p_yml, s_yml]),
@@ -158,7 +158,7 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
                 lin_path = r_dir / "lineage_manifest.json"
                 assert lin_path.is_file() and not (r_dir / "html").exists() and (r_dir / "md" / "README.md").is_file() and not list(r_dir.glob("*.tmp.*"))
                 lin_doc = json.loads(lin_path.read_text(encoding="utf-8"))
-                assert set(lin_doc.keys()) == expected_27_keys and lin_doc["schema_version"] == "lineage_v1"
+                assert set(lin_doc.keys()) == expected_28_keys and lin_doc["schema_version"] == "lineage_v1"
                 assert lin_doc["build_id"] == "b211-lot144.1" and lin_doc["lot_id"] == "lot144.1" and lin_doc["batch_id"] == "ISO_20261207_222631_lot144.1" and lin_doc["git_commit"] == head_sha
                 assert extract_capsule_traceability_fields(r_dir) == {k: lin_doc[k] for k in trace_4_keys}
                 assert lin_doc["run_id"] == r_name and lin_doc["dag_name"] == dag_id
@@ -166,7 +166,7 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
                 if dag_id == "iso":
                     assert lin_doc["overture_release"] == "2026-10-21.0" and lin_doc["valhalla_graph_hash"] == infra_doc["valhalla_graph_hash"] and lin_doc["cache_res6_hash"] == infra_doc["cache_res6_hash"]
                 elif dag_id == "overture":
-                    assert lin_doc["overture_release"] == "2026-11-18.0"
+                    assert lin_doc["overture_release"] == "2026-11-18.0" and lin_doc["overture_run_id"] == r_name
         with patch.dict(os.environ, {"GEO_ETL_BUILD_ID": "b211-lot144.1", "GEO_ETL_BATCH_ID": ""}):
             manual_t = resolve_run_traceability()
             assert manual_t["batch_id"] == (f"manual@{head_sha}" if head_sha else "manual") and manual_t["lot_id"] == "lot144.1"
@@ -174,20 +174,28 @@ class TestGlobalArc04LineageManifestV1(TimeCapsuleSuiteMixin, BaseValhallaTest):
         (hist_dir / "yaml").mkdir(parents=True, exist_ok=True)
         (hist_dir / "yaml" / "pipeline.yaml").write_text("document:\n  title: Test\n  build_id: 'b199-lot120.2'\n", encoding="utf-8")
         assert extract_capsule_traceability_fields(hist_dir) == {"build_id": "b199-lot120.2", "lot_id": "lot120.2", "batch_id": "", "git_commit": ""}
-        # Cross-release isolation: overture_manifest.json of another release must not contaminate hashes
+        # Cross-release isolation & manifest priority: overture_manifest.json wins over stale dataset_manifest.json
         om_p = self.tmp_path / "ov_iso" / "overture_manifest.json"
         om_p.parent.mkdir(parents=True, exist_ok=True)
-        om_p.write_text(json.dumps({"active_release": "2026-11-18.0", "datasets": {"uccle_churchill": {"overture_origins_hash": "aaaa000011112222", "overture_targets_hash": "bbbb000011112222"}}}), encoding="utf-8")
+        ov_cap_id = "OVERTURE_20261222T120000_2026-11-18.0_uccle_churchill"
+        om_p.write_text(json.dumps({"active_release": "2026-11-18.0", "datasets": {"uccle_churchill": {"overture_origins_hash": "aaaa000011112222", "overture_targets_hash": "bbbb000011112222", "derived_run_id": ov_cap_id}}}), encoding="utf-8")
+        stale_ds_dir = self.tmp_path / "ov_iso" / "2026-11-18.0" / "uccle_churchill"
+        stale_ds_dir.mkdir(parents=True, exist_ok=True)
+        (stale_ds_dir / "dataset_manifest.json").write_text(json.dumps({"overture_origins_hash": "0000stale11112222", "overture_targets_hash": "9999stale11112222", "derived_run_id": "OVERTURE_STALE"}), encoding="utf-8")
         cfg_iso = dict(cfg, **{"global.overture_base_dir": (self.tmp_path / "ov_iso").as_posix(), "global.overture_manifest_path": om_p.as_posix()})
         h_other = resolve_v3_lineage_hashes(cfg_iso, overture_release="2026-10-21.0", overture_dataset="uccle_churchill")
-        assert h_other["overture_origins_hash"] == "" and h_other["overture_targets_hash"] == ""
+        assert h_other["overture_origins_hash"] == "" and h_other["overture_targets_hash"] == "" and h_other["overture_run_id"] == ""
         h_match = resolve_v3_lineage_hashes(cfg_iso, overture_release="2026-11-18.0", overture_dataset="uccle_churchill")
-        assert h_match["overture_origins_hash"] == "aaaa000011112222" and h_match["overture_targets_hash"] == "bbbb000011112222"
+        assert h_match["overture_origins_hash"] == "aaaa000011112222" and h_match["overture_targets_hash"] == "bbbb000011112222" and h_match["overture_run_id"] == ov_cap_id
 
-        # 6. Decoupled exports lineage (standalone CSV defaults, explicit CSV overrides, non-ISO parent rejection, AST guard)
+        # 6. Decoupled exports lineage (standalone CSV defaults, explicit CSV overrides, parent ISO overture_run_id inheritance, non-ISO parent rejection, AST guard)
         cfg_exp_base = {k: v for k, v in cfg.items() if not k.startswith("exp_build_canonical_packs.commercial_")}
         m_exp_std = build_lineage_manifest(self.make_run_dir("EXP_STD_CHECK"), cfg_exp_base, dag_name="exports")
-        assert len(m_exp_std) == 32
+        assert len(m_exp_std) == 33
+        parent_iso_dir = self.make_run_dir("ISO_20261222T120000_PARENT_OV")
+        (parent_iso_dir / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "dag_name": "iso", "overture_release": "2026-11-18.0", "overture_dataset": "uccle_churchill", "overture_run_id": ov_cap_id}), encoding="utf-8")
+        m_exp_inh = build_lineage_manifest(self.make_run_dir("EXP_INH_OV"), dict(cfg_exp_base, **{"exp_build_canonical_packs.parent_iso_run": parent_iso_dir.as_posix()}), dag_name="exports")
+        assert len(m_exp_inh) == 33 and m_exp_inh["overture_run_id"] == ov_cap_id
         assert re.fullmatch(r"[0-9a-f]{64}", m_exp_std["territories_cfg_sha256"]) and re.fullmatch(r"[0-9a-f]{64}", m_exp_std["commercial_catalog_sha256"])
         ovr_dir = self.tmp_path / "exp_csv_override"
         ovr_dir.mkdir(parents=True, exist_ok=True)

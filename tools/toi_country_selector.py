@@ -17,6 +17,7 @@ from core.utils.utils_config import (
     resolve_active_infra_prepared_dir,
     resolve_toi_context,
 )
+from core.utils.utils_dag_routing import resolve_overture_derived_root
 from core.utils.utils_execution import resolve_active_overture_release
 from core.utils.utils_geometry import detect_bbox_intersecting_countries
 from core.utils.utils_stats import format_ascii_table
@@ -48,17 +49,19 @@ class ToiCountrySelectorTool(BaseCLITool):
         return 0 if not issues else 1
 
     def _resolve_area_parquet(self, toi_slug: str, dataset_override: Optional[str]) -> Path:
-        base_dir = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
+        ov_raw = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
+        base_dir = ov_raw if ov_raw.is_absolute() else (self.root_dir / ov_raw)
         rel = resolve_active_overture_release(self.config)
-        candidates = [c for c in (dataset_override, toi_slug, "datalake", "regional_datalake", "belgium", "brussels") if c and str(c).strip()]
-        for ds in candidates:
+        ds_entry: Optional[Dict[str, Any]] = None if "global.overture_manifest_path" in self.config else {}
+        for ds in (c for c in (dataset_override, toi_slug, "datalake", "regional_datalake", "belgium", "brussels") if c and str(c).strip()):
             ds_s = str(ds).strip()
-            for p in (base_dir / rel / ds_s / "derived" / "divisions" / "country_envelopes.parquet", base_dir / rel / ds_s / f"raw_divisions_division_area_{ds_s}.parquet"):
-                if p.is_file():
-                    return p
-        raise FileNotFoundError(
-            f"[GLOBAL-DEF-TOI] [REG-DL-03] Missing divisions_division_area Parquet under '{(base_dir / rel).as_posix()}' for TOI '{toi_slug}'."
-        )
+            try:
+                derived_root: Optional[Path] = resolve_overture_derived_root(self.config, release=rel, dataset=ds_s, root_dir=self.root_dir, ds_entry=ds_entry)
+            except FileNotFoundError:
+                derived_root = None
+            if derived_root is not None and (env_pq := derived_root / "divisions" / "country_envelopes.parquet").is_file(): return env_pq
+            if (raw_pq := base_dir / rel / ds_s / f"raw_divisions_division_area_{ds_s}.parquet").is_file(): return raw_pq
+        raise FileNotFoundError(f"[GLOBAL-DEF-TOI] [REG-DL-03] Missing divisions_division_area Parquet under '{(base_dir / rel).as_posix()}' for TOI '{toi_slug}'.")
 
     def _rewrite_csv_atomic(self, csv_path: Path, mutate_fn: Callable[[List[Dict[str, str]]], Any]) -> None:
         raw_lines = csv_path.read_text(encoding="utf-8").splitlines()

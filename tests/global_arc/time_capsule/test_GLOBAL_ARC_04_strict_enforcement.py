@@ -153,8 +153,8 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         build_id = str(real_pipe["document"]["build_id"])
         assert re.match(r"^b\d+-lot\d+\.\d+$", build_id), f"Invalid build_id format: {build_id}"
         lineage = json.loads((real_infra_dir / "lineage_manifest.json").read_text(encoding="utf-8"))
-        assert lineage["build_id"] == build_id and len(lineage) == 27
-        for tk in ("lot_id", "batch_id", "git_commit", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash"):
+        assert lineage["build_id"] == build_id and len(lineage) == 28
+        for tk in ("lot_id", "batch_id", "git_commit", "overture_run_id", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash"):
             assert tk in lineage
         b_dir = self.tmp_path / "data/batches/ISO_20261207_222631_lot185.1"
         b_dir.mkdir(parents=True, exist_ok=True)

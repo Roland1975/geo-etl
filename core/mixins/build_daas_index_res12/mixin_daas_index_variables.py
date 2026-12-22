@@ -7,6 +7,7 @@ import duckdb
 from core.audit.utils_assertions import enforce_strict_multipart_geometry
 from core.audit.utils_audit_txt import get_top_level_struct_keys
 from core.mixins.base_processor import SchemaIntrospectionMixin
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
 from core.utils.execution.exec_overture_locks import (
     ELIGIBLE_COMMERCIAL_LOCO_CATS,
     NON_COMMERCIAL_BRAND_KINDS,
@@ -63,18 +64,25 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
         var_cfg = self.get_daas_variables_cfg()
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip())
         ov_rel_raw = str(self.config["global.overture_release"]).strip()
-        ov_ds_dir: Optional[Path] = (
-            (ov_base / resolve_active_overture_release(self.config) / str(self.config["global.overture_source_dataset"]).strip())
-            if (ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink())
-            else None
-        )
-        div_pq = (ov_ds_dir / "derived" / "divisions" / "division_h3_res9_bridge.parquet") if ov_ds_dir is not None else None
+        has_man = "global.overture_manifest_path" in self.config
+        derived_root: Optional[Path] = None
+        if ov_rel_raw.lower() != "active" or (has_man and resolve_overture_manifest_path(self.config).is_file()) or (ov_base / "active").is_symlink():
+            try:
+                derived_root = resolve_overture_derived_root(
+                    self.config,
+                    release=resolve_active_overture_release(self.config),
+                    dataset=str(self.config["global.overture_source_dataset"]).strip(),
+                    ds_entry=None if has_man else {},
+                )
+            except FileNotFoundError:
+                derived_root = None
+        div_pq = (derived_root / "divisions" / "division_h3_res9_bridge.parquet") if derived_root is not None else None
         self.conn.execute(
             f"CREATE OR REPLACE TEMP VIEW tmp_ov_div_h3_res9 AS SELECT h3_cell::BIGINT AS h3_res9, UPPER(TRIM(country_iso2))::VARCHAR AS country_iso2, TRIM(region_scope)::VARCHAR AS region_scope FROM read_parquet('{div_pq.as_posix()}') WHERE h3_cell > 0 AND country_iso2 IS NOT NULL QUALIFY row_number() OVER (PARTITION BY h3_cell ORDER BY CASE hierarchy_level WHEN 4 THEN 1 WHEN 3 THEN 2 WHEN 2 THEN 3 ELSE 4 END ASC, division_id ASC) = 1"
             if (div_pq is not None and div_pq.is_file())
             else "CREATE OR REPLACE TEMP VIEW tmp_ov_div_h3_res9 AS SELECT 0::BIGINT AS h3_res9, ''::VARCHAR AS country_iso2, ''::VARCHAR AS region_scope WHERE 1=0"
         )
-        cal_pq = (ov_ds_dir / "derived" / "profiles" / "building_3d_calibration.parquet") if ov_ds_dir is not None else None
+        cal_pq = (derived_root / "profiles" / "building_3d_calibration.parquet") if derived_root is not None else None
         self.conn.execute(
             f"CREATE OR REPLACE TEMP VIEW tmp_ov_bld_3d_cal AS SELECT UPPER(TRIM(country_iso2))::VARCHAR AS country_iso2, TRIM(region_scope)::VARCHAR AS region_scope, LOWER(TRIM(subtype))::VARCHAR AS subtype, LOWER(TRIM(\"class\"))::VARCHAR AS bld_class, n_total_entities::BIGINT AS n_total_entities, med_floor_height_m::DOUBLE AS med_floor_height_m FROM read_parquet('{cal_pq.as_posix()}') WHERE med_floor_height_m IS NOT NULL AND med_floor_height_m > 0"
             if (cal_pq is not None and cal_pq.is_file())
@@ -217,11 +225,18 @@ class DaasIndexVariablesMixin(SchemaIntrospectionMixin):
 
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip())
         ov_rel_raw = str(self.config["global.overture_release"]).strip()
-        prof_dir: Optional[Path] = (
-            (ov_base / resolve_active_overture_release(self.config) / str(self.config["global.overture_source_dataset"]).strip() / "derived" / "profiles")
-            if (ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink())
-            else None
-        )
+        has_man = "global.overture_manifest_path" in self.config
+        prof_dir: Optional[Path] = None
+        if ov_rel_raw.lower() != "active" or (has_man and resolve_overture_manifest_path(self.config).is_file()) or (ov_base / "active").is_symlink():
+            try:
+                prof_dir = resolve_overture_derived_root(
+                    self.config,
+                    release=resolve_active_overture_release(self.config),
+                    dataset=str(self.config["global.overture_source_dataset"]).strip(),
+                    ds_entry=None if has_man else {},
+                ) / "profiles"
+            except FileNotFoundError:
+                prof_dir = None
         cat_pq, ch_pq = ((prof_dir / "poi_brand_catalog_full.parquet") if prof_dir else None), ((prof_dir / "poi_brand_chains.parquet") if prof_dir else None)
         has_ov_chains_sql = "FALSE"
         src_pq, kind_e = (

@@ -8,6 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core.utils.config.exports_catalog_loader import validate_commercial_exports_catalog
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
 from core.utils.dag.dag_run_paths import resolve_run_dir
 from core.utils.dag.dag_stage_paths import get_stage_run_dir
 
@@ -27,12 +28,12 @@ _ISO_REQUIRED_TABLES: Tuple[Tuple[str, str, str], ...] = (
     ("wide_feature_count_res12", "build_wide_feature_table_res12", "wide_feature_count_res12.parquet"),
 )
 _OVERTURE_REQUIRED_TABLES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    ("ov_division_lookup", ("derived", "morphology", "ov_division_lookup.parquet")),
-    ("division_h3_res9_bridge", ("derived", "divisions", "division_h3_res9_bridge.parquet")),
-    ("ov_origin_res12_to_res11_map", ("derived", "routing", "ov_origin_res12_to_res11_map.parquet")),
-    ("ov_targets_1d_line_res11", ("derived", "routing", "ov_targets_1d_line_res11.parquet")),
-    ("ov_targets_2d_single_street", ("derived", "routing", "ov_targets_2d_single_street.parquet")),
-    ("ov_targets_2d_multi_street", ("derived", "routing", "ov_targets_2d_multi_street.parquet")),
+    ("ov_division_lookup", ("morphology", "ov_division_lookup.parquet")),
+    ("division_h3_res9_bridge", ("divisions", "division_h3_res9_bridge.parquet")),
+    ("ov_origin_res12_to_res11_map", ("routing", "ov_origin_res12_to_res11_map.parquet")),
+    ("ov_targets_1d_line_res11", ("routing", "ov_targets_1d_line_res11.parquet")),
+    ("ov_targets_2d_single_street", ("routing", "ov_targets_2d_single_street.parquet")),
+    ("ov_targets_2d_multi_street", ("routing", "ov_targets_2d_multi_street.parquet")),
 )
 _NON_EMPTY_CORE_TABLES = frozenset(
     {"super_magnet_index", "wide_feature_count_res12", "wide_feature_bool_res12", "res12_tt_matrix", "ov_division_lookup", "division_h3_res9_bridge"}
@@ -119,6 +120,27 @@ def load_parent_iso_lineage_and_overture(
         logger.error(tagged_msg)
         raise FileNotFoundError(tagged_msg)
 
+    overture_run_id = str(lineage.get("overture_run_id") or "").strip()
+    if overture_run_id:
+        ov_derived_root = resolve_overture_derived_root(
+            config,
+            release=overture_release,
+            dataset=overture_dataset,
+            ds_entry={"derived_run_id": overture_run_id},
+            root_dir=root_dir,
+        )
+    else:
+        try:
+            ov_derived_root = resolve_overture_derived_root(
+                config,
+                release=overture_release,
+                dataset=overture_dataset,
+                ds_entry=None if "global.overture_manifest_path" in config else {},
+                root_dir=root_dir,
+            )
+        except FileNotFoundError:
+            ov_derived_root = ov_dataset_dir / "derived"
+
     res6_scope = lineage.get("res6_scope")
     return {
         "parent_iso_run_id": run_path.name,
@@ -128,6 +150,8 @@ def load_parent_iso_lineage_and_overture(
         "overture_release": overture_release,
         "overture_dataset": overture_dataset,
         "overture_dataset_dir": ov_dataset_dir,
+        "overture_run_id": overture_run_id,
+        "overture_derived_root": ov_derived_root,
         "res6_scope_count": len(res6_scope) if isinstance(res6_scope, list) else 0,
     }
 
@@ -136,13 +160,28 @@ def resolve_exports_source_tables(
     parent_iso_run_dir: Path,
     overture_dataset_dir: Path,
     config: Mapping[str, Any],
+    overture_derived_root: Optional[Path] = None,
 ) -> Dict[str, Path]:
     """[GLOBAL-ARC-14] [REG-EXP-01] Resolves and O(1)-verifies all 13 upstream ISO (7) & Overture v3 (6) Parquet tables."""
+    if overture_derived_root is not None:
+        derived_root = Path(overture_derived_root)
+    elif Path(overture_dataset_dir).name == "derived":
+        derived_root = Path(overture_dataset_dir)
+    else:
+        ov_ds_p = Path(overture_dataset_dir)
+        ds_entry: Optional[Mapping[str, Any]] = None if "global.overture_manifest_path" in config else {}
+        try:
+            derived_root = resolve_overture_derived_root(
+                config, release=ov_ds_p.parent.name, dataset=ov_ds_p.name, ds_entry=ds_entry
+            )
+        except FileNotFoundError:
+            derived_root = ov_ds_p / "derived"
+
     tables: Dict[str, Path] = {}
     for logical_key, stage_id, filename in _ISO_REQUIRED_TABLES:
         tables[logical_key] = get_stage_run_dir(config, Path(parent_iso_run_dir), stage_id, dag_name="iso") / filename
     for logical_key, rel_parts in _OVERTURE_REQUIRED_TABLES:
-        tables[logical_key] = Path(overture_dataset_dir).joinpath(*rel_parts)
+        tables[logical_key] = derived_root.joinpath(*rel_parts)
 
     for logical_key, pq_path in tables.items():
         if not pq_path.is_file():
@@ -193,7 +232,9 @@ def verify_exports_preflight(
     validate_commercial_exports_catalog(root_dir=Path(root_dir) if root_dir is not None else Path("."))
     parent_iso_run_dir = resolve_parent_iso_run_dir(config, root_dir=root_dir)
     ctx = load_parent_iso_lineage_and_overture(parent_iso_run_dir, config, root_dir=root_dir)
-    source_tables = resolve_exports_source_tables(parent_iso_run_dir, ctx["overture_dataset_dir"], config)
+    source_tables = resolve_exports_source_tables(
+        parent_iso_run_dir, ctx["overture_dataset_dir"], config, overture_derived_root=ctx["overture_derived_root"]
+    )
 
     active_toi, overture_dataset = str(ctx["active_toi"]), str(ctx["overture_dataset"])
     if release_mode == "COMMERCIAL" and (active_toi != COMMERCIAL_BASELINE_TOI or overture_dataset in _TEST_ONLY_DATASETS):
@@ -214,7 +255,8 @@ def verify_exports_preflight(
     return {
         "checked": True, "parent_iso_run_id": ctx["parent_iso_run_id"], "parent_iso_run_dir": parent_iso_run_dir,
         "active_toi": active_toi, "overture_release": ctx["overture_release"], "overture_dataset": overture_dataset,
-        "overture_dataset_dir": ctx["overture_dataset_dir"], "res6_scope_count": ctx["res6_scope_count"],
+        "overture_dataset_dir": ctx["overture_dataset_dir"], "overture_run_id": ctx["overture_run_id"],
+        "overture_derived_root": ctx["overture_derived_root"], "res6_scope_count": ctx["res6_scope_count"],
         "release_mode": release_mode, "commercial_promotion_allowed": commercial_promotion_allowed,
         "tables_checked": len(source_tables), "source_tables": source_tables,
     }

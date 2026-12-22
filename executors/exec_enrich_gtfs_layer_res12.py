@@ -3,11 +3,12 @@
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import h3.api.basic_int as h3_int
 
 from core.logic_enrich_gtfs_layer_res12 import EnrichGtfsLayerRes12Processor
 from core.parquet_contracts import ParquetContractValidator
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
 from core.utils.execution.exec_valhalla_h3_coverage import (
@@ -30,21 +31,29 @@ class EnrichGtfsLayerRes12Executor(BaseExecutor):
     def _resolve_inputs(self) -> Tuple[Path, Path, Path, List[int], List[int]]:
         """1. Resolves OVERTURE v3 ov_road_magnets_res12, active TOI & halo k=1 Res 6 tiles, and INFRA GTFS baseline Parquets."""
         base_dir = self.resolve_workspace_root()
-        ov_base_raw = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'"))
-        ov_base = ov_base_raw if ov_base_raw.is_absolute() else (base_dir / ov_base_raw)
         ov_release = resolve_active_overture_release(self.config)
         ov_dataset = str(self.config["global.overture_source_dataset"]).strip().strip('"').strip("'")
         active_toi = str(self.config["global.active_toi"]).strip().strip('"').strip("'")
+        ds_entry: Optional[Dict[str, Any]] = None if "global.overture_manifest_path" in self.config else {}
 
-        ov_mag_pq = ov_base / ov_release / ov_dataset / "derived" / "morphology" / "ov_road_magnets_res12.parquet"
-        if not ov_mag_pq.is_file():
-            alt_mag_pq = ov_base / ov_release / active_toi / "derived" / "morphology" / "ov_road_magnets_res12.parquet"
-            if alt_mag_pq.is_file():
-                logger.info(f"[REG-SUPER-01] Stage 15 Overture dataset fallback '{ov_dataset}' -> active_toi='{active_toi}'.")
-                ov_mag_pq = alt_mag_pq
-        if not ov_mag_pq.is_file():
-            logger.error(f"[GLOBAL-ARC-14] [REG-SUPER-01] Missing ov_road_magnets_res12.parquet at {ov_mag_pq.as_posix()}.")
-            raise FileNotFoundError(f"[GLOBAL-ARC-14] [REG-SUPER-01] Missing ov_road_magnets_res12.parquet at {ov_mag_pq.as_posix()}.")
+        ov_mag_pq: Optional[Path] = None
+        for cand_ds in dict.fromkeys(c for c in (ov_dataset, active_toi) if c):
+            try:
+                derived_root = resolve_overture_derived_root(
+                    self.config, release=ov_release, dataset=cand_ds, root_dir=base_dir, ds_entry=ds_entry
+                )
+            except FileNotFoundError:
+                continue
+            cand_pq = derived_root / "morphology" / "ov_road_magnets_res12.parquet"
+            if cand_pq.is_file():
+                if cand_ds != ov_dataset:
+                    logger.info(f"[REG-SUPER-01] Stage 15 Overture dataset fallback '{ov_dataset}' -> active_toi='{cand_ds}'.")
+                ov_mag_pq = cand_pq
+                break
+        if ov_mag_pq is None:
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-SUPER-01] Missing ov_road_magnets_res12.parquet for Overture '{ov_release}/{ov_dataset}' (fallback active_toi='{active_toi}')."
+            logger.error(tagged_msg)
+            raise FileNotFoundError(tagged_msg)
 
         toi_hex = set(compute_toi_required_h3_res6(self.config, toi_slug=active_toi))
         pinned_hex = parse_pinned_res6_scope(self.config["global.pinned_res6_scope"])

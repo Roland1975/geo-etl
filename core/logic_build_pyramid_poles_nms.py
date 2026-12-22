@@ -10,6 +10,7 @@ from core.base_processor import BaseProcessor
 from core.mixins.build_pyramid_poles_nms import PyramidNmsAuditMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.udfs.udfs_polyfill_flat import expand_h3_grid_rings_to_flat_arrow_table
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
 from core.utils.execution.exec_overture_locks import (
     ELIGIBLE_COMMERCIAL_LOCO_CATS,
     UTILITY_BRAND_EXCL_RX,
@@ -111,9 +112,19 @@ class BuildPyramidPolesNmsProcessor(PyramidNmsAuditMixin, BaseProcessor):
 
         ov_base = Path(str(self.config["global.overture_base_dir"]).strip())
         ov_rel_raw = str(self.config["global.overture_release"]).strip()
+        has_man = "global.overture_manifest_path" in self.config
         prof_dir: Optional[Path] = None
-        if ov_rel_raw.lower() != "active" or resolve_overture_manifest_path(self.config).is_file() or (ov_base / "active").is_symlink():
-            prof_dir = ov_base / resolve_active_overture_release(self.config) / str(self.config["global.overture_source_dataset"]).strip() / "derived" / "profiles"
+        if ov_rel_raw.lower() != "active" or (has_man and resolve_overture_manifest_path(self.config).is_file()) or (ov_base / "active").is_symlink():
+            try:
+                derived_root = resolve_overture_derived_root(
+                    self.config,
+                    release=resolve_active_overture_release(self.config),
+                    dataset=str(self.config["global.overture_source_dataset"]).strip(),
+                    ds_entry=None if has_man else {},
+                )
+                prof_dir = derived_root / "profiles"
+            except FileNotFoundError:
+                prof_dir = None
         cat_pq = (prof_dir / "poi_brand_catalog_full.parquet") if prof_dir is not None else None
         ch_pq = (prof_dir / "poi_brand_chains.parquet") if prof_dir is not None else None
         if cat_pq is not None and cat_pq.is_file():

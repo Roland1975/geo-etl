@@ -67,6 +67,7 @@ class TestGlobalArc14ExportsPreflightGuard(BaseGeoETLTest):
         cfg.update({
             "global.output_base_dir": runs_base.as_posix(),
             "global.overture_base_dir": ov_base.as_posix(),
+            "global.overture_manifest_path": (ov_base / "manifests" / "overture_manifest.json").as_posix(),
             "global.overture_release": rel,
             "global.overture_source_dataset": ds,
             "global.active_toi": "benelux_fr_de",
@@ -143,6 +144,22 @@ class TestGlobalArc14ExportsPreflightGuard(BaseGeoETLTest):
                 verify_exports_preflight(cfg, ["exp_build_canonical_packs"])
         ok_test = verify_exports_preflight(dict(cfg, **{"exp_build_canonical_packs.release_mode": "TEST_ONLY"}), ["exp_build_canonical_packs"])
         assert ok_test["checked"] is True and ok_test["release_mode"] == "TEST_ONLY" and ok_test["commercial_promotion_allowed"] is False
+        # Capsule-first overture_run_id resolution (data/runs/overture/OVERTURE_*/derived/) & Fail-Fast missing capsule
+        ov_cap_id = f"OVERTURE_20261222T120000_{rel}_{ds}"
+        ov_cap_der = runs_base / "overture" / ov_cap_id / "derived"
+        for _, rel_parts in _OV_SPECS:
+            cap_pq = ov_cap_der.joinpath(*rel_parts[1:])
+            cap_pq.parent.mkdir(parents=True, exist_ok=True)
+            pq.write_table(tbl_ok, cap_pq, compression="ZSTD")
+        (iso_dir / "lineage_manifest.json").write_text(json.dumps(dict(lin_doc, overture_run_id=ov_cap_id)), encoding="utf-8")
+        cap_ctx = load_parent_iso_lineage_and_overture(iso_dir, cfg)
+        assert cap_ctx["overture_run_id"] == ov_cap_id and cap_ctx["overture_derived_root"] == ov_cap_der
+        cap_pf = verify_exports_preflight(cfg, ["exp_build_canonical_packs"])
+        assert cap_pf["overture_run_id"] == ov_cap_id and cap_pf["overture_derived_root"] == ov_cap_der
+        assert cap_pf["source_tables"]["ov_division_lookup"] == ov_cap_der / "morphology" / "ov_division_lookup.parquet"
+        (iso_dir / "lineage_manifest.json").write_text(json.dumps(dict(lin_doc, overture_run_id="OVERTURE_MISSING_CAP")), encoding="utf-8")
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
+            load_parent_iso_lineage_and_overture(iso_dir, cfg)
         (iso_dir / "lineage_manifest.json").write_text(json.dumps(lin_doc), encoding="utf-8")
 
         # 4. Declarative wiring in main.py (exports invokes guard before execute_dag_stages; iso does not)
@@ -158,14 +175,14 @@ class TestGlobalArc14ExportsPreflightGuard(BaseGeoETLTest):
         finally:
             self.reset_telemetry_singletons()
 
-        # 5. Conditional +5 keys in capsule_lineage.py (27 on iso/infra/overture vs 32 on exports) & AST 4/4 def check
+        # 5. Conditional +5 keys in capsule_lineage.py (28 on iso/infra/overture vs 33 on exports) & AST 4/4 def check
         exp_5_keys = {"parent_iso_run_id", "catalog_version", "commercial_catalog_sha256", "territories_cfg_sha256", "sandbox_image_digest"}
         for d_name, r_nm in (("iso", "ISO_LIN"), ("infra", "INFRA_LIN"), ("overture", "OVERTURE_LIN")):
             m = build_lineage_manifest(self.tmp_path / r_nm, cfg, dag_name=d_name)
-            assert len(m) == 27 and exp_5_keys.isdisjoint(m.keys())
+            assert len(m) == 28 and exp_5_keys.isdisjoint(m.keys())
         cfg_exp_lin = dict(cfg, **{"exp_build_canonical_packs.parent_iso_run": "pin:prod_v1", "exp_validate_sandbox_and_publish.sandbox_image_digest": "sha256:abc123"})
         m_exp = build_lineage_manifest(self.tmp_path / "EXP_LIN", cfg_exp_lin, dag_name="exports")
-        assert len(m_exp) == 32 and exp_5_keys.issubset(m_exp.keys())
+        assert len(m_exp) == 33 and exp_5_keys.issubset(m_exp.keys())
         assert m_exp["parent_iso_run_id"] == iso_id and m_exp["catalog_version"] == "v1.0" and m_exp["sandbox_image_digest"] == "sha256:abc123"
         assert re.fullmatch(r"[0-9a-f]{64}", m_exp["territories_cfg_sha256"]) and re.fullmatch(r"[0-9a-f]{64}", m_exp["commercial_catalog_sha256"])
         for mod_p in (Path("core/utils/time_capsule/capsule_lineage.py"), Path("core/utils/dag/exports_preflight_guard.py")):

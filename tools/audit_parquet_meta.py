@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core.engine import get_duckdb_connection
+from core.utils.utils_dag_routing import resolve_overture_derived_root
 from core.utils.utils_execution import resolve_active_overture_release
 from tools.base_tool import BaseCLITool
 from tools.inspect_capsule import InspectCapsuleTool
@@ -76,10 +77,23 @@ class AuditParquetMetaTool(BaseCLITool):
         if overture:
             rel = resolve_active_overture_release(self.config) if overture.strip().lower() == "active" else overture.strip()
             ov_base = Path(self.config["global.overture_base_dir"])
-            ov_base = ov_base if ov_base.is_absolute() else (self.root_dir / ov_base)
-            rel_dir = ov_base / rel
-            ds_dirs = [rel_dir / dataset] if dataset else ([d for d in sorted(rel_dir.iterdir()) if d.is_dir()] if rel_dir.is_dir() else [])
-            files = [f for ds in ds_dirs if (ds / "derived").is_dir() for f in sorted((ds / "derived").rglob("*.parquet"))]
+            rel_dir = (ov_base if ov_base.is_absolute() else (self.root_dir / ov_base)) / rel
+            has_man = "global.overture_manifest_path" in self.config
+            ds_set: Set[str] = {dataset.strip()} if dataset else ({d.name for d in rel_dir.iterdir() if d.is_dir()} if rel_dir.is_dir() else set())
+            if not dataset and has_man:
+                man_raw = Path(str(self.config["global.overture_manifest_path"]).strip().strip('"').strip("'"))
+                man_p = man_raw if man_raw.is_absolute() else (self.root_dir / man_raw)
+                if man_p.is_file():
+                    try:
+                        mdoc = json.loads(man_p.read_text(encoding="utf-8"))
+                        if isinstance(mdoc, dict) and str(mdoc.get("active_release") or "").strip() == rel and isinstance(mdoc.get("datasets"), dict):
+                            ds_set.update(str(k).strip() for k in mdoc["datasets"] if str(k).strip())
+                    except (OSError, ValueError):
+                        mdoc = {}
+            files: List[Path] = []
+            for ds_name in sorted(ds_set):
+                try: files.extend(sorted(resolve_overture_derived_root(self.config, release=rel, dataset=ds_name, root_dir=self.root_dir, runs_base_dir=runs_base_dir, ds_entry=None if has_man else {}).rglob("*.parquet")))
+                except FileNotFoundError: continue
             if not files: raise FileNotFoundError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] No Overture derived Parquets for release='{rel}' dataset='{dataset or '*'}'.")
             return f"overture:{rel}/{dataset or '*'}", files
         run_dir = InspectCapsuleTool(root_dir=self.root_dir, config=self.config).resolve_run_dir(run_override=run_override, runs_base_dir=runs_base_dir, dag_name=dag_name)
@@ -100,16 +114,13 @@ class AuditParquetMetaTool(BaseCLITool):
                 while rem > 0 and idx < n_s: rem, idx = rem + int(s_rows[idx][1] or 0) - 1, idx + 1
         kv_rows = conn.execute(f"SELECT key, value FROM parquet_kv_metadata('{p_sql}')").fetchall()
         kv_map = {(k.decode("utf-8", errors="ignore") if isinstance(k, (bytes, bytearray)) else str(k)): (v.decode("utf-8", errors="ignore") if isinstance(v, (bytes, bytearray)) else str(v or "")) for k, v in kv_rows}
-        has_geo_kv = "geo" in kv_map
-        meta_rows = conn.execute(f"SELECT row_group_id, row_group_num_rows, path_in_schema, type, stats_null_count, stats_min_value, stats_max_value, compression, total_compressed_size FROM parquet_metadata('{p_sql}') ORDER BY row_group_id ASC").fetchall()
+        has_geo_kv, meta_rows = "geo" in kv_map, conn.execute(f"SELECT row_group_id, row_group_num_rows, path_in_schema, type, stats_null_count, stats_min_value, stats_max_value, compression, total_compressed_size FROM parquet_metadata('{p_sql}') ORDER BY row_group_id ASC").fetchall()
         eff_stem = pq_path.parents[1].name if (pq_path.stem.startswith("part-") and pq_path.parent.name.startswith("territory=") and len(pq_path.parents) > 1) else pq_path.stem
         wkb_cls = self._classify_stem(eff_stem)
         geom_cols = [c for c in top_cols if c.lower() in ("geometry", "wkb_geometry")]
         forb_cols = [c for c in top_cols if c.lower() in ("geometry", "geom", "bbox") or c.lower().startswith("wkb")]
-        codecs: Set[str] = set()
-        max_rg_rows, wkb_bytes, geom_nulls = 0, 0, 0
-        z_col, z_allow_null = self._infer_zorder_key(set(top_cols))
-        z_stats: Dict[int, Tuple[Any, Any, int, str]] = {}
+        codecs: Set[str] = set(); max_rg_rows, wkb_bytes, geom_nulls = 0, 0, 0
+        z_col, z_allow_null = self._infer_zorder_key(set(top_cols)); z_stats: Dict[int, Tuple[Any, Any, int, str]] = {}
         for rg_id, rg_rows, path_col, pq_t, nulls, s_min, s_max, comp, comp_sz in meta_rows:
             max_rg_rows = max(max_rg_rows, int(rg_rows or 0))
             if comp: codecs.add(str(comp).upper())
@@ -123,11 +134,9 @@ class AuditParquetMetaTool(BaseCLITool):
             elif num_rows > 0:
                 if not has_geo_kv: viols.append(f"{label}: [WKB_MISSING_QGIS] missing 'geo' kv_metadata")
                 if geom_nulls > 0: viols.append(f"{label}: [WKB_NULL_QGIS] {geom_nulls} NULL geometry values")
-        elif wkb_cls == "SCALAR_WKB_FORBIDDEN" and (forb_cols or has_geo_kv):
-            viols.append(f"{label}: [WKB_FORBIDDEN_SCALAR] cols={forb_cols} geo_kv={has_geo_kv}")
+        elif wkb_cls == "SCALAR_WKB_FORBIDDEN" and (forb_cols or has_geo_kv): viols.append(f"{label}: [WKB_FORBIDDEN_SCALAR] cols={forb_cols} geo_kv={has_geo_kv}")
         if eff_stem in ("rollup_geo_res8", "rollup_geo_res9") or eff_stem.endswith("_06_neighborhood_res9") or pq_path.suffix == ".geoparquet":
-            geo_raw = kv_map.get("geo", "")
-            gpq_ok = False
+            geo_raw, gpq_ok = kv_map.get("geo", ""), False
             if geo_raw and not _BANNED_CRS_RE.search(geo_raw):
                 try:
                     gdoc = json.loads(geo_raw)
@@ -141,15 +150,11 @@ class AuditParquetMetaTool(BaseCLITool):
             prev_max: Any = None
             for rg_id in sorted(z_stats):
                 s_min, s_max, n_null, pq_t = z_stats[rg_id]
-                if not z_allow_null and n_null > 0:
-                    viols.append(f"{label}: [ZORDER_RG_VIOLATION] {z_col} has {n_null} NULLs in rg={rg_id}")
-                    break
+                if not z_allow_null and n_null > 0: viols.append(f"{label}: [ZORDER_RG_VIOLATION] {z_col} has {n_null} NULLs in rg={rg_id}"); break
                 t_up = pq_t.upper()
                 cur_min = None if s_min is None else (int(s_min) if t_up in ("INT32", "INT64") else (float(s_min) if t_up in ("FLOAT", "DOUBLE") else str(s_min)))
                 cur_max = None if s_max is None else (int(s_max) if t_up in ("INT32", "INT64") else (float(s_max) if t_up in ("FLOAT", "DOUBLE") else str(s_max)))
-                if prev_max is not None and cur_min is not None and prev_max > cur_min:
-                    viols.append(f"{label}: [ZORDER_RG_VIOLATION] {z_col} rg={rg_id} prev_max={prev_max} > cur_min={cur_min}")
-                    break
+                if prev_max is not None and cur_min is not None and prev_max > cur_min: viols.append(f"{label}: [ZORDER_RG_VIOLATION] {z_col} rg={rg_id} prev_max={prev_max} > cur_min={cur_min}"); break
                 if cur_max is not None: prev_max = cur_max
         return {
             "file": label, "class": wkb_cls, "rows": num_rows, "row_groups": num_rgs, "max_rg_rows": max_rg_rows,
@@ -165,14 +170,11 @@ class AuditParquetMetaTool(BaseCLITool):
         if max_bytes < 256: raise ValueError(f"[TOOL-DEVEX-11] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
         target_lbl, pq_files = self._resolve_targets(run_override, dag_name, overture, dataset, target_path, runs_base_dir)
         conn = get_duckdb_connection(self.config, context_id="audit_parquet_meta")
-        records: List[Dict[str, Any]] = []
-        violations: List[str] = []
+        records: List[Dict[str, Any]] = []; violations: List[str] = []
         try:
             for pq_f in pq_files:
                 lbl = f"{pq_f.parents[1].name}/{pq_f.parent.name}/{pq_f.name}" if ((pq_f.parent.name.startswith("territory=") and len(pq_f.parents) > 1) or (len(pq_f.parents) > 2 and pq_f.parents[2].name in ("public", "private", "free_sample"))) else (f"{pq_f.parent.name}/{pq_f.name}" if pq_f.parent.name else pq_f.name)
-                rec, viols = self._inspect_parquet_o1(conn, pq_f, lbl)
-                records.append(rec)
-                violations.extend(viols)
+                rec, viols = self._inspect_parquet_o1(conn, pq_f, lbl); records.append(rec); violations.extend(viols)
         finally:
             conn.close()
         tot_rows, tot_mb, tot_wkb = sum(int(r["rows"]) for r in records), round(sum(float(r["size_mb"]) for r in records), 3), round(sum(float(r["wkb_mb"]) for r in records), 3)
@@ -189,11 +191,8 @@ class AuditParquetMetaTool(BaseCLITool):
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="[TOOL-DEVEX-11] O(1) Parquet metadata & WKB double-guard auditor.")
-    parser.add_argument("--run", type=str, default=None, help="Time Capsule run directory or ID.")
-    parser.add_argument("--dag", type=str, default=None, help="DAG name override (iso|infra|overture|exports).")
-    parser.add_argument("--overture", type=str, default=None, help="Overture release or 'active' to audit derived Parquets.")
-    parser.add_argument("--dataset", type=str, default=None, help="Optional Overture dataset filter (e.g. brussels).")
-    parser.add_argument("--path", type=str, default=None, help="Direct Parquet file or directory path.")
+    for flg, hlp in (("--run", "Time Capsule run directory or ID."), ("--dag", "DAG name override (iso|infra|overture|exports)."), ("--overture", "Overture release or 'active' to audit derived Parquets."), ("--dataset", "Optional Overture dataset filter (e.g. brussels)."), ("--path", "Direct Parquet file or directory path.")):
+        parser.add_argument(flg, type=str, default=None, help=hlp)
     parser.add_argument("--fail-on-error", action="store_true", help="Exit 2 on any metadata/WKB/Z-Order violation.")
     parser.add_argument("--max-bytes", type=int, default=4096, help="Maximum UTF-8 output bytes (default: 4096).")
     parser.add_argument("--runs-dir", type=str, default="data/runs", help="Base runs directory.")
