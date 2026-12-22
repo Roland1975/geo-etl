@@ -51,6 +51,11 @@ _PURGED_MISSION_REFS = (
     "data/exports/active", "docs/business_sql/", "docs/portal/routes/",
 )
 _BANNED_CRS_RE = re.compile(r"\bEPSG:(?:3812|4326)\b", re.IGNORECASE)
+_GENERIC_OM_STALE_RE = re.compile(
+    r"(?:\b2x12\b|pillars_memory_limit_gb\s*=\s*32\b|\b24/24\b|`?001`?\.\.`?024`?"
+    r"|telemetry_heartbeats\.parquet[`\s(]*`?29\b)",
+    re.IGNORECASE,
+)
 _META_PROMPT_MAX_BYTES = 20000
 _AGENTS_MD_MAX_BYTES = 8000
 _STRUCTURED_MISSION_NAME_RE = re.compile(r"^(\d{3})_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
@@ -145,6 +150,7 @@ class DocCoherenceAuditorMixin:
             issues.extend(f"{rel}: purged tool/reference '{b}' forbidden in generic mission" for b in _FORBIDDEN_DOC_REFS + _PURGED_MISSION_REFS if b in txt)
             issues.extend(f"{rel}: banned CRS '{m}' forbidden in generic mission" for m in sorted(set(_BANNED_CRS_RE.findall(txt))))
             issues.extend(f"{rel}: obsolete counter '{m}'" for m in sorted(set(_OBSOLETE_COUNT_RE.findall(txt))))
+            issues.extend(f"{rel}: stale generic mission constant '{m}'" for m in sorted(set(_GENERIC_OM_STALE_RE.findall(txt))))
             if any(_LEGACY_ACTIVATE_RE.search(ln) for ln in txt.splitlines() if "alias silencieux" not in ln.lower()):
                 issues.append(f"{rel}: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax forbidden in generic mission")
             if mk_targets:

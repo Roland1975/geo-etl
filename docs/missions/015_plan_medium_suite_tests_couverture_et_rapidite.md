@@ -4,7 +4,7 @@
 <!-- OM_TEMPLATE: om_plan -->
 
 ## Contexte
-- **Finalité** : Auditer les `247` fichiers `test_*.py` (`tests/{global_arc,reg,tool}/**`) sous quatre angles — hermétisme & indépendance d'ordre, conformité Anti-Blind Mocks & fractales, discriminance des assertions et vélocité d'exécution — afin de planifier des lots atomiques de durcissement et d'accélération.
+- **Finalité** : Auditer les `255` fichiers `test_*.py` (`tests/{global_arc,reg,tool}/**`) sous quatre angles — hermétisme & indépendance d'ordre, conformité Anti-Blind Mocks & fractales, discriminance des assertions et vélocité d'exécution — afin de planifier des lots atomiques de durcissement et d'accélération.
 - **Couverture Multi-DAG, Exports & DevEx** : Intègre `tests/reg/exports/` (`REG-EXP-01..04`, `tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py`), `tests/tool/` (`TOOL-DEVEX-11..17`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py`, `tests/tool/batch_scheduler/test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py`), `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py`, `make om-lint` (`tools/om_manager.py`) et le court-circuit `[SKIP QA STAMP]` (`tools/check_qa.py`, `tmp/.check_qa_stamp.json`).
 - **Frontières explicites** : Distinct de `001_plan_medium_hygiene_dette_technique_et_fractales.md` (hygiène globale du code de production) et de `008_plan_medium_regles_global_arc_socle_et_dags.md`..`013_plan_medium_regles_tool.md` (alignement normatif des specs YAML).
 

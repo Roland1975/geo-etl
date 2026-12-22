@@ -22,7 +22,7 @@
 
 ## Pistes d'Exploration
 1. **Socle Matériel, Dual-Valhalla, GTFS & Concurrence (`docs/guides/infra/`)** :
-   - Confronter `bare_metal_and_dood.md`, `concurrency_and_scale_up.md`, `valhalla_and_gtfs_baseline.md` et `referentiel_implementation_valhalla_3_5_et_gtfs.md` à `docker-compose.yml`, Valhalla 3.5.1, `[OPS-VALHALLA-MEM]` (`make valhalla-restart`, `make valhalla-stop`, `make valhalla-start`), `[OPS-CONCURRENCY-GUARD]` (`2x12` workers, `wave=64..128`, `pillars_memory_limit_gb=32`), `[OPS-SENTINEL-ISO]` et `config/sources_catalog.yaml`.
+   - Confronter `bare_metal_and_dood.md`, `concurrency_and_scale_up.md`, `valhalla_and_gtfs_baseline.md` et `referentiel_implementation_valhalla_3_5_et_gtfs.md` à `docker-compose.yml`, Valhalla 3.5.1, `[OPS-VALHALLA-MEM]` (`make valhalla-restart`, `make valhalla-stop`, `make valhalla-start`), `[OPS-CONCURRENCY-GUARD]` (`2x14` workers (`VALHALLA_CONCURRENCY=14`, `mem_limit=20g`), `wave=64`, `pillars_memory_limit_gb=44`), `[OPS-SENTINEL-ISO]` et `config/sources_catalog.yaml`.
 2. **DAG Overture (`9` étapes), DAG Infra (`9` étapes) & Activation Multi-Pays (`docs/guides/infra/`)** :
    - Vérifier `dag_overture_et_promotion_atomique.md` et `activation_multi_pays_transfrontaliere.md` face à `overture_v3`, `infra_v3`, `h3_res6_v3`, `config/ini/overture_dag.ini`, `config/ini/infra_dag.ini`, `config/csv/perimeters_toi_cfg.csv` et les commandes `make overture-activate`, `make infra-activate`, `make iso-activate`.
 3. **Fondements Théoriques, Glossaire & Vocabulaire SSOT (`docs/guides/theory/`)** :

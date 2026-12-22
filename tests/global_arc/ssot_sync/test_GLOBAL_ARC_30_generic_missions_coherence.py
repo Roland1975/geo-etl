@@ -27,12 +27,18 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         assert generic_missions[5].name.startswith("006_write_") and generic_missions[23].name.startswith("024_read_") and generic_missions[24].name == "025_plan_high_quasi_e2e_cold_release_cycle.md"
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         m001_txt = (root / "docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md").read_text(encoding="utf-8")
+        m003_txt = (root / "docs/missions/003_plan_medium_alignement_ssot_ast_et_cfg.md").read_text(encoding="utf-8")
+        m014_txt = (root / "docs/missions/014_plan_high_resilience_memoire_duckdb_et_concurrence.md").read_text(encoding="utf-8")
         m016_txt = (root / "docs/missions/016_plan_medium_ergonomie_agents_outils_et_empreinte_tokens.md").read_text(encoding="utf-8")
+        m017_txt = (root / "docs/missions/017_plan_medium_sante_infra_et_frontieres_multi_dag.md").read_text(encoding="utf-8")
         m018_txt = (root / "docs/missions/018_plan_medium_synchronisation_missions_generiques.md").read_text(encoding="utf-8")
-        assert all(tok in m001_txt for tok in ("hebdomadaire", "bilan net négatif", "audit-dead-refs"))
+        assert all(tok in m001_txt for tok in ("hebdomadaire", "bilan net négatif", "audit-dead-refs", "HANDS_OFF_INI", "collect_ini_hygiene_issues"))
+        assert all(tok in m003_txt for tok in ("HANDS_OFF_INI", "collect_ini_hygiene_issues", "VALHALLA_CONCURRENCY", "mem_limit", "max_memory_global"))
+        assert all(tok in m014_txt for tok in ("VALHALLA_CONCURRENCY=14", "mem_limit=20g", "pillars_memory_limit_gb=44", "max_memory_global", "33"))
+        assert all(tok in m017_txt for tok in ("HANDS_OFF_INI", "make cockpit", "mixin_cockpit_e2e_indexer.py", "VALHALLA_CONCURRENCY", "mem_limit", "max_memory_global"))
         for m_txt_chk in (m016_txt, m018_txt):
             assert all(tok in m_txt_chk for tok in ("AGENTS.md", "config/agent_harness_contract.yaml"))
-        assert all(tok in m018_txt for tok in ("91", "247", "test_*.py"))
+        assert all(tok in m018_txt for tok in ("91", "255", "test_*.py", "025", "25/25", "14 000 B", "HANDS_OFF_INI", "VALHALLA_CONCURRENCY", "make cockpit"))
         om_tool = OmManagerTool(root_dir=root)
         for mf in generic_missions:
             m_txt = mf.read_text(encoding="utf-8")
@@ -47,11 +53,14 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             (sim_ok / d).mkdir(parents=True)
         (sim_ok / "Makefile").write_text("check-q:\n\techo ok\netl:\n\techo etl\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
         (sim_ok / "core/engine.py").write_text("# core/engine.py\n", encoding="utf-8")
-        (sim_ok / "docs/guides/infra/valid_guide.md").write_text("# docs/guides/infra/valid_guide.md\nValid guide.\n", encoding="utf-8")
+        (sim_ok / "docs/guides/infra/valid_guide.md").write_text(
+            "# docs/guides/infra/valid_guide.md\nValid guide (exempt from generic-mission-only stale regex: 2x12, pillars_memory_limit_gb=32, 001..024, 24/24, telemetry_heartbeats.parquet 29).\n",
+            encoding="utf-8",
+        )
         (sim_ok / "docs/missions/001_plan_medium_valid.md").write_text(
             "# docs/missions/001_plan_medium_valid.md\n# Mission 001 [READ_ONLY_PLAN] — Valid Read-Only Plan Mission\n"
             "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: om_plan -->\n\n"
-            "## Contexte\n- Use `docs/ssot/`, `overture_v3`, `EPSG:3035`, `core/engine.py`, `max_stored_tt_sec = 32000` and `docs/guides/infra/valid_guide.md`.\n\n"
+            "## Contexte\n- Use `docs/ssot/`, `overture_v3`, `EPSG:3035`, `core/engine.py`, `max_stored_tt_sec = 32000`, `42x1200` and `docs/guides/infra/valid_guide.md`.\n\n"
             "## Faits & Mesures\n- Baseline checks verified.\n\n## Rapports Sources\n- N/A\n\n"
             "## Objectif & Invariants\n- Keep SSOT coherent.\n\n## Pistes d'Exploration\n- Inspect `core/engine.py`.\n\n"
             "## Validation\n- Run `make check-q`.\n\n## Runs Cibles\n<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n",
@@ -109,7 +118,8 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             f"Purged refs: tools/build_datalake.py, `make datalake-status`, data/datalake/, datalake_v1, `make update-paths`, data/exports/active, docs/business_sql/, docs/portal/routes/, {banned_rb1}, {banned_rb2}.\n"
             f"Banned CRS: {banned_crs_be} and {banned_crs_wgs}.\nGhost target: `make ghost-target`.\n"
             "Legacy CLI: `make activate aliases=0-100`.\nDangling paths: core/ghost_missing_module.py, docs/guides/infra/ghost_guide.md.\n"
-            "Obsolete mission counters: 0 NEAR, TEST<=212L, `90` specs, `17` specs `TOOL_*.yaml`, 28 500 B, 32 000 B, `238` fichiers `test_*.py`.\n",
+            "Obsolete mission counters: 0 NEAR, TEST<=212L, `90` specs, `17` specs `TOOL_*.yaml`, 28 500 B, 32 000 B, `238` fichiers `test_*.py`.\n"
+            "Stale generic constants: 2x12, pillars_memory_limit_gb=32, 001..024, 24/24, `telemetry_heartbeats.parquet` (`29` col.).\n",
             encoding="utf-8",
         )
         (sim_bad / "docs/missions/005_bad_etl_activate.md").write_text(
@@ -171,6 +181,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "004_bad_content.md: dangling file path 'core/ghost_missing_module.py'",
             "004_bad_content.md: dangling file path 'docs/guides/infra/ghost_guide.md'",
             *(f"004_bad_content.md: obsolete counter '{c}'" for c in ("0 NEAR", "TEST<=212L", "`90` specs", "`17` specs `TOOL", "28 500 B", "32 000 B", "`238` fichiers `test_*.py")),
+            *(f"004_bad_content.md: stale generic mission constant '{c}'" for c in ("2x12", "pillars_memory_limit_gb=32", "001..024", "24/24", "telemetry_heartbeats.parquet` (`29")),
             "005_bad_etl_activate.md: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax",
             "006_bad_sections_and_l4.md: missing or invalid L4 OM_TEMPLATE marker",
             "006_bad_sections_and_l4.md: missing required section(s):",
