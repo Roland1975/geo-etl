@@ -48,7 +48,7 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
         assert entry["perimeters"] == ["DEVEX", "GLOBAL"]
         assert entry["title"] == "Agentic Ops, KV-Cache FinOps & Runtime Guardrails"
         bindings = [b.strip() for b in entry["test_binding"].split(",") if b.strip()]
-        assert bindings == ["test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py", "test_TOOL_DEVEX_17_publish_ssot.py", "test_TOOL_DEVEX_17_batch_auto_publish_ssot.py"]
+        assert bindings == ["test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py", "test_TOOL_DEVEX_17_meta_prompt_ground_truth_parity.py", "test_TOOL_DEVEX_17_publish_ssot.py", "test_TOOL_DEVEX_17_batch_auto_publish_ssot.py"]
         assert all(tok in entry["description"] for tok in ("24 KB", "meta_prompt.yaml", "pfx_hash", "[OPS-TIMEOUT-GUARD]", "[OPS-VALHALLA-MEM]", "[OPS-CONCURRENCY-GUARD]", "[OPS-SENTINEL-ISO]"))
 
         # 2. Option 1 decoupling: deflated meta_prompt.yaml & AGENTS.md + externalized config/agent_harness_contract.yaml

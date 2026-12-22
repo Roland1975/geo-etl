@@ -24,8 +24,8 @@ ai_directives:
     - {id: META_NO_SAMPLES_TXT_SCAN, rule: "[META-NO-SAMPLES-TXT-SCAN] 0 scan */audit_samples_*.txt ; scanner dag_routing_audit/reports/audit_schema_*.txt."}
     - {id: META_PARQUET_METADATA_ONLY, rule: "[META-PARQUET-METADATA-ONLY] 0 SELECT */SUMMARIZE sur GeoParquet prod : parquet_metadata()."}
     - {id: OPS_TIMEOUT_GUARD, rule: "[OPS-TIMEOUT-GUARD] make metrics-forecast (+35% QA) <= 60% batch.max_timeout_sec (43200s -> 25920s/7.2h) ; sinon scinder."}
-    - {id: OPS_VALHALLA_MEM, rule: "[OPS-VALHALLA-MEM] Dual-Valhalla (31.3 GiB) : 1) make valhalla-restart pré-INFRA ; 2) make valhalla-stop pré-OVERTURE/ISO (offline=1, quiet_errors=True) ; 3) make valhalla-start pré-INFRA."}
-    - {id: OPS_CONCURRENCY_GUARD, rule: "[OPS-CONCURRENCY-GUARD] Dual-Valhalla 2x12 (OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1) ; DuckDB mono-instance + DROP TABLE IF EXISTS ; pillars_memory_limit_gb=32."}
+    - {id: OPS_VALHALLA_MEM, rule: "[OPS-VALHALLA-MEM] Dual-Valhalla (2x20g) : 1) make valhalla-restart pré-INFRA ; 2) make valhalla-stop pré-OVERTURE/ISO (offline=1, quiet_errors=True) ; 3) make valhalla-start pré-INFRA."}
+    - {id: OPS_CONCURRENCY_GUARD, rule: "[OPS-CONCURRENCY-GUARD] Dual-Valhalla 2x14 (VALHALLA_CONCURRENCY=14, OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1) ; DuckDB mono-instance + DROP TABLE IF EXISTS ; pillars_memory_limit_gb=44."}
     - {id: OPS_E2E_REPRODUCE_HARNESS, rule: "[TOOL-DEVEX-13] E2E : ${STEP_DIR}/reproduce_e2e_forward.sh via make reproduce-script, bash -n/--dry-run, --execute."}
     - {id: OPS_SENTINEL_ISO_DRYRUN, rule: "[OPS-SENTINEL-ISO] Matrice DAG ([TOOL-DEVEX-17], config/agent_harness_contract.yaml) : DevEx->0 ETL (make check-q) ; EXPORTS->EXPORTS seul ; OVERTURE/INFRA/ISO->double sentinelle (brussels_ring2_res6 82t + westhoek_rural_ring1_res6 60t, 142t, 0 cross-DAG, 0 nano-sentinelle) ; benelux_fr_de (2682t) réservé benchmarks/[GLOBAL-ARC-50]/scale-up/releases."}
 
@@ -75,7 +75,7 @@ known_pitfalls:
   - {id: FAIL_FAST_INI_AND_HIDDEN_DEFAULTS_GUARDS, tags: [GLOBAL-ARC-24, GLOBAL-ARC-25, GLOBAL-ARC-27], file: tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py, rule: "config[...] strict (0 except pass) ; FORBIDDEN_DEFAULT_SIGNATURES ; 0 [mypy-pytest.*]."}
   - {id: CSV_SOVEREIGNTY_SENTINELS_AND_FK_TRACEABILITY, tags: [GLOBAL-ARC-30, GLOBAL-ARC-25], file: tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py, rule: "building_3d_rules_cfg '*' ; _FK_TRACEABILITY_COLS ; Fail-Fast exec_valhalla_manifest_refs."}
   - {id: MYPY_EMPTY_LIST_AND_TEST_FIXTURES, tags: [GLOBAL-ARC-24, GLOBAL-ARC-28], file: tests/base_test.py, rule: "Annoter listes vides (mypy) ; self.memory_db ; get_stage_dir_name()."}
-  - {id: VALHALLA_DUAL_COLD_WARM_TUNING, tags: [GLOBAL-ARC-42, REG-VAL-09, REG-VAL-10], file: docker-compose.yml, rule: "Dual-Valhalla 2x12+wave=128+tile=6 ; valhalla-restart (sample_valhalla_cgroup_rss) ; [OPS-VALHALLA-MEM]."}
+  - {id: VALHALLA_DUAL_COLD_WARM_TUNING, tags: [GLOBAL-ARC-42, REG-VAL-09, REG-VAL-10], file: docker-compose.yml, rule: "Dual-Valhalla 2x14+wave=64+tile=10 ; valhalla-restart (sample_valhalla_cgroup_rss) ; [OPS-VALHALLA-MEM]."}
   - {id: INFRA_RENEWAL_4_CONFIG_SYNC_AND_ROLLBACK_SCOPE, tags: [GLOBAL-ARC-32, REG-GTFS-01, TOOL-DEVEX-10], file: core/utils/config/infra_prepared_resolver.py, rule: "infra-prepare sync 4 configs ; infra-rollback->data/infra/ ; ignorer ETags S3."}
   - {id: AGY_BATCH_STALL_DIAGNOSIS_AND_RECOVERY, tags: [TOOL-DEVEX-04, TOOL-DEVEX-07], file: docs/guides/devex_batch/agy_batch_debugging_and_recovery.md, rule: "Triage /proc/<PID>/{fd,io,wchan}+ss+docker stats ; batch-stop->batch-resume (resume=1)."}
   - {id: OVERTURE_PROMOTE_NO_SYNC_INI_AND_DIFF_ORDER, tags: [GLOBAL-ARC-14, GLOBAL-ARC-52], file: tools/mixins/overture_admin/mixin_overture_lifecycle.py, rule: "overture-diff AVANT promote ; overture_v3_guard : derived/*+SHA256+WKB."}
