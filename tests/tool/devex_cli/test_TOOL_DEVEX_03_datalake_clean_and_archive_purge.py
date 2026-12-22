@@ -33,8 +33,10 @@ class TestToolDevex03DatalakeCleanAndArchivePurge(BaseGeoETLTest):
             data_link / "in/drops/2026-12-04", data_link / "in/drops/2026-11-26",
             data_link / "infra/prepared/2026-12-04", data_link / "infra/prepared/2026-11-26",
             data_link / "infra/valhalla_cache/benelux_fr_de__osm__09449c397ccd57fb",
+            data_link / "infra/valhalla_cache/benelux_fr_de__osm__09449c397ccd57fb/profiles/benelux_fr_de__gtfs_peak__be50315176832636",
+            data_link / "infra/valhalla_cache/benelux_fr_de__osm__09449c397ccd57fb/profiles/benelux_fr_de__gtfs_peak__deadbeef88888888",
             data_link / "infra/valhalla_cache/benelux_fr_de__osm__d7a0bf68012b31a3",
-            data_link / "infra/valhalla_cache/benelux_fr_de__osm__dae097261af7ed04",
+            data_link / "infra/valhalla_cache/benelux_fr_de__osm__dae097261af7ed04/profiles/benelux_fr_de__gtfs_peak__obsolete11111111",
             data_link / "infra/valhalla_tiles/d7a0bf68012b31a3", data_link / "infra/valhalla_tiles/dae097261af7ed04",
             data_link / "infra/gtfs_patched/be50315176832636", data_link / "infra/gtfs_patched/8badb9008e84bdf4",
             data_link / "infra/transit_baseline/be50315176832636", data_link / "infra/transit_baseline/8badb9008e84bdf4",
@@ -81,6 +83,10 @@ class TestToolDevex03DatalakeCleanAndArchivePurge(BaseGeoETLTest):
             (data_link / "infra/manifests/revisions" / rname).write_text(json.dumps(inf_doc), encoding="utf-8")
         for bfile in ("batch_queue.parquet", "batch_active.pid", "batch_worker.log"):
             (data_link / "batches" / bfile).write_bytes(b"active-batch-meta")
+        prof_act_dir = data_link / "infra/valhalla_cache/benelux_fr_de__osm__09449c397ccd57fb/profiles/benelux_fr_de__gtfs_peak__be50315176832636"
+        prof_obs_dir = data_link / "infra/valhalla_cache/benelux_fr_de__osm__09449c397ccd57fb/profiles/benelux_fr_de__gtfs_peak__deadbeef88888888"
+        (prof_act_dir / "profile_cache_manifest.json").write_text(json.dumps({"gtfs_bundle_hash": "be50315176832636"}), encoding="utf-8")
+        (prof_obs_dir / "profile_cache_manifest.json").write_text(json.dumps({"gtfs_bundle_hash": "deadbeef88888888"}), encoding="utf-8")
 
         cfg: Dict[str, Any] = dict(self.config)
         cfg["global.output_base_dir"] = (data_link / "runs").as_posix()
@@ -102,6 +108,7 @@ class TestToolDevex03DatalakeCleanAndArchivePurge(BaseGeoETLTest):
         # 2) Safe default dry-run: 0 disk mutation, no lock created, archives & old drops skipped without flags
         dry = tool.execute(keep_runs="ISO_KEEP,OV_KEEP", keep_infra_revs="REV_CORRIDOR.json")
         assert dry["mode"] == "dry_run" and dry["deleted_count"] == 0 and dry["candidates_count"] > 0
+        assert dry["infra_valhalla_profile_cache_count"] == 1 and dry["beta_pins_count"] == 0 and dry["pins_index_refreshed"] is False
         assert "archives" not in dry["by_category"] and "old_drops" not in dry["by_category"]
         assert not (ov_base / ".overture_swap.lock").exists() and not (data_link / "infra/.infra_swap.lock").exists()
         assert (data_link / "runs/iso/ISO_OLD").is_dir() and (data_link / "in/drops/2026-11-26").is_dir()
@@ -118,11 +125,13 @@ class TestToolDevex03DatalakeCleanAndArchivePurge(BaseGeoETLTest):
             keep_runs=["ISO_KEEP", "OV_KEEP"], keep_infra_revs=["REV_CORRIDOR"],
         )
         assert applied["mode"] == "apply" and applied["deleted_count"] == applied["candidates_count"] and applied["freed_bytes"] > 0
+        assert applied["infra_valhalla_profile_cache_count"] == 1 and applied["by_category"]["infra_valhalla_profile_cache"]["deleted"] == 1
 
-        # Purged obsolete artifacts (including legacy v2 cache d7a0bf68012b31a3 despite active_artifacts.valhalla_cache!)
+        # Purged obsolete artifacts (including legacy v2 cache d7a0bf68012b31a3 despite active_artifacts.valhalla_cache & orphan profile cache!)
         for gone in (
             ov_base / "2026-10-21.0", ov_base / "manifests/releases/2026-10-21.0.json",
             ov_base / "manifests/revisions/OVERTURE_REV_OLD.json", ov_base / ".staging/2026-11-18.0",
+            prof_obs_dir,
             data_link / "infra/valhalla_cache/benelux_fr_de__osm__d7a0bf68012b31a3",
             data_link / "infra/valhalla_cache/benelux_fr_de__osm__dae097261af7ed04",
             data_link / "infra/valhalla_tiles/dae097261af7ed04",
@@ -140,7 +149,7 @@ class TestToolDevex03DatalakeCleanAndArchivePurge(BaseGeoETLTest):
             ov_base / "2026-11-18.0", ov_base / "active", ov_base / "manifests/overture_manifest.json",
             ov_base / "manifests/releases/2026-11-18.0.json", ov_base / "manifests/revisions/OVERTURE_REV_NEW.json",
             ov_base / "manifests/revisions/OVERTURE_REV_PREV.json",
-            data_link / "infra/valhalla_cache/benelux_fr_de__osm__09449c397ccd57fb",
+            data_link / "infra/valhalla_cache/benelux_fr_de__osm__09449c397ccd57fb", prof_act_dir,
             data_link / "infra/valhalla_tiles/d7a0bf68012b31a3", data_link / "infra/valhalla_tiles/active",
             data_link / "infra/gtfs_patched/be50315176832636", data_link / "infra/transit_baseline/be50315176832636",
             data_link / "infra/manifests/infra_manifest.json", data_link / "infra/manifests/profiles/peak.json",
@@ -159,7 +168,7 @@ class TestToolDevex03DatalakeCleanAndArchivePurge(BaseGeoETLTest):
             apply=True, include_archives=True, purge_old_drops=True,
             keep_runs=["ISO_KEEP", "OV_KEEP"], keep_infra_revs=["REV_CORRIDOR"],
         )
-        assert idem["candidates_count"] == 0 and idem["deleted_count"] == 0 and idem["reclaimable_bytes"] == 0
+        assert idem["candidates_count"] == 0 and idem["deleted_count"] == 0 and idem["reclaimable_bytes"] == 0 and idem["infra_valhalla_profile_cache_count"] == 0
 
         # 5) Fail-Fast confinement rejection outside data_dir and on symlink targets (0 deletions)
         outside_dir = sb / "outside_escape/2025-01-01.0"
@@ -179,13 +188,13 @@ class TestToolDevex03DatalakeCleanAndArchivePurge(BaseGeoETLTest):
         repo_root = Path(__file__).resolve().parents[3]
         clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         help_res = subprocess.run([sys.executable, "tools/clean_datalake.py", "--help"], cwd=str(repo_root), env=clean_env, capture_output=True, text=True, check=True)
-        assert "--apply" in help_res.stdout and "--include-archives" in help_res.stdout and "--purge-old-drops" in help_res.stdout
+        assert "--apply" in help_res.stdout and "--include-archives" in help_res.stdout and "--purge-old-drops" in help_res.stdout and "--keep-betas" in help_res.stdout
         mk_dry = subprocess.run(["make", "-n", "datalake-clean", "apply=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
         assert "tools/clean_datalake.py" in mk_dry and "--dry-run" in mk_dry and "--apply" not in mk_dry
         mk_apply = subprocess.run(
-            ["make", "-n", "datalake-clean", "apply=1", "include_archives=1", "purge_old_drops=1", "keep_runs=R1", "keep_infra_revs=V1", "json=1"],
+            ["make", "-n", "datalake-clean", "apply=1", "include_archives=1", "purge_old_drops=1", "keep_runs=R1", "keep_infra_revs=V1", "keep_betas=v1.04_beta001", "json=1"],
             cwd=str(repo_root), capture_output=True, text=True, check=True,
         ).stdout
-        for flag in ("--apply", "--include-archives", "--purge-old-drops", '--keep-runs "R1"', '--keep-infra-revs "V1"', "--json"):
+        for flag in ("--apply", "--include-archives", "--purge-old-drops", '--keep-runs "R1"', '--keep-infra-revs "V1"', '--keep-betas "v1.04_beta001"', "--json"):
             assert flag in mk_apply
         assert MakeHelpTool(root_dir=repo_root).validate_makefile_docs() == []

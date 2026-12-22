@@ -1,10 +1,12 @@
 # tools/mixins/clean_datalake/mixin_clean_scanner.py
 
+import json
 import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
+from core.utils.dag.pin_resolver import BETA_ID_RE
 from core.utils.utils_dag_routing import list_registered_dags
 
 logger = logging.getLogger(__name__)
@@ -104,6 +106,37 @@ class CleanScannerMixin:
             for adir, excl in [((paths["runs_dir"] / d / "_archive"), wl["runs"]) for d in dags] + [(paths["data_dir"] / "batches" / "_archive", set())]:
                 if adir.is_dir():
                     found.extend(("archives", p) for p in sorted(adir.iterdir()) if not p.is_symlink() and p.name not in excl)
+        pins_root = paths["data_dir"] / "pins"
+        if pins_root.is_dir():
+            kept_betas = wl["kept_betas"]
+            found.extend(
+                ("beta_pins", p)
+                for p in sorted(pins_root.iterdir())
+                if p.is_dir() and not p.is_symlink() and BETA_ID_RE.match(p.name) and p.name not in kept_betas
+            )
+        if paths["vcache_dir"].is_dir():
+            for cdir in sorted(paths["vcache_dir"].iterdir()):
+                if not cdir.is_dir() or cdir.is_symlink() or cdir.name not in wl["infra_valhalla_cache"]:
+                    continue
+                prof_root = cdir / "profiles"
+                if not prof_root.is_dir():
+                    continue
+                for pdir in sorted(prof_root.iterdir()):
+                    if not pdir.is_dir() or pdir.is_symlink() or pdir.name.startswith("."):
+                        continue
+                    gtfs_hash = ""
+                    pm_path = pdir / "profile_cache_manifest.json"
+                    if pm_path.is_file():
+                        try:
+                            pdoc = json.loads(pm_path.read_text(encoding="utf-8"))
+                            if isinstance(pdoc, dict):
+                                gtfs_hash = str(pdoc.get("gtfs_bundle_hash") or "").strip()
+                        except (OSError, json.JSONDecodeError) as exc:
+                            logger.warning("WARN [TOOL-DEVEX-03] Unreadable profile_cache_manifest '%s': %s", pm_path.as_posix(), exc)
+                    if not gtfs_hash and "__" in pdir.name:
+                        gtfs_hash = pdir.name.rsplit("__", 1)[1].strip()
+                    if gtfs_hash and gtfs_hash not in wl["infra_gtfs"]:
+                        found.append(("infra_valhalla_profile_cache", pdir))
         for _cat, cand in found:
             self._assert_confined(cand, paths["data_root"])
         return found

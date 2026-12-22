@@ -392,10 +392,10 @@ clean-overrides:
 	rm -f override/*_override.ini
 	@echo "✅ Dynamic overrides purged."
 
-# Purpose: Safely preview or purge obsolete Data Lake artifacts, archives and stale metrics under V3 whitelist
+# Purpose: Safely preview or purge obsolete Data Lake artifacts, beta pins, orphan profile caches, archives and stale metrics under V3 whitelist (supports keep_betas=)
 # Examples:
 #   make datalake-clean
-#   make datalake-clean apply=1 include_archives=1 purge_old_drops=1 strict_active=1 prune_metrics=1 keep_runs="ISO_20261209T215043_2026-11-18.0_benelux_border_corridor_benelux_fr_de"
+#   make datalake-clean apply=1 include_archives=1 purge_old_drops=1 strict_active=1 prune_metrics=1 keep_betas="v1.04_beta001" keep_runs="ISO_20261209T215043_2026-11-18.0_benelux_border_corridor_benelux_fr_de"
 datalake-clean:
 	@$(EXEC_PY) tools/clean_datalake.py \
 		$(if $(filter 1 true TRUE yes,$(apply)),--apply,--dry-run) \
@@ -405,6 +405,7 @@ datalake-clean:
 		$(if $(filter 1 true TRUE yes,$(prune_metrics)),--prune-metrics,) \
 		$(if $(keep_runs),--keep-runs "$(keep_runs)",) \
 		$(if $(keep_infra_revs),--keep-infra-revs "$(keep_infra_revs)",) \
+		$(if $(keep_betas),--keep-betas "$(keep_betas)",) \
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 

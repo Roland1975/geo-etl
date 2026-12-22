@@ -40,20 +40,35 @@ class CleanWhitelistMixin:
         keep_runs: Set[str],
         keep_infra_revs: Set[str],
         strict_active_only: bool = False,
-    ) -> Tuple[Dict[str, Set[str]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+        keep_betas: Optional[Iterable[str]] = None,
+    ) -> Tuple[Dict[str, Set[str]], List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+        eff_keep_betas: Set[str] = {str(b).strip() for b in (keep_betas or ()) if str(b).strip()}
         rev_keys: Tuple[str, ...] = ("revision_id",) if strict_active_only else ("revision_id", "previous_revision_id")
-        ov_doc = self._read_json(paths["ov_manifest"])
+        ov_doc, ov_mroot = self._read_json(paths["ov_manifest"]), paths["ov_manifest"].parent
         keep_ov_rel: Set[str] = ({str(ov_doc.get("active_release") or "").strip()} - {""}) | (
             {(paths["ov_base"] / "active").resolve().name} if (paths["ov_base"] / "active").is_symlink() else set()
         )
         keep_ov_revs: Set[str] = {str(ov_doc.get(k) or "").strip() for k in rev_keys} - {""}
+        ov_docs = [ov_doc, *(self._read_json(ov_mroot / "revisions" / f"{r}.json") for r in sorted(keep_ov_revs))]
+        keep_ov_runs: Set[str] = {
+            str(di.get("derived_run_id") or "").strip()
+            for doc in ov_docs
+            if isinstance(doc.get("datasets"), dict)
+            for di in doc["datasets"].values()
+            if isinstance(di, dict)
+        } - {""}
         inf_doc, inf_mroot = self._read_json(paths["inf_manifest"]), paths["inf_manifest"].parent
         prof_docs = [self._read_json(p) for p in sorted((inf_mroot / "profiles").glob("*.json"))] if (inf_mroot / "profiles").is_dir() else []
 
-        pin_cascade = collect_pinned_cascade_whitelist(paths["data_dir"], infra_revisions_dir=inf_mroot / "revisions")
+        pin_cascade = collect_pinned_cascade_whitelist(
+            paths["data_dir"],
+            infra_revisions_dir=inf_mroot / "revisions",
+            keep_betas=eff_keep_betas,
+        )
         pin_wl: Dict[str, Set[str]] = pin_cascade["whitelist"]
         pinned_protected: List[Dict[str, Any]] = list(pin_cascade["pinned_protected"])
         broken_pins: List[Dict[str, Any]] = list(pin_cascade["broken_pins"])
+        beta_purgeable: List[Dict[str, Any]] = list(pin_cascade["beta_purgeable"])
         pin_static: Set[str] = set(pin_cascade["static_protected"])
 
         eff_inf_revs: Set[str] = (
@@ -90,7 +105,7 @@ class CleanWhitelistMixin:
         keep_drops: Set[str] = ({paths["active_drop"]} - {""}) | (
             {(paths["prep_drops_dir"] / "active").resolve().name} if (paths["prep_drops_dir"] / "active").is_symlink() else set()
         )
-        eff_runs: Set[str] = set(keep_runs) | ({str(inf_doc.get("producer_run_id") or "").strip()} - {""})
+        eff_runs: Set[str] = set(keep_runs) | ({str(inf_doc.get("producer_run_id") or "").strip()} - {""}) | keep_ov_runs
         wl: Dict[str, Set[str]] = {
             "overture_releases": keep_ov_rel | pin_wl["overture_releases"],
             "overture_revisions": keep_ov_revs | pin_wl["overture_revisions"],
@@ -100,6 +115,7 @@ class CleanWhitelistMixin:
             "infra_gtfs": keep_gtfs | pin_wl["infra_gtfs"],
             "drops": keep_drops | pin_wl["drops"],
             "runs": eff_runs | pin_wl["runs"],
+            "kept_betas": eff_keep_betas,
             "static_protected": {paths["maps_dir"].as_posix(), paths["metrics_dir"].as_posix()} | pin_static,
         }
-        return wl, pinned_protected, broken_pins
+        return wl, pinned_protected, broken_pins, beta_purgeable
