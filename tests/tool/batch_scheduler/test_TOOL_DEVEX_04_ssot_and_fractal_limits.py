@@ -44,7 +44,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert all(t in meth_map["OPS_CONCURRENCY_GUARD"] for t in ("[OPS-CONCURRENCY-GUARD]", "OPENBLAS_NUM_THREADS=1", "OMP_NUM_THREADS=1", "DROP TABLE", "pillars_memory_limit_gb=32")) and all(t in str(meta_doc["cli_investigation_routing"]) for t in ("valhalla-restart", "valhalla-stop", "valhalla-start"))
         assert all(t in meth_map["OPS_SENTINEL_ISO_DRYRUN"] for t in ("[OPS-SENTINEL-ISO]", "TOOL-DEVEX-17", "brussels_ring2_res6", "westhoek_rural_ring1_res6", "benelux_fr_de", "GLOBAL-ARC-50", "0 ETL")) and all(bad not in meth_map["OPS_SENTINEL_ISO_DRYRUN"] for bad in ("4+1", "uccle_commune"))
         batch_mixins = sorted(Path("tools/mixins/batch_scheduler").glob("mixin_*.py"))
-        assert len(batch_mixins) == 23
+        assert len(batch_mixins) == 24
         for mod_path in [Path("tools/batch_scheduler.py"), Path("tools/agy_run.py"), Path("tools/check_qa.py"), *batch_mixins]:
             assert mod_path.exists() and len(mod_path.read_text(encoding="utf-8").splitlines()) <= max_tools_lines
         inv_s, run_s = Path("docs/prompts/inv.txt").read_text(encoding="utf-8"), Path("docs/prompts/run.txt").read_text(encoding="utf-8")

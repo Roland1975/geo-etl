@@ -70,6 +70,11 @@ from tools.mixins.batch_scheduler.mixin_batch_runs import (
     BatchRunsMixin,
 )
 from tools.mixins.batch_scheduler.mixin_batch_self_heal_runner import BatchSelfHealRunnerMixin
+from tools.mixins.batch_scheduler.mixin_batch_ssot_publish import (
+    BATCH_AUTO_PUBLISH_SSOT_ENV,
+    SSOT_CONTRACT_REL_PATH,
+    BatchSsotPublishMixin,
+)
 from tools.mixins.batch_scheduler.mixin_batch_telemetry import BatchTelemetryMixin
 from tools.mixins.batch_scheduler.mixin_batch_worker import BatchWorkerMixin
 
@@ -88,6 +93,8 @@ __all__ = [
     "FATAL_SIGNAL_EXIT_CODES",
     "SELF_HEAL_ACTIVE_ENV",
     "SELF_HEAL_EVENTS_FILENAME",
+    "BATCH_AUTO_PUBLISH_SSOT_ENV",
+    "SSOT_CONTRACT_REL_PATH",
     "AUTO_RESUME_ACTIVE_ENV",
     "MAX_AUTO_RESUME_ENV",
     "RESUME_CONTEXT_FILENAME",
@@ -126,6 +133,7 @@ __all__ = [
     "BatchResumeRecoveryMixin",
     "BatchRunsMixin",
     "BatchSelfHealRunnerMixin",
+    "BatchSsotPublishMixin",
     "BatchTelemetryMixin",
     "BatchWorkerMixin",
     "AgyPromptContractMixin",

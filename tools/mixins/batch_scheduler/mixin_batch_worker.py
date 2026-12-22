@@ -68,6 +68,7 @@ class BatchWorkerMixin:
         pending_ar: Optional[Dict[str, Any]] = None
         ar_attempts: Dict[str, int] = {}
         ar_sigs: Dict[str, str] = {}
+        lot_pre_heads: Dict[str, Optional[str]] = {}
         active_pid_path.write_text(f"{my_pid}\n", encoding="utf-8")
         try:
             while True:
@@ -142,6 +143,12 @@ class BatchWorkerMixin:
                         elif has_m: env["BATCH_EFFORT"] = eff_inv
                     if timeout is not None: env["BATCH_TIMEOUT"] = str(AgySettingsMixin.resolve_batch_timeout("max", override=timeout))
                     if idle_timeout is not None: env["BATCH_IDLE_TIMEOUT"] = str(AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout))
+                if batch_id not in lot_pre_heads:
+                    pre_head: Optional[str] = None
+                    if (self.root_dir / ".git").exists():
+                        h_proc = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(self.root_dir), capture_output=True, text=True, timeout=15, check=False)
+                        if h_proc.returncode == 0 and h_proc.stdout.strip(): pre_head = h_proc.stdout.strip()
+                    lot_pre_heads[batch_id] = pre_head
                 master_log, log_mode, t_run_start = batch_dir / "batch_master.log", ("a" if is_resume else "w"), time.monotonic()
                 with open(master_log, log_mode, encoding="utf-8") as log_f:
                     proc = subprocess.Popen(["bash", script_path.as_posix()], cwd=str(self.root_dir), env=env, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, close_fds=True, start_new_session=True)
@@ -156,7 +163,9 @@ class BatchWorkerMixin:
                     if cur_ar is not None:
                         self._append_self_heal_event(batch_dir, {"seq": cur_ar["seq"], "phase": "auto_resume", "mode": cur_ar["mode"], "tier": 3, "category": "recoverable_llm", "reason": cur_ar["reason"], "action": f"worker_auto_resume_attempt_{cur_ar['attempt']}", "attempt": cur_ar["attempt"], "max_attempts": cur_ar["max_attempts"], "duration_s": time.monotonic() - t_run_start, "verdict": "RECOVERED", "changes": []})
                     self.mutate_queue_row(batch_id, updates={"status": "DONE", "ended_at": ended_at, "pid": 0, "exit_code": 0, "error_reason": ""})
-                    self.sync_queue_commit_sha(batch_id, batch_dir); continue
+                    self.sync_queue_commit_sha(batch_id, batch_dir)
+                    self.maybe_auto_publish_ssot(batch_id, batch_dir, pre_lot_head=lot_pre_heads.get(batch_id), build_id=live_build_id, master_log=master_log)
+                    continue
                 elig = self.evaluate_auto_resume_eligibility(batch_dir, target, exit_code=rc, error_reason="batch_script_failed", attempt_count=ar_attempts.get(batch_id, 0), prev_signature=ar_sigs.get(batch_id))
                 if cur_ar is not None:
                     self._append_self_heal_event(batch_dir, {"seq": cur_ar["seq"], "phase": "auto_resume", "mode": cur_ar["mode"], "tier": 3, "category": "recoverable_llm" if elig["eligible"] else "fatal", "reason": cur_ar["reason"] if elig["eligible"] else elig["reason"], "action": f"worker_auto_resume_attempt_{cur_ar['attempt']}", "attempt": cur_ar["attempt"], "max_attempts": cur_ar["max_attempts"], "duration_s": time.monotonic() - t_run_start, "verdict": "RETRY" if elig["eligible"] else elig["verdict"], "changes": []})
