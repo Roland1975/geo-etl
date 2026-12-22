@@ -15,14 +15,14 @@ from tools.mixins.manage_pins import (
     PIN_HISTORY_END,
     PIN_HISTORY_START,
     PIN_INDEX_FILENAME,
-    PIN_META_DIRNAME,
-    PIN_ORIGIN_FILENAME,
+    RELEASE_MANIFEST_FILENAME,
+    RELEASE_SCHEMA_VERSION,
     PinOriginIndexMixin,
 )
 
 
 class TestToolDevex14PinOriginAndIndex(BaseGeoETLTest):
-    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Validates pin_origin.json metadata, INDEX.md history, and enriched CLI output."""
+    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Validates release.json, latest symlink, 4-section INDEX.md, and ASCII Stop-Loss."""
 
     def test_TOOL_DEVEX_14_pin_origin_metadata_and_index(self, capsys: pytest.CaptureFixture[str]) -> None:
         # (a) AST fractal & MRO budget on PinOriginIndexMixin
@@ -31,150 +31,123 @@ class TestToolDevex14PinOriginAndIndex(BaseGeoETLTest):
         mix_classes = [n for n in mix_tree.body if isinstance(n, ast.ClassDef)]
         assert len(mix_classes) == 1 and mix_classes[0].bases == []
         mix_funcs = [n for n in ast.walk(mix_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        assert 1 <= len(mix_funcs) <= 4
+        assert len(mix_funcs) == 4
         assert not any(c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)) for fn in mix_funcs for c in ast.walk(fn))
         assert issubclass(ManagePinsTool, PinOriginIndexMixin)
 
-        # Isolated workspace under self.tmp_path (non-Git dir, 0 mutation of repo data/pins/)
+        # Isolated workspace under self.tmp_path (0 mutation of repo data/pins/)
         data_dir = self.tmp_path / "data"
-        iso_run_1 = data_dir / "runs" / "iso" / "ISO_20261217T100000_2026-11-18.0_brussels_brussels"
-        iso_run_2 = data_dir / "runs" / "iso" / "ISO_20261217T120000_2026-11-18.0_brussels_brussels"
-        exp_run = data_dir / "runs" / "exports" / "EXP_20261217T150000_v1"
-        for d in (iso_run_1, iso_run_2, exp_run):
-            d.mkdir(parents=True)
-        rev_dir = data_dir / "infra" / "manifests" / "revisions"
-        rev_dir.mkdir(parents=True)
-        rev_file = rev_dir / "REV_20261217_01.json"
-        rev_file.write_text(
-            json.dumps({"revision_id": "REV_20261217_01", "producer_run_id": "INFRA_20261217T080000_be"}),
-            encoding="utf-8",
+        runs_dir = data_dir / "runs"
+        ov_raw = data_dir / "in" / "overture" / "2026-11-18.0"
+        ov_raw.mkdir(parents=True)
+        (ov_raw / "release_manifest.json").write_text(json.dumps({"release": "2026-11-18.0", "build_id": "b699-lot304.0", "git_commit": "d4164342"}), encoding="utf-8")
+
+        def_targets: Dict[str, Dict[str, str]] = {}
+        for tag, bid, gsha in (("v102", "b705-lot308.0", "1111aaaa"), ("v103", "b719-lot312.7", "2222bbbb")):
+            ov_c = runs_dir / "overture" / f"OVERTURE_20261223T010000_{tag}"
+            ov_c.mkdir(parents=True)
+            (ov_c / "lineage_manifest.json").write_text(json.dumps({"run_id": ov_c.name, "build_id": bid, "git_commit": gsha, "overture_release": "2026-11-18.0"}), encoding="utf-8")
+            rev_p = data_dir / "infra" / "manifests" / "revisions" / f"REV_{tag}.json"
+            rev_p.parent.mkdir(parents=True, exist_ok=True)
+            rev_p.write_text(json.dumps({"revision_id": f"REV_{tag}", "producer_run_id": f"INFRA_{tag}", "build_id": bid, "git_commit": gsha, "overture_release": "2026-11-18.0", "tiles_hash": f"t_{tag}"}), encoding="utf-8")
+            iso_c = runs_dir / "iso" / f"ISO_20261223T020000_{tag}"
+            iso_c.mkdir(parents=True)
+            (iso_c / "lineage_manifest.json").write_text(json.dumps({"run_id": iso_c.name, "build_id": bid, "git_commit": gsha, "overture_release": "2026-11-18.0", "overture_run_id": ov_c.name, "tiles_hash": f"t_{tag}"}), encoding="utf-8")
+            exp_c = runs_dir / "exports" / f"EXP_20261223T030000_{tag}"
+            (exp_c / "40_exp_validate_sandbox_and_publish" / "reports").mkdir(parents=True)
+            (exp_c / "lineage_manifest.json").write_text(json.dumps({"run_id": exp_c.name, "build_id": bid, "git_commit": gsha, "parent_iso_run_id": iso_c.name, "overture_release": "2026-11-18.0", "overture_run_id": ov_c.name}), encoding="utf-8")
+            (exp_c / "40_exp_validate_sandbox_and_publish" / "sandbox_validation_report.json").write_text(json.dumps({"status": "PASS", "exit_code": 0}), encoding="utf-8")
+            (exp_c / "40_exp_validate_sandbox_and_publish" / "reports" / "01_report_exp_validate_sandbox_and_publish.txt").write_text("CERTIFIED_COMMERCIAL benelux_fr_de\n", encoding="utf-8")
+            def_targets[tag] = {"overture_raw": "2026-11-18.0", "overture": ov_c.name, "infra": f"REV_{tag}", "iso": iso_c.name, "exports": exp_c.name}
+
+        verdict_ok = self.tmp_path / "go_report.md"
+        verdict_ok.write_text("# Audit\nVERDICT: GO\n", encoding="utf-8")
+        iso_beta = runs_dir / "iso" / "ISO_20261225T050000_beta1"
+        iso_beta.mkdir(parents=True)
+        (iso_beta / "lineage_manifest.json").write_text(json.dumps({"run_id": iso_beta.name, "build_id": "b720-beta", "git_commit": "3333cccc"}), encoding="utf-8")
+        iso_sent = runs_dir / "iso" / "ISO_20261222T090000_sent"
+        iso_sent.mkdir(parents=True)
+        (iso_sent / "lineage_manifest.json").write_text(json.dumps({"run_id": iso_sent.name, "build_id": "b710-sent", "git_commit": "4444dddd"}), encoding="utf-8")
+
+        tool = ManagePinsTool(root_dir=self.tmp_path, config={"global.output_base_dir": runs_dir.as_posix()})
+
+        # (b) Pin v1.02 then v1.03 -> release.json (0 _meta/), latest advances strictly on RELEASE
+        r102 = tool.pin(release="v1.02", targets=def_targets["v102"], promotion_mode="E2E_FULL", verdict=verdict_ok.as_posix())
+        latest_link = data_dir / "pins" / "latest"
+        assert os.readlink(latest_link) == "v1.02" and not (data_dir / "pins" / "_meta").exists()
+        m102 = PinOriginIndexMixin.read_release_manifest(data_dir, "v1.02")
+        assert m102 is not None and m102["schema_version"] == RELEASE_SCHEMA_VERSION and m102["infra"]["revision_id"] == "REV_v102"
+        assert r102["manifest_path"] == (data_dir / "pins" / "v1.02" / RELEASE_MANIFEST_FILENAME).as_posix()
+
+        r103 = tool.pin(
+            release="v1.03", parent="v1.02",
+            targets={k: v for k, v in def_targets["v103"].items() if k != "overture_raw"},
+            promotion_mode="QUASI_E2E_COLD", verdict=verdict_ok.as_posix(),
         )
-        legacy_run = data_dir / "runs" / "iso" / "ISO_20261210T090000_legacy"
-        legacy_run.mkdir(parents=True)
-        (data_dir / "pins" / "iso").mkdir(parents=True)
-        os.symlink("../../runs/iso/ISO_20261210T090000_legacy", data_dir / "pins" / "iso" / "legacy_pin")
+        assert os.readlink(latest_link) == "v1.03" and r103["manifest"]["inherited"] == {"overture_raw": "v1.02"}
 
-        tool = ManagePinsTool(root_dir=self.tmp_path, config={"global.output_base_dir": (data_dir / "runs").as_posix()})
+        # (c) BETA & sentinel NEVER move latest; 4-section INDEX.md + idempotent re-pin history
+        tool.pin(release="v1.04_beta001", parent="v1.03", targets={"iso": iso_beta.name})
+        tool.pin(sentinel="sentinel_westhoek_rural", target=iso_sent.name)
+        assert os.readlink(latest_link) == "v1.03" and not (data_dir / "pins" / "_meta").exists()
 
-        # (b) Initial pin() on iso dir, exports dir, and infra .json file -> pin_origin.json + INDEX.md
-        r_iso = tool.pin("iso", "prod_v1", iso_run_1.name, build_id="b568-lot259.0", git_commit="abc1234")
-        iso_meta_path = data_dir / "pins" / PIN_META_DIRNAME / "iso" / "prod_v1" / PIN_ORIGIN_FILENAME
         index_path = data_dir / "pins" / PIN_INDEX_FILENAME
-        assert iso_meta_path.is_file() and index_path.is_file()
-        assert not (iso_run_1 / PIN_ORIGIN_FILENAME).exists()
-        assert r_iso["origin_path"] == iso_meta_path.as_posix() and r_iso["index_path"] == index_path.as_posix()
-        iso_meta = json.loads(iso_meta_path.read_text(encoding="utf-8"))
-        assert iso_meta["dag"] == "iso" and iso_meta["alias"] == "prod_v1"
-        assert iso_meta["source_run_id"] == iso_run_1.name
-        assert iso_meta["build_id"] == "b568-lot259.0" and iso_meta["git_commit"] == "abc1234"
-        assert iso_meta["target_rel"] == f"runs/iso/{iso_run_1.name}" and "T" in iso_meta["pinned_at"]
+        idx_1 = index_path.read_text(encoding="utf-8")
+        for sec in ("## Official Releases", "## Active Betas", "## Sentinels", "## History", PIN_HISTORY_START, PIN_HISTORY_END):
+            assert sec in idx_1
+        assert "| v1.03 | YES | v1.02 | QUASI_E2E_COLD |" in idx_1
+        assert "| v1.04_beta001 | v1.03 | iso |" in idx_1
+        assert "| sentinel_westhoek_rural | OK |" in idx_1
 
-        r_exp = tool.pin("exports", "kit_v1", exp_run.name, build_id="b568-lot259.0", git_commit="abc1234")
-        assert r_exp["origin"]["source_run_id"] == exp_run.name
-        # Missing git_commit in REV_*.json must Fail-Fast before creating any symlink
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
-            tool.pin("infra", "rev_v1", "REV_20261217_01", build_id="b568-lot259.0")
-        assert not (data_dir / "pins" / "infra" / "rev_v1").exists()
-        rev_file.write_text(
-            json.dumps({
-                "revision_id": "REV_20261217_01",
-                "producer_run_id": "INFRA_20261217T080000_be",
-                "build_id": "b568-lot259.0",
-                "git_commit": "777beef",
-            }),
-            encoding="utf-8",
-        )
-        r_inf = tool.pin("infra", "rev_v1", "REV_20261217_01")
-        assert r_inf["origin"]["source_run_id"] == "INFRA_20261217T080000_be"
-        assert r_inf["origin"]["build_id"] == "b568-lot259.0" and r_inf["origin"]["git_commit"] == "777beef"
-        assert (data_dir / "pins" / PIN_META_DIRNAME / "infra" / "rev_v1" / PIN_ORIGIN_FILENAME).is_file()
+        tool.pin(release="v1.04_beta001", parent="v1.03", targets={"iso": iso_beta.name}, force=True)
+        hist_before = [ln for ln in index_path.read_text(encoding="utf-8").split(PIN_HISTORY_START, 1)[1].split(PIN_HISTORY_END, 1)[0].splitlines() if ln.startswith("| 20")]
+        tool.pin(release="v1.04_beta001", parent="v1.03", targets={"iso": iso_beta.name}, force=True)
+        hist_after = [ln for ln in index_path.read_text(encoding="utf-8").split(PIN_HISTORY_START, 1)[1].split(PIN_HISTORY_END, 1)[0].splitlines() if ln.startswith("| 20")]
+        assert len(hist_after) == len(hist_before)
 
-        # (c) Re-pin force=True updates pin_origin.json, preserves history, and is idempotent on identical re-pin
-        r_repin = tool.pin("iso", "prod_v1", iso_run_2.name, force=True, build_id="b569-lot260.0", git_commit="def5678")
-        assert r_repin["origin"]["source_run_id"] == iso_run_2.name
-        updated_meta = json.loads(iso_meta_path.read_text(encoding="utf-8"))
-        assert updated_meta["source_run_id"] == iso_run_2.name and updated_meta["build_id"] == "b569-lot260.0"
+        # (d) Unpin v1.03 recalculates latest -> v1.02; unpin v1.02 removes latest symlink
+        u103 = tool.unpin(release="v1.03")
+        assert u103["latest"] == "v1.02" and os.readlink(latest_link) == "v1.02"
+        u_beta = tool.unpin(release="v1.04_beta001")
+        assert u_beta["latest"] == "v1.02" and not (data_dir / "pins" / "v1.04_beta001").exists()
+        u_sent = tool.unpin(sentinel="sentinel_westhoek_rural")
+        assert u_sent["sentinel"] == "sentinel_westhoek_rural"
 
-        idx_before_noop = index_path.read_text(encoding="utf-8")
-        hist_block_1 = idx_before_noop.split(PIN_HISTORY_START, 1)[1].split(PIN_HISTORY_END, 1)[0]
-        hist_lines_1 = [ln for ln in hist_block_1.splitlines() if ln.startswith("| ") and not ln.startswith("| Timestamp ")]
-        assert any("| pin | iso | prod_v1 |" in ln for ln in hist_lines_1)
-        assert any(f"| re-pin | iso | prod_v1 | {iso_run_2.name} | b569-lot260.0 | def5678 | runs/iso/{iso_run_1.name} |" in ln for ln in hist_lines_1)
+        # (e) Corrupt release.json read returns None safely
+        bad_rel = data_dir / "pins" / "v9.99"
+        bad_rel.mkdir(parents=True)
+        (bad_rel / RELEASE_MANIFEST_FILENAME).write_text("{corrupt", encoding="utf-8")
+        assert PinOriginIndexMixin.read_release_manifest(data_dir, "v9.99") is None
+        (bad_rel / RELEASE_MANIFEST_FILENAME).unlink()
+        bad_rel.rmdir()
 
-        # Identical no-op re-pin must NOT duplicate the history row
-        tool.pin("iso", "prod_v1", iso_run_2.name, force=True, build_id="b569-lot260.0", git_commit="def5678")
-        idx_after_noop = index_path.read_text(encoding="utf-8")
-        hist_block_2 = idx_after_noop.split(PIN_HISTORY_START, 1)[1].split(PIN_HISTORY_END, 1)[0]
-        hist_lines_2 = [ln for ln in hist_block_2.splitlines() if ln.startswith("| ") and not ln.startswith("| Timestamp ")]
-        assert len(hist_lines_2) == len(hist_lines_1)
-
-        # (d) unpin() cleans pin_origin.json + empty alias dir and logs unpin event in INDEX.md
-        r_unpin = tool.unpin("exports", "kit_v1")
-        assert r_unpin["action"] == "unpin" and r_unpin["index_path"] == index_path.as_posix()
-        exp_meta_dir = data_dir / "pins" / PIN_META_DIRNAME / "exports" / "kit_v1"
-        assert not (exp_meta_dir / PIN_ORIGIN_FILENAME).exists() and not exp_meta_dir.exists()
-        idx_after_unpin = index_path.read_text(encoding="utf-8")
-        assert f"| unpin | exports | kit_v1 | {exp_run.name} | b568-lot259.0 | abc1234 | runs/exports/{exp_run.name} |" in idx_after_unpin
-
-        # (e) Backwards compatibility: legacy symlink without pin_origin.json & corrupted JSON
-        listed: List[Dict[str, Any]] = tool.execute(action="list")
-        by_key = {(r["dag"], r["alias"]): r for r in listed}
-        assert by_key[("iso", "legacy_pin")]["source_run_id"] is None
-        assert by_key[("iso", "legacy_pin")]["build_id"] is None
-        assert by_key[("iso", "legacy_pin")]["git_commit"] is None
-        assert by_key[("iso", "legacy_pin")]["pinned_at"] is None
-        assert by_key[("iso", "prod_v1")]["source_run_id"] == iso_run_2.name
-        assert "| iso | legacy_pin | OK | - | - | - | - |" in idx_after_unpin
-
-        bad_meta_dir = data_dir / "pins" / PIN_META_DIRNAME / "iso" / "legacy_pin"
-        bad_meta_dir.mkdir(parents=True, exist_ok=True)
-        (bad_meta_dir / PIN_ORIGIN_FILENAME).write_text("{corrupt-json", encoding="utf-8")
-        assert PinOriginIndexMixin.read_pin_origin_metadata(data_dir, "iso", "legacy_pin") is None
-        (bad_meta_dir / PIN_ORIGIN_FILENAME).unlink()
-        bad_meta_dir.rmdir()
-
-        # (f) CLI main(["list"]) compact Stop-Loss (<=4096 B), --full, --json + main(["pin"]) + Makefile dry-run
+        # (f) CLI list compact Stop-Loss (<=4096 B), --full, --json + stress test + make -n
         assert manage_pins_main(["list", "--data-dir", data_dir.as_posix()]) == 0
         out_ascii = capsys.readouterr().out
-        assert len(out_ascii.encode("utf-8")) <= 4096 and "make pins full=1" in out_ascii and "| Lineage Chain |" not in out_ascii and "| Target |" not in out_ascii
-        for col in ("DAG", "Alias", "Status", "Source Run", "Build ID", "Git Commit", "Pinned At", "Size GiB", "b569-lot260.0", "def5678", "legacy_pin"):
-            assert col in out_ascii
+        assert len(out_ascii.encode("utf-8")) <= 4096 and "v1.02*" in out_ascii and "| Lineage Chain |" not in out_ascii
         assert manage_pins_main(["list", "--data-dir", data_dir.as_posix(), "--full"]) == 0
         out_full = capsys.readouterr().out
-        assert "Target" in out_full and "Lineage Chain" in out_full and iso_run_2.name in out_full
+        assert "Target" in out_full and "Lineage Chain" in out_full and "v1.02*" in out_full
+        assert manage_pins_main(["list", "--data-dir", data_dir.as_posix(), "--json"]) == 0
+        out_json: List[Dict[str, Any]] = json.loads(capsys.readouterr().out)
+        assert len(out_json) == 5 and all(r["release_id"] == "v1.02" and r["is_latest"] is True for r in out_json)
+
         stress_rows: List[Dict[str, Any]] = [
             {
-                "dag": "iso", "alias": f"sentinel_pin_{i:02d}", "target_rel": f"runs/iso/ISO_20261219T064312_2026-11-18.0_benelux_border_corridor_pin_{i:02d}",
+                "release_id": f"v1.{i:02d}", "is_latest": i == 0, "ownership": "OWN", "dag": "iso", "alias": f"v1.{i:02d}/iso",
+                "target_rel": f"runs/iso/ISO_20261219T064312_2026-11-18.0_benelux_border_corridor_pin_{i:02d}",
                 "status": "OK", "source_run_id": f"ISO_20261219T064312_2026-11-18.0_benelux_border_corridor_pin_{i:02d}",
-                "build_id": f"b600-lot269.{i}", "git_commit": "8f879dad", "pinned_at": "2026-12-19T10:00:00+01:00",
-                "lineage_chain": f"rel=2026-11-18.0 -> ds=benelux_border_corridor -> toi=benelux_fr_de -> pin={i:02d}", "size_gib": 12.3456,
+                "build_id": f"b700-lot300.{i}", "git_commit": "8f879dad", "pinned_at": "2026-12-22T10:00:00+01:00",
+                "lineage_chain": f"rel=2026-11-18.0 | pin={i:02d}", "size_gib": 12.3456,
             }
-            for i in range(30)
+            for i in range(40)
         ]
         compact_30 = ManagePinsTool.format_pins_ascii_table(stress_rows, full=False)
         full_30 = ManagePinsTool.format_pins_ascii_table(stress_rows, full=True)
         assert len(compact_30.encode("utf-8")) <= 4096 and "Truncated +" in compact_30 and ".." in compact_30
         assert len(full_30.encode("utf-8")) > 4096 and "Lineage Chain" in full_30
 
-        assert manage_pins_main(["list", "--data-dir", data_dir.as_posix(), "--json"]) == 0
-        out_json = json.loads(capsys.readouterr().out)
-        json_by_key = {(r["dag"], r["alias"]): r for r in out_json}
-        assert json_by_key[("iso", "prod_v1")]["build_id"] == "b569-lot260.0"
-        assert json_by_key[("iso", "prod_v1")]["git_commit"] == "def5678"
-        assert json_by_key[("iso", "legacy_pin")]["source_run_id"] is None
-
-        assert manage_pins_main([
-            "pin", "--dag", "exports", "--alias", "kit_cli", "--target", exp_run.name,
-            "--build-id", "b568-cli", "--git-commit", "999aaaa", "--data-dir", data_dir.as_posix(),
-        ]) == 0
-        capsys.readouterr()
-        cli_meta = PinOriginIndexMixin.read_pin_origin_metadata(data_dir, "exports", "kit_cli")
-        assert cli_meta is not None and cli_meta["build_id"] == "b568-cli" and cli_meta["git_commit"] == "999aaaa"
-
-        mk_res = subprocess.run(
-            ["make", "-n", "pin", "dag=iso", "alias=a", "target=b", "build_id=b568", "git_commit=abc1234"],
-            capture_output=True, text=True, check=False,
-        )
-        assert mk_res.returncode == 0 and "--build-id" in mk_res.stdout and "--git-commit" in mk_res.stdout
-        mk_pins_full = subprocess.run(["make", "-n", "pins", "full=1"], capture_output=True, text=True, check=False)
-        assert mk_pins_full.returncode == 0 and "--full" in mk_pins_full.stdout
+        u102 = tool.unpin(release="v1.02")
+        assert u102["latest"] is None and not latest_link.is_symlink()
+        mk_pins = subprocess.run(["make", "-n", "pins", "release=v1.02", "beta=0", "full=1", "json=1"], capture_output=True, text=True, check=False)
+        assert mk_pins.returncode == 0 and "--release" in mk_pins.stdout and "--no-betas" in mk_pins.stdout and "--full" in mk_pins.stdout and "--json" in mk_pins.stdout

@@ -125,7 +125,8 @@ def resolve_run_dir(
     error_tag: Optional[str] = None,
 ) -> Path:
     """[GLOBAL-ARC-52] Dual-read resolver for Time Capsule run directories with Fail-Fast collision guard."""
-    clean_dag = str(get_dag_spec(config, dag_name)["name"]) if (dag_name is not None and str(dag_name).strip()) else None
+    raw_dag = str(dag_name).strip().lower() if (dag_name is not None and str(dag_name).strip()) else None
+    clean_dag = "overture_raw" if raw_dag == "overture_raw" else (str(get_dag_spec(config, raw_dag)["name"]) if raw_dag is not None else None)
     if runs_base_dir is not None:
         raw_base = Path(runs_base_dir)
     else:
@@ -169,7 +170,7 @@ def resolve_run_dir(
             return bare_pin
         run_name = raw_p.name
         inferred = infer_run_dag(config, run_name)
-        part_dags = [inferred] if inferred else ([clean_dag] if clean_dag else list_registered_dags(config))
+        part_dags = [inferred] if inferred else ([clean_dag] if (clean_dag and clean_dag != "overture_raw") else list_registered_dags(config))
         candidates = [base / d / run_name for d in part_dags] + [base / run_name]
         found: List[Path] = []
         seen_res: Set[Path] = set()
@@ -190,6 +191,8 @@ def resolve_run_dir(
             f"{pfx_tag}[GLOBAL-ARC-52] [GLOBAL-ARC-27] Time Capsule run directory not found: '{run_override}' (searched '{base.as_posix()}')."
         )
 
+    if clean_dag == "overture_raw":
+        raise ValueError(f"{pfx_tag}[TOOL-DEVEX-14] [GLOBAL-ARC-52] [GLOBAL-ARC-27] 'overture_raw' requires an explicit run_override or pin reference.")
     runs = iter_dag_run_dirs(config, runs_base_dir=base, dag_name=clean_dag)
     if not runs:
         d_list = [clean_dag] if clean_dag else list_registered_dags(config)

@@ -178,7 +178,7 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
         repo_root = Path(__file__).resolve().parents[3]
         mk0_lines = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8").splitlines()
         phony_00 = [t for ln in mk0_lines if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
-        assert "status" in phony_00 and len(phony_00) == 41
+        assert "status" in phony_00 and len(phony_00) == 40
         mh = MakeHelpTool(root_dir=repo_root)
         assert mh.validate_makefile_docs() == []
         assert "make status" in mh.render_help()

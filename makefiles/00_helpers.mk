@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help status check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean pin unpin pins pins-backfill om-read om-plan om-write om-lint ssot-publish
+.PHONY: help status check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean pin unpin pins om-read om-plan om-write om-lint ssot-publish
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -459,52 +459,58 @@ om-lint:
 		$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
 		$(if $(filter command line,$(origin file)),--file "$(file)",)
 
-# Purpose: Create or update a relative symlink pin under data/pins/<dag>/<alias>
+# Purpose: Pin a versioned Git-like release/beta under data/pins/<release>/ or a sentinel under data/pins/sentinels/
 # Examples:
-#   make pin dag=iso alias=prod_v1 target=ISO_20261212T125842_2026-11-18.0_benelux_border_corridor_benelux_fr_de
-#   make pin dag=overture alias=rel_nov target=active force=1
+#   make pin release=v1.03 parent=v1.02 overture=OVERTURE_20261223T010500_2026-11-18.0_benelux_border_corridor infra=REV_20261223T084500 iso=ISO_20261223T084600 exports=EXP_20261223T091900 verdict=data/batches/audit/final_report.md
+#   make pin release=v1.04_beta001 parent=v1.03 iso=ISO_20261225T100000
+#   make pin sentinel=sentinel_uccle_commune target=ISO_20261222T120000_2026-11-18.0_benelux_border_corridor_uccle_commune
 pin:
-	@if [ -z "$(dag)" ] || [ -z "$(alias)" ] || [ -z "$(target)" ]; then echo "Usage: make pin dag=<overture|infra|iso|exports> alias=<name> target=<id_or_path> [force=1] [build_id=...] [git_commit=...] [data_dir=...] [json=1]"; exit 1; fi
+	@if [ -z "$(release)" ] && [ -z "$(sentinel)" ]; then echo "Usage: make pin release=<vX.XX|vX.XX_betaNNN> [parent=...] [mode=release|beta] [promotion_mode=E2E_FULL|QUASI_E2E_COLD] [overture_raw=...] [overture=...] [infra=...] [iso=...] [exports=...] [verdict=...] [force=1] OR make pin sentinel=<name> target=<ISO_*> [force=1]"; exit 1; fi
 	@$(EXEC_PY) tools/manage_pins.py pin \
-		--dag "$(dag)" --alias "$(alias)" --target "$(target)" \
+		$(if $(release),--release "$(release)",) \
+		$(if $(parent),--parent "$(parent)",) \
+		$(if $(mode),--mode "$(mode)",) \
+		$(if $(promotion_mode),--promotion-mode "$(promotion_mode)",) \
+		$(if $(overture_raw),--overture-raw "$(overture_raw)",) \
+		$(if $(overture),--overture "$(overture)",) \
+		$(if $(infra),--infra "$(infra)",) \
+		$(if $(iso),--iso "$(iso)",) \
+		$(if $(exports),--exports "$(exports)",) \
+		$(if $(verdict),--verdict "$(verdict)",) \
+		$(if $(lot_id),--lot-id "$(lot_id)",) \
+		$(if $(batch_id),--batch-id "$(batch_id)",) \
+		$(if $(sentinel),--sentinel "$(sentinel)",) \
+		$(if $(target),--target "$(target)",) \
 		$(if $(filter 1 true TRUE yes,$(force)),--force,) \
 		$(if $(build_id),--build-id "$(build_id)",) \
 		$(if $(git_commit),--git-commit "$(git_commit)",) \
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 
-# Purpose: Remove a relative symlink pin from data/pins/<dag>/<alias>
+# Purpose: Remove a versioned release/beta directory or sentinel symlink from data/pins/
 # Examples:
-#   make unpin dag=iso alias=prod_v1
-#   make unpin dag=overture alias=rel_nov json=1
+#   make unpin release=v1.04_beta001
+#   make unpin sentinel=sentinel_uccle_commune json=1
 unpin:
-	@if [ -z "$(dag)" ] || [ -z "$(alias)" ]; then echo "Usage: make unpin dag=<overture|infra|iso|exports> alias=<name> [data_dir=...] [json=1]"; exit 1; fi
+	@if [ -z "$(release)" ] && [ -z "$(sentinel)" ]; then echo "Usage: make unpin release=<vX.XX|vX.XX_betaNNN> [data_dir=...] [json=1] OR make unpin sentinel=<name> [data_dir=...] [json=1]"; exit 1; fi
 	@$(EXEC_PY) tools/manage_pins.py unpin \
-		--dag "$(dag)" --alias "$(alias)" \
+		$(if $(release),--release "$(release)",) \
+		$(if $(sentinel),--sentinel "$(sentinel)",) \
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 
-# Purpose: List active and broken pins under data/pins/ (compact <=4096 B by default; full=1 for Target & Lineage Chain)
+# Purpose: List versioned release, beta, and sentinel pins under data/pins/ (compact <=4096 B; full=1 for Target & Lineage Chain)
 # Examples:
 #   make pins
-#   make pins full=1
-#   make pins dag=iso json=1
+#   make pins release=v1.03 full=1
+#   make pins dag=iso beta=0 json=1
 pins:
 	@$(EXEC_PY) tools/manage_pins.py list \
+		$(if $(release),--release "$(release)",) \
 		$(if $(dag),--dag "$(dag)",) \
+		$(if $(filter 0 false FALSE no,$(beta)),--no-betas,) \
+		$(if $(filter 1 true TRUE yes,$(beta)),--include-betas,) \
 		$(if $(filter 1 true TRUE yes,$(full)),--full,) \
-		$(if $(data_dir),--data-dir "$(data_dir)",) \
-		$(if $(filter 1 true TRUE yes,$(json)),--json,)
-
-# Purpose: Idempotently backfill missing pin_origin.json metadata and data/pins/INDEX.md from on-disk manifests
-# Examples:
-#   make pins-backfill dry_run=1
-#   make pins-backfill
-#   make pins-backfill dag=iso json=1
-pins-backfill:
-	@$(EXEC_PY) tools/manage_pins.py backfill \
-		$(if $(dag),--dag "$(dag)",) \
-		$(if $(filter 1 true TRUE yes,$(dry_run)),--dry-run,) \
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 

@@ -103,8 +103,8 @@ Les seuils de décision sont externalisés dans `config/ini/overture_diff_and_au
    - En cas d'anomalie, le pipeline s'interrompt immédiatement avant toute ouverture DuckDB avec une exception taguée `[GLOBAL-ARC-14] [REG-DL-03]`. En `ISO 15` (`executors/exec_enrich_gtfs_layer_res12.py`), tout artefact amont manquant lève également un `FileNotFoundError` Fail-Fast (zéro contournement silencieux).
 3. **Traçabilité racine `release_manifest.json` & Pins `overture` (`[REG-DL-03]`, `[TOOL-DEVEX-14]`, `[GLOBAL-ARC-27]`)** :
    - **Émission atomique par les `4` producteurs** : `<release>/release_manifest.json` est émis/fusionné atomiquement sous `overture_swap_lock(exclusive=True)` par `core/logic_overture_fetch_raw.py` (`core/mixins/overture_fetch_raw/mixin_overture_downloader.py`), `tools/mixins/overture_admin/mixin_overture_bootstrap.py` (`bootstrap`), et `tools/mixins/overture_admin/mixin_overture_lifecycle.py` (`promote` et `rollback`).
-   - **Ordre de lecture de `tools/manage_pins.py`** (`tools/mixins/manage_pins/mixin_pin_provenance.py`, `tools/mixins/manage_pins/mixin_pin_origin_index.py`, `tools/mixins/manage_pins/mixin_pin_backfill.py`) : résolution stricte `release_manifest.json` -> `manifests/releases/<release>.json` -> `lineage_manifest.json` -> `*/dataset_manifest.json` unanime.
-   - **Validation Fail-Fast & réparation idempotente** : rejet de toute valeur vide, `"unknown"` ou substitut nul (`external_raw`, `n/a`, `none`, `null`, `-`) sur les `4` DAGs exécuté **avant** toute création ou bascule de symlink, avec préservation de la clé `build_id` et réparation idempotente in-place de `pin_origin.json` et `INDEX.md` via `make pins-backfill`.
+   - **Ordre de lecture de `tools/manage_pins.py`** (`tools/mixins/manage_pins/mixin_pin_provenance.py`, `tools/mixins/manage_pins/mixin_pin_origin_index.py`, `tools/mixins/manage_pins/mixin_pin_backfill.py`) : résolution stricte sur les `5` DAGs (`overture_raw` : `release_manifest.json` -> `manifests/releases/<release>.json` -> `*/dataset_manifest.json` unanime ; `overture` : `lineage_manifest.json` capsule `OVERTURE_*` prioritaire).
+   - **Validation Fail-Fast & release atomique `release_pin_v1`** : rejet de toute valeur vide, `"unknown"` ou substitut nul (`external_raw`, `n/a`, `none`, `null`, `-`) sur les `5` DAGs exécuté **avant** toute création de dossier ou symlink (`0` `_meta/`), avec journalisation dans `data/pins/{release}/release.json` et `data/pins/INDEX.md` via `make pin` / `make unpin` / `make pins`.
 
 ---
 
@@ -148,10 +148,10 @@ make overture-promote release=2026-11-18.0 [force_warn=1] [sync_ini=1]
 # 5. Rollback O(1) vers la révision précédente ou une révision explicite
 make overture-rollback [rev=OVERTURE_REV_20261125T185722_2026-10-21.0] [sync_ini=1]
 
-# 6. Traçabilité & backfill des pins Overture ([TOOL-DEVEX-14])
-make pins-backfill dry_run=1
-make pins-backfill
+# 6. Épinglage Git-like des releases & inventaire des pins ([TOOL-DEVEX-14])
 make pins
+make pins full=1
+make unpin release=v1.04_beta001
 ```
 
 > **Double enveloppe halo & garde-fou symétrique `[TOOL-DEVEX-05]`** : un dataset transfrontalier téléchargé via `overture_fetch_raw` (`core/logic_overture_fetch_raw.py`) inclut nativement son `halo_buffer_km` (`compute_halo_bbox`). En cohérence, `make iso-activate` (`tools/mixins/toggle_aliases/mixin_cli_actions.py`) valide `compute_halo_bbox(toi_bbox, toi_halo_km) <= compute_halo_bbox(dataset_bbox, ds_halo_km)`, autorisant directement `dataset=arlon_luxembourg` pour `toi=arlon_luxembourg` tout en rejetant les datasets trop étroits. Voir [Guide 26](docs/guides/infra/activation_multi_pays_transfrontaliere.md).

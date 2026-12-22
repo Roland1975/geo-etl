@@ -3,106 +3,76 @@
 from datetime import datetime
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from core.utils.dag.pin_resolver import list_all_pins
+from core.utils.dag.pin_resolver import (
+    BETA_ID_RE,
+    LATEST_LINK_NAME,
+    PIN_DAG_KEYS,
+    RELEASE_ID_RE,
+    RELEASE_MANIFEST_FILENAME,
+    list_all_pins,
+)
+from core.utils.utils_stats import format_ascii_table
 
 logger = logging.getLogger(__name__)
 
-PIN_META_DIRNAME = "_meta"
-PIN_ORIGIN_FILENAME = "pin_origin.json"
 PIN_INDEX_FILENAME = "INDEX.md"
 PIN_HISTORY_START = "<!-- >>> [PIN_HISTORY_START] -->"
 PIN_HISTORY_END = "<!-- <<< [PIN_HISTORY_END] -->"
 PIN_INDEX_TZ = ZoneInfo("Europe/Brussels")
-_ORIGIN_FIELDS: Tuple[str, ...] = ("source_run_id", "build_id", "git_commit", "pinned_at")
+PINS_ASCII_MAX_BYTES: int = 4096
+PINS_COMPACT_SOURCE_MAX_CHARS: int = 32
 
 
 class PinOriginIndexMixin:
-    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Manages per-pin origin metadata under data/pins/_meta/ and data/pins/INDEX.md."""
-
-    def resolve_pin_origin_context(
-        self: Any,
-        dag: str,
-        alias: str,
-        resolved_target: Path,
-        data_dir: Path,
-        build_id: Optional[str] = None,
-        git_commit: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """[TOOL-DEVEX-14] Resolves strict provenance metadata for a pinned target without mutating the target itself."""
-        raw_source_run_id, manifest_bid, manifest_git = self.extract_target_manifest_provenance(dag, resolved_target, data_dir)
-        ctx = f"{dag}/{alias} -> {resolved_target.name}"
-        source_run_id = self.validate_provenance_field("source_run_id", raw_source_run_id, context=ctx)
-        eff_build_id = self.validate_provenance_field("build_id", build_id if build_id is not None else manifest_bid, context=ctx)
-        eff_git_commit = self.validate_provenance_field("git_commit", git_commit if git_commit is not None else manifest_git, context=ctx)
-
-        pinned_at = datetime.now(PIN_INDEX_TZ).isoformat(timespec="seconds")
-        target_rel = resolved_target.relative_to(data_dir.resolve()).as_posix()
-        return {
-            "alias": alias,
-            "dag": dag,
-            "source_run_id": source_run_id,
-            "build_id": eff_build_id,
-            "git_commit": eff_git_commit,
-            "pinned_at": pinned_at,
-            "target_rel": target_rel,
-        }
+    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Manages release.json reads, latest symlink, INDEX.md, and ASCII tables."""
 
     @staticmethod
-    def read_pin_origin_metadata(data_dir: Path, dag: str, alias: str) -> Optional[Dict[str, Any]]:
-        """[TOOL-DEVEX-14] Reads data/pins/_meta/<dag>/<alias>/pin_origin.json if present and valid."""
-        origin_path = Path(data_dir) / "pins" / PIN_META_DIRNAME / dag / alias / PIN_ORIGIN_FILENAME
-        if not origin_path.is_file():
+    def read_release_manifest(data_dir: Path, release_id: str) -> Optional[Dict[str, Any]]:
+        """[TOOL-DEVEX-14] Reads data/pins/<release_id>/release.json if present and valid."""
+        manifest_path = Path(data_dir) / "pins" / release_id / RELEASE_MANIFEST_FILENAME
+        if not manifest_path.is_file():
             return None
         try:
-            doc = json.loads(origin_path.read_text(encoding="utf-8"))
+            doc = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            logger.warning("WARN [TOOL-DEVEX-14] Unreadable pin_origin.json '%s': %s", origin_path.as_posix(), exc)
+            logger.warning("WARN [TOOL-DEVEX-14] Unreadable release.json '%s': %s", manifest_path.as_posix(), exc)
             return None
         if not isinstance(doc, dict):
-            logger.warning("WARN [TOOL-DEVEX-14] Invalid non-dict pin_origin.json '%s'.", origin_path.as_posix())
+            logger.warning("WARN [TOOL-DEVEX-14] Invalid non-dict release.json '%s'.", manifest_path.as_posix())
             return None
         return doc
 
-    def enrich_pin_rows_with_origin(self: Any, data_dir: Path, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """[TOOL-DEVEX-14] Enriches list_all_pins rows with origin metadata without mutating input dicts."""
-        enriched_rows: List[Dict[str, Any]] = []
-        for row in rows:
-            item = dict(row)
-            meta = self.read_pin_origin_metadata(data_dir, str(row["dag"]), str(row["alias"]))
-            for field in _ORIGIN_FIELDS:
-                raw_val = meta[field] if (isinstance(meta, dict) and field in meta) else None
-                item[field] = str(raw_val).strip() if (raw_val is not None and str(raw_val).strip()) else None
-            enriched_rows.append(item)
-        return enriched_rows
+    def sync_latest_symlink(self: Any, data_dir: Path) -> Optional[str]:
+        """[TOOL-DEVEX-14] Atomically points data/pins/latest to the highest official RELEASE (never to a BETA)."""
+        pins_root = Path(data_dir) / "pins"
+        latest_link = pins_root / LATEST_LINK_NAME
+        latest_id: Optional[str] = self.resolve_latest_release_id(data_dir)
+        if latest_id is None:
+            if latest_link.is_symlink():
+                latest_link.unlink()
+            return None
+        pins_root.mkdir(parents=True, exist_ok=True)
+        tmp_link = pins_root / f".{LATEST_LINK_NAME}.tmp.{os.getpid()}"
+        try:
+            tmp_link.unlink(missing_ok=True)
+            os.symlink(latest_id, tmp_link)
+            os.replace(tmp_link, latest_link)
+        except OSError as exc:
+            tmp_link.unlink(missing_ok=True)
+            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic latest symlink failed: %s", exc)
+            raise RuntimeError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic latest symlink failed: {exc}") from exc
+        return latest_id
 
-    def sync_pin_origin_and_index(
-        self: Any,
-        data_dir: Path,
-        action: str,
-        dag: str,
-        alias: str,
-        origin: Optional[Dict[str, Any]] = None,
-        prev_target: str = "-",
-    ) -> Tuple[Optional[Path], Path]:
-        """[TOOL-DEVEX-14] Atomically updates pin_origin.json and rebuilds data/pins/INDEX.md with idempotent history."""
+    def rebuild_pins_index(self: Any, data_dir: Path, event: Optional[Dict[str, Any]] = None) -> Path:
+        """[TOOL-DEVEX-14] Atomically rebuilds 4-section data/pins/INDEX.md with idempotent PIN_HISTORY_START/END log."""
         eff_data = Path(data_dir)
         pins_root = eff_data / "pins"
-        origin_dir = pins_root / PIN_META_DIRNAME / dag / alias
-        origin_path = origin_dir / PIN_ORIGIN_FILENAME
-        written_origin: Optional[Path] = None
-
-        if action in ("pin", "re-pin") and origin is not None:
-            self.atomic_write_json(origin_path, origin, rule_tag="[TOOL-DEVEX-14]")
-            written_origin = origin_path
-        elif action == "unpin":
-            origin_path.unlink(missing_ok=True)
-            if origin_dir.is_dir() and not any(origin_dir.iterdir()):
-                origin_dir.rmdir()
-
+        pins_root.mkdir(parents=True, exist_ok=True)
         index_path = pins_root / PIN_INDEX_FILENAME
         history_rows: List[str] = []
         if index_path.is_file():
@@ -112,57 +82,120 @@ class PinOriginIndexMixin:
                     block = existing_text.split(PIN_HISTORY_START, 1)[1].split(PIN_HISTORY_END, 1)[0]
                     for line in block.splitlines():
                         stripped = line.strip()
-                        if not stripped.startswith("|"):
-                            continue
-                        if stripped.startswith("| Timestamp ") or stripped.startswith("| :---"):
+                        if not stripped.startswith("|") or stripped.startswith("| Timestamp ") or stripped.startswith("| :---"):
                             continue
                         history_rows.append(stripped)
             except OSError as exc:
                 logger.warning("WARN [TOOL-DEVEX-14] Unreadable INDEX.md '%s': %s", index_path.as_posix(), exc)
 
-        now_ts = datetime.now(PIN_INDEX_TZ).isoformat(timespec="seconds")
-        ev_ts = now_ts if action == "unpin" else (str(origin["pinned_at"]).strip() if (origin and "pinned_at" in origin and origin["pinned_at"]) else now_ts)
-        ev_src = str(origin["source_run_id"]).strip() if (origin and "source_run_id" in origin and origin["source_run_id"]) else "-"
-        ev_bld = str(origin["build_id"]).strip() if (origin and "build_id" in origin and origin["build_id"]) else "-"
-        ev_git = str(origin["git_commit"]).strip() if (origin and "git_commit" in origin and origin["git_commit"]) else "-"
-        ev_prev = str(prev_target).strip() or "-"
-        ev_target_rel = str(origin["target_rel"]).strip() if (origin and "target_rel" in origin and origin["target_rel"]) else ""
+        if event is not None:
+            ev_ts = str(event.get("timestamp") or datetime.now(PIN_INDEX_TZ).isoformat(timespec="seconds")).strip()
+            ev_act = str(event.get("action") or "pin").strip()
+            ev_scope = str(event.get("scope") or "-").strip()
+            ev_tgt = str(event.get("target_id") or "-").strip()
+            ev_st = str(event.get("status") or "-").strip()
+            ev_bld = str(event.get("build_id") or "-").strip()
+            ev_git = str(event.get("git_commit") or "-").strip()
+            ev_det = str(event.get("details") or "-").strip()
+            skip_dup = False
+            if ev_act == "re-pin":
+                for prev_line in reversed(history_rows):
+                    cells = [c.strip() for c in prev_line.strip("|").split("|")]
+                    if len(cells) >= 8 and cells[2] == ev_scope and cells[3] == ev_tgt:
+                        if cells[1] == ev_act and cells[4] == ev_st and cells[5] == ev_bld and cells[6] == ev_git and cells[7] == ev_det:
+                            skip_dup = True
+                        break
+            if not skip_dup:
+                history_rows.append(f"| {ev_ts} | {ev_act} | {ev_scope} | {ev_tgt} | {ev_st} | {ev_bld} | {ev_git} | {ev_det} |")
 
-        skip_dup = False
-        if action == "re-pin" and ev_target_rel and ev_prev == ev_target_rel:
-            for prev_line in reversed(history_rows):
-                cells = [c.strip() for c in prev_line.strip("|").split("|")]
-                if len(cells) >= 8 and cells[2] == dag and cells[3] == alias:
-                    if cells[1] == action and cells[4] == ev_src and cells[5] == ev_bld and cells[6] == ev_git:
-                        skip_dup = True
-                    break
-        if not skip_dup:
-            history_rows.append(f"| {ev_ts} | {action} | {dag} | {alias} | {ev_src} | {ev_bld} | {ev_git} | {ev_prev} |")
+        latest_id = self.resolve_latest_release_id(eff_data)
+        rel_rows: List[str] = []
+        beta_rows: List[str] = []
+        for entry in sorted(pins_root.iterdir(), key=lambda p: p.name, reverse=True):
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            if RELEASE_ID_RE.match(entry.name):
+                doc = self.read_release_manifest(eff_data, entry.name) or {}
+                ptrs = ",".join(d for d in PIN_DAG_KEYS if (entry / d).is_symlink()) or "-"
+                rel_rows.append(
+                    f"| {entry.name} | {'YES' if entry.name == latest_id else 'NO'} | {doc.get('parent') or '-'} | "
+                    f"{doc.get('promotion_mode') or '-'} | {doc.get('build_id') or '-'} | {doc.get('git_commit') or '-'} | "
+                    f"{doc.get('created_at') or '-'} | {ptrs} |"
+                )
+            elif BETA_ID_RE.match(entry.name):
+                doc = self.read_release_manifest(eff_data, entry.name) or {}
+                own_s = ",".join(doc.get("own") or []) or "-"
+                raw_inh = doc.get("inherited")
+                inh_d: Dict[str, Any] = raw_inh if isinstance(raw_inh, dict) else {}
+                inh_s = ",".join(f"{k}<-{v}" for k, v in inh_d.items()) or "-"
+                beta_rows.append(
+                    f"| {entry.name} | {doc.get('parent') or '-'} | {own_s} | {inh_s} | "
+                    f"{doc.get('build_id') or '-'} | {doc.get('git_commit') or '-'} | {doc.get('created_at') or '-'} |"
+                )
 
-        current_rows = self.enrich_pin_rows_with_origin(eff_data, list_all_pins(eff_data))
-        lines: List[str] = [
-            "# Data Lake Pins Index",
-            "",
-            "## Current Pins",
-            "",
-            "| DAG | Alias | Status | Source Run | Build ID | Git Commit | Pinned At | Target |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        sent_rows = [
+            f"| {r['alias']} | {r['status']} | {r['source_run_id'] or '-'} | {r['build_id'] or '-'} | {r['git_commit'] or '-'} | {r['target_rel']} |"
+            for r in list_all_pins(eff_data, include_betas=False)
+            if r["kind"] == "sentinel"
         ]
-        for r in current_rows:
-            lines.append(
-                f"| {r['dag']} | {r['alias']} | {r['status']} | {r['source_run_id'] or '-'} | "
-                f"{r['build_id'] or '-'} | {r['git_commit'] or '-'} | {r['pinned_at'] or '-'} | {r['target_rel']} |"
-            )
-        lines.extend([
-            "",
-            "## History",
-            "",
+        lines: List[str] = [
+            "# Data Lake Pins Index", "",
+            "## Official Releases", "",
+            "| Release | Latest | Parent | Mode | Build ID | Git Commit | Created At | Pointers |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            *(rel_rows or ["| (none) | - | - | - | - | - | - | - |"]), "",
+            "## Active Betas", "",
+            "| Beta | Parent | Own | Inherited | Build ID | Git Commit | Created At |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            *(beta_rows or ["| (none) | - | - | - | - | - | - |"]), "",
+            "## Sentinels", "",
+            "| Sentinel | Status | Source Run | Build ID | Git Commit | Target |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- |",
+            *(sent_rows or ["| (none) | - | - | - | - | - |"]), "",
+            "## History", "",
             PIN_HISTORY_START,
-            "| Timestamp | Action | DAG | Alias | Source Run | Build ID | Git Commit | Previous Target |",
+            "| Timestamp | Action | Scope | Target | Status | Build ID | Git Commit | Details |",
             "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
             *history_rows,
-            PIN_HISTORY_END,
-            "",
-        ])
+            PIN_HISTORY_END, "",
+        ]
         self.atomic_write_text(index_path, "\n".join(lines), rule_tag="[TOOL-DEVEX-14]")
-        return written_origin, index_path
+        return index_path
+
+    @staticmethod
+    def format_pins_ascii_table(
+        rows_data: List[Dict[str, Any]],
+        full: bool = False,
+        max_bytes: int = PINS_ASCII_MAX_BYTES,
+    ) -> str:
+        """[TOOL-DEVEX-14] Formats pin inventory into compact Stop-Loss (<=4096 B) or full ASCII table."""
+        if not rows_data:
+            return "=== [TOOL-DEVEX-14] PINS ===\n(no pins registered)"
+        if full:
+            headers: Tuple[str, ...] = ("Release", "DAG", "Alias", "Status", "Own", "Target", "Source Run", "Build ID", "Git Commit", "Pinned At", "Lineage Chain", "Size GiB")
+            f_rows: List[Tuple[str, ...]] = []
+            for r in rows_data:
+                rel_lbl = f"{r['release_id']}*" if r.get("is_latest") else str(r.get("release_id") or "-")
+                f_rows.append((
+                    rel_lbl, str(r["dag"]), str(r["alias"]), str(r["status"]), str(r.get("ownership") or "-"),
+                    str(r["target_rel"]), str(r.get("source_run_id") or "-"), str(r.get("build_id") or "-"),
+                    str(r.get("git_commit") or "-"), str(r.get("pinned_at") or "-"), str(r["lineage_chain"]), f"{float(r['size_gib']):.4f}",
+                ))
+            return format_ascii_table(headers, f_rows)
+        headers = ("Release", "DAG", "Alias", "Status", "Source Run", "Build ID", "Git Commit", "Size GiB")
+        c_rows: List[Tuple[str, ...]] = []
+        for r in rows_data:
+            rel_lbl = f"{r['release_id']}*" if r.get("is_latest") else str(r.get("release_id") or "-")
+            src = str(r.get("source_run_id") or "-")
+            src_c = f"{src[:18]}..{src[-12:]}" if len(src) > PINS_COMPACT_SOURCE_MAX_CHARS else src
+            c_rows.append((
+                rel_lbl, str(r["dag"]), str(r["alias"]), str(r["status"]), src_c,
+                str(r.get("build_id") or "-"), str(r.get("git_commit") or "-"), f"{float(r['size_gib']):.4f}",
+            ))
+        footer = f"💡 [TOOL-DEVEX-14] Compact view ({len(rows_data)} pins <= {max_bytes} B); pass --full (make pins full=1) or --json for Target & Lineage Chain."
+        rendered, keep_n = f"{format_ascii_table(headers, c_rows)}\n{footer}", len(c_rows)
+        while len(rendered.encode("utf-8")) > max_bytes and keep_n > 1:
+            keep_n -= 1
+            t_foot = f"💡 [TOOL-DEVEX-14] Truncated +{len(rows_data) - keep_n} pin(s) to stay <= {max_bytes} B; pass --full (make pins full=1), --release, --dag, or --json."
+            rendered = f"{format_ascii_table(headers, c_rows[:keep_n])}\n{t_foot}"
+        return rendered.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore") if len(rendered.encode("utf-8")) > max_bytes else rendered

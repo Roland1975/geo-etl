@@ -11,163 +11,139 @@ import pytest
 
 from tests.base_test import BaseGeoETLTest
 from tools.make_help import MakeHelpTool
-from tools.manage_pins import ManagePinsTool, main as manage_pins_main
+from tools.manage_pins import ManagePinsTool
 from tools.mixins.manage_pins import (
-    PIN_HISTORY_END,
-    PIN_HISTORY_START,
-    PIN_INDEX_FILENAME,
-    PIN_META_DIRNAME,
-    PIN_ORIGIN_FILENAME,
-    PinBackfillMixin,
+    DOWNSTREAM_DAGS,
+    PROMOTION_MODES,
+    RELEASE_MANIFEST_FILENAME,
+    PinReleaseGuardMixin,
 )
 
 
 class TestToolDevex14PinBackfill(BaseGeoETLTest):
-    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Validates PinBackfillMixin disk provenance, dry-run, symlink invariance, and idempotence."""
+    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Validates PinReleaseGuardMixin anti-promotion beta->release, certification, and multi-hop beta chaining."""
 
-    def test_TOOL_DEVEX_14_pin_backfill_and_idempotence(self, capsys: pytest.CaptureFixture[str]) -> None:
-        # (a) AST fractal & MRO budget on PinBackfillMixin
+    def test_TOOL_DEVEX_14_pin_backfill_and_idempotence(self) -> None:
+        # (a) AST fractal & MRO budget on PinReleaseGuardMixin (in-place in mixin_pin_backfill.py)
         mix_path = Path("tools/mixins/manage_pins/mixin_pin_backfill.py")
         mix_tree = ast.parse(mix_path.read_text(encoding="utf-8"))
         mix_classes = [n for n in mix_tree.body if isinstance(n, ast.ClassDef)]
-        assert len(mix_classes) == 1 and mix_classes[0].bases == []
+        assert len(mix_classes) == 1 and mix_classes[0].name == "PinReleaseGuardMixin" and mix_classes[0].bases == []
         mix_funcs = [n for n in ast.walk(mix_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        assert 1 <= len(mix_funcs) <= 4
+        assert len(mix_funcs) == 4
         assert not any(c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)) for fn in mix_funcs for c in ast.walk(fn))
-        assert issubclass(ManagePinsTool, PinBackfillMixin)
+        assert issubclass(ManagePinsTool, PinReleaseGuardMixin)
+        assert PROMOTION_MODES == ("E2E_FULL", "QUASI_E2E_COLD") and DOWNSTREAM_DAGS == ("overture", "infra", "iso", "exports")
 
-        # Isolated workspace under self.tmp_path (0 mutation of repo data/pins/)
+        # (b) Seed isolated 5-DAG workspace under self.tmp_path (0 mutation of repo data/pins/)
         data_dir = self.tmp_path / "data"
-        ov_rel = data_dir / "in" / "overture" / "2026-11-18.0"
-        (ov_rel / "benelux_border_corridor").mkdir(parents=True)
-        (ov_rel / "brussels").mkdir(parents=True)
-        (ov_rel / "benelux_border_corridor" / "dataset_manifest.json").write_text(
-            json.dumps({"build_id": "b385-lot199.2", "git_commit": "ef73fc33"}), encoding="utf-8"
-        )
-        (ov_rel / "brussels" / "dataset_manifest.json").write_text(
-            json.dumps({"build_id": "b346-lot188.3", "git_commit": "b05f5594"}), encoding="utf-8"
-        )
-        (ov_rel / "release_manifest.json").write_text(
-            json.dumps({"release": "2026-11-18.0", "build_id": "b385-lot199.2", "git_commit": "ef73fc33"}), encoding="utf-8"
-        )
-        ov_single = data_dir / "in" / "overture" / "2026-12-01.0"
-        (ov_single / "brussels").mkdir(parents=True)
-        (ov_single / "brussels" / "dataset_manifest.json").write_text(
-            json.dumps({"build_id": "b400-lot205.0", "git_commit": "1111aaaa"}), encoding="utf-8"
-        )
-
-        rev_dir = data_dir / "infra" / "manifests" / "revisions"
-        rev_dir.mkdir(parents=True)
-        rev_file = rev_dir / "REV_20261210T004317_be.json"
-        rev_file.write_text(
-            json.dumps({
-                "revision_id": "REV_20261210T004317_be",
-                "producer_run_id": "INFRA_20261210T003134_be",
-                "build_id": "b378-lot197.1",
-                "git_commit": "4cefe835",
-            }),
-            encoding="utf-8",
-        )
-
-        iso_run = data_dir / "runs" / "iso" / "ISO_20261213T155142_be"
+        runs_dir = data_dir / "runs"
+        ov_raw = data_dir / "in" / "overture" / "2026-11-18.0"
+        ov_raw.mkdir(parents=True)
+        (ov_raw / "release_manifest.json").write_text(json.dumps({"release": "2026-11-18.0", "build_id": "b699-lot304.0", "git_commit": "d4164342"}), encoding="utf-8")
+        ov_cap = runs_dir / "overture" / "OVERTURE_20261223T010000_be"
+        ov_cap.mkdir(parents=True)
+        (ov_cap / "lineage_manifest.json").write_text(json.dumps({"run_id": ov_cap.name, "build_id": "b719-lot312.7", "git_commit": "aaa1111", "overture_release": "2026-11-18.0"}), encoding="utf-8")
+        rev_p = data_dir / "infra" / "manifests" / "revisions" / "REV_20261223_01.json"
+        rev_p.parent.mkdir(parents=True, exist_ok=True)
+        rev_p.write_text(json.dumps({
+            "revision_id": "REV_20261223_01", "producer_run_id": "INFRA_20261223T013000_be",
+            "build_id": "b719-lot312.7", "git_commit": "aaa1111", "overture_release": "2026-11-18.0",
+            "drop_date": "2026-12-09", "tiles_hash": "t111", "gtfs_bundle_hash": "g111",
+        }), encoding="utf-8")
+        iso_run = runs_dir / "iso" / "ISO_20261223T084600_be"
         iso_run.mkdir(parents=True)
-        (iso_run / "lineage_manifest.json").write_text(
-            json.dumps({"run_id": iso_run.name, "build_id": "b433-lot218.10", "git_commit": "ed17cc1b"}),
-            encoding="utf-8",
-        )
-        exp_run = data_dir / "runs" / "exports" / "EXP_20261217T173427_v1.0"
-        exp_run.mkdir(parents=True)
-        (exp_run / "lineage_manifest.json").write_text(
-            json.dumps({"run_id": exp_run.name, "build_id": "b550-lot252.3", "git_commit": "e5c79abf"}),
-            encoding="utf-8",
-        )
+        (iso_run / "lineage_manifest.json").write_text(json.dumps({
+            "run_id": iso_run.name, "build_id": "b719-lot312.7", "git_commit": "aaa1111",
+            "overture_release": "2026-11-18.0", "overture_run_id": ov_cap.name,
+            "drop_date": "2026-12-09", "tiles_hash": "t111", "gtfs_bundle_hash": "g111",
+        }), encoding="utf-8")
+        exp_run = runs_dir / "exports" / "EXP_20261223T091900_v1.02"
+        (exp_run / "40_exp_validate_sandbox_and_publish" / "reports").mkdir(parents=True)
+        (exp_run / "lineage_manifest.json").write_text(json.dumps({
+            "run_id": exp_run.name, "build_id": "b719-lot312.7", "git_commit": "aaa1111",
+            "parent_iso_run_id": iso_run.name, "overture_release": "2026-11-18.0", "overture_run_id": ov_cap.name,
+        }), encoding="utf-8")
+        s40_json = exp_run / "40_exp_validate_sandbox_and_publish" / "sandbox_validation_report.json"
+        s40_txt = exp_run / "40_exp_validate_sandbox_and_publish" / "reports" / "01_report_exp_validate_sandbox_and_publish.txt"
+        s40_json.write_text(json.dumps({"status": "PASS", "exit_code": 0}), encoding="utf-8")
+        s40_txt.write_text("CERTIFIED_COMMERCIAL benelux_fr_de\n", encoding="utf-8")
 
-        for d in ("overture", "infra", "iso", "exports"):
-            (data_dir / "pins" / d).mkdir(parents=True, exist_ok=True)
-        symlinks: Dict[Path, str] = {
-            data_dir / "pins" / "overture" / "baseline_multi": "../../in/overture/2026-11-18.0",
-            data_dir / "pins" / "overture" / "baseline_single": "../../in/overture/2026-12-01.0",
-            data_dir / "pins" / "infra" / "baseline_be": "../../infra/manifests/revisions/REV_20261210T004317_be.json",
-            data_dir / "pins" / "iso" / "baseline_be": f"../../runs/iso/{iso_run.name}",
-            data_dir / "pins" / "exports" / "commercial_v1_0": f"../../runs/exports/{exp_run.name}",
-            data_dir / "pins" / "iso" / "broken_pin": "../../runs/iso/ISO_DOES_NOT_EXIST",
-        }
-        for sp, rel in symlinks.items():
-            os.symlink(rel, sp)
-        before_readlinks = {sp: os.readlink(sp) for sp in symlinks}
+        verdict_go = self.tmp_path / "verdict_go.md"
+        verdict_go.write_text("# Mission Audit GO / NO-GO\n## VERDICT EXPLICITE : **`GO`**\n", encoding="utf-8")
+        verdict_nogo = self.tmp_path / "verdict_nogo.md"
+        verdict_nogo.write_text("# Audit\n## VERDICT EXPLICITE : **`NO-GO`**\n", encoding="utf-8")
+        verdict_ambig = self.tmp_path / "verdict_ambig.md"
+        verdict_ambig.write_text("# Audit GO / NO-GO\nNo explicit decision line.\n", encoding="utf-8")
 
-        tool = ManagePinsTool(root_dir=self.tmp_path, config={"global.output_base_dir": (data_dir / "runs").as_posix()})
+        tool = ManagePinsTool(root_dir=self.tmp_path, config={"global.output_base_dir": runs_dir.as_posix()})
+        full_targets: Dict[str, str] = {"overture_raw": "2026-11-18.0", "overture": ov_cap.name, "infra": "REV_20261223_01", "iso": iso_run.name, "exports": exp_run.name}
 
-        # (b) dry_run=True writes neither _meta/ nor INDEX.md
-        dry_res = tool.backfill_pins_metadata(data_dir=data_dir, dry_run=True)
-        assert dry_res["action"] == "backfill" and dry_res["dry_run"] is True
-        assert dry_res["written_count"] == 5 and dry_res["skipped_broken"] == 1 and dry_res["index_updated"] is False
-        assert not (data_dir / "pins" / PIN_META_DIRNAME).exists()
-        assert not (data_dir / "pins" / PIN_INDEX_FILENAME).exists()
+        # (c) Verdict report Fail-Fast checks (missing, NO-GO, ambiguous GO / NO-GO title rejected)
+        for bad_v in (None, "", verdict_nogo.as_posix(), verdict_ambig.as_posix()):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+                tool.pin(release="v1.02", targets=full_targets, promotion_mode="E2E_FULL", verdict=bad_v)
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-14\]"):
+            tool.pin(release="v1.02", targets=full_targets, promotion_mode="E2E_FULL", verdict="nonexistent_verdict.md")
+        assert not (data_dir / "pins" / "v1.02").exists()
 
-        # (c) Real backfill extracts exact on-disk provenance & skips BROKEN pin
-        res1 = tool.backfill_pins_metadata(data_dir=data_dir, dry_run=False)
-        assert res1["dry_run"] is False and res1["written_count"] == 5 and res1["skipped_existing"] == 0
-        assert res1["skipped_broken"] == 1 and res1["index_updated"] is True
-
-        m_ov_multi = json.loads((data_dir / "pins" / PIN_META_DIRNAME / "overture" / "baseline_multi" / PIN_ORIGIN_FILENAME).read_text(encoding="utf-8"))
-        assert m_ov_multi["source_run_id"] == "2026-11-18.0" and m_ov_multi["build_id"] == "b385-lot199.2" and m_ov_multi["git_commit"] == "ef73fc33"
-
-        m_ov_single = json.loads((data_dir / "pins" / PIN_META_DIRNAME / "overture" / "baseline_single" / PIN_ORIGIN_FILENAME).read_text(encoding="utf-8"))
-        assert m_ov_single["source_run_id"] == "2026-12-01.0" and m_ov_single["build_id"] == "b400-lot205.0" and m_ov_single["git_commit"] == "1111aaaa"
-
-        m_inf = json.loads((data_dir / "pins" / PIN_META_DIRNAME / "infra" / "baseline_be" / PIN_ORIGIN_FILENAME).read_text(encoding="utf-8"))
-        assert m_inf["source_run_id"] == "INFRA_20261210T003134_be" and m_inf["build_id"] == "b378-lot197.1" and m_inf["git_commit"] == "4cefe835"
-
-        m_iso = json.loads((data_dir / "pins" / PIN_META_DIRNAME / "iso" / "baseline_be" / PIN_ORIGIN_FILENAME).read_text(encoding="utf-8"))
-        assert m_iso["source_run_id"] == iso_run.name and m_iso["build_id"] == "b433-lot218.10" and m_iso["git_commit"] == "ed17cc1b"
-
-        m_exp = json.loads((data_dir / "pins" / PIN_META_DIRNAME / "exports" / "commercial_v1_0" / PIN_ORIGIN_FILENAME).read_text(encoding="utf-8"))
-        assert m_exp["source_run_id"] == exp_run.name and m_exp["build_id"] == "b550-lot252.3" and m_exp["git_commit"] == "e5c79abf"
-        assert not (data_dir / "pins" / PIN_META_DIRNAME / "iso" / "broken_pin").exists()
-
-        # (d) Absolute readlink invariance before/after backfill
-        assert {sp: os.readlink(sp) for sp in symlinks} == before_readlinks
-
-        # (e) Second run is 100% idempotent with 0 duplicate history rows
-        index_path = data_dir / "pins" / PIN_INDEX_FILENAME
-        idx1 = index_path.read_text(encoding="utf-8")
-        hist1 = [ln for ln in idx1.split(PIN_HISTORY_START, 1)[1].split(PIN_HISTORY_END, 1)[0].splitlines() if ln.startswith("| ") and not ln.startswith("| Timestamp ") and not ln.startswith("| :---")]
-        assert len(hist1) == 5 and all("| backfill |" in ln for ln in hist1)
-
-        res2 = tool.backfill_pins_metadata(data_dir=data_dir, dry_run=False)
-        assert res2["written_count"] == 0 and res2["skipped_existing"] == 5 and res2["skipped_broken"] == 1 and res2["index_updated"] is False
-        assert index_path.read_text(encoding="utf-8") == idx1
-
-        # (e2) Repair legacy "unknown" pin_origin.json idempotently & Fail-Fast on target without valid manifest
-        ov_meta_p = data_dir / "pins" / PIN_META_DIRNAME / "overture" / "baseline_multi" / PIN_ORIGIN_FILENAME
-        ov_meta_p.write_text(json.dumps({**m_ov_multi, "build_id": "unknown", "git_commit": "unknown"}), encoding="utf-8")
-        rep = tool.backfill_pins_metadata(data_dir=data_dir, dry_run=False)
-        assert rep["written_count"] == 1 and rep["skipped_existing"] == 4 and rep["index_updated"] is True
-        assert json.loads(ov_meta_p.read_text(encoding="utf-8"))["build_id"] == "b385-lot199.2"
-        assert tool.backfill_pins_metadata(data_dir=data_dir, dry_run=False)["written_count"] == 0
-        ov_no_meta = data_dir / "in" / "overture" / "2026-12-09.0"
-        ov_no_meta.mkdir(parents=True)
-        bad_pin = data_dir / "pins" / "overture" / "missing_manifest"
-        os.symlink("../../in/overture/2026-12-09.0", bad_pin)
+        # (d) Exports Stage 40 certification & inter-DAG coherence Fail-Fast checks
+        s40_txt.write_text("BLOCKED_TEST_ONLY uccle_churchill\n", encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
-            tool.backfill_pins_metadata(data_dir=data_dir, dry_run=False)
-        bad_pin.unlink()
+            tool.pin(release="v1.02", targets=full_targets, promotion_mode="E2E_FULL", verdict=verdict_go.as_posix())
+        s40_txt.write_text("CERTIFIED_COMMERCIAL benelux_fr_de\n", encoding="utf-8")
+        s40_json.write_text(json.dumps({"status": "FAIL", "exit_code": 1}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+            tool.pin(release="v1.02", targets=full_targets, promotion_mode="E2E_FULL", verdict=verdict_go.as_posix())
+        s40_json.write_text(json.dumps({"status": "PASS", "exit_code": 0}), encoding="utf-8")
 
-        # (f) CLI main(["backfill", ...]) ASCII & JSON + make -n pins-backfill
-        assert manage_pins_main(["backfill", "--data-dir", data_dir.as_posix(), "--dry-run"]) == 0
-        assert "BACKFILL (DRY-RUN)" in capsys.readouterr().out
-        assert manage_pins_main(["backfill", "--data-dir", data_dir.as_posix(), "--json"]) == 0
-        cli_json = json.loads(capsys.readouterr().out)
-        assert cli_json["action"] == "backfill" and cli_json["written_count"] == 0 and cli_json["skipped_existing"] == 5
+        iso_wrong = runs_dir / "iso" / "ISO_WRONG_PARENT"
+        iso_wrong.mkdir(parents=True)
+        (iso_wrong / "lineage_manifest.json").write_text(json.dumps({"run_id": iso_wrong.name, "build_id": "b719-lot312.7", "git_commit": "aaa1111", "overture_release": "2026-11-18.0", "tiles_hash": "t111", "gtfs_bundle_hash": "g111", "drop_date": "2026-12-09"}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\].*parent_iso_run_id"):
+            tool.pin(release="v1.02", targets={**full_targets, "iso": iso_wrong.name}, promotion_mode="E2E_FULL", verdict=verdict_go.as_posix())
 
-        mk_res = subprocess.run(["make", "-n", "pins-backfill", "dag=iso", "dry_run=1", "json=1"], capture_output=True, text=True, check=False)
-        assert mk_res.returncode == 0 and "manage_pins.py backfill" in mk_res.stdout and "--dry-run" in mk_res.stdout and "--json" in mk_res.stdout
+        # (e) Official RELEASE v1.02 succeeds; downstream inheritance & E2E_FULL missing overture_raw rejected
+        r102 = tool.pin(release="v1.02", targets=full_targets, promotion_mode="E2E_FULL", verdict=verdict_go.as_posix())
+        assert r102["status"] == "RELEASE" and r102["manifest"]["inherited"] == {}
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+            tool.pin(release="v1.03", parent="v1.02", targets={k: v for k, v in full_targets.items() if k != "overture_raw"}, promotion_mode="E2E_FULL", verdict=verdict_go.as_posix())
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\].*forbids downstream inheritance"):
+            tool.pin(release="v1.03", parent="v1.02", targets={"iso": iso_run.name, "exports": exp_run.name}, promotion_mode="QUASI_E2E_COLD", verdict=verdict_go.as_posix())
+
+        # (f) Multi-hop betaNNN chaining & absolute beta -> release ban
+        iso_b1 = runs_dir / "iso" / "ISO_20261224T100000_b1"
+        iso_b1.mkdir(parents=True)
+        (iso_b1 / "lineage_manifest.json").write_text(json.dumps({"run_id": iso_b1.name, "build_id": "b720-b1", "git_commit": "bbb1111"}), encoding="utf-8")
+        exp_b2 = runs_dir / "exports" / "EXP_20261224T120000_b2"
+        exp_b2.mkdir(parents=True)
+        (exp_b2 / "lineage_manifest.json").write_text(json.dumps({"run_id": exp_b2.name, "build_id": "b720-b2", "git_commit": "bbb2222", "parent_iso_run_id": iso_b1.name}), encoding="utf-8")
+
+        b1 = tool.pin(release="v1.03_beta001", parent="v1.02", targets={"iso": iso_b1.name})
+        b2 = tool.pin(release="v1.03_beta002", parent="v1.03_beta001", targets={"exports": exp_b2.name})
+        assert b1["status"] == "BETA" and b1["manifest"]["go_verdict_report"] is None and b1["manifest"]["own"] == ["iso"]
+        assert b2["status"] == "BETA" and b2["manifest"]["parent"] == "v1.03_beta001" and b2["manifest"]["own"] == ["exports"]
+        assert set(b2["manifest"]["own"]).isdisjoint(b2["manifest"]["inherited"].keys())
+        assert b2["manifest"]["inherited"]["iso"] == "v1.03_beta001"
+        assert os.readlink(data_dir / "pins" / "latest") == "v1.02"
+        assert (data_dir / "pins" / "v1.03_beta002" / RELEASE_MANIFEST_FILENAME).is_file()
+
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+            tool.pin(release="v1.03_beta002", mode="release", targets=full_targets, promotion_mode="E2E_FULL", verdict=verdict_go.as_posix(), force=True)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\].*beta->release"):
+            tool.pin(release="v1.03", parent="v1.03_beta002", targets=full_targets, promotion_mode="QUASI_E2E_COLD", verdict=verdict_go.as_posix())
+        for banned_act in ("backfill", "promote-beta"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+                tool.execute(action=banned_act)
+
+        # (g) Removal of make pins-backfill & .PHONY parity (40 targets in 00_helpers.mk)
         repo_root = Path(__file__).resolve().parents[3]
         mk0_lines = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8").splitlines()
         phony_00 = [t for ln in mk0_lines if ln.startswith(".PHONY:") for t in ln.split(":", 1)[1].split()]
-        assert "pins-backfill" in phony_00 and len(phony_00) == 41
+        assert "pins-backfill" not in phony_00 and {"pin", "unpin", "pins"}.issubset(set(phony_00)) and len(phony_00) == 40
         mh = MakeHelpTool(root_dir=repo_root)
         assert mh.validate_makefile_docs() == []
         help_ex = mh.render_help(show_examples=True)
-        assert "make pins-backfill" in help_ex and "$ make pins-backfill" in help_ex
+        assert "make pins-backfill" not in help_ex and "$ make pin release=" in help_ex
+        mk_bad = subprocess.run(["make", "-n", "pins-backfill"], capture_output=True, text=True, check=False)
+        assert mk_bad.returncode != 0

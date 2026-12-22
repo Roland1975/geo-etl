@@ -1,207 +1,201 @@
 # tools/manage_pins.py
 
 import argparse
+from datetime import datetime
 import json
 import logging
 import os
 from pathlib import Path
+import shutil
 import sys
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Union
+from zoneinfo import ZoneInfo
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from core.utils.dag.pin_resolver import VALID_PIN_DAGS, list_all_pins, validate_pin_alias
-from core.utils.utils_stats import format_ascii_table
+from core.utils.dag.pin_resolver import (
+    BETA_ID_RE, PIN_DAG_KEYS, RELEASE_ID_RE, RELEASE_MANIFEST_FILENAME,
+    RELEASE_SCHEMA_VERSION, SENTINELS_DIRNAME, VALID_PIN_DAGS, list_all_pins, validate_pin_alias,
+)
 from tools.base_tool import BaseCLITool
-from tools.mixins.manage_pins import PinBackfillMixin, PinOriginIndexMixin, PinProvenanceMixin
+from tools.mixins.manage_pins import PinOriginIndexMixin, PinProvenanceMixin, PinReleaseGuardMixin
 
 logger = logging.getLogger(__name__)
-PINS_ASCII_MAX_BYTES: int = 4096
-PINS_COMPACT_SOURCE_MAX_CHARS: int = 32
+_PIN_TZ = ZoneInfo("Europe/Brussels")
 
 
-class ManagePinsTool(PinBackfillMixin, PinOriginIndexMixin, PinProvenanceMixin, BaseCLITool):
-    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] CLI manager for relative symlink pins under data/pins/{overture,infra,iso,exports}."""
+class ManagePinsTool(PinReleaseGuardMixin, PinOriginIndexMixin, PinProvenanceMixin, BaseCLITool):
+    """[TOOL-DEVEX-14] [GLOBAL-ARC-27] Git-like CLI manager for data/pins/{release}/release.json, latest, and sentinels/."""
 
     def _resolve_data_dir(self, data_dir: Optional[Union[str, Path]] = None) -> Path:
         if data_dir is not None and str(data_dir).strip():
             cand = Path(str(data_dir).strip())
             return cand if cand.is_absolute() else (self.root_dir / cand)
         raw_out = str(self.config["global.output_base_dir"]).strip().strip('"').strip("'")
-        if not raw_out:
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Empty 'global.output_base_dir' in config.")
-            raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Empty 'global.output_base_dir' in config.")
+        if not raw_out: raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Empty 'global.output_base_dir' in config.")
         out_p = Path(raw_out)
         return (out_p if out_p.is_absolute() else (self.root_dir / out_p)).parent
 
     def _resolve_pin_target(self, dag: str, target: str, data_dir: Path) -> Path:
         clean_dag = str(dag).strip().lower()
-        if clean_dag not in VALID_PIN_DAGS:
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid pin DAG %r.", dag)
-            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid pin DAG {dag!r} (expected one of {list(VALID_PIN_DAGS)}).")
+        if clean_dag not in VALID_PIN_DAGS: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid pin DAG {dag!r} (expected one of {list(VALID_PIN_DAGS)}).")
         raw_t = str(target).strip().strip('"').strip("'")
-        if not raw_t:
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Empty pin target.")
-            raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Empty pin target.")
+        if not raw_t: raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Empty pin target.")
         data_root, cand_raw = data_dir.resolve(), Path(raw_t)
-        if cand_raw.is_absolute():
-            candidates = [cand_raw]
-        elif "/" in raw_t or "\\" in raw_t or raw_t.startswith("."):
-            candidates = [self.root_dir / cand_raw, data_dir / cand_raw]
-        elif clean_dag == "overture":
-            candidates = [data_dir / "in" / "overture" / raw_t, data_dir / "runs" / "overture" / raw_t]
-        elif clean_dag == "infra":
-            candidates = [data_dir / "infra" / "manifests" / "revisions" / f"{raw_t.removesuffix('.json')}.json", data_dir / "runs" / "infra" / raw_t]
-        elif clean_dag == "iso":
-            candidates = [data_dir / "runs" / "iso" / raw_t, data_dir / "runs" / raw_t]
-        else:
-            candidates = [data_dir / "runs" / "exports" / raw_t, data_dir / "exports" / raw_t]
-
-        matched: Optional[Path] = next((c for c in candidates if c.exists() or c.is_symlink()), None)
+        dag_cands: Dict[str, List[Path]] = {
+            "overture_raw": [data_dir / "in" / "overture" / raw_t],
+            "overture": [data_dir / "runs" / "overture" / raw_t, data_dir / "in" / "overture" / raw_t],
+            "infra": [data_dir / "infra" / "manifests" / "revisions" / f"{raw_t.removesuffix('.json')}.json", data_dir / "runs" / "infra" / raw_t],
+            "iso": [data_dir / "runs" / "iso" / raw_t, data_dir / "runs" / raw_t],
+            "exports": [data_dir / "runs" / "exports" / raw_t, data_dir / "exports" / raw_t],
+        }
+        candidates = [cand_raw] if cand_raw.is_absolute() else ([self.root_dir / cand_raw, data_dir / cand_raw] if ("/" in raw_t or "\\" in raw_t or raw_t.startswith(".")) else dag_cands[clean_dag])
+        matched = next((c for c in candidates if c.exists() or c.is_symlink()), None)
         if matched is None:
-            if cand_raw.is_absolute() and not cand_raw.resolve().is_relative_to(data_root):
-                logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Target escapes data_dir confinement: '%s'.", raw_t)
-                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin target escapes data_dir confinement: '{raw_t}'.")
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin target not found for dag='%s': %r.", clean_dag, target)
+            if cand_raw.is_absolute() and not cand_raw.resolve().is_relative_to(data_root): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin target escapes data_dir confinement: '{raw_t}'.")
             raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin target not found for dag='{clean_dag}': {target!r}.")
         resolved = matched.resolve()
-        if not resolved.exists():
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Broken target symlink '%s'.", matched.as_posix())
-            raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin target symlink is broken: '{matched.as_posix()}'.")
-        if not resolved.is_relative_to(data_root) or resolved == data_root:
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Target escapes data_dir confinement: '%s'.", resolved.as_posix())
-            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin target escapes data_dir confinement: '{resolved.as_posix()}'.")
+        if not resolved.exists(): raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin target symlink is broken: '{matched.as_posix()}'.")
+        if not resolved.is_relative_to(data_root) or resolved == data_root: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin target escapes data_dir confinement: '{resolved.as_posix()}'.")
         return resolved
 
-    def pin(self, dag: str, alias: str, target: str, force: bool = False, data_dir: Optional[Union[str, Path]] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None) -> Dict[str, Any]:
-        clean_dag = str(dag).strip().lower()
-        clean_alias = validate_pin_alias(alias, dag_name=clean_dag)
-        eff_data = self._resolve_data_dir(data_dir)
-        resolved_target = self._resolve_pin_target(clean_dag, target, eff_data)
-        pin_dir = eff_data / "pins" / clean_dag
-        pin_path = pin_dir / clean_alias
-        if (pin_path.is_symlink() or pin_path.exists()) and not force:
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin '%s/%s' already exists.", clean_dag, clean_alias)
-            raise FileExistsError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin '{clean_dag}/{clean_alias}' already exists (pass force=1 / --force).")
-        if pin_path.exists() and not pin_path.is_symlink():
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Non-symlink path at '%s'.", pin_path.as_posix())
-            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to overwrite non-symlink path '{pin_path.as_posix()}'.")
-        origin = self.resolve_pin_origin_context(clean_dag, clean_alias, resolved_target, eff_data, build_id=build_id, git_commit=git_commit)
-        pin_dir.mkdir(parents=True, exist_ok=True)
-        had_existing, prev_target = pin_path.is_symlink(), "-"
-        if had_existing:
-            prev_raw, prev_res = os.readlink(pin_path), pin_path.resolve()
-            prev_target = prev_res.relative_to(eff_data.resolve()).as_posix() if prev_res.is_relative_to(eff_data.resolve()) else prev_raw
-        rel_target = Path(os.path.relpath(resolved_target, pin_dir.resolve())).as_posix()
-        tmp_link = pin_dir / f".{clean_alias}.tmp.{os.getpid()}"
+    @staticmethod
+    def _atomic_symlink(pin_path: Path, resolved_target: Path) -> str:
+        rel_target = Path(os.path.relpath(resolved_target, pin_path.parent.resolve())).as_posix()
+        tmp_link = pin_path.parent / f".{pin_path.name}.tmp.{os.getpid()}"
         try:
-            tmp_link.unlink(missing_ok=True)
-            os.symlink(rel_target, tmp_link)
-            os.replace(tmp_link, pin_path)
+            tmp_link.unlink(missing_ok=True); os.symlink(rel_target, tmp_link); os.replace(tmp_link, pin_path)
         except OSError as exc:
             tmp_link.unlink(missing_ok=True)
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic pin failed '%s': %s", pin_path.as_posix(), exc)
             raise RuntimeError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Atomic pin creation failed '{pin_path.as_posix()}': {exc}") from exc
-        origin_path, index_path = self.sync_pin_origin_and_index(eff_data, "re-pin" if had_existing else "pin", clean_dag, clean_alias, origin=origin, prev_target=prev_target)
-        return {
-            "action": "pin", "dag": clean_dag, "alias": clean_alias, "pin_path": pin_path.as_posix(), "raw_target": rel_target,
-            "resolved_path": resolved_target.as_posix(), "target_rel": resolved_target.relative_to(eff_data.resolve()).as_posix(),
-            "origin_path": origin_path.as_posix() if origin_path is not None else None, "index_path": index_path.as_posix(), "origin": origin,
-        }
+        return rel_target
 
-    def unpin(self, dag: str, alias: str, data_dir: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
-        clean_dag = str(dag).strip().lower()
-        clean_alias = validate_pin_alias(alias, dag_name=clean_dag)
+    def pin_release(
+        self, release_id: str, targets: Dict[str, str], parent: Optional[str] = None, mode: Optional[str] = None,
+        promotion_mode: Optional[str] = None, verdict: Optional[str] = None, lot_id: Optional[str] = None,
+        batch_id: Optional[str] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None,
+        force: bool = False, data_dir: Optional[Union[str, Path]] = None,
+    ) -> Dict[str, Any]:
+        clean_id = str(release_id).strip()
+        status = str(mode).strip().upper() if (mode and str(mode).strip()) else ("RELEASE" if RELEASE_ID_RE.match(clean_id) else ("BETA" if BETA_ID_RE.match(clean_id) else ""))
+        if not status: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid release_id {release_id!r} (expected vX.XX or vX.XX_betaNNN).")
         eff_data = self._resolve_data_dir(data_dir)
-        pin_path = eff_data / "pins" / clean_dag / clean_alias
-        if not pin_path.is_symlink():
-            if pin_path.exists():
-                logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to unpin non-symlink '%s'.", pin_path.as_posix())
-                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to unpin non-symlink path '{pin_path.as_posix()}'.")
-            logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin not found '%s/%s'.", clean_dag, clean_alias)
-            raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin not found: '{clean_dag}/{clean_alias}'.")
-        prev_origin = self.read_pin_origin_metadata(eff_data, clean_dag, clean_alias)
-        removed_target, prev_res = os.readlink(pin_path), pin_path.resolve()
-        prev_target = prev_res.relative_to(eff_data.resolve()).as_posix() if prev_res.is_relative_to(eff_data.resolve()) else removed_target
-        pin_path.unlink()
-        _, index_path = self.sync_pin_origin_and_index(eff_data, "unpin", clean_dag, clean_alias, origin=prev_origin, prev_target=prev_target)
-        return {"action": "unpin", "dag": clean_dag, "alias": clean_alias, "pin_path": pin_path.as_posix(), "removed_target": removed_target, "index_path": index_path.as_posix()}
+        rel_dir = eff_data / "pins" / clean_id
+        had_existing = rel_dir.exists() or rel_dir.is_symlink()
+        if had_existing and not force: raise FileExistsError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Release pin '{clean_id}' already exists (pass force=1 / --force).")
+        if rel_dir.is_symlink(): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to overwrite symlink '{rel_dir.as_posix()}'.")
+        resolved_provided = {dk: self._resolve_pin_target(dk, tv, eff_data) for dk, tv in targets.items() if tv is not None and str(tv).strip()}
+        eff_promo = (str(promotion_mode).strip().upper() if (promotion_mode and str(promotion_mode).strip()) else ("QUASI_E2E_COLD" if ("overture_raw" not in resolved_provided and parent) else "E2E_FULL")) if status == "RELEASE" else None
+        verdict_rel = self.validate_go_verdict_report(verdict, self.root_dir) if status == "RELEASE" else None
+        own, inherited, final_targets = self.resolve_release_inheritance(clean_id, status, resolved_provided, eff_data, parent=parent, promotion_mode=eff_promo)
+        if status == "RELEASE": self.validate_exports_certification_and_coherence(final_targets)
+        pointer_entries = {dk: self.resolve_pointer_entry(dk, final_targets[dk], eff_data, context=f"{clean_id}/{dk}", build_id=build_id if dk in own else None, git_commit=git_commit if dk in own else None) for dk in PIN_DAG_KEYS if dk in final_targets}
+        top_src = next((pointer_entries[d] for d in ("exports", "iso", "infra", "overture", "overture_raw") if d in own and d in pointer_entries), next(iter(pointer_entries.values())))
+        eff_bid = self.validate_provenance_field("build_id", build_id if build_id is not None else top_src["build_id"], context=clean_id)
+        eff_git = self.validate_provenance_field("git_commit", git_commit if git_commit is not None else top_src["git_commit"], context=clean_id)
+        created_at = datetime.now(_PIN_TZ).isoformat(timespec="seconds")
+        rel_dir.mkdir(parents=True, exist_ok=True)
+        for dk in PIN_DAG_KEYS:
+            if dk in final_targets: self._atomic_symlink(rel_dir / dk, final_targets[dk])
+            elif (rel_dir / dk).is_symlink(): (rel_dir / dk).unlink()
+        manifest: Dict[str, Any] = {
+            "schema_version": RELEASE_SCHEMA_VERSION, "release_id": clean_id, "status": status, "promotion_mode": eff_promo,
+            "parent": str(parent).strip() if (parent and str(parent).strip()) else None, "created_at": created_at,
+            "git_commit": eff_git, "build_id": eff_bid, "lot_id": lot_id, "batch_id": batch_id,
+            "go_verdict_report": verdict_rel, "own": own, "inherited": inherited, **pointer_entries,
+        }
+        manifest_path = rel_dir / RELEASE_MANIFEST_FILENAME
+        self.atomic_write_json(manifest_path, manifest, rule_tag="[TOOL-DEVEX-14]")
+        latest_id = self.sync_latest_symlink(eff_data) if status == "RELEASE" else self.resolve_latest_release_id(eff_data)
+        index_path = self.rebuild_pins_index(eff_data, event={"timestamp": created_at, "action": "re-pin" if had_existing else "pin", "scope": status.lower(), "target_id": clean_id, "status": status, "build_id": eff_bid, "git_commit": eff_git, "details": f"own={','.join(own)} parent={manifest['parent'] or '-'}"})
+        return {"action": "pin", "release_id": clean_id, "status": status, "pin_dir": rel_dir.as_posix(), "manifest_path": manifest_path.as_posix(), "manifest": manifest, "latest": latest_id, "index_path": index_path.as_posix()}
 
-    @staticmethod
-    def format_pins_ascii_table(rows_data: List[Dict[str, Any]], full: bool = False, max_bytes: int = PINS_ASCII_MAX_BYTES) -> str:
-        """Format pin inventory into compact Stop-Loss (<=4096 B) or full 10-column ASCII table."""
-        if not rows_data:
-            return "=== [TOOL-DEVEX-14] PINS ===\n(no pins registered)"
-        if full:
-            headers: Tuple[str, ...] = ("DAG", "Alias", "Target", "Status", "Source Run", "Build ID", "Git Commit", "Pinned At", "Lineage Chain", "Size GiB")
-            rows: List[Tuple[str, ...]] = [(str(r["dag"]), str(r["alias"]), str(r["target_rel"]), str(r["status"]), str(r["source_run_id"] or "-"), str(r["build_id"] or "-"), str(r["git_commit"] or "-"), str(r["pinned_at"] or "-"), str(r["lineage_chain"]), f"{float(r['size_gib']):.4f}") for r in rows_data]
-            return format_ascii_table(headers, rows)
-        headers = ("DAG", "Alias", "Status", "Source Run", "Build ID", "Git Commit", "Pinned At", "Size GiB")
-        c_rows: List[Tuple[str, ...]] = []
-        for r in rows_data:
-            src, pat = str(r["source_run_id"] or "-"), str(r["pinned_at"] or "-")
-            src_c = f"{src[:18]}..{src[-12:]}" if len(src) > PINS_COMPACT_SOURCE_MAX_CHARS else src
-            c_rows.append((str(r["dag"]), str(r["alias"]), str(r["status"]), src_c, str(r["build_id"] or "-"), str(r["git_commit"] or "-"), pat[:10] if pat != "-" else "-", f"{float(r['size_gib']):.4f}"))
-        footer = f"💡 [TOOL-DEVEX-14] Compact view ({len(rows_data)} pins <= {max_bytes} B); pass --full (make pins full=1) or --json for Target & Lineage Chain."
-        rendered, keep_n = f"{format_ascii_table(headers, c_rows)}\n{footer}", len(c_rows)
-        while len(rendered.encode("utf-8")) > max_bytes and keep_n > 1:
-            keep_n -= 1
-            t_foot = f"💡 [TOOL-DEVEX-14] Truncated +{len(rows_data) - keep_n} pin(s) to stay <= {max_bytes} B; pass --full (make pins full=1), --dag, or --json."
-            rendered = f"{format_ascii_table(headers, c_rows[:keep_n])}\n{t_foot}"
-        return rendered.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore") if len(rendered.encode("utf-8")) > max_bytes else rendered
+    def pin(
+        self, dag: Optional[str] = None, alias: Optional[str] = None, target: Optional[str] = None, force: bool = False,
+        data_dir: Optional[Union[str, Path]] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None,
+        release: Optional[str] = None, sentinel: Optional[str] = None, targets: Optional[Dict[str, str]] = None,
+        parent: Optional[str] = None, mode: Optional[str] = None, promotion_mode: Optional[str] = None,
+        verdict: Optional[str] = None, lot_id: Optional[str] = None, batch_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        if release is not None and str(release).strip():
+            return self.pin_release(release_id=release, targets=targets or {}, parent=parent, mode=mode, promotion_mode=promotion_mode, verdict=verdict, lot_id=lot_id, batch_id=batch_id, build_id=build_id, git_commit=git_commit, force=force, data_dir=data_dir)
+        eff_data = self._resolve_data_dir(data_dir)
+        is_sent = sentinel is not None and str(sentinel).strip()
+        if is_sent:
+            if not target: raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Sentinel pin requires target.")
+            clean_dag, clean_name, scope_lbl = "iso", validate_pin_alias(str(sentinel)), "sentinel"
+            pin_path = eff_data / "pins" / SENTINELS_DIRNAME / clean_name
+        elif dag and alias and target:
+            clean_dag = str(dag).strip().lower()
+            clean_name, scope_lbl = validate_pin_alias(alias, dag_name=clean_dag), clean_dag
+            pin_path = eff_data / "pins" / clean_dag / clean_name
+        else:
+            raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin requires release=, sentinel=+target=, or temporary legacy (dag, alias, target).")
+        resolved = self._resolve_pin_target(clean_dag, str(target), eff_data)
+        if (pin_path.is_symlink() or pin_path.exists()) and not force: raise FileExistsError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin '{scope_lbl}/{clean_name}' already exists (pass force=1 / --force).")
+        ptr = self.resolve_pointer_entry(clean_dag, resolved, eff_data, context=f"{scope_lbl}/{clean_name}", build_id=build_id, git_commit=git_commit)
+        had = pin_path.is_symlink(); pin_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_rel = self._atomic_symlink(pin_path, resolved)
+        index_path = self.rebuild_pins_index(eff_data, event={"action": "re-pin" if had else "pin", "scope": scope_lbl, "target_id": clean_name, "status": "OK", "build_id": ptr["build_id"], "git_commit": ptr["git_commit"], "details": ptr["target_rel"]})
+        return {"action": "pin", "dag": clean_dag, "pin_path": pin_path.as_posix(), "raw_target": raw_rel, "resolved_path": resolved.as_posix(), "target_rel": ptr["target_rel"], "pointer": ptr, "index_path": index_path.as_posix(), ("sentinel" if is_sent else "alias"): clean_name}
 
-    def execute(self, action: str = "list", dag: Optional[str] = None, alias: Optional[str] = None, target: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None, dry_run: bool = False) -> Any:
+    def unpin(self, dag: Optional[str] = None, alias: Optional[str] = None, data_dir: Optional[Union[str, Path]] = None, release: Optional[str] = None, sentinel: Optional[str] = None) -> Dict[str, Any]:
+        eff_data = self._resolve_data_dir(data_dir); pins_root = eff_data / "pins"
+        if release is not None and str(release).strip():
+            clean_id = str(release).strip()
+            if not (RELEASE_ID_RE.match(clean_id) or BETA_ID_RE.match(clean_id)): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid release_id {release!r} for unpin.")
+            rel_dir = pins_root / clean_id
+            if not rel_dir.is_dir() or rel_dir.is_symlink(): raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Release pin directory not found: '{clean_id}'.")
+            prev = self.read_release_manifest(eff_data, clean_id) or {}
+            shutil.rmtree(rel_dir); latest_id = self.sync_latest_symlink(eff_data)
+            index_path = self.rebuild_pins_index(eff_data, event={"action": "unpin", "scope": str(prev.get("status") or "release").lower(), "target_id": clean_id, "status": "REMOVED", "build_id": prev.get("build_id") or "-", "git_commit": prev.get("git_commit") or "-", "details": f"latest={latest_id or '-'}"})
+            return {"action": "unpin", "release_id": clean_id, "latest": latest_id, "index_path": index_path.as_posix()}
+        is_sent = sentinel is not None and str(sentinel).strip()
+        if is_sent:
+            clean_name, scope_lbl = validate_pin_alias(str(sentinel)), "sentinel"; pin_path = pins_root / SENTINELS_DIRNAME / clean_name
+        elif dag and alias:
+            clean_dag = str(dag).strip().lower(); clean_name, scope_lbl = validate_pin_alias(alias, dag_name=clean_dag), clean_dag; pin_path = pins_root / clean_dag / clean_name
+        else:
+            raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unpin requires release=, sentinel=, or temporary legacy (dag, alias).")
+        if not pin_path.is_symlink(): raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Pin not found: '{scope_lbl}/{clean_name}'.")
+        removed = os.readlink(pin_path); pin_path.unlink()
+        index_path = self.rebuild_pins_index(eff_data, event={"action": "unpin", "scope": scope_lbl, "target_id": clean_name, "status": "REMOVED", "build_id": "-", "git_commit": "-", "details": removed})
+        return {"action": "unpin", "pin_path": pin_path.as_posix(), "removed_target": removed, "index_path": index_path.as_posix(), **({"sentinel": clean_name} if is_sent else {"dag": scope_lbl, "alias": clean_name})}
+
+    def execute(self, action: str = "list", dag: Optional[str] = None, alias: Optional[str] = None, target: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None, release: Optional[str] = None, sentinel: Optional[str] = None, targets: Optional[Dict[str, str]] = None, parent: Optional[str] = None, mode: Optional[str] = None, promotion_mode: Optional[str] = None, verdict: Optional[str] = None, lot_id: Optional[str] = None, batch_id: Optional[str] = None, include_betas: bool = True) -> Any:
         act = str(action).strip().lower()
-        if act == "pin":
-            if not dag or not alias or not target:
-                logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Action 'pin' requires dag, alias, and target.")
-                raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Action 'pin' requires dag, alias, and target.")
-            return self.pin(dag=dag, alias=alias, target=target, force=force, data_dir=data_dir, build_id=build_id, git_commit=git_commit)
-        if act == "unpin":
-            if not dag or not alias:
-                logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Action 'unpin' requires dag and alias.")
-                raise ValueError("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Action 'unpin' requires dag and alias.")
-            return self.unpin(dag=dag, alias=alias, data_dir=data_dir)
-        if act == "list":
-            eff_data = self._resolve_data_dir(data_dir)
-            return self.enrich_pin_rows_with_origin(eff_data, list_all_pins(eff_data, dag_name=dag))
-        if act == "backfill":
-            return self.backfill_pins_metadata(data_dir=data_dir, dag=dag, dry_run=dry_run)
-        logger.error("[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unknown manage_pins action %r.", action)
-        raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unknown manage_pins action {action!r}.")
+        if act == "pin": return self.pin(dag=dag, alias=alias, target=target, force=force, data_dir=data_dir, build_id=build_id, git_commit=git_commit, release=release, sentinel=sentinel, targets=targets, parent=parent, mode=mode, promotion_mode=promotion_mode, verdict=verdict, lot_id=lot_id, batch_id=batch_id)
+        if act == "unpin": return self.unpin(dag=dag, alias=alias, data_dir=data_dir, release=release, sentinel=sentinel)
+        if act == "list": return list_all_pins(self._resolve_data_dir(data_dir), dag_name=dag, release_filter=release, include_betas=include_betas)
+        raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unknown manage_pins action {action!r} (allowed: pin, unpin, list).")
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="[TOOL-DEVEX-14] Manage relative symlink pins under data/pins/.")
+    parser = argparse.ArgumentParser(description="[TOOL-DEVEX-14] Manage Git-like release/beta and sentinel pins under data/pins/.")
     sub = parser.add_subparsers(dest="action", required=True)
-    p_pin = sub.add_parser("pin", help="Create or update a relative symlink pin.")
-    p_pin.add_argument("--dag", required=True, choices=list(VALID_PIN_DAGS)); p_pin.add_argument("--alias", required=True)
-    p_pin.add_argument("--target", required=True); p_pin.add_argument("--force", action="store_true")
-    p_pin.add_argument("--build-id", default=None); p_pin.add_argument("--git-commit", default=None)
-    p_unpin = sub.add_parser("unpin", help="Remove an existing pin symlink.")
-    p_unpin.add_argument("--dag", required=True, choices=list(VALID_PIN_DAGS)); p_unpin.add_argument("--alias", required=True)
+    p_pin = sub.add_parser("pin", help="Pin a release/beta directory or sentinel symlink.")
+    for opt in ("--release", "--parent", "--verdict", "--lot-id", "--batch-id", "--sentinel", "--target", "--alias", "--build-id", "--git-commit", *(f"--{dk.replace('_', '-')}" for dk in PIN_DAG_KEYS)): p_pin.add_argument(opt, default=None)
+    p_pin.add_argument("--mode", default=None, choices=["release", "beta"]); p_pin.add_argument("--promotion-mode", default=None, choices=["E2E_FULL", "QUASI_E2E_COLD"]); p_pin.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS)); p_pin.add_argument("--force", action="store_true")
+    p_unpin = sub.add_parser("unpin", help="Remove a release/beta directory or sentinel symlink.")
+    for opt in ("--release", "--sentinel", "--alias"): p_unpin.add_argument(opt, default=None)
+    p_unpin.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS))
     p_list = sub.add_parser("list", help="List active and broken pins.")
-    p_list.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS)); p_list.add_argument("--full", action="store_true")
-    p_bf = sub.add_parser("backfill", help="Backfill missing pin_origin.json and INDEX.md from disk.")
-    p_bf.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS)); p_bf.add_argument("--dry-run", action="store_true")
-    for sp in (p_pin, p_unpin, p_list, p_bf):
-        sp.add_argument("--data-dir", default=None)
-        sp.add_argument("--json", action="store_true", dest="as_json")
+    p_list.add_argument("--release", default=None); p_list.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS)); p_list.add_argument("--no-betas", action="store_true"); p_list.add_argument("--include-betas", action="store_true"); p_list.add_argument("--full", action="store_true")
+    for sp in (p_pin, p_unpin, p_list): sp.add_argument("--data-dir", default=None); sp.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
     res = ManagePinsTool().execute(
         action=args.action, dag=getattr(args, "dag", None), alias=getattr(args, "alias", None), target=getattr(args, "target", None),
         force=bool(getattr(args, "force", False)), data_dir=getattr(args, "data_dir", None), build_id=getattr(args, "build_id", None),
-        git_commit=getattr(args, "git_commit", None), dry_run=bool(getattr(args, "dry_run", False)),
+        git_commit=getattr(args, "git_commit", None), release=getattr(args, "release", None), sentinel=getattr(args, "sentinel", None),
+        targets={dk: getattr(args, dk) for dk in PIN_DAG_KEYS if getattr(args, dk, None)} or None, parent=getattr(args, "parent", None),
+        mode=getattr(args, "mode", None), promotion_mode=getattr(args, "promotion_mode", None), verdict=getattr(args, "verdict", None),
+        lot_id=getattr(args, "lot_id", None), batch_id=getattr(args, "batch_id", None), include_betas=not bool(getattr(args, "no_betas", False)),
     )
-    if args.as_json:
-        print(json.dumps(res, indent=2, sort_keys=True))
-    elif args.action == "list":
-        print(ManagePinsTool.format_pins_ascii_table(res, full=bool(getattr(args, "full", False))))
-    elif args.action == "backfill":
-        mode = "DRY-RUN" if res["dry_run"] else "APPLIED"
-        print(f"[TOOL-DEVEX-14] BACKFILL ({mode}) written={res['written_count']} skipped_existing={res['skipped_existing']} skipped_broken={res['skipped_broken']} index_updated={res['index_updated']}")
-    else:
-        print(f"[TOOL-DEVEX-14] {res['action'].upper()} {res['dag']}/{res['alias']} -> {res.get('target_rel') or res.get('removed_target')}")
+    if args.as_json: print(json.dumps(res, indent=2, sort_keys=True))
+    elif args.action == "list": print(ManagePinsTool.format_pins_ascii_table(res, full=bool(getattr(args, "full", False))))
+    elif "release_id" in res: print(f"[TOOL-DEVEX-14] {res['action'].upper()} release={res['release_id']} status={res.get('status', 'REMOVED')} latest={res.get('latest') or '-'}")
+    elif "sentinel" in res: print(f"[TOOL-DEVEX-14] {res['action'].upper()} sentinel={res['sentinel']} -> {res.get('target_rel') or res.get('removed_target')}")
+    else: print(f"[TOOL-DEVEX-14] {res['action'].upper()} {res['dag']}/{res['alias']} -> {res.get('target_rel') or res.get('removed_target')}")
     return 0
 
 

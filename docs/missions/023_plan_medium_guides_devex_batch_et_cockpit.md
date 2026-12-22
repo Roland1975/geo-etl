@@ -24,7 +24,7 @@
 1. **Harnais Batch, Self-Healing T1/T2, Auto-Resume `1x` & Télémétrie (`[TOOL-DEVEX-16]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-17]`)** :
    - Auditer `docs/guides/devex_batch/agy_batch_debugging_and_recovery.md` face à `make batch-resume`, `tools/mixins/batch_scheduler/mixin_batch_resume_recovery.py` (`resume_context.md`, `batch.max_auto_resume`, `BATCH_AUTO_RESUME_ACTIVE=1`), `tools/mixins/batch_scheduler/mixin_batch_kv_telemetry.py` (`KV%`) et `tools/mixins/batch_scheduler/mixin_batch_telemetry.py` (`PASSES`/`EST_TOK`).
 2. **Gouvernance Pins, Cockpit HTML & Reproductibilité E2E (`[TOOL-DEVEX-12]`, `[TOOL-DEVEX-13]`, `[TOOL-DEVEX-14]`)** :
-   - Évaluer la documentation des outils `make pin`, `make pins`, `make pins-backfill` (`tools/manage_pins.py`, `data/pins/`), `make cockpit` (`tools/datalake_cockpit.py`) et `make reproduce-script` (`tools/reproduce_script.py`).
+   - Évaluer la documentation des outils `make pin`, `make unpin`, `make pins` (`tools/manage_pins.py`, `data/pins/`), `make cockpit` (`tools/datalake_cockpit.py`) et `make reproduce-script` (`tools/reproduce_script.py`).
 3. **Fabrique OM, File JIT & Nettoyage Datalake (`[TOOL-DEVEX-03]`, `[TOOL-DEVEX-07]`)** :
    - Vérifier la couverture opérateur de `make om-read`, `make om-plan`, `make om-write`, `make om-lint` (`tools/om_manager.py`), de la file JIT et de `make datalake-clean` (`tools/clean_datalake.py`).
 
