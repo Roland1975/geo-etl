@@ -13,18 +13,18 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
     """[GLOBAL-ARC-30] Verifies DocCoherenceAuditorMixin mechanical guardrail on generic missions 001..049 and exemptions."""
 
     def test_GLOBAL_ARC_30_generic_missions_coherence(self) -> None:
-        # 1) Real repository check: exactly 24 tracked generic missions (001..024) and zero coherence/om-lint issues
+        # 1) Real repository check: exactly 25 tracked generic missions (001..025) and zero coherence/om-lint issues
         root = Path(".")
         generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
-        assert len(generic_missions) == 24, f"Expected 24 generic missions, found {len(generic_missions)}"
-        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 25)]
-        pat_001_024 = re.compile(r"^0(?:0[1-9]|1[0-9]|2[0-4])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
-        assert all(pat_001_024.match(mf.name) for mf in generic_missions), f"Non-canonical 001..024 names: {[mf.name for mf in generic_missions]}"
+        assert len(generic_missions) == 25, f"Expected 25 generic missions, found {len(generic_missions)}"
+        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 26)]
+        pat_001_025 = re.compile(r"^0(?:0[1-9]|1[0-9]|2[0-5])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
+        assert all(pat_001_025.match(mf.name) for mf in generic_missions), f"Non-canonical 001..025 names: {[mf.name for mf in generic_missions]}"
         mode_counts = {"plan": 0, "write": 0, "read": 0}
         for mf in generic_missions:
             mode_counts[mf.name.split("_")[1]] += 1
-        assert mode_counts == {"plan": 22, "write": 1, "read": 1}, f"Unexpected mode split: {mode_counts}"
-        assert generic_missions[5].name.startswith("006_write_") and generic_missions[23].name.startswith("024_read_")
+        assert mode_counts == {"plan": 23, "write": 1, "read": 1}, f"Unexpected mode split: {mode_counts}"
+        assert generic_missions[5].name.startswith("006_write_") and generic_missions[23].name.startswith("024_read_") and generic_missions[24].name == "025_plan_high_quasi_e2e_cold_release_cycle.md"
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         m001_txt = (root / "docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md").read_text(encoding="utf-8")
         m016_txt = (root / "docs/missions/016_plan_medium_ergonomie_agents_outils_et_empreinte_tokens.md").read_text(encoding="utf-8")

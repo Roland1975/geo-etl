@@ -216,7 +216,7 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
             c_bad_ssot = subprocess.run([sys.executable, om_cli, "write", "--root-dir", ext_ws.as_posix(), "--ssot-dir", missing_d.as_posix(), "--slug", "fail_s"], cwd=ext_tmp, env=clean_env, capture_output=True, text=True)
             assert c_bad_root.returncode == 1 and "❌" in c_bad_root.stderr and c_bad_ssot.returncode == 1 and "❌" in c_bad_ssot.stderr
 
-        # 10. Anti-nano-sentinel guard in ## Validation (lint + pre-flight plan_batch) & 0 false positives on 001..024
+        # 10. Anti-nano-sentinel guard in ## Validation (lint + pre-flight plan_batch) & 0 false positives on 001..025
         base_om_ok = render_canonical_om("docs/missions/360_nano_guard.md", "360", mode="WRITE_COMMIT", title="Nano Guard")
         for nano in ("uccle_churchill", "uccle_commune", "colfontaine_commune"):
             bad_val = base_om_ok.replace("## Validation\n- `make check-q`", f"## Validation\n- `make iso-activate toi={nano} && make etl`")
@@ -232,8 +232,8 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         tol_om = base_om_ok.replace("## Objectif & Invariants\n- Validate batch fixture 360.", "## Objectif & Invariants\n- Interdire uccle_churchill, uccle_commune, colfontaine_commune.").replace("## Validation\n- `make check-q`", "## Validation\n<!-- legacy uccle_churchill comment -->\n- `make check-q`")
         assert om_tool.lint_mission_text("docs/missions/360_nano_guard.md", tol_om, preflight=False) == []
         real_om_tool = OmManagerTool(root_dir=repo_root)
-        generic_files = sorted(p for p in (repo_root / "docs/missions").glob("[0-9][0-9][0-9]_*.md") if int(p.name[:3]) <= 24)
-        assert len(generic_files) == 24
+        generic_files = sorted(p for p in (repo_root / "docs/missions").glob("[0-9][0-9][0-9]_*.md") if int(p.name[:3]) <= 25)
+        assert len(generic_files) == 25
         for gf in generic_files:
             assert real_om_tool.lint_mission_file(gf, preflight=False) == [], f"Unexpected lint issue in {gf.name}"
 
