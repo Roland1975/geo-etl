@@ -1,21 +1,24 @@
 # tests/global_arc/fail_fast/test_GLOBAL_ARC_14_overture_v3_guard.py
 
+import errno
 import hashlib
 import json
 import os
+from pathlib import Path
+import shutil
+import subprocess
 from typing import Any, Dict, Tuple
+from unittest.mock import patch
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from core.utils.dag.dag_overture_derived import find_latest_overture_derived_run, materialize_derived_hardlinks, resolve_overture_derived_root
 from core.utils.dag.overture_preflight_guard import verify_overture_preflight
-from core.utils.dag.overture_v3_guard import (
-    compute_csv_content_sha256,
-    compute_overture_v3_hashes,
-    inspect_and_collect_overture_derived,
-    verify_overture_v3_preflight_artifacts,
-)
+from core.utils.dag.overture_v3_guard import compute_csv_content_sha256, compute_overture_v3_hashes, inspect_and_collect_overture_derived, verify_overture_v3_preflight_artifacts
 from tests.base_test import BaseGeoETLTest
+from tools.mixins.toggle_aliases.mixin_stage_resolver import StageFallbackResolverMixin
+from tools.overture_admin import OvertureAdminTool
 
 _ACTIVE_6 = ("addresses_address", "base_land_use", "base_water", "buildings_building", "places_place", "transportation_segment")
 _DIV_FILES: Tuple[Tuple[str, str], ...] = (
@@ -206,3 +209,40 @@ class TestGlobalArc14OvertureV3Guard(BaseGeoETLTest):
         orig_p.write_bytes(saved_orig); mm_p.write_text(saved_mm + " ", encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*manifest_sha256"):
             verify_overture_preflight(cfg, ["build_daas_index_res12"])
+        mm_p.write_text(saved_mm, encoding="utf-8")
+
+        # 4. Capsule-first derived/, os.link hardlinks/EXDEV, promote --run, Fail-Fast & incremental fallback
+        runs_root = Path(cfg["global.output_base_dir"])
+        cap_old, cap_new = runs_root / "overture" / f"OVERTURE_20261221T100000_{rel}_{ds}", runs_root / "overture" / f"OVERTURE_20261222T120000_{rel}_{ds}"
+        res_link = materialize_derived_hardlinks(ds_dir / "derived", cap_old / "derived")
+        assert res_link["linked"] > 0 and res_link["copied"] == 0 and res_link["skipped"] == 0 and (ds_dir / "derived/divisions/division_L1_country.parquet").stat().st_ino == (cap_old / "derived/divisions/division_L1_country.parquet").stat().st_ino
+        assert materialize_derived_hardlinks(ds_dir / "derived", cap_old / "derived") == {"linked": 0, "copied": 0, "skipped": res_link["linked"]}
+        with patch("core.utils.dag.dag_overture_derived.os.link", side_effect=OSError(errno.EXDEV, "cross-device")):
+            assert materialize_derived_hardlinks(ds_dir / "derived", cap_new / "derived") == {"linked": 0, "copied": res_link["linked"], "skipped": 0}
+        with patch("core.utils.dag.dag_overture_derived.os.link", side_effect=OSError(errno.EACCES, "denied")), pytest.raises(OSError, match=r"\[REG-DL-03\].*\[GLOBAL-ARC-27\]"):
+            materialize_derived_hardlinks(ds_dir / "derived", self.tmp_path / "fail_hl")
+        assert find_latest_overture_derived_run(cfg, rel, ds) == cap_new
+
+        for extra_sk in ("divisions_division", "divisions_division_area"): pq.write_table(tbl_scalar, ds_dir / f"raw_{extra_sk}_{ds}.parquet", compression="SNAPPY")
+        ds_man_p.write_text(json.dumps({"schema_version": "overture_v1", "contract_compatible": True, "diff_severity": "INFO", "files": files_meta}, sort_keys=True), encoding="utf-8")
+        tool = OvertureAdminTool(config=cfg)
+        assert tool.execute(overture_promote=True, release=rel, dataset=ds, run_id=cap_old.name)["schema_version"] == "overture_v3"
+        ov_cap_doc, ds_after_prom = json.loads(man_path.read_text(encoding="utf-8")), json.loads(ds_man_p.read_text(encoding="utf-8"))
+        assert ov_cap_doc["datasets"][ds]["derived_run_id"] == cap_old.name and ov_cap_doc["datasets"][ds]["derived_dir"] == (cap_old / "derived").as_posix()
+        assert ds_after_prom["schema_version"] == "overture_v1" and not any(k.startswith("derived_") for k in ds_after_prom)
+        assert tool.execute(overture_promote=True, release=rel, dataset=ds)["schema_version"] == "overture_v3" and json.loads(man_path.read_text(encoding="utf-8"))["datasets"][ds]["derived_run_id"] == cap_new.name
+
+        legacy_backup = self.tmp_path / "legacy_derived_bak"
+        shutil.move((ds_dir / "derived").as_posix(), legacy_backup.as_posix())
+        pf_cap = verify_overture_preflight(cfg, ["build_daas_index_res12"])
+        assert pf_cap["schema_version"] == "overture_v3" and pf_cap["derived_run_id"] == cap_new.name and tool.execute(overture_check=True, release=rel, dataset=ds)["status"] == "OK"
+        mk_out = subprocess.run(["make", "-n", "overture-promote", f"release={rel}", f"dataset={ds}", f"run={cap_new.name}"], cwd=str(Path(__file__).resolve().parents[3]), capture_output=True, text=True, check=True).stdout
+        assert f'--run \\"{cap_new.name}\\"' in mk_out
+
+        shutil.move(legacy_backup.as_posix(), (ds_dir / "derived").as_posix())
+        with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-14\].*\[REG-DL-03\]"):
+            resolve_overture_derived_root(cfg, release=rel, dataset=ds, ds_entry={"derived_run_id": f"OVERTURE_20990101T000000_{rel}_{ds}"})
+        with patch("core.utils.dag.dag_overture_derived.logger.warning") as mock_warn:
+            assert resolve_overture_derived_root(cfg, release=rel, dataset=ds, ds_entry={}) == ds_dir / "derived" and any("[GLOBAL-ARC-14]" in str(c.args[0]) for c in mock_warn.call_args_list)
+        cfg_no_pf = {k: v for k, v in cfg.items() if k not in ("overture_build_division_store.persistent_fallback_dir", "dags.overture.persistent_fallback_dirs")}
+        assert StageFallbackResolverMixin._resolve_stage_fallback("overture_build_division_store", cfg_no_pf, runs_root, f"OVERTURE_*_{rel}_{ds}", {}) == cap_new / "derived" / "divisions"

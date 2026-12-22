@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
+
 logger = logging.getLogger(__name__)
 _ACCEPTED_DERIVED_CODECS = ("SNAPPY", "NONE", "ZSTD")
 _REQ_DIV_KEYS = ("L1_country", "L2_region", "L3_admin", "L4_locality", "L5_neighborhood", "division_h3_res9_bridge", "country_envelopes")
@@ -87,10 +89,12 @@ def compute_overture_v3_hashes(
 
 def inspect_and_collect_overture_derived(
     dataset_dir: Path, release: str, dataset: str, config: Optional[Mapping[str, Any]] = None, require_v3: bool = False,
+    derived_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """[REG-DL-03] [GLOBAL-ARC-14] Validates derived/{divisions,profiles[,morphology,routing]}/ manifests, SHA-256 & WKB guard."""
-    has_morph = (dataset_dir / "derived" / "morphology" / "morphology_manifest.json").is_file()
-    has_rout = (dataset_dir / "derived" / "routing" / "routing_manifest.json").is_file()
+    eff_root = derived_root if derived_root is not None else (dataset_dir / "derived")
+    has_morph = (eff_root / "morphology" / "morphology_manifest.json").is_file()
+    has_rout = (eff_root / "routing" / "routing_manifest.json").is_file()
     if has_morph != has_rout or (require_v3 and not (has_morph and has_rout)):
         tagged_msg = f"[REG-DL-03] [GLOBAL-ARC-14] Partial or missing overture_v3 derived manifests for '{release}/{dataset}' (morphology={has_morph}, routing={has_rout})."
         logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
@@ -104,7 +108,7 @@ def inspect_and_collect_overture_derived(
 
     sections: Dict[str, Dict[str, Any]] = {}
     for sec_k, sub_d, m_fn, req_keys, check_v3_meta in specs:
-        sec_dir, sec_man = dataset_dir / "derived" / sub_d, dataset_dir / "derived" / sub_d / m_fn
+        sec_dir, sec_man = eff_root / sub_d, eff_root / sub_d / m_fn
         if not sec_man.is_file():
             tagged_msg = f"[REG-DL-03] [GLOBAL-ARC-14] Missing {sec_k} manifest: {sec_man.as_posix()}"
             logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
@@ -186,30 +190,40 @@ def inspect_and_collect_overture_derived(
 
 def verify_overture_v3_preflight_artifacts(
     dataset_dir: Path, release: str, dataset: str, ds_entry: Optional[Mapping[str, Any]], ds_doc: Mapping[str, Any],
-    config: Optional[Mapping[str, Any]] = None, require_v3: bool = False,
+    config: Optional[Mapping[str, Any]] = None, require_v3: bool = False, derived_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """[GLOBAL-ARC-14] [REG-DL-03] 100% O(1) pre-flight guard for overture_v3 derived/{profiles(v3),morphology,routing}/, WKB & hashes."""
-    if ds_doc.get("schema_version") != "overture_v3":
+    has_capsule = isinstance(ds_entry, Mapping) and bool(str(ds_entry.get("derived_run_id") or "").strip())
+    eff_sv = str(ds_entry.get("schema_version") or "") if (has_capsule and ds_entry is not None) else str(ds_doc.get("schema_version") or "")
+    if eff_sv != "overture_v3":
         if require_v3:
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Strict overture_v3 required for '{release}/{dataset}', found {ds_doc.get('schema_version')!r}."
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Strict overture_v3 required for '{release}/{dataset}', found {eff_sv!r}."
             logger.error(tagged_msg); raise ValueError(tagged_msg)
         return {"v3_verified": False, "derived_profiles_v3_checked": 0, "derived_morphology_checked": 0, "derived_routing_checked": 0, "overture_origins_hash": None, "overture_targets_hash": None}
 
+    eff_root = derived_root if derived_root is not None else (resolve_overture_derived_root(config, release=release, dataset=dataset, ds_entry=ds_entry) if config is not None else (dataset_dir / "derived"))
     routing_arts: Dict[str, Any] = {}
     for sec_k, sub_d, m_fn, req_keys in (
         ("derived_profiles", "profiles", "profiles_manifest.json", ("poi_brand_catalog_full",)),
         ("derived_morphology", "morphology", "morphology_manifest.json", _REQ_MORPH_KEYS),
         ("derived_routing", "routing", "routing_manifest.json", _REQ_ROUTING_KEYS),
     ):
+        ent_sec = ds_entry.get(sec_k) if ds_entry is not None else None
         ds_sec = ds_doc.get(sec_k)
-        if not isinstance(ds_sec, dict) or (ds_entry is not None and not isinstance(ds_entry.get(sec_k), dict)):
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in overture_v3 manifest for '{release}/{dataset}'."
-            logger.error(tagged_msg); raise ValueError(tagged_msg)
-        m_path = dataset_dir / "derived" / sub_d / m_fn
+        if has_capsule:
+            if not isinstance(ent_sec, dict):
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in capsule overture_v3 manifest for '{release}/{dataset}'."
+                logger.error(tagged_msg); raise ValueError(tagged_msg)
+            exp_m_sha = str(ent_sec.get("manifest_sha256") or "").strip().lower()
+        else:
+            if not isinstance(ds_sec, dict) or (ds_entry is not None and not isinstance(ent_sec, dict)):
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in overture_v3 manifest for '{release}/{dataset}'."
+                logger.error(tagged_msg); raise ValueError(tagged_msg)
+            exp_m_sha = str((ent_sec.get("manifest_sha256") if isinstance(ent_sec, dict) else None) or ds_sec.get("manifest_sha256") or "").strip().lower()
+        m_path = eff_root / sub_d / m_fn
         if not m_path.is_file():
             tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing V3 derived manifest at {m_path.as_posix()}."
             logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
-        exp_m_sha = str((ds_entry[sec_k].get("manifest_sha256") if ds_entry is not None and isinstance(ds_entry.get(sec_k), dict) else None) or ds_sec.get("manifest_sha256") or "").strip().lower()
         with m_path.open("rb") as fh:
             act_m_sha = hashlib.file_digest(fh, "sha256").hexdigest().lower()
         if not exp_m_sha or act_m_sha != exp_m_sha:
@@ -226,7 +240,7 @@ def verify_overture_v3_preflight_artifacts(
         for k in req_keys:
             art = arts[k]
             fname = str(art.get("filename") or "").strip()
-            pq_p = dataset_dir / "derived" / sub_d / fname if fname else dataset_dir / "derived" / sub_d / f"{k}.parquet"
+            pq_p = eff_root / sub_d / fname if fname else eff_root / sub_d / f"{k}.parquet"
             if not fname or not pq_p.is_file():
                 tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing V3 Parquet artifact '{k}' at {pq_p.as_posix()}."
                 logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
@@ -267,9 +281,10 @@ def verify_overture_v3_preflight_artifacts(
             routing_arts = arts
 
     live_hashes = compute_overture_v3_hashes(release, dataset, routing_arts, config=config)
+    hash_sources: List[Tuple[str, Mapping[str, Any]]] = [("overture_manifest.json", ds_entry)] if has_capsule and ds_entry is not None else [("dataset_manifest.json", ds_doc), *([("overture_manifest.json", ds_entry)] if ds_entry is not None else [])]
     for hk in ("overture_origins_hash", "overture_targets_hash"):
         expected = live_hashes[hk]
-        for label, src in (("dataset_manifest.json", ds_doc), *([("overture_manifest.json", ds_entry)] if ds_entry is not None else [])):
+        for label, src in hash_sources:
             val = str(src.get(hk) or "").strip().lower()
             if not val or val != expected:
                 tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] {hk} drift in {label} for '{release}/{dataset}': manifest={val!r} != live={expected!r}."

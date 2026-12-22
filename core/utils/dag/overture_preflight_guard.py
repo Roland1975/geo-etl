@@ -11,6 +11,7 @@ from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from core.utils.dag.dag_overture_derived import resolve_overture_derived_root
 from core.utils.dag.overture_v3_guard import verify_overture_v3_preflight_artifacts
 from core.utils.execution.exec_overture_locks import (
     overture_swap_lock,
@@ -40,21 +41,26 @@ def _verify_overture_derived_artifacts(
     dataset_dir: Path,
     ds_entry: Optional[Mapping[str, Any]],
     ds_doc: Mapping[str, Any],
+    derived_root: Optional[Path] = None,
 ) -> Dict[str, int]:
-    """[GLOBAL-ARC-14] [REG-DL-03] Verifies overture_v2 derived/divisions (7) & derived/profiles (5) manifests & SHA-256."""
+    """[GLOBAL-ARC-14] [REG-DL-03] Verifies overture_v2/v3 derived/divisions (7) & derived/profiles (5) manifests & SHA-256."""
+    has_capsule = isinstance(ds_entry, Mapping) and bool(str(ds_entry.get("derived_run_id") or "").strip())
+    eff_root = derived_root if derived_root is not None else (dataset_dir / "derived")
     counts: Dict[str, int] = {}
     for sec_k, sub_d, m_fn, req_keys in _DERIVED_SPECS:
+        ent_sec = ds_entry.get(sec_k) if ds_entry is not None else None
         ds_sec = ds_doc.get(sec_k)
-        if not isinstance(ds_sec, dict) or (ds_entry is not None and not isinstance(ds_entry.get(sec_k), dict)):
-            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in overture_v2 manifest for '{dataset_dir.name}'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
-        m_path = dataset_dir / "derived" / sub_d / m_fn
+        if has_capsule:
+            if not isinstance(ent_sec, dict):
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in capsule overture_manifest.json for '{dataset_dir.name}'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+            expected_m_sha = str(ent_sec.get("manifest_sha256") or "").strip()
+        else:
+            if not isinstance(ds_sec, dict) or (ds_entry is not None and not isinstance(ent_sec, dict)):
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing '{sec_k}' section in overture_v2 manifest for '{dataset_dir.name}'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+            expected_m_sha = str((ent_sec.get("manifest_sha256") if isinstance(ent_sec, dict) else None) or ds_sec.get("manifest_sha256") or "").strip()
+        m_path = eff_root / sub_d / m_fn
         if not m_path.is_file():
             tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing derived manifest at {m_path.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
-        expected_m_sha = str(
-            (ds_entry[sec_k].get("manifest_sha256") if ds_entry is not None and isinstance(ds_entry.get(sec_k), dict) else None)
-            or ds_sec.get("manifest_sha256")
-            or ""
-        ).strip()
         if expected_m_sha:
             with m_path.open("rb") as fh:
                 actual_m_sha = hashlib.file_digest(fh, "sha256").hexdigest()
@@ -73,7 +79,7 @@ def _verify_overture_derived_artifacts(
         for k in req_keys:
             art = artifacts[k]
             fname = str(art.get("filename") or "").strip()
-            pq_path = dataset_dir / "derived" / sub_d / fname if fname else dataset_dir / "derived" / sub_d / f"{k}.parquet"
+            pq_path = eff_root / sub_d / fname if fname else eff_root / sub_d / f"{k}.parquet"
             if not fname or not pq_path.is_file():
                 tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Missing derived Parquet artifact '{k}' at {pq_path.as_posix()}."; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
             size_bytes = int(pq_path.stat().st_size)
@@ -150,16 +156,24 @@ def _verify_overture_manifest_and_dataset(
         ds_doc = json.loads(ds_manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Invalid JSON in dataset manifest {ds_manifest_path.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
-    if not isinstance(ds_doc, dict) or ds_doc.get("schema_version") not in _VALID_PREFLIGHT_SCHEMAS:
-        d_sv = ds_doc.get("schema_version") if isinstance(ds_doc, dict) else None
-        tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported dataset manifest schema_version={d_sv!r} at {ds_manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3')."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+    has_capsule = isinstance(ds_entry, Mapping) and bool(str(ds_entry.get("derived_run_id") or "").strip())
+    if has_capsule and ds_entry is not None:
+        eff_schema_version = str(ds_entry.get("schema_version") or manifest.get("schema_version") or "")
+        if not isinstance(ds_doc, dict) or eff_schema_version not in _VALID_PREFLIGHT_SCHEMAS:
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Unsupported capsule Overture schema_version={eff_schema_version!r} for '{resolved_release}/{dataset}' (strictly requires 'overture_v2' or 'overture_v3')."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+    else:
+        if not isinstance(ds_doc, dict) or ds_doc.get("schema_version") not in _VALID_PREFLIGHT_SCHEMAS:
+            d_sv = ds_doc.get("schema_version") if isinstance(ds_doc, dict) else None
+            tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Legacy or unsupported dataset manifest schema_version={d_sv!r} at {ds_manifest_path.as_posix()} (strictly requires 'overture_v2' or 'overture_v3')."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+        eff_schema_version = str(ds_doc["schema_version"])
     if ds_doc.get("contract_compatible") is False or str(ds_doc.get("diff_severity", "INFO")).upper() == "BREAKING":
         tagged_msg = f"[GLOBAL-ARC-14] [REG-DL-03] Dataset manifest {ds_manifest_path.as_posix()} blocks '{resolved_release}/{dataset}' (contract_compatible={ds_doc.get('contract_compatible')}, diff_severity={ds_doc.get('diff_severity')})."; logger.error(tagged_msg); raise ValueError(tagged_msg)
     if isinstance(ds_doc.get("files"), dict):
         files_meta.update(ds_doc["files"])
 
-    derived_counts = _verify_overture_derived_artifacts(dataset_dir, ds_entry, ds_doc)
-    v3_res = verify_overture_v3_preflight_artifacts(dataset_dir, resolved_release, dataset, ds_entry, ds_doc, config=config)
+    derived_root = resolve_overture_derived_root(config, release=resolved_release, dataset=dataset, ds_entry=ds_entry)
+    derived_counts = _verify_overture_derived_artifacts(dataset_dir, ds_entry, ds_doc, derived_root=derived_root)
+    v3_res = verify_overture_v3_preflight_artifacts(dataset_dir, resolved_release, dataset, ds_entry, ds_doc, config=config, derived_root=derived_root)
 
     for schema in active_schemas:
         pq_path = dataset_dir / f"raw_{schema}_{dataset}.parquet"
@@ -188,7 +202,9 @@ def _verify_overture_manifest_and_dataset(
         "checked": True,
         "release": resolved_release,
         "dataset": dataset,
-        "schema_version": str(ds_doc["schema_version"]),
+        "schema_version": eff_schema_version,
+        "derived_run_id": str(ds_entry.get("derived_run_id")).strip() if has_capsule and ds_entry is not None else None,
+        "derived_root": derived_root.as_posix(),
         "schemas_checked": list(active_schemas),
         "derived_divisions_checked": derived_counts["derived_divisions"],
         "derived_profiles_checked": derived_counts["derived_profiles"] + int(v3_res["derived_profiles_v3_checked"]),

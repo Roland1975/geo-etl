@@ -66,16 +66,17 @@ overture-diff:
 	@CMD="python tools/overture_admin.py --overture-diff$(if $(release), --release \"$(release)\",)$(if $(baseline), --baseline \"$(baseline)\",)$(if $(dataset), --dataset \"$(dataset)\",)"; \
 	$(EXEC_SH) "$$CMD"
 
-# Purpose: Atomically promote a validated Overture release to active symlink (run overture-diff first)
+# Purpose: Atomically promote a validated Overture release (and optional OVERTURE_* derived capsule) to active symlink (run overture-diff first)
 # Examples:
 #   make overture-promote release=2026-11-18.0 dataset=brussels
+#   make overture-promote release=2026-11-18.0 dataset=brussels run=OVERTURE_20261222T120000_2026-11-18.0_brussels
 #   make overture-promote release=2026-11-18.0 force_warn=1
 overture-promote:
-	@if [ -z "$(release)" ]; then echo "❌ Usage: make overture-promote release=<release> [dataset=...] [force_warn=1]"; exit 1; fi
+	@if [ -z "$(release)" ]; then echo "❌ Usage: make overture-promote release=<release> [dataset=...] [run=OVERTURE_*] [force_warn=1]"; exit 1; fi
 	@echo "=================================================="
 	@echo "🚀 PROMOTING OVERTURE RELEASE: $(release) [REG-DL-03] [GLOBAL-ARC-52]..."
 	@echo "=================================================="
-	@CMD="python tools/overture_admin.py --overture-promote --release \"$(release)\"$(if $(dataset), --dataset \"$(dataset)\",)$(if $(filter 1 true TRUE yes,$(force_warn)), --force-warn,)$(if $(filter 1 true TRUE yes,$(sync_ini)), --sync-ini,)"; \
+	@CMD="python tools/overture_admin.py --overture-promote --release \"$(release)\"$(if $(dataset), --dataset \"$(dataset)\",)$(if $(run), --run \"$(run)\",)$(if $(filter 1 true TRUE yes,$(force_warn)), --force-warn,)$(if $(filter 1 true TRUE yes,$(sync_ini)), --sync-ini,)"; \
 	$(EXEC_SH) "$$CMD"
 	@echo "✅ Overture release promotion completed."
 

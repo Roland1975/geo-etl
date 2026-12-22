@@ -5,6 +5,12 @@ from core.utils.dag.dag_dep_resolver import (
     trigger_continuous_audits,
 )
 from core.utils.dag.dag_dispatcher_runner import resolve_stage_ini_path
+from core.utils.dag.dag_overture_derived import (
+    OVERTURE_STAGE_DERIVED_SUBDIRS,
+    find_latest_overture_derived_run,
+    materialize_derived_hardlinks,
+    resolve_overture_derived_root,
+)
 from core.utils.dag.dag_registry import (
     get_all_dag_stage_ids,
     get_dag_spec,
@@ -57,11 +63,13 @@ from core.utils.dag.pin_resolver import (
 )
 
 __all__ = [
+    "OVERTURE_STAGE_DERIVED_SUBDIRS",
     "check_toi_profile_geometry_inclusion",
     "collect_pinned_cascade_whitelist",
     "compute_csv_content_sha256",
     "compute_infra_routing_cfg_hash",
     "compute_overture_v3_hashes",
+    "find_latest_overture_derived_run",
     "get_all_dag_stage_ids",
     "get_dag_run_dir",
     "get_dag_spec",
@@ -74,6 +82,7 @@ __all__ = [
     "list_all_pins",
     "list_registered_dags",
     "load_parent_iso_lineage_and_overture",
+    "materialize_derived_hardlinks",
     "overture_read_lock",
     "resolve_compiled_artifact_operators",
     "resolve_dependencies",
@@ -81,6 +90,7 @@ __all__ = [
     "resolve_exports_source_tables",
     "resolve_infra_v3_table_expr",
     "resolve_overture_derived_divisions_dir",
+    "resolve_overture_derived_root",
     "resolve_overture_v3_routing_path",
     "resolve_parent_iso_run_dir",
     "resolve_pin_path",

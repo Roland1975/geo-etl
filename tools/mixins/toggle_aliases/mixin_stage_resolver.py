@@ -6,7 +6,11 @@ import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from config.settings import CONFIG
-from core.utils.utils_dag_routing import iter_dag_run_dirs, resolve_stage_dag
+from core.utils.utils_dag_routing import (
+    OVERTURE_STAGE_DERIVED_SUBDIRS,
+    iter_dag_run_dirs,
+    resolve_stage_dag,
+)
 from core.utils.utils_execution import (
     compute_gtfs_bundle_fingerprint,
     compute_valhalla_graph_fingerprint,
@@ -94,6 +98,13 @@ class StageFallbackResolverMixin:
             owner_dag = resolve_stage_dag(base_config, dep_id)
         except (KeyError, ValueError):
             owner_dag = None
+        ov_derived_spec = (
+            OVERTURE_STAGE_DERIVED_SUBDIRS[dep_id]
+            if owner_dag == "overture" and dep_id in OVERTURE_STAGE_DERIVED_SUBDIRS
+            else None
+        )
+        rel_stage_path = Path("derived") / ov_derived_spec[0] if ov_derived_spec is not None else Path(stage_dir_name)
+        stage_label = rel_stage_path.as_posix() if ov_derived_spec is not None else stage_dir_name
         compat_runs: List[Path] = []
         candidates: List[Path] = []
         if target_runs_dir.exists() and target_runs_dir.is_dir():
@@ -105,28 +116,40 @@ class StageFallbackResolverMixin:
             ):
                 if any(p for p in run_dir.rglob("*.parquet") if p.parent.name != "logs"):
                     compat_runs.append(run_dir)
-                stage_dir = run_dir / stage_dir_name
-                if stage_dir.exists() and stage_dir.is_dir() and any(stage_dir.glob("*.parquet")):
-                    candidates.append(run_dir)
+                if ov_derived_spec is not None:
+                    sub_d, man_fn = ov_derived_spec
+                    sub_dir = run_dir / "derived" / sub_d
+                    has_exact = (sub_dir / man_fn).is_file()
+                    has_any_man = (
+                        dep_id not in ("overture_build_morphology_store", "overture_build_routing_targets")
+                        and sub_dir.is_dir()
+                        and any(sub_dir.glob("*_manifest.json"))
+                    )
+                    if has_exact or has_any_man:
+                        candidates.append(run_dir)
+                else:
+                    stage_dir = run_dir / stage_dir_name
+                    if stage_dir.exists() and stage_dir.is_dir() and any(stage_dir.glob("*.parquet")):
+                        candidates.append(run_dir)
 
         if not candidates:
             if compat_runs:
                 print(
-                    f"⚠️ Warning: Stage '{stage_dir_name}' has no Parquet files in compatible runs "
-                    f"'{triplet_glob}'. Binding fallback to '{compat_runs[0].name}/{stage_dir_name}'."
+                    f"⚠️ Warning: Stage '{stage_label}' has no Parquet files in compatible runs "
+                    f"'{triplet_glob}'. Binding fallback to '{compat_runs[0].name}/{stage_label}'."
                 )
-                return compat_runs[0] / stage_dir_name
+                return compat_runs[0] / rel_stage_path
             raise FileNotFoundError(
                 f"[GLOBAL-ARC-27] Fail-Fast: No compatible run '{triplet_glob}' with non-empty stage "
-                f"'{stage_dir_name}' found in '{target_runs_dir.as_posix()}'."
+                f"'{stage_label}' found in '{target_runs_dir.as_posix()}'."
             )
         if len(candidates) == 1:
-            return candidates[0] / stage_dir_name
+            return candidates[0] / rel_stage_path
 
         cache_key = tuple(c.name for c in candidates)
         if cache_key not in chosen_cache:
             if input_fn is not None or sys.stdin.isatty():
-                print(f"🔎 Multiple compatible runs found for stage '{stage_dir_name}':")
+                print(f"🔎 Multiple compatible runs found for stage '{stage_label}':")
                 for idx, cand in enumerate(candidates, start=1):
                     print(f"  [{idx}] {cand.name}")
                 prompt_fn = input_fn if input_fn is not None else input
@@ -140,4 +163,4 @@ class StageFallbackResolverMixin:
             else:
                 chosen_cache[cache_key] = candidates[0]
 
-        return chosen_cache[cache_key] / stage_dir_name
+        return chosen_cache[cache_key] / rel_stage_path

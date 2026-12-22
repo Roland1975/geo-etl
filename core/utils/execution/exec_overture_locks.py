@@ -72,7 +72,7 @@ def overture_swap_lock(
 
 
 def resolve_overture_manifest_path(config: Mapping[str, Any]) -> Path:
-    """[GLOBAL-ARC-25] [REG-DL-03] Resolves the configured overture_v1 manifest JSON path in Fail-Fast mode."""
+    """[GLOBAL-ARC-25] [REG-DL-03] Resolves the configured overture_v2/v3 manifest JSON path (capsule derived_run_id compatible) in Fail-Fast mode."""
     raw_path = str(config["global.overture_manifest_path"]).strip().strip('"').strip("'")
     if not raw_path:
         logger.error("[GLOBAL-ARC-25] [REG-DL-03] Empty 'global.overture_manifest_path' configuration value.")

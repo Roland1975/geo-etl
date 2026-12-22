@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class OvertureAdminTool(OvertureLifecycleMixin, OvertureBootstrapMixin, BaseCLITool):
-    """[REG-DL-03], [GLOBAL-ARC-52], [TOOL-DEVEX-01] & [TOOL-DEVEX-13] CLI lifecycle manager for Overture Bronze releases (overture_v1)."""
+    """[REG-DL-03], [GLOBAL-ARC-52], [TOOL-DEVEX-01] & [TOOL-DEVEX-13] CLI lifecycle manager for Overture Bronze & capsule-backed derived releases."""
 
     def execute(  # type: ignore[override]
         self,
@@ -31,6 +31,7 @@ class OvertureAdminTool(OvertureLifecycleMixin, OvertureBootstrapMixin, BaseCLIT
         release: Optional[str] = None,
         baseline: Optional[str] = None,
         dataset: Optional[str] = None,
+        run_id: Optional[str] = None,
         rev: Optional[str] = None,
         force_warn: bool = False,
         sync_ini: bool = False,
@@ -54,6 +55,7 @@ class OvertureAdminTool(OvertureLifecycleMixin, OvertureBootstrapMixin, BaseCLIT
                 cfg,
                 target_release=release,
                 dataset_filter=dataset,
+                run_id=run_id,
                 force_warn=force_warn,
                 sync_ini=sync_ini,
                 ini_path=ini_path,
@@ -85,6 +87,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--release", type=str, default=None, help="Target Overture release tag")
     parser.add_argument("--baseline", type=str, default=None, help="Baseline Overture release tag for --overture-diff")
     parser.add_argument("--dataset", type=str, default=None, help="Optional dataset filter")
+    parser.add_argument("--run", dest="run_id", type=str, default=None, help="Optional OVERTURE_* capsule run ID for --overture-promote")
     parser.add_argument("--rev", type=str, default=None, help="Explicit OVERTURE_REV_* revision ID for rollback")
     parser.add_argument("--force-warn", action="store_true", help="Allow promotion when diff_severity == WARN")
     parser.add_argument("--sync-ini", action="store_true", help="Atomically update global_routing_cube.ini overture_release")
@@ -100,6 +103,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         release=args.release,
         baseline=args.baseline,
         dataset=args.dataset,
+        run_id=args.run_id,
         rev=args.rev,
         force_warn=args.force_warn,
         sync_ini=args.sync_ini,
