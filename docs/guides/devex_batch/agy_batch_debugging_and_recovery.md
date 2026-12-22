@@ -314,3 +314,48 @@ make batch-archive lot=155-160 dry_run=1     # Prévisualise l'archivage vers da
    - Lire systématiquement les blocs `--- [USAGE DÉBUT] ---` et `--- [USAGE FIN] ---` dans `inv_thinking.log` / `run_thinking.log` (`Five Hour Limit Remaining` et `Weekly Limit Remaining`).
    - Conserver le découplage mono-modèle par phase (`inv_model=gemini-4-neon-high` pour l'investigation architecturale, `run_model=gemini-4-neon-medium` pour l'exécution chirurgicale) afin de préserver le KV-Cache et l'enveloppe de quota (`[TOOL-DEVEX-04]`).
    - Pour les runs lourds Palier 3 (`benelux_fr_de`, ~`1h35` warm / ~`6h35` cold `[TOOL-DEVEX-09]`), vérifier ou ajuster explicitement `timeout=` et `idle_timeout=` dès `make batch-plan`.
+
+---
+
+## 9. Publication SSOT Versionnée (`data/ssot/{build_id}/`) & Contrat Consommateur Externe
+
+### 9.1 Gouvernance SSOT Maître (`geo-etl`) vs Consommateur Externe
+- **SSOT maître unique (`geo-etl`)** : le harnais agentique, les templates de prompts et les spécifications normatives sont publiés sous forme de snapshots **immuables** dans `data/ssot/{build_id}/` (`[TOOL-DEVEX-17]`, `[GLOBAL-ARC-31]`).
+- **SSOT local par dépôt consommateur** : un dépôt externe peut héberger ses propres missions (`docs/missions/`) et règles (`--rules-path` vers un `config/audit_rules.yaml` dédié) tout en consommant un snapshot maître en lecture seule via `--root-dir` + `--ssot-dir` (ou `GEO_ETL_SSOT_DIR`).
+- **Immuabilité stricte** : aucun outil CLI (`tools/batch_scheduler.py`, `tools/agy_run.py`, `tools/om_manager.py`) n'écrit ni ne mute le répertoire `ssot_dir` ; tout actif manquant dans un `ssot_dir` explicite déclenche un `FileNotFoundError` Fail-Fast (`[TOOL-DEVEX-07]` / `[GLOBAL-ARC-31]`, `0` repli silencieux vers `/app`).
+
+### 9.2 Publication Manuelle (`make ssot-publish`) & Hook Automatique Post-Lot
+```bash
+# Prévisualiser puis publier un snapshot (scope=full par défaut, ou scope=portable)
+make ssot-publish dry_run=1
+make ssot-publish scope=full
+make ssot-publish scope=portable
+
+# Lister les snapshots publiés (table ASCII triée du plus récent au plus ancien)
+make ssot-publish list=1
+
+# Vérifier l'intégrité complète (0 orphelin, 0 symlink, SHA-256 par fichier + bundle_sha256)
+make ssot-publish verify=b703-lot306.2
+make ssot-publish verify=b703-lot306.2 expected_sha256=<bundle_sha256>
+make ssot-publish verify=b703-lot306.2 pin_file=/chemin/externe/.ssot-pin.json
+
+# Générer ou mettre à jour le fichier d'épinglage consommateur .ssot-pin.json
+make ssot-publish verify=b703-lot306.2 write_pin=/chemin/externe/.ssot-pin.json
+```
+- **Précédence `build_id` & indexation (`tools/publish_ssot.py`, `tools/mixins/publish_ssot/mixin_ssot_index_and_verify.py`)** : garde arbre Git propre, précédence `--build-id` > préfixe `bN-lotX.Y` du sujet `HEAD` > `GEO_ETL_BUILD_ID` (sans lecture `batch_queue.parquet`), reconstruction atomique de `data/ssot/INDEX.md` et **`0` symlink mutable `active`** (idempotence `already_published`, rejet Fail-Fast sur divergence).
+- **Hook automatique post-lot (`tools/mixins/batch_scheduler/mixin_batch_ssot_publish.py`)** : câblé dans `BatchWorkerMixin.run_worker_loop()` (`tools/mixins/batch_scheduler/mixin_batch_worker.py`) après `sync_queue_commit_sha()`. Capture `pre_lot_head` pré-lot, agrège le diff `pre_lot_head..HEAD` (`1` seule publication finale sur lots multi-missions `K>1`), filtre selon `ssot_publication_contract` dans `config/agent_harness_contract.yaml` (exclut `READ_ONLY`, `READ_ONLY_PLAN`, `NO_CHANGES`, commits non-SSOT, arbre dirty ou lot `FAILED`), reste non-bloquant sur un lot `DONE` et supporte l'opt-out `BATCH_AUTO_PUBLISH_SSOT=0`.
+
+### 9.3 Scopes `full` vs `portable` & Workflow Consommateur Externe
+| Scope | Classes incluses (`scope_class`) | Usage cible |
+| :--- | :--- | :--- |
+| **`portable`** | `portable_contract` + `harness_template_mixed` (`config/agent_harness_contract.yaml`, `meta_prompt.yaml`, `AGENTS.md`, `docs/ssot/prompt_initio.txt`, `docs/prompts/*.txt`) | Dépôts consommateurs externes autonomes (harnais AGY sans règles métier `geo-etl`) |
+| **`full`** (défaut) | `portable` + `geo_etl_schema_example` (`config/audit_rules.yaml`) + `geo_etl_domain` (`docs/ssot/yaml/specs/**/*.yaml`, `docs/ssot/yaml/pipeline/*.yaml`) | Audit complet, traçabilité SSOT et référence interne `geo-etl` |
+
+Workflow type côté dépôt consommateur :
+1. **Épingler** un snapshot vérifié dans `.ssot-pin.json` (`8` champs obligatoires : `schema_version`, `source_repo`, `build_id`, `source_scope`, `bundle_sha256`, `git_commit`, `snapshot_rel_path`, `pinned_at_utc`).
+2. **Valider** le snapshot avant exécution (`python3 tools/publish_ssot.py --verify <snap_dir> --pin-file .ssot-pin.json`).
+3. **Orchestrer** les lots sur le dépôt externe via `BatchSchedulerTool(root_dir=..., ssot_dir=...)`, `tools/batch_scheduler.py --ssot-dir <snap_dir>` ou `GEO_ETL_SSOT_DIR=<snap_dir>` : `BatchMaterializerMixin` (`tools/mixins/batch_scheduler/mixin_batch_materializer.py`) copie les prompts, `meta_prompt.yaml` et `prompt_initio.txt` depuis le snapshot, et `BatchRunsMixin` (`tools/mixins/batch_scheduler/mixin_batch_runs.py`) injecte `BATCH_SSOT_DIR` / `SSOT_ARGS=(--ssot-dir "${BATCH_SSOT_DIR}")` vers `tools/agy_run.py` et exporte `GEO_ETL_SSOT_DIR` vers les sous-appels.
+
+### 9.4 Isolation Git, Audits Code & Protection Disque (`make datalake-clean`)
+- **Git & audits code** : `data/ssot/` est gitignoré (`.gitignore`) et exclu des scans code/headers/arbre (`tools/audit_fractal.py`, `tools/sync_headers.py`, `tools/export_codebase.py`).
+- **Protection disque absolue** : `data/ssot/` est strictement hors périmètre de `make datalake-clean` (`tools/mixins/clean_datalake/mixin_clean_scanner.py`), y compris avec `apply=1 include_archives=1` — aucun snapshot SSOT publié ne peut être purgé accidentellement par la maintenance du datalake.

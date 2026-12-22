@@ -5,7 +5,7 @@ import fcntl, json, math, os, re, time
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 from config.settings import CONFIG
-from core.utils.utils_logging_cli import now_brussels
+from tools.base_tool import now_brussels
 from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, BatchAutoSpawnMixin
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS
@@ -131,7 +131,7 @@ class BatchExitClassifierMixin:
                     else:
                         tgt_res, root_res = tgt.resolve(), self.root_dir.resolve()
                         rel_p = tgt_res.relative_to(root_res).as_posix() if tgt_res.is_relative_to(root_res) else tgt.as_posix()
-                        is_valid = OmManagerTool(root_dir=self.root_dir).lint_mission_text(rel_p, sanitized, preflight=False) == []
+                        is_valid = OmManagerTool(root_dir=self.root_dir, ssot_dir=getattr(self, "ssot_dir", None)).lint_mission_text(rel_p, sanitized, preflight=False) == []
                     if is_valid:
                         tmp_p = tgt.with_name(f".{tgt.name}.tmp.{os.getpid()}")
                         tmp_p.write_text(sanitized, encoding="utf-8"); os.replace(tmp_p, tgt); healed, action = True, "sanitize_and_rewrite_atomic"

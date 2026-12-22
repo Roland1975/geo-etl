@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Mapping, Optional
 import pyarrow.parquet as pq
 
 from config.settings import CONFIG
-from core.utils.utils_logging_cli import now_brussels
+from tools.base_tool import now_brussels
 
 AUTO_RESUME_ACTIVE_ENV = "BATCH_AUTO_RESUME_ACTIVE"
 RESUME_CONTEXT_FILENAME = "resume_context.md"

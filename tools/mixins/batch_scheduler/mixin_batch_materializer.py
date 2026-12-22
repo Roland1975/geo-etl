@@ -55,7 +55,7 @@ class BatchMaterializerMixin:
             raise ValueError(
                 f"[TOOL-DEVEX-07] mission_path_drift_at_dequeue: expected {len(enq_paths)} mission(s), resolved {len(queue)}."
             )
-        om_linter = OmManagerTool(root_dir=self.root_dir)
+        om_linter = OmManagerTool(root_dir=self.root_dir, ssot_dir=self.ssot_dir)
         for idx, (_, src_id, _, src_path) in enumerate(queue):
             cur_rel = f"docs/missions/{src_path.name}"
             if idx < len(enq_paths) and enq_paths[idx] != cur_rel:
@@ -114,7 +114,18 @@ class BatchMaterializerMixin:
         c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(
             None, str(q_row.get("inv_model") or ""), str(q_row.get("run_model") or ""), ov["effort"]
         )
-        target_runs, version = self.resolve_target_runs(ov["runs_str"]), self.get_latest_version().lstrip("v")
+        target_runs = self.resolve_target_runs(ov["runs_str"])
+        ssot_base, resolved_ssot = getattr(self, "ssot_dir", None), self.resolve_ssot_dir()
+        if ssot_base is not None:
+            ssot_root = ssot_base.parent.parent if (ssot_base == resolved_ssot and ssot_base.name == "ssot" and ssot_base.parent.name == "docs") else ssot_base
+            version = "ssot" if resolved_ssot.name == "ssot" else (resolved_ssot.name.lstrip("v") if re.match(r"^v\d+\.\d+$", resolved_ssot.name) else "ssot")
+            p_root = (ssot_root / "docs/prompts") if (ssot_root / "docs/prompts").is_dir() else ((ssot_base / "prompts") if (ssot_base / "prompts").is_dir() else (ssot_root / "docs/prompts"))
+            meta_src = (ssot_root / "meta_prompt.yaml") if (ssot_root / "meta_prompt.yaml").is_file() else (ssot_base / "meta_prompt.yaml")
+            tpl_prompt = resolved_ssot / "prompt_initio.txt"
+            if not tpl_prompt.is_file():
+                raise FileNotFoundError(f"[TOOL-DEVEX-07] Missing prompt_initio.txt in explicit ssot_dir: '{tpl_prompt}'.")
+        else:
+            version, p_root, meta_src, tpl_prompt = self.get_latest_version().lstrip("v"), self.root_dir / "docs/prompts", self.root_dir / "meta_prompt.yaml", resolved_ssot / "prompt_initio.txt"
         build_id = str(live_build_id or q_row.get("build_id") or "").strip()
         lot_num, lot_minor = int(q_row["lot"]), int(q_row.get("lot_minor") or 0)
         parent_lot, spawn_depth = int(q_row.get("parent_lot") or 0), int(q_row.get("spawn_depth") or 0)
@@ -128,7 +139,6 @@ class BatchMaterializerMixin:
         os.replace(tmp_cmd, batch_dir / "batch_plan_command.txt")
         plan_missions: List[Dict[str, Any]] = []
         state_rows: List[Dict[str, Any]] = []
-        p_root = self.root_dir / "docs/prompts"
         for seq, src_id, slug, src_path in queue:
             step_name = f"{seq}__{src_id}_{slug}"
             step_dir = batch_dir / step_name
@@ -143,9 +153,11 @@ class BatchMaterializerMixin:
             m_sfx = _MODE_PROMPT_SUFFIX[m_mode]
             inv_src = (p_root / f"inv_{m_sfx}.txt") if (p_root / f"inv_{m_sfx}.txt").is_file() else (p_root / "inv.txt")
             run_src = (p_root / f"run_{m_sfx}.txt") if (p_root / f"run_{m_sfx}.txt").is_file() else (p_root / "run.txt")
-            for src_f, dst_n in ((inv_src, "inv.txt"), (run_src, "run.txt"), (self.root_dir / "meta_prompt.yaml", "meta_prompt.yaml")):
+            for src_f, dst_n in ((inv_src, "inv.txt"), (run_src, "run.txt"), (meta_src, "meta_prompt.yaml")):
+                if not src_f.is_file():
+                    raise FileNotFoundError(f"[TOOL-DEVEX-07] Missing required SSOT asset '{dst_n}': '{src_f}'.")
                 shutil.copy2(src_f, step_dir / dst_n)
-            AgyPromptContractMixin.prepare_isolated_prompt_initio(self.resolve_ssot_dir() / "prompt_initio.txt", step_dir / "prompt_initio.txt")
+            AgyPromptContractMixin.prepare_isolated_prompt_initio(tpl_prompt, step_dir / "prompt_initio.txt")
             for log_n in STEP_LOG_FILES:
                 (step_dir / log_n).write_text("", encoding="utf-8")
             plan_missions.append({

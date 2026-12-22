@@ -16,10 +16,12 @@ BATCH_STATE_SCHEMA = pa.schema([("seq", pa.string()), ("source_id", pa.string())
 
 class BatchSchedulerTool(AgyUsageHygieneMixin, BatchSsotPublishMixin, BatchResumeRecoveryMixin, BatchSelfHealRunnerMixin, BatchExitClassifierMixin, BatchGitCommitMixin, BatchHierarchyMixin, BatchMaterializerMixin, BatchAutoSpawnMixin, BatchSpawnGuardsMixin, BatchArchiveMixin, BatchErgonomicsMixin, BatchPtyHealingMixin, BatchAdminMixin, BatchReportsMixin, BatchControlMixin, BatchTelemetryMixin, BatchKvTelemetryMixin, BatchWorkerMixin, BatchQueueMixin, BatchRunsMixin, BaseCLITool):
     """[TOOL-DEVEX-04] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Plans, queues, supervises, resumes, cancels and stops AGY batches."""
-    def __init__(self, root_dir: Optional[Path] = None, config: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(self, root_dir: Optional[Path] = None, config: Optional[Dict[str, Any]] = None, ssot_dir: Optional[Path] = None) -> None:
         if root_dir is None and (env_root := os.environ.get("GEO_ETL_BATCH_ROOT", "").strip()):
             env_p = Path(env_root); root_dir = env_p.parent.parent if env_p.name == "batches" and env_p.parent.name == "data" else env_p
-        super().__init__(root_dir=root_dir or Path("."), config=config)
+        if ssot_dir is None and (env_ssot := os.environ.get("GEO_ETL_SSOT_DIR", "").strip()):
+            ssot_dir = Path(env_ssot)
+        super().__init__(root_dir=root_dir or Path("."), config=config, ssot_dir=ssot_dir)
     def detect_next_lot_number(self, lot_override: Optional[int] = None, q_rows: Optional[List[Dict[str, Any]]] = None) -> int:
         if lot_override is not None:
             if int(lot_override) <= 0: raise ValueError(f"[TOOL-DEVEX-04] lot_override must be strictly positive, got {lot_override}.")
@@ -63,7 +65,7 @@ class BatchSchedulerTool(AgyUsageHygieneMixin, BatchSsotPublishMixin, BatchResum
         eff_to, eff_ito = (AgySettingsMixin.resolve_batch_timeout("max", override=timeout) if timeout is not None else None), (AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout) if idle_timeout is not None else None)
         c_inv_m, _, c_run_m, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         queue, target_runs = self.resolve_mission_queue(ids_str), self.resolve_target_runs(runs_str)
-        om_linter = OmManagerTool(root_dir=self.root_dir)
+        om_linter = OmManagerTool(root_dir=self.root_dir, ssot_dir=self.ssot_dir)
         for _, _, _, src_path in queue:
             om_linter.lint_mission_file(src_path, preflight=True, spawn_depth=int(spawn_depth))
         enq_paths, enq_sha = self.snapshot_enqueued_missions(queue)
@@ -160,10 +162,10 @@ class BatchSchedulerTool(AgyUsageHygieneMixin, BatchSsotPublishMixin, BatchResum
 
 def main(argv: Optional[List[str]] = None) -> int:
     raw_argv, parser = (list(sys.argv[1:]) if argv is None else list(argv)), argparse.ArgumentParser(description="[TOOL-DEVEX-04] [TOOL-DEVEX-07] Unified AGY Batch Auto-Queue Scheduler & Controller.")
-    parser.add_argument("--archive-lots", default=None, type=str); parser.add_argument("--dry-run", action="store_true"); sub = parser.add_subparsers(dest="cmd", required=False)
+    parser.add_argument("--archive-lots", default=None, type=str); parser.add_argument("--dry-run", action="store_true"); parser.add_argument("--ssot-dir", dest="ssot_dir", default=None, type=str); sub = parser.add_subparsers(dest="cmd", required=False)
     p_plan = sub.add_parser("plan"); p_plan.add_argument("--ids", required=True, type=str); p_plan.add_argument("--lot", default=None, type=int); p_plan.add_argument("--runs", default=None, type=str); p_plan.add_argument("--no-start", action="store_true"); p_plan.add_argument("--head", action="store_true"); p_plan.add_argument("--after", default=None, type=str)
     p_res = sub.add_parser("resume"); p_res.add_argument("--id", "--lot", dest="id", default=None, type=str); p_res.add_argument("--reinv", action="store_true"); p_wrk = sub.add_parser("worker"); p_wrk.add_argument("--start-id", default=None, type=str); p_wrk.add_argument("--resume", action="store_true"); p_wrk.add_argument("--reinv", action="store_true")
-    for sp in (p_plan, p_res, p_wrk): sp.add_argument("--model", default=None, type=str); sp.add_argument("--inv-model", default=None, type=str); sp.add_argument("--run-model", default=None, type=str); sp.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); sp.add_argument("--timeout", default=None, type=float); sp.add_argument("--idle-timeout", default=None, type=float)
+    for sp in (p_plan, p_res, p_wrk): sp.add_argument("--model", default=None, type=str); sp.add_argument("--inv-model", default=None, type=str); sp.add_argument("--run-model", default=None, type=str); sp.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); sp.add_argument("--timeout", default=None, type=float); sp.add_argument("--idle-timeout", default=None, type=float); sp.add_argument("--ssot-dir", dest="ssot_dir", default=argparse.SUPPRESS, type=str)
     for sp in (p_plan, p_res): sp.add_argument("--bg", dest="bg", action="store_true", default=True); sp.add_argument("--fg", dest="bg", action="store_false")
     p_can = sub.add_parser("cancel"); p_can.add_argument("--id", "--lot", dest="id", required=True, type=str); p_stop = sub.add_parser("stop"); p_stop.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_bu = sub.add_parser("update"); p_bu.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_bu.add_argument("--status", required=True, type=str)
     p_bd = sub.add_parser("delete"); p_bd.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc = sub.add_parser("archive"); p_arc.add_argument("--lot", "--id", dest="lot", required=True, type=str); p_arc.add_argument("--dry-run", action="store_true"); p_st = sub.add_parser("status"); p_st.add_argument("--lot", "--id", dest="lot", default=None, type=str); p_rl = sub.add_parser("resolve-log"); p_rl.add_argument("--id", "--lot", dest="id", default=None, type=str)
@@ -171,7 +173,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_upd = sub.add_parser("update-state"); p_upd.add_argument("--batch-dir", required=True, type=str); p_upd.add_argument("--seq", required=True, type=str); p_upd.add_argument("--status", required=True, choices=("PENDING", "RUNNING_INV", "RUNNING_RUN", "DONE", "FAILED", "ABORTED")); p_upd.add_argument("--exit-code", default=None, type=int); p_upd.add_argument("--commit-sha", default=None, type=str)
     p_heal = sub.add_parser("heal"); p_heal.add_argument("--batch-dir", required=True, type=str); p_heal.add_argument("--seq", required=True, type=str); p_heal.add_argument("--slug", required=True, type=str); p_heal.add_argument("--phase", required=True, choices=("run", "qa", "spawn", "om_lint")); p_heal.add_argument("--mode", required=True, choices=("WRITE_COMMIT", "READ_ONLY_PLAN", "READ_ONLY")); p_heal.add_argument("--exit-code", required=True, type=int); p_heal.add_argument("--stderr", default="", type=str); p_heal.add_argument("--run-model", default=None, type=str); p_heal.add_argument("--effort", default=None, choices=list(VALID_EFFORT_LEVELS), type=str); p_heal.add_argument("--max-attempts", default=None, type=int); p_heal.add_argument("--timeout", default=None, type=float)
     p_cln = sub.add_parser("agy-clean"); p_cln.add_argument("--keep-recent", default=DEFAULT_CONVERSATIONS_KEEP_RECENT, type=int); p_cln.add_argument("--compact", action="store_true"); p_cln.add_argument("--dry-run", action="store_true")
-    args, tool = parser.parse_args(raw_argv), BatchSchedulerTool()
+    args = parser.parse_args(raw_argv); tool = BatchSchedulerTool(ssot_dir=Path(args.ssot_dir) if args.ssot_dir else None)
     if args.archive_lots or args.cmd == "archive": tool.archive_batches(args.archive_lots or args.lot, dry_run=args.dry_run); return 0
     if not args.cmd: parser.error("the following arguments are required: cmd or --archive-lots")
     if args.cmd == "plan": tool.plan_batch(args.ids, lot_override=args.lot, model=args.model, runs_str=args.runs, effort=args.effort, inv_model=args.inv_model, run_model=args.run_model, bg=args.bg, auto_start=not args.no_start, head=args.head, after=args.after, timeout=args.timeout, idle_timeout=args.idle_timeout); return 0

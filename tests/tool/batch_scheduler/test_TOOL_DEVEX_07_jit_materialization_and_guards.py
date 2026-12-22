@@ -1,17 +1,18 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_jit_materialization_and_guards.py
 
 from contextlib import redirect_stdout
-import io, os
+import io, os, subprocess, tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
-import pyarrow as pa, pyarrow.parquet as pq, pytest
+import pyarrow as pa, pyarrow.parquet as pq, pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BatchSchedulerTool, main as batch_main
 from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
 from tools.om_manager import OmManagerTool
+from tools.publish_ssot import PublishSsotTool
 
 _VCMD = 'python tools/sync_headers.py && make tree && make budget && make check-q && make iso-activate stages="0-100" release=2026-11-18.0 dataset=benelux_border_corridor toi=arlon_luxembourg && make etl && make capsule-inspect run=<new_run_id> compare=ISO_20261214T144235_2026-11-18.0_benelux_border_corridor_arlon_luxembourg'
 
@@ -173,3 +174,58 @@ class TestToolDevex07JitMaterializationAndGuards(BaseGeoETLTest):
         assert len(leg_reps) == 1 and leg_reps[0]["status"] == "PENDING"
         leg_om_txt = render_canonical_om("docs/missions/501_leg_check.md", "501", mode="WRITE_COMMIT", title="Legacy Check").replace("- N/A", f"- `{leg_reps[0]['report_path']}`")
         assert leg_om.lint_mission_text("docs/missions/501_leg_check.md", leg_om_txt, preflight=True) == []
+
+        # 7. External consumer E2E portability (portable & full snapshots, GEO_ETL_SSOT_DIR, CLI --ssot-dir, Fail-Fast, hygiene)
+        repo_root, ext_tag = Path(__file__).resolve().parents[3], "TOOL-" + "EXT-01"
+        with tempfile.TemporaryDirectory(prefix="ext_ssot_consumer_") as ext_tmp:
+            ext_root = Path(ext_tmp)
+            assert not ext_root.resolve().is_relative_to(repo_root.resolve())
+            src_repo = ext_root / "src_ssot_repo"
+            for sub in ("config", "docs/ssot/yaml/specs/tool", "docs/prompts"):
+                (src_repo / sub).mkdir(parents=True, exist_ok=True)
+            (src_repo / "config/agent_harness_contract.yaml").write_text("# config/agent_harness_contract.yaml\nschema_version: '1.0'\n", encoding="utf-8")
+            (src_repo / "config/audit_rules.yaml").write_text("# config/audit_rules.yaml\nstray_scanner: {}\n", encoding="utf-8")
+            (src_repo / "meta_prompt.yaml").write_text("# meta_prompt.yaml\norigin: SNAPSHOT_META_V1\n", encoding="utf-8")
+            (src_repo / "AGENTS.md").write_text("# AGENTS.md\nSnapshot rules.\n", encoding="utf-8")
+            (src_repo / "docs/ssot/prompt_initio.txt").write_text("# docs/ssot/prompt_initio.txt\nSNAPSHOT_INITIO_V1\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
+            for pn in ("inv.txt", "run.txt", "inv_write.txt", "run_write.txt", "inv_plan.txt", "run_plan.txt", "inv_read.txt", "run_read.txt", "om_write.txt"):
+                (src_repo / "docs/prompts" / pn).write_text(f"SNAP_{pn} {{OM_SLUG}}\n", encoding="utf-8")
+            (src_repo / "docs/ssot/yaml/specs/tool/TOOL_EXT_01.yaml").write_text(f"# docs/ssot/yaml/specs/tool/TOOL_EXT_01.yaml\nspecifications:\n  - id: \"{ext_tag}\"\n    title: Ext\n", encoding="utf-8")
+            for gcmd in (["git", "init"], ["git", "config", "user.email", "ci@geo-etl.local"], ["git", "config", "user.name", "CI"], ["git", "add", "-A"], ["git", "commit", "-m", "b901-lot306.3: init_ext_ssot"]):
+                subprocess.run(gcmd, cwd=str(src_repo), capture_output=True, text=True, check=True)
+            pub_tool, pub_out = PublishSsotTool(root_dir=src_repo), ext_root / "published_ssot"
+            snaps = {sc: Path(pub_tool.publish(build_id=bid, scope=sc, output_dir=pub_out)["target_dir"]) for sc, bid in (("portable", "b901-lot306.3"), ("full", "b902-lot306.3"))}
+            ext_ws = ext_root / "ext_consumer_ws"
+            (ext_ws / "docs/missions").mkdir(parents=True, exist_ok=True)
+            (ext_ws / "docs/missions/050_ext_consumer.md").write_text(render_canonical_om("docs/missions/050_ext_consumer.md", "050", mode="WRITE_COMMIT", title="External Consumer"), encoding="utf-8")
+            assert not (ext_ws / "docs/prompts").exists() and not (ext_ws / "meta_prompt.yaml").exists() and not (ext_ws / "docs/ssot").exists()
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-31\].*\[GLOBAL-ARC-27\]"):
+                BatchSchedulerTool(root_dir=ext_ws, ssot_dir=ext_root / "missing_ssot_dir")
+            for idx_sc, (sc, snap_dir) in enumerate(snaps.items(), start=70):
+                pin_path = ext_ws / f".ssot-pin.{sc}.json"
+                pub_tool.write_consumer_pin(snap_dir, pin_path, consumer_root=ext_ws)
+                assert pub_tool.verify_snapshot(snap_dir, pin_file=pin_path)["status"] == "verified"
+                ext_sched = BatchSchedulerTool(root_dir=ext_ws, ssot_dir=snap_dir)
+                with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+                    b_ext = ext_sched.plan_batch("050", lot_override=idx_sc, auto_start=False, materialize=True)
+                step_ext = b_ext / "01__050_ext_consumer"
+                assert "SNAP_inv_write.txt" in (step_ext / "inv.txt").read_text(encoding="utf-8") and "SNAP_run_write.txt" in (step_ext / "run.txt").read_text(encoding="utf-8")
+                assert "SNAPSHOT_META_V1" in (step_ext / "meta_prompt.yaml").read_text(encoding="utf-8") and "SNAPSHOT_INITIO_V1" in (step_ext / "prompt_initio.txt").read_text(encoding="utf-8")
+                assert yaml.safe_load((b_ext / "batch_plan.yaml").read_text(encoding="utf-8"))["version"] == "ssot"
+                sh_ext = (b_ext / "run_batch.sh").read_text(encoding="utf-8")
+                assert f'BATCH_SSOT_DIR="${{BATCH_SSOT_DIR:-${{GEO_ETL_SSOT_DIR:-{snap_dir.resolve().as_posix()}}}}}"' in sh_ext
+                assert 'SSOT_ARGS=(--ssot-dir "${BATCH_SSOT_DIR}")' in sh_ext and sh_ext.count('${SSOT_ARGS[@]+"${SSOT_ARGS[@]}"}') == 3
+                subprocess.run(["bash", "-n", (b_ext / "run_batch.sh").as_posix()], check=True)
+                assert pub_tool.verify_snapshot(snap_dir, pin_file=pin_path)["status"] == "verified"
+            with patch.dict(os.environ, {"GEO_ETL_SSOT_DIR": snaps["portable"].as_posix(), "GEO_ETL_BATCH_ROOT": (ext_ws / "data/batches").as_posix()}, clear=False):
+                env_sched = BatchSchedulerTool(root_dir=ext_ws)
+                assert env_sched.ssot_dir == snaps["portable"]
+                with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+                    assert batch_main(["plan", "--ids", "050", "--lot", "75", "--no-start", "--ssot-dir", snaps["full"].as_posix()]) == 0
+            empty_ssot = ext_root / "empty_ssot"; empty_ssot.mkdir()
+            with patch("tools.batch_scheduler.subprocess.run", return_value=clean_proc):
+                with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-07\]"):
+                    BatchSchedulerTool(root_dir=ext_ws, ssot_dir=empty_ssot).plan_batch("050", lot_override=76, auto_start=False, materialize=True)
+        for rel_hyg in ("tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py", "tools/mixins/batch_scheduler/mixin_batch_resume_recovery.py"):
+            hyg_src = (repo_root / rel_hyg).read_text(encoding="utf-8")
+            assert "core.utils.utils_logging_cli" not in hyg_src and "from tools.base_tool import now_brussels" in hyg_src
