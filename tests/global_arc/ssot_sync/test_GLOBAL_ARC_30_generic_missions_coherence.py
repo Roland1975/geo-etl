@@ -13,32 +13,33 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
     """[GLOBAL-ARC-30] Verifies DocCoherenceAuditorMixin mechanical guardrail on generic missions 001..049 and exemptions."""
 
     def test_GLOBAL_ARC_30_generic_missions_coherence(self) -> None:
-        # 1) Real repository check: exactly 25 tracked generic missions (001..025) and zero coherence/om-lint issues
+        # 1) Real repository check: dynamic tracked generic catalog (001..049) with unique IDs and zero coherence/om-lint issues
         root = Path(".")
         generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
-        assert len(generic_missions) == 25, f"Expected 25 generic missions, found {len(generic_missions)}"
-        assert [mf.name[:3] for mf in generic_missions] == [f"{idx:03d}" for idx in range(1, 26)]
-        pat_001_025 = re.compile(r"^0(?:0[1-9]|1[0-9]|2[0-5])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
-        assert all(pat_001_025.match(mf.name) for mf in generic_missions), f"Non-canonical 001..025 names: {[mf.name for mf in generic_missions]}"
-        mode_counts = {"plan": 0, "write": 0, "read": 0}
-        for mf in generic_missions:
-            mode_counts[mf.name.split("_")[1]] += 1
-        assert mode_counts == {"plan": 23, "write": 1, "read": 1}, f"Unexpected mode split: {mode_counts}"
-        assert generic_missions[5].name.startswith("006_write_") and generic_missions[23].name.startswith("024_read_") and generic_missions[24].name == "025_plan_high_quasi_e2e_cold_release_cycle.md"
+        assert len(generic_missions) >= 25, f"Expected >=25 generic missions in 001..049, found {len(generic_missions)}"
+        ids = [mf.name[:3] for mf in generic_missions]
+        assert len(ids) == len(set(ids)) and all(1 <= int(mid) <= 49 for mid in ids), f"Duplicate or out-of-range 001..049 IDs: {ids}"
+        pat_001_049 = re.compile(r"^0(?:0[1-9]|[1-4][0-9])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
+        assert all(pat_001_049.match(mf.name) for mf in generic_missions), f"Non-canonical 001..049 names: {[mf.name for mf in generic_missions]}"
+        by_id = {mf.name[:3]: mf.name for mf in generic_missions}
+        assert by_id["006"].startswith("006_write_") and by_id["018"] == "018_plan_high_synchronisation_missions_generiques.md"
+        assert by_id["024"].startswith("024_read_") and by_id["025"] == "025_plan_high_quasi_e2e_cold_release_cycle.md"
+        assert not (root / ("docs/missions/018_plan_" + "medium_synchronisation_missions_generiques.md")).exists()
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
         m001_txt = (root / "docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md").read_text(encoding="utf-8")
         m003_txt = (root / "docs/missions/003_plan_medium_alignement_ssot_ast_et_cfg.md").read_text(encoding="utf-8")
         m014_txt = (root / "docs/missions/014_plan_high_resilience_memoire_duckdb_et_concurrence.md").read_text(encoding="utf-8")
         m016_txt = (root / "docs/missions/016_plan_medium_ergonomie_agents_outils_et_empreinte_tokens.md").read_text(encoding="utf-8")
         m017_txt = (root / "docs/missions/017_plan_medium_sante_infra_et_frontieres_multi_dag.md").read_text(encoding="utf-8")
-        m018_txt = (root / "docs/missions/018_plan_medium_synchronisation_missions_generiques.md").read_text(encoding="utf-8")
+        m018_txt = (root / "docs/missions/018_plan_high_synchronisation_missions_generiques.md").read_text(encoding="utf-8")
         assert all(tok in m001_txt for tok in ("hebdomadaire", "bilan net négatif", "audit-dead-refs", "HANDS_OFF_INI", "collect_ini_hygiene_issues"))
         assert all(tok in m003_txt for tok in ("HANDS_OFF_INI", "collect_ini_hygiene_issues", "VALHALLA_CONCURRENCY", "mem_limit", "max_memory_global"))
         assert all(tok in m014_txt for tok in ("VALHALLA_CONCURRENCY=14", "mem_limit=20g", "pillars_memory_limit_gb=44", "max_memory_global", "33"))
         assert all(tok in m017_txt for tok in ("HANDS_OFF_INI", "make cockpit", "mixin_cockpit_e2e_indexer.py", "VALHALLA_CONCURRENCY", "mem_limit", "max_memory_global"))
         for m_txt_chk in (m016_txt, m018_txt):
             assert all(tok in m_txt_chk for tok in ("AGENTS.md", "config/agent_harness_contract.yaml"))
-        assert all(tok in m018_txt for tok in ("91", "255", "test_*.py", "025", "25/25", "14 000 B", "HANDS_OFF_INI", "VALHALLA_CONCURRENCY", "make cockpit"))
+        assert all(tok in m018_txt for tok in ("targets=", "1 lot = 1 cible", "0[0-4][0-9]_*.md", "025", "timeout=50400", "NO-GO", "14 000 B", "HANDS_OFF_INI", "make cockpit", "data/pins/v*/release.json"))
+        assert "25/25" not in m018_txt and "001..025" not in m018_txt and "`001`..`025`" not in m018_txt
         om_tool = OmManagerTool(root_dir=root)
         for mf in generic_missions:
             m_txt = mf.read_text(encoding="utf-8")
@@ -150,7 +151,12 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "<!-- >>> [TARGET_RUNS_START] -->\n<!-- <<< [TARGET_RUNS_END] -->\n",
             encoding="utf-8",
         )
-        for fn, mid, mode, tpl in (("008_plan_ultra_bad_tier.md", "008", "READ_ONLY_PLAN", "om_plan"), ("009_read_medium_mode_mismatch.md", "009", "READ_ONLY_PLAN", "om_plan")):
+        for fn, mid, mode, tpl in (
+            ("008_plan_ultra_bad_tier.md", "008", "READ_ONLY_PLAN", "om_plan"),
+            ("009_read_medium_mode_mismatch.md", "009", "READ_ONLY_PLAN", "om_plan"),
+            ("010_plan_medium_dup_a.md", "010", "READ_ONLY_PLAN", "om_plan"),
+            ("010_plan_high_dup_b.md", "010", "READ_ONLY_PLAN", "om_plan"),
+        ):
             (sim_bad / f"docs/missions/{fn}").write_text(f"# docs/missions/{fn}\n# Mission {mid} [{mode}] — Bad Structured\n<!-- MODE: {mode} | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: {tpl} -->\n\n{min_sec}", encoding="utf-8")
         for d in ("docs/guides/bad_cat", "docs/guides/infra/sub"):
             (sim_bad / d).mkdir(parents=True)
@@ -189,6 +195,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "007_bad_tpl_mismatch.md: inconsistent OM_TEMPLATE 'om_write' for mode 'READ_ONLY_PLAN'",
             "008_plan_ultra_bad_tier.md: invalid structured generic mission filename",
             "009_read_medium_mode_mismatch.md: inconsistent filename mode prefix 'read' vs L3 MODE 'READ_ONLY_PLAN'",
+            "010_plan_medium_dup_a.md: duplicate generic mission ID '010'",
             *(f"01_bad_counts.md: obsolete counter '{c}'" for c in ("14 étapes ISO", "14 stages ISO", "19 stages ISO", "19 étapes ISO", "21 dossiers SQL", "`14` étapes ISO", "`19` stages ISO", "`21` dossiers SQL", "0 NEAR", "TEST<=212L", "`90` specs", "`17` specs `TOOL", "28 500 B", "32 000 B", "`238` fichiers `test_*.py")),
             "docs/guides/01_bad_counts.md: flat file forbidden in docs/guides/",
             "docs/guides/bad_cat: invalid guide category 'bad_cat'",

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import re
-from typing import List, Set
+from typing import Dict, List, Set
 
 from tools.mixins.om_manager import OM_TEMPLATE_MARKER_RE
 from tools.om_manager import OmManagerTool
@@ -104,6 +104,7 @@ class DocCoherenceAuditorMixin:
         if not missions_dir.is_dir():
             return []
         issues: List[str] = []
+        seen_ids: Dict[str, str] = {}
         om_linter = OmManagerTool(root_dir=root_dir)
         for mf in sorted(missions_dir.glob("0[0-4][0-9]_*.md")):
             if not mf.is_file():
@@ -112,6 +113,10 @@ class DocCoherenceAuditorMixin:
             txt = mf.read_text(encoding="utf-8", errors="replace")
             lines = txt.splitlines()
             expected_id = mf.name[:3]
+            if expected_id in seen_ids:
+                issues.append(f"{rel}: duplicate generic mission ID '{expected_id}' (already used by '{seen_ids[expected_id]}')")
+            else:
+                seen_ids[expected_id] = rel
             if len(lines) < 3 or lines[0].strip() != f"# {rel}":
                 issues.append(f"{rel}: invalid L1 fractal header (expected '# {rel}')")
             l2_match = _MISSION_L2_RE.match(lines[1].strip()) if len(lines) >= 2 else None
@@ -125,20 +130,14 @@ class DocCoherenceAuditorMixin:
                 l3_mode, l3_mut = l3_match.group(1), l3_match.group(2)
                 expected_mut = "ALLOWED" if l3_mode == "WRITE_COMMIT" else "FORBIDDEN"
                 if l2_mode != l3_mode or l3_mut != expected_mut:
-                    issues.append(
-                        f"{rel}: inconsistent header mode/mutations (L2={l2_mode}, L3={l3_mode}/{l3_mut}, expected {l3_mode}/{expected_mut})"
-                    )
+                    issues.append(f"{rel}: inconsistent header mode/mutations (L2={l2_mode}, L3={l3_mode}/{l3_mut}, expected {l3_mode}/{expected_mut})")
             name_m = _STRUCTURED_MISSION_NAME_RE.match(mf.name)
             if name_m is None:
-                issues.append(
-                    f"{rel}: invalid structured generic mission filename (expected '0XX_{{read|plan|write}}_{{high|medium}}_{{slug}}.md')"
-                )
+                issues.append(f"{rel}: invalid structured generic mission filename (expected '0XX_{{read|plan|write}}_{{high|medium}}_{{slug}}.md')")
             elif l3_match is not None:
                 expected_fn_mode = _FILENAME_MODE_MAP[name_m.group(2)]
                 if l3_match.group(1) != expected_fn_mode:
-                    issues.append(
-                        f"{rel}: inconsistent filename mode prefix '{name_m.group(2)}' vs L3 MODE '{l3_match.group(1)}' (expected '{expected_fn_mode}')"
-                    )
+                    issues.append(f"{rel}: inconsistent filename mode prefix '{name_m.group(2)}' vs L3 MODE '{l3_match.group(1)}' (expected '{expected_fn_mode}')")
             l4_line = lines[3].strip() if len(lines) >= 4 else ""
             if OM_TEMPLATE_MARKER_RE.match(l4_line) is None:
                 issues.append(f"{rel}: missing or invalid L4 OM_TEMPLATE marker (expected '<!-- OM_TEMPLATE: om_<read|plan|write> -->')")
