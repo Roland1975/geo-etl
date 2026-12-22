@@ -40,10 +40,11 @@ class CockpitLinkHelpersMixin:
         ov_ds_dir_map: Dict[str, Path] = {}
         for dk, ds_rec in ov_datasets.items():
             ds_dir = ov_base_dir / str(ds_rec.get("release") or "") / str(ds_rec.get("dataset") or "")
-            for dm in (ds_rec.get("derived_manifests") or {}).values():
-                if isinstance(dm, Mapping) and dm.get("path") and len((mp := root_dir / str(dm["path"])).parents) >= 3:
-                    ds_dir = mp.parents[2]
-                    break
+            if not ds_dir.is_dir():
+                for dm in (ds_rec.get("derived_manifests") or {}).values():
+                    if isinstance(dm, Mapping) and dm.get("path") and len((mp := root_dir / str(dm["path"])).parents) >= 3:
+                        ds_dir = mp.parents[2]
+                        break
             ov_ds_dir_map[str(dk)] = ds_dir
 
         tmi: Mapping[str, Any] = inf.get("tile_meta_index") or {}
@@ -175,7 +176,7 @@ class CockpitLinkHelpersMixin:
         elif is_snapshot:
             if kind == "trace" and (rp := ctx["batch_report_map"].get(raw)) is not None and rp.is_file(): href = cls.rel_fs_href(page_path, rp)
             elif fallback_path is not None and fallback_path.exists(): href = cls.rel_fs_href(page_path, fallback_path)
-        elif kind in ("ov_ds", "infra_rev", "infra_run", "ov_run", "iso"):
+        elif kind in ("ov_ds", "infra_rev", "infra_run", "ov_run", "iso", "exp_run"):
             is_val = (raw in ctx["idx_ds"]) if kind == "ov_ds" else ((raw in ctx["idx_revs"]) if kind == "infra_rev" else (raw in ctx["idx_runs"]))
             if is_val:
                 relp = cls.detail_page_relpath(kind, raw)

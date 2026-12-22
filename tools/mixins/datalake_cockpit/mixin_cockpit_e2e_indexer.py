@@ -6,6 +6,8 @@ from typing import Any, Dict, List, Mapping, Sequence, Tuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from tools.mixins.datalake_cockpit.mixin_cockpit_release_pins import CockpitReleasePinsMixin
+
 logger = logging.getLogger(__name__)
 CORRIDOR_DATASET = "benelux_border_corridor"
 CORRIDOR_FULL_TILES = 2682
@@ -144,9 +146,10 @@ class CockpitE2eIndexerMixin:
             })
         drops.sort(key=lambda d: (1 if d["is_active"] else 0, str(d["latest_ts_utc"]), str(d["overture_release"]), str(d["drop_date"]), str(d["profile_id"])), reverse=True)
         act_d = next((d for d in drops if d["is_active"]), None)
+        pinned_releases = CockpitReleasePinsMixin.scan_pinned_releases(root_dir, config, runs_by_id=disk_by_id, run_metrics_by_id=rm_by_id)
         return {
             "dataset": CORRIDOR_DATASET, "full_tiles": CORRIDOR_FULL_TILES, "gap_min_delta_pct": GAP_MIN_DELTA_PCT,
             "sources": {"metrics_dir": src["metrics_dir"], "run_metrics_status": src["run_metrics_status"], "crescendo_status": src["crescendo_status"]},
-            "summary": {"drops_count": len(drops), "corridor_runs_total": len(corridor_runs), "corridor_runs_on_disk": mstats["on_disk"], "corridor_runs_metrics_only": mstats["metrics_only"], "corridor_runs_by_dag": by_dag, "excluded_non_corridor_runs": mstats["excluded_non_corridor"], "crescendo_done_corridor": cresc_done, "crescendo_todo": cresc_todo, "crescendo_excluded_non_corridor": cresc_excl, "active_drop_key": act_d["drop_key"] if act_d else "", "active_infra_high_water_tiles": act_d["infra_high_water_tiles"] if act_d else 0, "active_iso_max_tiles": act_d["iso_max_tiles"] if act_d else 0, "active_gaps_count": len(act_d["gaps"]) if act_d else 0},
-            "crescendo_cells": cresc_cells, "drops": drops,
+            "summary": {"drops_count": len(drops), "corridor_runs_total": len(corridor_runs), "corridor_runs_on_disk": mstats["on_disk"], "corridor_runs_metrics_only": mstats["metrics_only"], "corridor_runs_by_dag": by_dag, "excluded_non_corridor_runs": mstats["excluded_non_corridor"], "crescendo_done_corridor": cresc_done, "crescendo_todo": cresc_todo, "crescendo_excluded_non_corridor": cresc_excl, "active_drop_key": act_d["drop_key"] if act_d else "", "active_infra_high_water_tiles": act_d["infra_high_water_tiles"] if act_d else 0, "active_iso_max_tiles": act_d["iso_max_tiles"] if act_d else 0, "active_gaps_count": len(act_d["gaps"]) if act_d else 0, "pinned_releases_count": int(pinned_releases["counts"]["official"]), "pinned_betas_count": int(pinned_releases["counts"]["betas"]), "latest_release_id": str(pinned_releases["latest_release_id"])},
+            "crescendo_cells": cresc_cells, "drops": drops, "pinned_releases": pinned_releases,
         }

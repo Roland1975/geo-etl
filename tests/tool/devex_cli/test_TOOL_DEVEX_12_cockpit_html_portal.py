@@ -19,7 +19,7 @@ from tools.datalake_cockpit import DatalakeCockpitTool
 import tools.mixins.datalake_cockpit as cockpit_pkg
 from tools.mixins.datalake_cockpit import (
     CANONICAL_9_HASH_KEYS, CockpitDetailPagesMixin, CockpitE2eTimelineMixin,
-    CockpitHtmlRenderer, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin,
+    CockpitHtmlRenderer, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitReleasePinsMixin,
 )
 
 
@@ -27,7 +27,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
     """[TOOL-DEVEX-12] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Hermetic test for CockpitHtmlRenderer offline multi-page portal."""
 
     def test_TOOL_DEVEX_12_cockpit_html_portal(self) -> None:
-        for sym in (CockpitHtmlRenderer, CockpitE2eTimelineMixin, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin):
+        for sym in (CockpitHtmlRenderer, CockpitReleasePinsMixin, CockpitE2eTimelineMixin, CockpitLayoutAssetsMixin, CockpitLinkHelpersMixin, CockpitOverviewPagesMixin, CockpitDetailPagesMixin):
             assert sym in DatalakeCockpitTool.__mro__
             assert sym.__name__ in cockpit_pkg.__all__
 
@@ -54,7 +54,7 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
                 p.write_text(json.dumps({"manifest_schema": f"overture_{sub}_v1", "generated_at_utc": "2026-12-07T18:00:00Z", "artifacts": arts, "derived_csvs": {"c1": {"row_count": 1}} if sub == "profiles" else {}}), encoding="utf-8")
             if has_om:
                 (ds_d / "derived/routing/origins_manifest.json").write_text(json.dumps({"manifest_schema": "overture_origins_v1", "generated_at_utc": "2026-12-07T18:00:00Z", "artifacts": {"ov_origins_res11": {"row_count": 30, "size_bytes": 1024}}}), encoding="utf-8")
-        ov_man = {"schema_version": "overture_v3", "active_release": rel, "revision_id": "OVERTURE_REV_20261207T184652_2026-11-18.0", "updated_at_utc": "2026-12-07T18:46:52+00:00", "datasets": {"benelux_border_corridor": {"overture_origins_hash": orig_c, "overture_targets_hash": tgt_c, "total_rows": 43932092}, "brussels": {"overture_origins_hash": orig_b, "overture_targets_hash": tgt_b, "total_rows": 1827047}}}
+        ov_man: Dict[str, Any] = {"schema_version": "overture_v3", "active_release": rel, "revision_id": "OVERTURE_REV_20261207T184652_2026-11-18.0", "updated_at_utc": "2026-12-07T18:46:52+00:00", "datasets": {"benelux_border_corridor": {"overture_origins_hash": orig_c, "overture_targets_hash": tgt_c, "total_rows": 43932092}, "brussels": {"overture_origins_hash": orig_b, "overture_targets_hash": tgt_b, "total_rows": 1827047}}}
         (ov_base / "manifests/overture_manifest.json").write_text(json.dumps(ov_man), encoding="utf-8")
         (ov_base / "manifests/revisions/OVERTURE_REV_20261207T184652_2026-11-18.0.json").write_text(json.dumps(ov_man), encoding="utf-8")
 
@@ -206,3 +206,28 @@ class TestToolDevex12CockpitHtmlPortal(DevexCliSuiteMixin, BaseGeoETLTest):
         assert tool.rel_fs_href(sym_ws / "tmp/cockpit_preview/overture.html", sym_ws / "data/in/overture/manifests/overture_manifest.json") == "../../data/in/overture/manifests/overture_manifest.json"
         assert tool.rel_fs_href(sym_ws / "data/cockpit/index.html", sym_ws / "data/in/overture/manifests") == "../in/overture/manifests/"
         assert "final_report.md" in idx_txt and any(b.get("report_path") for b in idx["batches"])
+
+        # EXP_* capsule detail page, non-pruning, index/e2e links & capsule-first OVERTURE_*/derived/ resolution
+        exp_run = "EXP_20261207T233000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.02"
+        exp_dir = runs_base / "exports" / exp_run
+        (exp_dir / "release_v1.02").mkdir(parents=True)
+        (exp_dir / "MASTER_CATALOG_AND_PRICING_MATRIX.md").write_text("# Master Catalog\n", encoding="utf-8")
+        (exp_dir / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "run_id": exp_run, "dag_name": "exports", "created_at_utc": "2026-12-07T23:30:00+00:00", "overture_release": rel, "overture_dataset": "benelux_border_corridor", "active_toi": "benelux_fr_de", "parent_iso_run_id": iso_ok, "overture_run_id": ov_run, "catalog_version": "v1.02", "build_id": "b335-lot185.2", "lot_id": "lot185.2"}), encoding="utf-8")
+        ov_cap_der = runs_base / "overture" / ov_run / "derived"
+        for sub, fn in (("divisions", "divisions_manifest.json"), ("profiles", "profiles_manifest.json"), ("morphology", "road_network_manifest.json"), ("morphology", "morphology_manifest.json"), ("routing", "routing_manifest.json")):
+            mp_c = ov_cap_der / sub / fn
+            mp_c.parent.mkdir(parents=True, exist_ok=True)
+            mp_c.write_text(json.dumps({"manifest_schema": f"overture_{sub}_v1", "artifacts": {"ov_origins_res11": {"row_count": 77, "size_bytes": 1024}}}), encoding="utf-8")
+        ov_man["datasets"]["benelux_border_corridor"]["derived_run_id"] = ov_run
+        (ov_base / "manifests/overture_manifest.json").write_text(json.dumps(ov_man), encoding="utf-8")
+        idx2 = tool.execute(out_dir=out_dir)
+        exp_rel = tool.detail_page_relpath("exp_run", exp_run)
+        assert (out_dir / exp_rel).is_file() and idx2["rendered_portal"]["pruned_detail_pages"] == 0
+        assert idx2["overture"]["active_datasets"]["benelux_border_corridor"]["derived_run_id"] == ov_run
+        assert f"runs/overture/{ov_run}/derived/divisions/divisions_manifest.json" in idx2["overture"]["active_datasets"]["benelux_border_corridor"]["derived_manifests"]["divisions"]["path"]
+        exp_det_txt, idx2_txt, e2e2_txt, ov_ds2_txt = [(out_dir / p).read_text(encoding="utf-8") for p in (exp_rel, "index.html", "e2e.html", ov_ds_rel)]
+        assert "Parent ISO Run" in exp_det_txt and Path(iso_ok_rel).name in exp_det_txt and "MASTER_CATALOG_AND_PRICING_MATRIX.md" in exp_det_txt and "release_v1.02" in exp_det_txt
+        assert f'href="{exp_rel}"' in idx2_txt and "exp=1" in idx2_txt and f'href="{exp_rel}"' in e2e2_txt and "dataset_manifest.json" in ov_ds2_txt
+        for gen_f in sorted(out_dir.rglob("*.html")):
+            for target_href in href_re.findall(gen_f.read_text(encoding="utf-8")):
+                assert (gen_f.parent / target_href.split("?", 1)[0].split("#", 1)[0]).resolve().exists(), f"Broken href '{target_href}' in {gen_f}"

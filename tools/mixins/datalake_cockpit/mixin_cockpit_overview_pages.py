@@ -8,8 +8,8 @@ from urllib.parse import quote
 from tools.mixins.datalake_cockpit import CANONICAL_9_HASH_KEYS, OVERTURE_DERIVED_MANIFEST_SPECS
 
 _BADGE_MAP: Dict[str, str] = {"ALIGNED": "badge-aligned", "OK": "badge-ok", "MATCH": "badge-ok", "DRIFTED": "badge-drifted", "STALE_HASH": "badge-warn", "ABSENT/LEGACY": "badge-legacy", "TRIANGLE_DRIFT": "badge-triangle", "INCOMPLETE": "badge-missing", "MISSING": "badge-missing", "MISMATCH": "badge-triangle", "CORRUPT": "badge-triangle"}
-_DAG_KIND: Dict[str, str] = {"iso": "iso", "infra": "infra_run", "overture": "ov_run"}
-_DAG_PAGE: Dict[str, str] = {"iso": "iso.html", "infra": "infra.html", "overture": "overture.html"}
+_DAG_KIND: Dict[str, str] = {"iso": "iso", "infra": "infra_run", "overture": "ov_run", "exports": "exp_run"}
+_DAG_PAGE: Dict[str, str] = {"iso": "iso.html", "infra": "infra.html", "overture": "overture.html", "exports": "e2e.html"}
 _INFRA_VIEWS: Tuple[str, ...] = ("shared_isochrones", "edges_res11_cache", "macro_edges_res9_cache", "transit_isochrones", "transit_probes_res9_cache", "valhalla_isochrones_pyramid")
 
 
@@ -47,7 +47,7 @@ class CockpitOverviewPagesMixin:
             '<section class="kpi-grid">'
             f'<div class="card"><h3>OVERTURE v3</h3><div class="kpi-val">{e(str(s["overture_active_release"] or "N/A"), quote=True)}</div><div class="kpi-sub">{int(s["overture_datasets_count"])} datasets &middot; {int(s["overture_revisions_count"])} revisions &middot; <a href="overture.html">Open OVERTURE &rarr;</a></div></div>'
             f'<div class="card"><h3>INFRA v3</h3><div class="kpi-val">{e(str(s["infra_cache_layout"] or "N/A"), quote=True)} &middot; {int(s["infra_compiled_tiles"])} tiles</div><div class="kpi-sub">4T: <span class="badge {_BADGE_MAP.get(str(s["infra_complete_4_tables_status"]), "badge-arch")}">{e(str(s["infra_complete_4_tables_status"]), quote=True)}</span> &middot; stale={int(s["stale_hash_total"])} &middot; {int(s["infra_revisions_count"])} revs &middot; <a href="infra.html">Open INFRA &rarr;</a></div></div>'
-            f'<div class="card"><h3>Capsules</h3><div class="kpi-val">{int(s["runs_total"])} total</div><div class="kpi-sub">active={int(s["runs_active"])}, archived={int(s["runs_archived"])} &middot; iso={int(dag_c.get("iso", 0))}, infra={int(dag_c.get("infra", 0))}, ov={int(dag_c.get("overture", 0))} &middot; <a href="iso.html">Open ISO &rarr;</a></div></div>'
+            f'<div class="card"><h3>Capsules</h3><div class="kpi-val">{int(s["runs_total"])} total</div><div class="kpi-sub">active={int(s["runs_active"])}, archived={int(s["runs_archived"])} &middot; iso={int(dag_c.get("iso", 0))}, infra={int(dag_c.get("infra", 0))}, ov={int(dag_c.get("overture", 0))}, exp={int(dag_c.get("exports", 0))} &middot; <a href="iso.html">Open ISO &rarr;</a></div></div>'
             f'<div class="card"><h3>9-Key Coherence</h3><div class="kpi-val"><a href="iso.html?q=ALIGNED">{int(coh_c.get("ALIGNED", 0))} ALIGNED</a></div><div class="kpi-sub"><a href="iso.html?q=DRIFTED">DRIFTED={int(coh_c.get("DRIFTED", 0))}</a> &middot; <a href="iso.html?q=TRIANGLE_DRIFT">TRIANGLE={int(coh_c.get("TRIANGLE_DRIFT", 0))}</a> &middot; batches={int(s["batches_count"])} &middot; index={float(s["elapsed_s"]):.3f}s</div></div></section>',
             cls.render_index_e2e_card(index),
             '<section class="card"><h2>Active Reference 9-Key Hashes</h2><div class="table-wrap"><table><thead><tr><th>Canonical Key</th><th>Active Store Digest</th></tr></thead><tbody>' + ref_rows + "</tbody></table></div></section>",

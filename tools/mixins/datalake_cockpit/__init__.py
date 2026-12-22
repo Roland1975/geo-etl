@@ -31,6 +31,7 @@ from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_vertical_svg import Cockpit
 from tools.mixins.datalake_cockpit.mixin_cockpit_layout_assets import CockpitLayoutAssetsMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_link_helpers import CockpitLinkHelpersMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_overview_pages import CockpitOverviewPagesMixin
+from tools.mixins.datalake_cockpit.mixin_cockpit_release_pins import CockpitReleasePinsMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_runs_indexer import CockpitRunsIndexerMixin
 from tools.mixins.datalake_cockpit.mixin_cockpit_store_scanner import CockpitStoreScannerMixin
 
@@ -64,5 +65,6 @@ __all__ = [
     "CockpitLinkHelpersMixin",
     "CockpitOverviewPagesMixin",
     "CockpitDetailPagesMixin",
+    "CockpitReleasePinsMixin",
     "CockpitHtmlRenderer",
 ]

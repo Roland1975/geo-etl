@@ -1,6 +1,7 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_12_cockpit_e2e_timeline.py
 
 import json
+import os
 import re
 from typing import Any, Dict, List
 import pyarrow as pa
@@ -15,6 +16,7 @@ from tools.mixins.datalake_cockpit import (
     CockpitE2eTimelineMixin,
     CockpitE2eVerticalSvgMixin,
     CockpitHtmlRenderer,
+    CockpitReleasePinsMixin,
 )
 
 
@@ -24,6 +26,7 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
     def test_TOOL_DEVEX_12_cockpit_e2e_timeline(self) -> None:
         for mx in (CockpitE2eTimelineMixin, CockpitE2eVerticalSvgMixin):
             assert mx in CockpitHtmlRenderer.__mro__ and mx in DatalakeCockpitTool.__mro__ and mx.__name__ in cockpit_pkg.__all__
+        assert CockpitReleasePinsMixin in DatalakeCockpitTool.__mro__ and "CockpitReleasePinsMixin" in cockpit_pkg.__all__
 
         ws = self.tmp_path / "e2e_html_ws"
         ov_base, inf_base, runs_base, met_dir = ws / "data/in/overture", ws / "data/infra", ws / "data/runs", ws / "data/metrics"
@@ -193,3 +196,39 @@ class TestToolDevex12CockpitE2eTimeline(DevexCliSuiteMixin, BaseGeoETLTest):
         assert empty_idx["e2e_timeline"]["drops"] == [] and (empty_out / "e2e.html").is_file()
         assert "No Corridor Drops Indexed" in (empty_out / "e2e.html").read_text(encoding="utf-8")
         assert "E2E Corridor Timeline" in CockpitE2eTimelineMixin.render_index_e2e_card({"summary": {}})
+
+        # 5. Pinned releases (v1.02 + v1.03 LATEST), collapsible beta branch (v1.04_beta001), sentinels exclusion & vertical SVG
+        pins_dir, ov_raw_dir, rev_p, verdict_p = ws / "data/pins", ov_base / rel_act, inf_base / "manifests/revisions/REV_ACT.json", ws / "data/batches/verdict_v103.md"
+        exp_disk = "EXP_20261207T200000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.03"
+        for d in (ov_raw_dir, rev_p.parent, runs_base / "exports" / exp_disk, verdict_p.parent, pins_dir / "sentinels", pins_dir / "exports", pins_dir / "_meta"): d.mkdir(parents=True, exist_ok=True)
+        rev_p.write_text(json.dumps({"revision_id": "REV_ACT", "producer_run_id": inf_disk}), encoding="utf-8")
+        (runs_base / "exports" / exp_disk / "lineage_manifest.json").write_text(json.dumps({"run_id": exp_disk, "dag_name": "exports", "overture_release": rel_act, "overture_dataset": CORRIDOR_DATASET, "parent_iso_run_id": iso_disk}), encoding="utf-8")
+        verdict_p.write_text("# Verdict: GO\n", encoding="utf-8")
+        tgts = {"overture_raw": ov_raw_dir, "overture": runs_base / "overture" / ov_disk, "infra": rev_p, "iso": runs_base / "iso" / iso_disk, "exports": runs_base / "exports" / exp_disk}
+        for rname, status_r, parent_r, own_r, inh_r, mode_r, ver_r, broken_exp in (
+            ("v1.02", "RELEASE", None, ["overture_raw", "overture", "infra", "iso", "exports"], {}, "E2E_FULL", "data/batches/verdict_v103.md", False),
+            ("v1.03", "RELEASE", "v1.02", ["overture", "infra", "iso", "exports"], {"overture_raw": "v1.02"}, "QUASI_E2E_COLD", "data/batches/verdict_v103.md", False),
+            ("v1.04_beta001", "BETA", "v1.03", ["iso"], {"overture_raw": "v1.03", "overture": "v1.03", "infra": "v1.03", "exports": "v1.03"}, None, None, True),
+        ):
+            rdir = pins_dir / rname; rdir.mkdir(parents=True, exist_ok=True)
+            for dk, tp in tgts.items(): os.symlink("../../runs/exports/MISSING_EXP" if (broken_exp and dk == "exports") else os.path.relpath(tp, rdir), rdir / dk)
+            (rdir / "release.json").write_text(json.dumps({"schema_version": "release_pin_v1", "release_id": rname, "status": status_r, "promotion_mode": mode_r, "parent": parent_r, "created_at": "2026-12-07T21:00:00+01:00", "build_id": "b720-lot312.8", "git_commit": "eaee09aa", "go_verdict_report": ver_r, "own": own_r, "inherited": inh_r, "overture_raw": {"source_run_id": rel_act, "target_rel": f"in/overture/{rel_act}"}, "overture": {"source_run_id": ov_disk, "target_rel": f"runs/overture/{ov_disk}"}, "infra": {"source_run_id": inf_disk, "revision_id": "REV_ACT", "target_rel": "infra/manifests/revisions/REV_ACT.json"}, "iso": {"source_run_id": iso_disk, "target_rel": f"runs/iso/{iso_disk}"}, "exports": {"source_run_id": exp_disk, "target_rel": f"runs/exports/{exp_disk}"}}), encoding="utf-8")
+        os.symlink("v1.03", pins_dir / "latest")
+        os.symlink(os.path.relpath(runs_base / "iso" / iso_disk, pins_dir / "sentinels"), pins_dir / "sentinels/brussels_sentinel_excluded")
+        pin_out = ws / "data/cockpit_pins"
+        pin_idx = tool.execute(out_dir=pin_out)
+        pr = pin_idx["pinned_releases"]
+        assert pr["latest_release_id"] == "v1.03" and [r["release_id"] for r in pr["official_releases"]] == ["v1.03", "v1.02"]
+        assert pr["official_releases"][0]["is_latest"] is True and pr["official_releases"][1]["is_latest"] is False and [b["release_id"] for b in pr["betas_by_parent"]["v1.03"]] == ["v1.04_beta001"]
+        assert pr["official_releases"][0]["release_ingestion"]["stages_count"] >= 2 and round(sum(st["duration_pct"] for st in pr["official_releases"][0]["release_ingestion"]["stages"]), 2) == 100.0
+        pin_e2e_txt, pin_idx_txt = (pin_out / "e2e.html").read_text(encoding="utf-8"), (pin_out / "index.html").read_text(encoding="utf-8")
+        assert "Official Pinned Releases (2)" in pin_e2e_txt and pin_e2e_txt.index("<code>v1.03</code>") < pin_e2e_txt.index("<code>v1.02</code>")
+        assert '<span class="badge badge-latest">LATEST</span>' in pin_e2e_txt and '<details class="beta-branch"><summary>Beta iterations from v1.03 (1 betas' in pin_e2e_txt and '<details class="beta-branch" open' not in pin_e2e_txt
+        assert "v1.04_beta001" in pin_e2e_txt and "PURGEABLE" in pin_e2e_txt and "badge-own" in pin_e2e_txt and "badge-inh" in pin_e2e_txt and "BROKEN" in pin_e2e_txt and "brussels_sentinel_excluded" not in pin_e2e_txt
+        assert '<details class="release-svg-details">' in pin_e2e_txt and "Pinned Release v1.03 Stage Flow" in pin_e2e_txt and "xmlns=" not in pin_e2e_txt
+        assert "Pinned Releases" in pin_idx_txt and "<code>v1.03</code> &middot; 2 official &middot; 1 betas" in pin_idx_txt
+        for gen_f in sorted(pin_out.rglob("*")):
+            if gen_f.is_file() and gen_f.suffix in (".html", ".css", ".js"):
+                txt = gen_f.read_text(encoding="utf-8"); assert re.search(r"(?:https?|file)://", txt, re.IGNORECASE) is None
+                if gen_f.suffix == ".html":
+                    for target_href in href_re.findall(txt): assert (gen_f.parent / target_href.split("?", 1)[0].split("#", 1)[0]).resolve().exists(), f"Broken pinned href '{target_href}' in {gen_f}"

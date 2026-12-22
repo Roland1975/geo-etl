@@ -14,7 +14,7 @@ from core.utils.stats.stats_ascii_formatter import format_ascii_table
 from tools.base_tool import BaseCLITool
 from tools.mixins.datalake_cockpit import (
     CockpitCoherenceMixin, CockpitE2eBaselineMixin, CockpitE2eIndexerMixin,
-    CockpitE2eIngestionMixin, CockpitHtmlRenderer, CockpitRunsIndexerMixin, CockpitStoreScannerMixin,
+    CockpitE2eIngestionMixin, CockpitHtmlRenderer, CockpitReleasePinsMixin, CockpitRunsIndexerMixin, CockpitStoreScannerMixin,
 )
 
 
@@ -23,6 +23,7 @@ DEFAULT_COCKPIT_REL_DIR = Path("data") / "cockpit"
 
 class DatalakeCockpitTool(
     CockpitHtmlRenderer,
+    CockpitReleasePinsMixin,
     CockpitE2eIngestionMixin,
     CockpitE2eBaselineMixin,
     CockpitE2eIndexerMixin,
@@ -71,8 +72,10 @@ class DatalakeCockpitTool(
             "runs_by_traceability_source": counts["by_traceability_source"], "coherence_counts": coherence_counts,
             "cache_memo_size": len(cache_memo), "batches_count": len(runs_bundle["batches"]),
             "e2e_drops_count": e2e_timeline["summary"]["drops_count"], "e2e_corridor_runs": e2e_timeline["summary"]["corridor_runs_total"],
+            "pinned_releases_count": e2e_timeline["summary"]["pinned_releases_count"], "pinned_betas_count": e2e_timeline["summary"]["pinned_betas_count"],
+            "latest_release_id": e2e_timeline["summary"]["latest_release_id"],
         }
-        return {"summary": summary, "triangle": triangle, "overture": overture_store, "infra": infra_store, "runs": runs_list, "batches": runs_bundle["batches"], "relations": relations, "e2e_timeline": e2e_timeline}
+        return {"summary": summary, "triangle": triangle, "overture": overture_store, "infra": infra_store, "runs": runs_list, "batches": runs_bundle["batches"], "relations": relations, "e2e_timeline": e2e_timeline, "pinned_releases": e2e_timeline["pinned_releases"]}
 
     def render_html_portal(
         self, index: Mapping[str, Any], out_dir: Optional[Path] = None, snapshot_run: Optional[str] = None
@@ -99,7 +102,7 @@ class DatalakeCockpitTool(
         self.render_iso_page(index, portal_dir, self.root_dir)
         self.render_e2e_page(index, portal_dir, self.root_dir)
         detail_counts = self.render_all_detail_pages(index, portal_dir, self.root_dir)
-        dag_kind = {"iso": "iso", "infra": "infra_run", "overture": "ov_run"}
+        dag_kind = {"iso": "iso", "infra": "infra_run", "overture": "ov_run", "exports": "exp_run"}
         expected_details: Set[str] = {Path(self.detail_page_relpath("ov_ds", str(ds_rec["key"]))).name for ds_rec in index["overture"]["datasets"].values()}
         for rev_rec in (index["infra"].get("revisions") or []):
             rv_id = str(rev_rec.get("revision_id") or "").strip()
@@ -161,6 +164,7 @@ class DatalakeCockpitTool(
                 "infra": {"schema_version": index["infra"]["schema_version"], "cache_layout": index["infra"]["cache_layout"], "revision_id": index["infra"]["revision_id"], "active_gtfs_profile": index["infra"]["active_gtfs_profile"], "compiled_tiles_count": index["infra"]["compiled_tiles_count"], "stale_hash_total": index["infra"]["stale_hash_total"], "complete_4_tables_status": index["infra"]["complete_4_tables_status"], "hashes": index["infra"]["hashes"], "tables": index["infra"]["tables"]},
                 "recent_runs": [{"run_id": r["run_id"], "dag_name": r["dag_name"], "coherence_status": r["coherence_status"], "build_id": r["build_id"], "lot_id": r["lot_id"], "batch_id": r["batch_id"], "traceability_source": r["traceability_source"], "expected_cache_res6_hash": r["coherence"]["expected_cache_res6_hash"]} for r in index["runs"][:10]],
                 "e2e_timeline": {"summary": index["e2e_timeline"]["summary"], "drops": [{"drop_key": d["drop_key"], "is_active": d["is_active"], "classification": (d.get("e2e_baseline") or {}).get("classification", ""), "reconstructed_duration_s": (d.get("e2e_ingestion") or {}).get("total_duration_s"), "counts": d["counts"], "infra_high_water_tiles": d["infra_high_water_tiles"], "infra_coverage_pct": d["infra_coverage_pct"], "iso_max_tiles": d["iso_max_tiles"], "iso_coverage_pct": d["iso_coverage_pct"], "gaps_count": len(d["gaps"])} for d in index["e2e_timeline"]["drops"]]},
+                "pinned_releases": {"latest_release_id": index["pinned_releases"]["latest_release_id"], "counts": index["pinned_releases"]["counts"], "official_releases": [{"release_id": r["release_id"], "is_latest": r["is_latest"], "parent": r["parent"], "promotion_mode": r["promotion_mode"], "build_id": r["build_id"], "git_commit": r["git_commit"]} for r in index["pinned_releases"]["official_releases"]], "betas": [{"release_id": b["release_id"], "parent": b["parent"], "own": b["own"], "build_id": b["build_id"]} for b in index["pinned_releases"]["betas"]]},
             }
             if "rendered_portal" in index:
                 compact["rendered_portal"] = index["rendered_portal"]

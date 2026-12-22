@@ -10,9 +10,9 @@ from core.utils.time_capsule.capsule_traceability import extract_capsule_traceab
 from tools.mixins.datalake_cockpit import CANONICAL_9_HASH_KEYS, CORRIDOR_DATASET, CORRIDOR_FULL_TILES
 
 logger = logging.getLogger(__name__)
-_LOT_RE, _RUN_ID_RE, _RUN_TS_RE = re.compile(r"lot(\d+)(?:\.(\d+))?"), re.compile(r"\b(?:ISO|INFRA|OVERTURE)_\d{8}T\d{6}[A-Za-z0-9_.-]*"), re.compile(r"_(\d{8}T\d{6})")
+_LOT_RE, _RUN_ID_RE, _RUN_TS_RE = re.compile(r"lot(\d+)(?:\.(\d+))?"), re.compile(r"\b(?:ISO|INFRA|OVERTURE|EXP)_\d{8}T\d{6}[A-Za-z0-9_.-]*"), re.compile(r"_(\d{8}T\d{6})")
 _BATCH_TS_RE, _OV_RUN_META_RE = re.compile(r"_(\d{8}_\d{6})_"), re.compile(r"^OVERTURE_\d{8}T\d{6}_(\d{4}-\d{2}-\d{2}\.\d+)_(.+)$")
-_DAG_PREFIXES: Tuple[Tuple[str, str], ...] = (("iso", "ISO_"), ("infra", "INFRA_"), ("overture", "OVERTURE_"))
+_DAG_PREFIXES: Tuple[Tuple[str, str], ...] = (("iso", "ISO_"), ("infra", "INFRA_"), ("overture", "OVERTURE_"), ("exports", "EXP_"))
 
 class CockpitRunsIndexerMixin:
     """[TOOL-DEVEX-12] Read-only active+_archive capsule indexer and 4-level retroactive Lot/Build/Batch mapper."""
@@ -110,7 +110,7 @@ class CockpitRunsIndexerMixin:
                     if not sdir.is_dir(): continue
                     for cand in sorted(sdir.iterdir()):
                         if cand.is_dir() and cand.name.startswith(pfx) and cand.name not in found: found[cand.name] = (dag_n, cand, is_arch)
-        runs: List[Dict[str, Any]] = []; by_dag: Dict[str, int] = {"iso": 0, "infra": 0, "overture": 0}; by_src: Dict[str, int] = {}
+        runs: List[Dict[str, Any]] = []; by_dag: Dict[str, int] = {"iso": 0, "infra": 0, "overture": 0, "exports": 0}; by_src: Dict[str, int] = {}
         for run_id, (dag_n, rdir, is_arch) in found.items():
             lin_doc: Dict[str, Any] = {}
             if (lin_p := rdir / "lineage_manifest.json").is_file():
@@ -134,6 +134,7 @@ class CockpitRunsIndexerMixin:
                 "disk_output_mb": float(mr["disk_output_mb"]) if mr.get("disk_output_mb") is not None else None, "res6_tiles_count": eff_tiles,
                 "res12_cells_count": int(mr["res12_cells_count"]) if mr.get("res12_cells_count") is not None else None, "build_id": tr["build_id"] or str(mr.get("build_id") or "").strip(),
                 "lot_id": tr["lot_id"] or str(mr.get("lot_id") or "").strip(), "batch_id": tr["batch_id"] or str(mr.get("batch_id") or "").strip(), "git_commit": tr["git_commit"] or str(mr.get("git_commit") or "").strip(),
+                "parent_iso_run_id": str(lin_doc.get("parent_iso_run_id") or "").strip(), "overture_run_id": str(lin_doc.get("overture_run_id") or "").strip(), "catalog_version": str(lin_doc.get("catalog_version") or "").strip(),
             }
             rec.update(cls.resolve_run_batch_traceability(rec, batch_index)); runs.append(rec)
             by_dag[dag_n], by_src[rec["traceability_source"]] = by_dag.get(dag_n, 0) + 1, by_src.get(rec["traceability_source"], 0) + 1

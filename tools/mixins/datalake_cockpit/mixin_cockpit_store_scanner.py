@@ -1,12 +1,10 @@
 # tools/mixins/datalake_cockpit/mixin_cockpit_store_scanner.py
 
-import json
-import logging
-import os
+import json, logging, os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
-
-from core.utils.utils_dag_routing import compute_infra_routing_cfg_hash
+from config.settings import CONFIG
+from core.utils.utils_dag_routing import compute_infra_routing_cfg_hash, resolve_overture_derived_root
 from tools.mixins.datalake_cockpit import CANONICAL_9_HASH_KEYS, OVERTURE_DERIVED_MANIFEST_SPECS
 
 logger = logging.getLogger(__name__)
@@ -44,14 +42,16 @@ class CockpitStoreScannerMixin:
             for ds_dir in sorted(p for p in (base_dir / rel).iterdir() if p.is_dir() and not p.name.startswith(".")):
                 pairs_set.add((rel, ds_dir.name))
 
-        datasets_by_key: Dict[str, Dict[str, Any]] = {}
-        active_datasets: Dict[str, Dict[str, Any]] = {}
+        der_cfg: Mapping[str, Any] = config if "dags.registry" in config else {**{k: v for k, v in CONFIG.items() if k.startswith("dags.") or k.endswith(".execution_order")}, **config}
+        datasets_by_key: Dict[str, Dict[str, Any]] = {}; active_datasets: Dict[str, Dict[str, Any]] = {}
         for rel, ds in sorted(pairs_set):
             ds_dir = base_dir / rel / ds
             ds_doc_opt, ds_status = cls._read_json_safe(ds_dir / "dataset_manifest.json")
             ds_doc: Dict[str, Any] = ds_doc_opt or {}
             om_ent: Dict[str, Any] = om_datasets[ds] if (rel == active_release and isinstance(om_datasets.get(ds), dict)) else {}
-            raw_der: Dict[str, Tuple[Optional[Dict[str, Any]], str, Path]] = {skey: (*cls._read_json_safe(ds_dir / "derived" / ssub / sfname), ds_dir / "derived" / ssub / sfname) for skey, ssub, sfname in OVERTURE_DERIVED_MANIFEST_SPECS}
+            try: der_root = resolve_overture_derived_root(der_cfg, release=rel, dataset=ds, ds_entry=om_ent, root_dir=root_dir, allow_legacy_fallback=True)
+            except (FileNotFoundError, ValueError, KeyError) as exc: logger.debug("[TOOL-DEVEX-12] Falling back to legacy derived root for %s/%s: %s", rel, ds, exc); der_root = ds_dir / "derived"
+            raw_der: Dict[str, Tuple[Optional[Dict[str, Any]], str, Path]] = {skey: (*cls._read_json_safe(der_root / ssub / sfname), der_root / ssub / sfname) for skey, ssub, sfname in OVERTURE_DERIVED_MANIFEST_SPECS}
             rt_doc, rt_st, _ = raw_der["routing"]
             rt_arts: Dict[str, Any] = rt_doc["artifacts"] if (rt_st == "OK" and isinstance(rt_doc, dict) and isinstance(rt_doc.get("artifacts"), dict)) else {}
 
@@ -79,7 +79,7 @@ class CockpitStoreScannerMixin:
                 "overture_origins_hash": str(ds_doc.get("overture_origins_hash") or om_ent.get("overture_origins_hash") or "").strip().lower(),
                 "overture_targets_hash": str(ds_doc.get("overture_targets_hash") or om_ent.get("overture_targets_hash") or "").strip().lower(),
                 "diff_severity": str(ds_doc.get("diff_severity") or om_ent.get("diff_severity") or ""),
-                "producer_run_id": str(ds_doc.get("producer_run_id") or om_ent.get("producer_run_id") or "").strip(), "updated_at_utc": str(ds_doc.get("updated_at_utc") or ""),
+                "producer_run_id": str(ds_doc.get("producer_run_id") or om_ent.get("producer_run_id") or "").strip(), "derived_run_id": str(om_ent.get("derived_run_id") or ds_doc.get("derived_run_id") or "").strip(), "updated_at_utc": str(ds_doc.get("updated_at_utc") or ""),
                 "build_id": str(ds_doc.get("build_id") or mdoc.get("build_id") or ""), "lot_id": str(ds_doc.get("lot_id") or mdoc.get("lot_id") or ""),
                 "batch_id": str(ds_doc.get("batch_id") or mdoc.get("batch_id") or ""), "git_commit": str(ds_doc.get("git_commit") or mdoc.get("git_commit") or ""),
                 "derived_manifests": derived_info, "present_count": present_cnt, "legacy_absent_count": legacy_cnt, "expected_derived_count": len(OVERTURE_DERIVED_MANIFEST_SPECS),

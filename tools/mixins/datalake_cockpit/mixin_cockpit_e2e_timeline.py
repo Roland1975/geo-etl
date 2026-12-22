@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Mapping, Set, Tuple
 
 from tools.mixins.datalake_cockpit import CORRIDOR_DATASET, CORRIDOR_FULL_TILES, GAP_MIN_DELTA_PCT
 
-_DAG_KIND_MAP: Dict[str, str] = {"iso": "iso", "infra": "infra_run", "overture": "ov_run"}
+_DAG_KIND_MAP: Dict[str, str] = {"iso": "iso", "infra": "infra_run", "overture": "ov_run", "exports": "exp_run"}
 _STATUS_BADGE: Dict[str, str] = {"SUCCESS": "badge-ok", "FAILED": "badge-triangle", "RUNNING": "badge-warn"}
 
 
@@ -100,9 +100,12 @@ class CockpitE2eTimelineMixin:
         ds_name, full_t, act_key = str(e2e.get("dataset") or CORRIDOR_DATASET), int(e2e.get("full_tiles") or CORRIDOR_FULL_TILES), str(es.get("active_drop_key") or "None")
         drops_c, tot_r, od_r, mo_r = int(es.get("drops_count") or 0), int(es.get("corridor_runs_total") or 0), int(es.get("corridor_runs_on_disk") or 0), int(es.get("corridor_runs_metrics_only") or 0)
         inf_hw, iso_mx, gaps_c, c_done, c_todo = int(es.get("active_infra_high_water_tiles") or 0), int(es.get("active_iso_max_tiles") or 0), int(es.get("active_gaps_count") or 0), int(es.get("crescendo_done_corridor") or 0), int(es.get("crescendo_todo") or 0)
+        p_rel_c, p_beta_c, lat_id = int(es.get("pinned_releases_count") or 0), int(es.get("pinned_betas_count") or 0), str(es.get("latest_release_id") or "")
+        lat_lbl = f'<code>{e(lat_id, quote=True)}</code>' if lat_id else "None"
         return (
             f'<section class="card"><h2>E2E Corridor Timeline (<code>{e(ds_name, quote=True)}</code>) &middot; <a href="e2e.html">Open E2E Timeline &rarr;</a></h2>'
-            f'<div class="meta-grid"><div class="meta-item"><strong>Active Drop</strong><code>{e(act_key, quote=True)}</code></div>'
+            f'<div class="meta-grid"><div class="meta-item"><strong>Pinned Releases</strong>{lat_lbl} &middot; {p_rel_c} official &middot; {p_beta_c} betas</div>'
+            f'<div class="meta-item"><strong>Active Drop</strong><code>{e(act_key, quote=True)}</code></div>'
             f'<div class="meta-item"><strong>Drops &amp; Runs</strong>{drops_c} drops &middot; {tot_r} runs (<span class="badge badge-ok">{od_r} On Disk</span> / <span class="badge badge-metrics">{mo_r} Metrics Only</span>)</div>'
             f'<div class="meta-item"><strong>Active Coverage</strong>INFRA {inf_hw:,} / {full_t:,}t &middot; ISO {iso_mx:,} / {full_t:,}t &middot; {gaps_c} gaps &gt;= {GAP_MIN_DELTA_PCT:.0f}%</div>'
             f'<div class="meta-item"><strong>Crescendo Matrix</strong>{c_done} DONE / {c_todo} TODO</div></div></section>'
@@ -161,10 +164,12 @@ class CockpitE2eTimelineMixin:
         body = "\n".join([
             f'<div class="banner banner-ok e2e-scope-banner"><div><strong>E2E Corridor Scope:</strong> <code>{e(ds_name, quote=True)}</code> ({full_t:,} tiles) &middot; run_metrics=<code>{e(str(srcs.get("run_metrics_status") or "MISSING"), quote=True)}</code> &middot; crescendo=<code>{e(str(srcs.get("crescendo_status") or "MISSING"), quote=True)}</code> &middot; stage_metrics=<code>{e(str(srcs.get("stage_metrics_status") or "MISSING"), quote=True)}</code></div><div class="kpi-sub">Excluded non-corridor runs: {int(es.get("excluded_non_corridor_runs") or 0)}</div></div>',
             '<section class="kpi-grid">'
+            f'<div class="card"><h3>Pinned Releases</h3><div class="kpi-val">{e(str(es.get("latest_release_id") or "None"), quote=True)}</div><div class="kpi-sub">{int(es.get("pinned_releases_count") or 0)} official &middot; {int(es.get("pinned_betas_count") or 0)} betas</div></div>'
             f'<div class="card"><h3>Drops &amp; Runs</h3><div class="kpi-val">{len(drops)} drops &middot; {int(es.get("corridor_runs_total") or 0)} runs</div><div class="kpi-sub">On Disk={int(es.get("corridor_runs_on_disk") or 0)} &middot; Metrics Only={int(es.get("corridor_runs_metrics_only") or 0)}</div></div>'
             f'<div class="card"><h3>Active INFRA High-Water</h3><div class="kpi-val">{inf_hw:,} / {full_t:,}t</div><div class="kpi-sub">{inf_pct:.1f}% corridor cache coverage</div></div>'
             f'<div class="card"><h3>Active ISO Coverage</h3><div class="kpi-val">{iso_mx:,} / {full_t:,}t</div><div class="kpi-sub">{iso_pct:.1f}% &middot; {int(es.get("active_gaps_count") or 0)} gaps &gt;= {GAP_MIN_DELTA_PCT:.0f}%</div></div>'
             f'<div class="card"><h3>Crescendo Matrix</h3><div class="kpi-val">{int(es.get("crescendo_done_corridor") or 0)} DONE / {int(es.get("crescendo_todo") or 0)} TODO</div><div class="kpi-sub">Excluded non-corridor cells: {int(es.get("crescendo_excluded_non_corridor") or 0)}</div></div></section>',
+            cls.render_pinned_releases_section(index, page_p, root_dir, ctx),
             *drop_cards,
             '<section class="card filter-section"><h2>Chronological Corridor Runs</h2><div class="filter-bar"><input type="search" data-filter-search placeholder="Filter run_id, drop, TOI, Crescendo...">'
             f'<select data-filter-col="drop"><option value="">All Drops</option>{opt_drop}</select><select data-filter-col="dag"><option value="">All DAGs</option>{opt_dag}</select>'

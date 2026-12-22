@@ -222,7 +222,8 @@ class TestToolDevex12CockpitE2eIndex(DevexCliSuiteMixin, BaseGeoETLTest):
         syn_runs = [{**r, "on_disk": True} if r["run_id"] == exp_full else r for r in exp_d0["runs"]]
         syn_exp_idx = {**exp_idx, "runs": [*exp_idx["runs"], {"run_id": exp_full, "dag_name": "exports"}], "e2e_timeline": {**exp_e2e, "drops": [{**exp_d0, "runs": syn_runs}, *exp_e2e["drops"][1:]]}}
         syn_e2e_txt = tool.render_e2e_page(syn_exp_idx, exp_out, ws).read_text(encoding="utf-8")
-        assert f"<code>{exp_full}</code>" in syn_e2e_txt and f"<code>{exp_full}</code></a>" not in syn_e2e_txt and "details/iso_EXP_" not in syn_e2e_txt
+        exp_href = tool.detail_page_relpath("exp_run", exp_full)
+        assert f'href="{exp_href}"><code>{exp_full}</code></a>' in syn_e2e_txt and "details/iso_EXP_" not in syn_e2e_txt
 
         # Resilience on corrupt & missing parquet files (WARNING [TOOL-DEVEX-12], no crash), stage order & [GLOBAL-ARC-25]
         (met_dir / "run_metrics.parquet").write_bytes(b"NOT_A_PARQUET")

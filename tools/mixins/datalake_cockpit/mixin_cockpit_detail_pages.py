@@ -8,7 +8,7 @@ from urllib.parse import quote
 from tools.mixins.datalake_cockpit import CANONICAL_9_HASH_KEYS, OVERTURE_DERIVED_MANIFEST_SPECS
 
 _BADGE_MAP: Dict[str, str] = {"ALIGNED": "badge-aligned", "OK": "badge-ok", "MATCH": "badge-ok", "DRIFTED": "badge-drifted", "STALE_HASH": "badge-warn", "ABSENT/LEGACY": "badge-legacy", "TRIANGLE_DRIFT": "badge-triangle", "INCOMPLETE": "badge-missing", "MISSING": "badge-missing", "MISMATCH": "badge-triangle", "N/A": "badge-arch"}
-_DAG_KIND: Dict[str, str] = {"iso": "iso", "infra": "infra_run", "overture": "ov_run"}
+_DAG_KIND: Dict[str, str] = {"iso": "iso", "infra": "infra_run", "overture": "ov_run", "exports": "exp_run"}
 _INFRA_VIEWS: Tuple[str, ...] = ("shared_isochrones", "edges_res11_cache", "macro_edges_res9_cache", "transit_isochrones", "transit_probes_res9_cache", "valhalla_isochrones_pyramid")
 
 
@@ -100,7 +100,7 @@ class CockpitDetailPagesMixin:
     def render_run_detail_page(cls: Any, run_rec: Mapping[str, Any], index: Mapping[str, Any], out_path: Path, root_dir: Path, depth: int = 1, link_ctx: Optional[Mapping[str, Any]] = None) -> Path:
         e, is_snap, ctx = html.escape, (depth == 0), (link_ctx if link_ctx is not None else cls.build_link_context(index, root_dir))
         rid, dgn, cst = str(run_rec["run_id"]), str(run_rec.get("dag_name") or "").lower(), str(run_rec.get("coherence_status") or "UNKNOWN")
-        inf, rels, act_nav = index["infra"], index["relations"], ("iso" if dgn == "iso" else ("infra" if dgn == "infra" else "overture"))
+        inf, rels, act_nav = index["infra"], index["relations"], ("e2e" if dgn == "exports" else ("iso" if dgn == "iso" else ("infra" if dgn == "infra" else "overture")))
         coh_d: Mapping[str, Any] = run_rec.get("coherence") or {}
         fb_src, fb_keys = str(coh_d.get("lineage_fallback_source") or "").strip(), set(coh_d.get("fallback_keys") or [])
         toi_note, fb_tag = ' <span class="kpi-sub">(TOI-scoped)</span>', ' <span class="kpi-sub">(fallback)</span>'
@@ -131,6 +131,10 @@ class CockpitDetailPagesMixin:
             up_i = rels["infra_run_to_upstream"].get(rid, {})
             if up_i.get("overture_dataset_key"): rel_groups.append(("Upstream OVERTURE Dataset", [("ov_ds", str(up_i["overture_dataset_key"]))]))
             rel_groups.extend([("Upstream OVERTURE Runs", [("ov_run", x) for x in up_i.get("overture_run_ids", [])]), ("Produced INFRA Revisions", [("infra_rev", x) for x in up_i.get("produced_revision_ids", [])]), ("Downstream ISO Runs", [("iso", x) for x in rels["infra_run_to_iso_runs"].get(rid, [])])])
+        elif dgn == "exports":
+            p_iso, u_ov = str(run_rec.get("parent_iso_run_id") or "").strip(), str(run_rec.get("overture_run_id") or "").strip()
+            sibs = sorted((set(rels["lot_to_runs"].get(str(run_rec.get("lot_id") or ""), [])) | set(rels["batch_to_runs"].get(str(run_rec.get("batch_id") or ""), []))) - {rid})
+            rel_groups.extend([*([("Parent ISO Run", [("iso", p_iso)])] if p_iso else []), *([("Upstream OVERTURE Dataset", [("ov_ds", ov_dk)])] if "/" in ov_dk else []), *([("Upstream OVERTURE Run", [("ov_run", u_ov)])] if u_ov else []), ("Sibling Runs (Same Lot / Batch)", [(_DAG_KIND.get(ctx["idx_runs"].get(x, "iso"), "iso"), x) for x in sibs])])
         else:
             if "/" in ov_dk: rel_groups.append(("OVERTURE Dataset", [("ov_ds", ov_dk)]))
             rel_groups.extend([("Downstream INFRA Revisions", [("infra_rev", x) for x in rels["ov_to_infra_revisions"].get(ov_dk, [])]), ("Downstream INFRA Runs", [("infra_run", x) for x in rels["ov_to_infra_runs"].get(ov_dk, [])]), ("Downstream ISO Runs", [("iso", x) for x in rels["ov_to_iso_runs"].get(ov_dk, [])])])
@@ -148,7 +152,8 @@ class CockpitDetailPagesMixin:
         rdir, flinks = root_dir / str(run_rec.get("run_rel_path") or ""), []
         if rdir.is_dir():
             el = sorted(rdir.glob("execution_*.txt")) or sorted(rdir.glob("execution_*.log"))
-            for lbl, p, ok in (("Capsule Dir", rdir, True), ("lineage_manifest.json", rdir / "lineage_manifest.json", (rdir / "lineage_manifest.json").is_file()), ("reproduce_e2e.sh", rdir / "reproduce_e2e.sh", (rdir / "reproduce_e2e.sh").is_file()), *([(el[0].name, el[0], True)] if el else []), ("reports/", rdir / "reports", (rdir / "reports").is_dir())):
+            exp_rels = [(p.name, p, True) for p in sorted(rdir.glob("release_v*")) if p.is_dir()] if dgn == "exports" else []
+            for lbl, p, ok in (("Capsule Dir", rdir, True), ("lineage_manifest.json", rdir / "lineage_manifest.json", (rdir / "lineage_manifest.json").is_file()), ("reproduce_e2e.sh", rdir / "reproduce_e2e.sh", (rdir / "reproduce_e2e.sh").is_file()), ("MASTER_CATALOG_AND_PRICING_MATRIX.md", rdir / "MASTER_CATALOG_AND_PRICING_MATRIX.md", (rdir / "MASTER_CATALOG_AND_PRICING_MATRIX.md").is_file()), *exp_rels, *([(el[0].name, el[0], True)] if el else []), ("reports/", rdir / "reports", (rdir / "reports").is_dir())):
                 if ok: flinks.append(f'<a class="link-pill" href="{e(cls.rel_fs_href(out_path, p), quote=True)}">{e(lbl, quote=True)}</a>')
         fr_p = (root_dir / str(run_rec["report_path"])) if run_rec.get("report_path") else None
         if fr_p is not None and fr_p.is_file(): flinks.append(f'<a class="link-pill" href="{e(cls.rel_fs_href(out_path, fr_p), quote=True)}">final_report.md</a>')
@@ -190,21 +195,13 @@ class CockpitDetailPagesMixin:
     @classmethod
     def render_all_detail_pages(cls: Any, index: Mapping[str, Any], out_dir: Path, root_dir: Path) -> Dict[str, int]:
         ctx, n_ov, n_ir, n_runs, revs_seen = cls.build_link_context(index, root_dir), 0, 0, 0, set()
-        for ds_rec in index["overture"]["datasets"].values():
-            cls._render_overture_dataset_detail(ds_rec, index, out_dir, root_dir, link_ctx=ctx)
-            n_ov += 1
+        for ds_rec in index["overture"]["datasets"].values(): cls._render_overture_dataset_detail(ds_rec, index, out_dir, root_dir, link_ctx=ctx); n_ov += 1
         for rev_rec in (index["infra"].get("revisions") or []):
-            rv_id = str(rev_rec.get("revision_id") or "").strip()
-            if not rv_id or rv_id in revs_seen: continue
-            cls._render_infra_revision_detail(rev_rec, index, out_dir, root_dir, link_ctx=ctx)
-            revs_seen.add(rv_id)
-            n_ir += 1
-        act_rv = str(index["infra"].get("revision_id") or "").strip()
-        if act_rv and act_rv not in revs_seen:
-            cls._render_infra_revision_detail(index["infra"], index, out_dir, root_dir, link_ctx=ctx)
-            n_ir += 1
+            if not (rv_id := str(rev_rec.get("revision_id") or "").strip()) or rv_id in revs_seen: continue
+            cls._render_infra_revision_detail(rev_rec, index, out_dir, root_dir, link_ctx=ctx); revs_seen.add(rv_id); n_ir += 1
+        if (act_rv := str(index["infra"].get("revision_id") or "").strip()) and act_rv not in revs_seen:
+            cls._render_infra_revision_detail(index["infra"], index, out_dir, root_dir, link_ctx=ctx); n_ir += 1
         for run_rec in index["runs"]:
             knd = _DAG_KIND.get(str(run_rec.get("dag_name") or "").lower(), "iso")
-            cls.render_run_detail_page(run_rec, index, out_dir / cls.detail_page_relpath(knd, str(run_rec["run_id"])), root_dir, depth=1, link_ctx=ctx)
-            n_runs += 1
+            cls.render_run_detail_page(run_rec, index, out_dir / cls.detail_page_relpath(knd, str(run_rec["run_id"])), root_dir, depth=1, link_ctx=ctx); n_runs += 1
         return {"overture_datasets": n_ov, "infra_revisions": n_ir, "runs": n_runs, "total": n_ov + n_ir + n_runs}

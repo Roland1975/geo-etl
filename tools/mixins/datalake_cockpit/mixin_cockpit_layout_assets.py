@@ -9,7 +9,7 @@ from tools.base_tool import BaseCLITool
 
 _URL_SCHEME_RE = re.compile(r"(?:https?|file)://", re.IGNORECASE)
 _SLUG_SAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
-_DETAIL_PREFIXES: Dict[str, str] = {"ov_ds": "ov_ds_", "ov_run": "ov_run_", "infra_rev": "infra_rev_", "infra_run": "infra_run_", "iso": "iso_"}
+_DETAIL_PREFIXES: Dict[str, str] = {"ov_ds": "ov_ds_", "ov_run": "ov_run_", "infra_rev": "infra_rev_", "infra_run": "infra_run_", "iso": "iso_", "exp_run": "exp_run_"}
 _NAV_ITEMS: Tuple[Tuple[str, str, str], ...] = (("index", "index.html", "Overview"), ("overture", "overture.html", "OVERTURE v3"), ("infra", "infra.html", "INFRA v3"), ("iso", "iso.html", "ISO Runs"), ("e2e", "e2e.html", "E2E Timeline"))
 
 
@@ -63,6 +63,15 @@ class CockpitLayoutAssetsMixin:
             ".badge-forecast{background:rgba(210,153,34,.14);color:var(--warn);border-color:var(--warn);border-style:dashed;}",
             ".e2e-baseline-strip{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.4rem;padding:8px 12px;border-radius:6px;background:var(--bg);border:1px solid var(--border);font-size:12px;margin:8px 0;}",
             ".e2e-baseline-strip>span{min-width:0;max-width:100%;overflow-wrap:anywhere;}",
+            ".beta-branch{margin-top:12px;padding:10px 12px;border:1px dashed var(--border);border-radius:6px;background:var(--bg);}",
+            ".beta-branch summary{cursor:pointer;font-weight:600;color:var(--warn);margin-bottom:8px;}",
+            ".release-svg-details{margin-top:10px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);}",
+            ".ptr-cell{white-space:nowrap;}.badge-own{background:rgba(63,185,80,.16);color:var(--ok);border-color:var(--ok);}",
+            ".badge-inh{background:rgba(88,166,255,.16);color:var(--accent);border-color:var(--accent);}",
+            ".badge-beta{background:rgba(210,153,34,.18);color:var(--warn);border-color:var(--warn);}",
+            ".badge-latest{background:rgba(63,185,80,.22);color:var(--ok);border-color:var(--ok);}",
+            ".badge-release{background:rgba(88,166,255,.18);color:var(--accent);border-color:var(--accent);}",
+            ".badge-purgeable{background:var(--chip);color:var(--muted);border-color:var(--muted);border-style:dashed;}",
         ])
         js = "\n".join([
             '(function(){"use strict";',
