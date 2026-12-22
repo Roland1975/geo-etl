@@ -23,6 +23,12 @@ auto_spawn_read_only_contract:
     line_4: "<!-- OM_TEMPLATE: om_write --> (+ 6 sections OM make om-lint == 0 ; unicité slug Fail-Fast)"
   iso_replay_rule: "requires_etl_replay: true strict [TOOL-DEVEX-07] ; 4 jetons validation_cmd (make iso-activate, make etl, make capsule-inspect, compare=) ; 0 directive RO."
   placeholder_hygiene_rule: "0 chevrons <...> dans title/context_source/validation_cmd/objectives ({stage}, {slug} ; Fail-Fast [TOOL-DEVEX-07])."
+  release_closure_pin_clean_policy:
+    default_ordinary_lots: "make pin et make datalake-clean apply=1 interdits par défaut dans les lots de code ordinaires et en phase parent READ_ONLY_PLAN."
+    authorized_scope: "Autorisés et requis uniquement dans le sous-lot enfant WRITE_COMMIT Phase 4 issu de docs/missions/025_plan_high_quasi_e2e_cold_release_cycle.md sur verdict GO (make pin -> bump mineur 5 fichiers + make check-q -> make datalake-clean dry-run + apply=1 prune_metrics=1 sans keep_runs/keep_infra_revs)."
+    bounded_no_replay_exemption:
+      allowed_non_devex_files: ["config/ini/exp_build_canonical_packs.ini"]
+      required_validation_tokens: ["make pin", "make datalake-clean", "make check-q"]
   manifest_markers:
     start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
     end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"

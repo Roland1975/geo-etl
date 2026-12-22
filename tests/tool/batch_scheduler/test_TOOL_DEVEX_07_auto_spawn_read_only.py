@@ -234,3 +234,9 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
         for nano in ("uccle_churchill", "uccle_commune", "colfontaine_commune"):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*excluded nano-sentinel"):
                 tool.extract_auto_plan_manifest(mk_one(sl=f"nano_{nano}", tf="[core/logic_x.py]", rep="true", vc=f"make iso-activate toi={nano} && make etl && make capsule-inspect compare=ISO_ref"))
+        rc_tf = "[config/ini/exp_build_canonical_packs.ini, docs/ssot/yaml/pipeline/exp_build_canonical_packs.yaml, tests/tool/devex_cli/test_TOOL_DEVEX_15_exports_stage40_cli_and_meta.py]"
+        assert auto_c["release_closure_pin_clean_policy"]["bounded_no_replay_exemption"]["allowed_non_devex_files"] == ["config/ini/exp_build_canonical_packs.ini"]
+        assert tool.extract_auto_plan_manifest(mk_one(sl="rc_go_ok", tf=rc_tf, rep="false", vc="make pin release=v1.03 && make check-q && make datalake-clean apply=1 prune_metrics=1")) is not None
+        for rc_sl, rc_files, rc_vc, rc_err in (("rc_no_pin", rc_tf, "make pins && make check-q && make datalake-clean apply=1", r"requires_etl_replay: false"), ("rc_no_clean", rc_tf, "make pin release=v1.03 && make check-q", r"requires_etl_replay: false"), ("rc_no_q", rc_tf, "make pin release=v1.03 && make datalake-clean apply=1", r"make check-q"), ("rc_extra_ini", "[config/ini/exp_build_canonical_packs.ini, config/ini/global_dags.ini]", "make pin release=v1.03 && make check-q && make datalake-clean apply=1", r"requires_etl_replay: false")):
+            with pytest.raises(ValueError, match=rf"\[TOOL-DEVEX-07\].*{rc_err}"):
+                tool.extract_auto_plan_manifest(mk_one(sl=rc_sl, tf=rc_files, rep="false", vc=rc_vc))

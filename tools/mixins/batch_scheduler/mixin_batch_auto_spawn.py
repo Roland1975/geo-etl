@@ -22,6 +22,7 @@ _FENCED_YAML_RE, _MANIFEST_RO_FORBIDDEN_RE = re.compile(r"^```(?:ya?ml)?\s*\n([\
 _OUTER_FENCE_RE = re.compile(r"^([`~]{3,})(.*)$")
 _DEVEX_PREFIXES = ("tools/", "tests/", "docs/", "makefiles/")
 _DEVEX_EXACT_FILES = frozenset({"meta_prompt.yaml", "AGENTS.md", "config/agent_harness_contract.yaml", "config/audit_rules.yaml"})
+_RELEASE_CLOSURE_INI = "config/ini/exp_build_canonical_packs.ini"
 _EXPORTS_PATH_RE = re.compile(r"^(?:core/(?:logic_exp_|mixins/exp_|sql/exp_|utils/(?:config|dag)/exports_)|executors/exec_exp_|config/(?:ini/(?:exp_|exports_dag\.ini)|csv/commercial_|contracts/contract_exp_|templates/exports/))")
 _INFRA_PATH_RE = re.compile(r"^(?:docker-compose\.yml$|core/(?:logic_infra_|mixins/infra_|sql/infra_|utils/(?:config/infra_|dag/infra_|geometry/infra_|execution/(?:exec_infra_|exec_valhalla_|exec_gtfs_)))|executors/exec_infra_|config/(?:ini/infra_|contracts/contract_(?:infra_|valhalla_)|csv/(?:gtfs_|osm_|valhalla_)))")
 _OVERTURE_PATH_RE = re.compile(r"^(?:core/(?:logic_overture_|mixins/overture_|sql/overture_|utils/(?:dag/overture_|execution/exec_overture_))|executors/exec_overture_|config/(?:ini/overture_|contracts/(?:contract_overture_|ingest_overture_)|csv/(?:ingest_overture_|division_levels_|building_3d_|street_lexical_|poi_to_building_|filter_entity_)))")
@@ -86,7 +87,8 @@ class BatchAutoSpawnMixin:
         non_devex = [p for f in item["target_files"] if not ((p := f.strip().lstrip("./")).startswith(_DEVEX_PREFIXES) or p in _DEVEX_EXACT_FILES)]
         has_cmd = lambda tok: bool(re.search(rf"(?<![a-z0-9_-]){re.escape(tok)}(?![a-z0-9_-])", vcmd))
         if rep_flag is False:
-            if non_devex: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} cannot set requires_etl_replay: false with pipeline/non-DevEx target_files {non_devex[:5]}.")
+            is_release_closure = non_devex == [_RELEASE_CLOSURE_INI] and has_cmd("make pin") and has_cmd("make datalake-clean")
+            if non_devex and not is_release_closure: raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} cannot set requires_etl_replay: false with pipeline/non-DevEx target_files {non_devex[:5]}.")
             if not has_cmd("make check-q"): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} with requires_etl_replay: false must include 'make check-q' in validation_cmd.")
             return
         impacted_dags: Set[str] = {("exports" if _EXPORTS_PATH_RE.match(p) else "infra" if _INFRA_PATH_RE.match(p) else "overture" if _OVERTURE_PATH_RE.match(p) else "iso") for p in non_devex} or {"iso"}
