@@ -295,6 +295,7 @@ stray_scanner:
     - tools/mixins/om_manager
     - tools/mixins/overture_admin
     - tools/mixins/prepare_infra_sources
+    - tools/mixins/publish_ssot
     - tools/mixins/reproduce_script
     - tools/mixins/sandbox_validator
     - tools/mixins/sync_headers

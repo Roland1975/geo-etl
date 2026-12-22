@@ -107,3 +107,35 @@ dag_replay_matrix:
       toi: benelux_fr_de
       explicit_operator_request_required: true
       required_validation_tokens: ["make iso-activate", "make etl", "make capsule-inspect", "compare="]
+
+ssot_publication_contract:
+  spec_id: TOOL-DEVEX-17
+  master_repo: geo-etl
+  output_rel_dir: data/ssot
+  index_filename: INDEX.md
+  manifest_filename: ssot_manifest.json
+  auto_publish_on_lot_done: true
+  default_scope: full
+  pin_symlink_active: false
+  trigger_path_prefixes:
+    - "docs/ssot/yaml/specs/"
+    - "docs/ssot/yaml/pipeline/"
+    - "docs/prompts/"
+  trigger_exact_files:
+    - "meta_prompt.yaml"
+    - "AGENTS.md"
+    - "config/agent_harness_contract.yaml"
+    - "config/audit_rules.yaml"
+    - "docs/ssot/prompt_initio.txt"
+  consumer_pin_schema:
+    schema_version: "1.0"
+    default_filename: ".ssot-pin.json"
+    required_fields:
+      - schema_version
+      - source_repo
+      - build_id
+      - source_scope
+      - bundle_sha256
+      - git_commit
+      - snapshot_rel_path
+      - pinned_at_utc

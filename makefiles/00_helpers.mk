@@ -508,16 +508,22 @@ pins-backfill:
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 
-# Purpose: Publish an immutable versioned SSOT snapshot and ssot_manifest.json under data/ssot/{build_id}/
+# Purpose: Publish, list, verify, or pin immutable versioned SSOT snapshots under data/ssot/{build_id}/
 # Examples:
 #   make ssot-publish
 #   make ssot-publish scope=portable dry_run=1
-#   make ssot-publish build_id=b661-lot292.1 json=1
+#   make ssot-publish list=1
+#   make ssot-publish verify=b661-lot292.1 write_pin=.ssot-pin.json
 ssot-publish:
 	@python3 tools/publish_ssot.py \
 		$(if $(filter command line,$(origin build_id)),--build-id "$(build_id)",) \
 		$(if $(filter command line,$(origin scope)),--scope "$(scope)",) \
 		$(if $(filter command line,$(origin output_dir)),--output-dir "$(output_dir)",) \
 		$(if $(filter command line,$(origin root_dir)),--root-dir "$(root_dir)",) \
+		$(if $(filter command line,$(origin verify)),--verify "$(verify)",) \
+		$(if $(filter command line,$(origin expected_sha256)),--expected-sha256 "$(expected_sha256)",) \
+		$(if $(filter command line,$(origin pin_file)),--pin-file "$(pin_file)",) \
+		$(if $(filter command line,$(origin write_pin)),--write-pin "$(write_pin)",) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin list)),$(list),)),--list,) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin json)),$(json),)),--json,)
