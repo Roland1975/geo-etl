@@ -107,11 +107,12 @@ class CheckQaTool(BaseCLITool):
     @staticmethod
     def resolve_impacted_tests(root_dir: Path, target_files: List[str]) -> List[str]:
         """Resolve test files directly modified, matching target stems/imports, mixin tier1b, parent modules, or non-Python SSOT rules."""
-        direct: List[str] = []; non_tests: List[str] = []; iso_test = "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py"
+        direct: List[str] = []; non_tests: List[str] = []; iso_pfx = "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_"
         for rel in target_files:
             p = Path(rel)
-            if "modules" in p.parts:
-                if p.suffix == ".py" and (root_dir / iso_test).is_file(): direct.append(iso_test)
+            if "modules" in p.parts or "orchestrator" in p.parts:
+                iso_t = f"{iso_pfx}{'modules' if 'modules' in p.parts else 'orchestrator'}_isolation.py"
+                if p.suffix == ".py" and (root_dir / iso_t).is_file(): direct.append(iso_t)
             elif rel.startswith("tests/") and p.name.startswith("test_") and p.suffix == ".py" and (root_dir / rel).is_file(): direct.append(rel)
             else: non_tests.append(rel)
         matched: List[str] = list(dict.fromkeys(direct)); tests_dir = root_dir / "tests"
@@ -146,7 +147,7 @@ class CheckQaTool(BaseCLITool):
         """Execute Fail-Fast intermediate QA loop (sync_headers --no-tree -> audit_fractal --dirty -> audit_workspace --dirty -> mypy -> pytest)."""
         targets = self.resolve_fast_targets(self.root_dir, files_arg=files)
         files_flags = ["--files", ",".join(targets)] if (files and files.strip()) and targets else []
-        mypy_targets = [t for t in targets if t.endswith(".py") and "modules" not in Path(t).parts and (self.root_dir / t).is_file()]
+        mypy_targets = [t for t in targets if t.endswith(".py") and not ({"modules", "orchestrator"} & set(Path(t).parts)) and (self.root_dir / t).is_file()]
         impacted_tests = self.resolve_impacted_tests(self.root_dir, targets)
         pt_base = [sys.executable, "-m", "pytest", "-p", "no:sugar", "-q", "--tb=short", "--no-header"]
         pytest_cmd: Optional[List[str]] = [*pt_base, "tests/", "-k", k_expr.strip()] if (k_expr and k_expr.strip()) else ([*pt_base, *impacted_tests] if impacted_tests else None)

@@ -38,7 +38,7 @@ class AuditWorkspaceTool(
             rel_targets = sorted(WorkspaceScannerMixin.resolve_dirty_files(self.root_dir))
         else:
             rel_targets = []
-        target_paths = [self.root_dir / r for r in rel_targets if "modules" not in Path(r).parts and (self.root_dir / r).is_file()]
+        target_paths = [self.root_dir / r for r in rel_targets if not ({"modules", "orchestrator"} & set(Path(r).parts)) and (self.root_dir / r).is_file()]
         target_rels = [(p, p.relative_to(self.root_dir).as_posix()) for p in target_paths]
         line_err, hdr_err = self.collect_targeted_line_and_header_issues(self.root_dir, target_paths, ceilings)
         ast_err: List[str] = []

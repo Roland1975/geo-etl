@@ -19,6 +19,7 @@ SKIP_DIRS = {
     ".venv",
     "qgis_profile",
     "modules",
+    "orchestrator",
 }
 
 

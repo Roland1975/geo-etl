@@ -68,7 +68,7 @@ class LineHeaderAuditorMixin:
         max_conftest: int,
         max_yaml_spec: int,
     ) -> Tuple[List[str], List[Path], List[str]]:
-        prod_py = [p for p in prod_py if "modules" not in p.relative_to(root_dir).parts]
+        prod_py = [p for p in prod_py if not ({"modules", "orchestrator"} & set(p.relative_to(root_dir).parts))]
         sql_files = (
             sorted((root_dir / "core/sql").rglob("*.sql"))
             if (root_dir / "core/sql").exists() else []
@@ -124,7 +124,7 @@ class LineHeaderAuditorMixin:
             header_targets.append(ssot_dir / "prompt_initio.txt")
         if (ssot_dir / "yaml").exists():
             header_targets.extend(sorted((ssot_dir / "yaml").rglob("*.yaml")))
-        header_targets = [p for p in header_targets if "modules" not in p.relative_to(root_dir).parts]
+        header_targets = [p for p in header_targets if not ({"modules", "orchestrator"} & set(p.relative_to(root_dir).parts))]
 
         header_errors: List[str] = []
         for fpath in header_targets:

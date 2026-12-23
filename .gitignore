@@ -77,3 +77,11 @@ modules/*/override/*.ini
 modules/*/docs/missions/_archive/
 modules/*/docs/missions/0[5-9][0-9]_*
 modules/*/docs/missions/[1-9][0-9][0-9]_*
+
+# 12. Isolation monorepo de l'orchestrateur autonome (orchestrator/) [GLOBAL-ARC-31]
+orchestrator/data
+orchestrator/tmp/
+orchestrator/override/*.ini
+orchestrator/docs/missions/_archive/
+orchestrator/docs/missions/0[5-9][0-9]_*
+orchestrator/docs/missions/[1-9][0-9][0-9]_*

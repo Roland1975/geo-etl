@@ -52,7 +52,7 @@ class AuditDeadRefsTool(BaseCLITool):
         chunks: List[str] = [(self.root_dir / "main.py").read_text(encoding="utf-8", errors="replace")] if (include_main and (self.root_dir / "main.py").is_file()) else []
         for base, exts in dirs_exts:
             if (self.root_dir / base).is_dir():
-                chunks.extend(f.read_text(encoding="utf-8", errors="replace") for f in sorted((self.root_dir / base).rglob("*")) if f.is_file() and f.suffix in exts and "__pycache__" not in f.parts and "modules" not in f.relative_to(self.root_dir).parts)
+                chunks.extend(f.read_text(encoding="utf-8", errors="replace") for f in sorted((self.root_dir / base).rglob("*")) if f.is_file() and f.suffix in exts and "__pycache__" not in f.parts and not ({"modules", "orchestrator"} & set(f.relative_to(self.root_dir).parts)))
         return "\n".join(chunks)
 
     def _scan_dead_py_defs(self, rules_path: Optional[Path] = None) -> Tuple[List[str], List[str]]:
@@ -62,7 +62,7 @@ class AuditDeadRefsTool(BaseCLITool):
         reexp_to_check: List[Tuple[str, int, str]] = []
         py_files: List[Path] = [p for p in (self.root_dir / "main.py",) if p.is_file()]
         for sub in ("config", "core", "executors", "tools"):
-            if (self.root_dir / sub).is_dir(): py_files.extend(p for p in sorted((self.root_dir / sub).rglob("*.py")) if "__pycache__" not in p.parts and "modules" not in p.relative_to(self.root_dir).parts)
+            if (self.root_dir / sub).is_dir(): py_files.extend(p for p in sorted((self.root_dir / sub).rglob("*.py")) if "__pycache__" not in p.parts and not ({"modules", "orchestrator"} & set(p.relative_to(self.root_dir).parts)))
         for pf in py_files:
             rel = pf.relative_to(self.root_dir).as_posix()
             try: tree = ast.parse(pf.read_text(encoding="utf-8", errors="replace"), filename=rel)
@@ -89,7 +89,7 @@ class AuditDeadRefsTool(BaseCLITool):
                 defs_to_check.append((rel, node.lineno, fn, self_refs))
         test_refs: Set[str] = set()
         for tf in sorted((self.root_dir / "tests").rglob("*.py")) if (self.root_dir / "tests").is_dir() else []:
-            if "__pycache__" in tf.parts or "modules" in tf.relative_to(self.root_dir).parts: continue
+            if "__pycache__" in tf.parts or ({"modules", "orchestrator"} & set(tf.relative_to(self.root_dir).parts)): continue
             try: t_tree = ast.parse(tf.read_text(encoding="utf-8", errors="replace"), filename=tf.as_posix())
             except SyntaxError: continue
             for n in ast.walk(t_tree):
