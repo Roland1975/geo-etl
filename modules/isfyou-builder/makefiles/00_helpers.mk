@@ -33,4 +33,4 @@ check-q: mypy test
 # Purpose: Clean Python, mypy and pytest caches without touching staged files
 clean:
 	rm -rf .mypy_cache .pytest_cache
-	find . -type d -name "__pycache__" -exec rm -rf {} +
+	find config core tools tests -type d -name "__pycache__" -exec rm -rf {} +

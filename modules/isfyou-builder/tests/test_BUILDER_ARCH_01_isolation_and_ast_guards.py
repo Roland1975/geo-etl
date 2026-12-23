@@ -10,26 +10,17 @@ import yaml
 MODULE_ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS: Set[str] = {"data", "tmp", ".mypy_cache", ".pytest_cache", "__pycache__", ".git"}
 FORBIDDEN_IMPORTS: Set[str] = {
-    "executors",
-    "geo_etl",
-    "modules",
-    "boto3",
-    "botocore",
-    "awscli",
-    "pyarrow",
-    "fastparquet",
-    "duckdb",
-    "git",
-    "gitpython",
+    "executors", "geo_etl", "modules", "boto3", "botocore", "awscli",
+    "pyarrow", "fastparquet", "duckdb", "git", "gitpython",
 }
 FORBIDDEN_LEGACY_TOKENS: Tuple[str, ...] = (
-    "build-private",
-    "data/portal/dist/private",
-    "PRIVATE_S3_SYNC_COMMANDS",
-    "BuilderPrivateMixin",
-    "builder_private",
-    "private_dist_dir",
-    "private_s3_release_plan",
+    "build-private", "data/portal/dist/private", "PRIVATE_S3_SYNC_COMMANDS",
+    "BuilderPrivateMixin", "builder_private", "private_dist_dir", "private_s3_release_plan",
+)
+FORBIDDEN_CLI_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("docker exec", re.compile(r"\bdocker\s+exec\b")),
+    ("git", re.compile(r"\bgit\s+(?:status|log|diff|add|commit|push|pull|checkout|reset|branch|fetch|merge|rebase|rev-parse|clone)\b")),
+    ("aws", re.compile(r"\baws\s+(?:s3|sts|iam|configure)\b")),
 )
 BUILDER_TAG_RE = re.compile(r"\[(BUILDER-[A-Z0-9-]+)\]")
 ONESHOT_MISSION_RE = re.compile(r"^docs/missions/0[5-9]\d|^docs/missions/[1-9]\d{2}")
@@ -37,15 +28,10 @@ ONESHOT_MISSION_RE = re.compile(r"^docs/missions/0[5-9]\d|^docs/missions/[1-9]\d
 
 def _iter_repo_files() -> List[Path]:
     """Return tracked workspace files outside excluded runtime/cache directories."""
-    files: List[Path] = []
-    for path in sorted(MODULE_ROOT.rglob("*")):
-        if not path.is_file():
-            continue
-        rel_parts = path.relative_to(MODULE_ROOT).parts
-        if any(part in SKIP_DIRS for part in rel_parts):
-            continue
-        files.append(path)
-    return files
+    return [
+        p for p in sorted(MODULE_ROOT.rglob("*"))
+        if p.is_file() and not any(part in SKIP_DIRS for part in p.relative_to(MODULE_ROOT).parts)
+    ]
 
 
 def _collect_local_tag_vars(fn_node: ast.AST) -> Set[str]:
@@ -54,14 +40,10 @@ def _collect_local_tag_vars(fn_node: ast.AST) -> Set[str]:
     for stmt in getattr(fn_node, "body", []):
         for node in ast.walk(stmt):
             if isinstance(node, ast.Assign) and BUILDER_TAG_RE.search(ast.unparse(node.value)):
-                for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        tagged.add(target.id)
+                tagged.update(t.id for t in node.targets if isinstance(t, ast.Name))
             elif (
-                isinstance(node, ast.AnnAssign)
-                and node.value is not None
-                and isinstance(node.target, ast.Name)
-                and BUILDER_TAG_RE.search(ast.unparse(node.value))
+                isinstance(node, ast.AnnAssign) and node.value is not None
+                and isinstance(node.target, ast.Name) and BUILDER_TAG_RE.search(ast.unparse(node.value))
             ):
                 tagged.add(node.target.id)
     return tagged
@@ -78,10 +60,8 @@ def test_BUILDER_ARCH_01_headers_and_fractal_budgets() -> None:
         if suffix in {".py", ".mk", ".yaml", ".ini"} or path.name == "Makefile":
             lines = path.read_text(encoding="utf-8").splitlines()
             first = lines[0] if lines else ""
-            if suffix == ".ini":
-                if first not in {f"# {rel}", f"; {rel}"}:
-                    header_violations.append(f"{rel}: {first!r}")
-            elif first != f"# {rel}":
+            expected_hdr = {f"# {rel}", f"; {rel}"} if suffix == ".ini" else {f"# {rel}"}
+            if first not in expected_hdr:
                 header_violations.append(f"{rel}: {first!r}")
 
             line_count = len(lines)
@@ -98,9 +78,7 @@ def test_BUILDER_ARCH_01_headers_and_fractal_budgets() -> None:
                     budget_violations.append(f"INI {rel}: {line_count}/140L")
                 for idx, raw_ln in enumerate(lines, start=1):
                     stripped = raw_ln.strip()
-                    if not stripped or stripped.startswith((";", "#", "[")):
-                        continue
-                    if re.search(r"\s[;#]", raw_ln):
+                    if stripped and not stripped.startswith((";", "#", "[")) and re.search(r"\s[;#]", raw_ln):
                         budget_violations.append(f"INI_INLINE_COMMENT {rel}:{idx}")
             elif rel.startswith("docs/ssot/yaml/specs/") and suffix == ".yaml" and line_count > 45:
                 budget_violations.append(f"YAML_SPEC {rel}: {line_count}/45L")
@@ -113,9 +91,7 @@ def test_BUILDER_ARCH_01_headers_and_fractal_budgets() -> None:
         rel = mixin_path.relative_to(MODULE_ROOT).as_posix()
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
-                methods = [
-                    item for item in node.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-                ]
+                methods = [it for it in node.body if isinstance(it, (ast.FunctionDef, ast.AsyncFunctionDef))]
                 if not (1 <= len(methods) <= 4):
                     mixin_violations.append(f"{rel}:{node.name} has {len(methods)} defs (expected 1..4)")
 
@@ -137,9 +113,9 @@ def test_BUILDER_ARCH_01_ast_config_get_and_tagged_raises() -> None:
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
                     recv = node.func.value
-                    if isinstance(recv, ast.Name) and recv.id in {"config", "cfg"}:
-                        config_get_violations.append(f"{rel}:{node.lineno}")
-                    elif isinstance(recv, ast.Attribute) and recv.attr in {"config", "cfg"}:
+                    if (isinstance(recv, ast.Name) and recv.id in {"config", "cfg"}) or (
+                        isinstance(recv, ast.Attribute) and recv.attr in {"config", "cfg"}
+                    ):
                         config_get_violations.append(f"{rel}:{node.lineno}")
 
             for scope in ast.walk(tree):
@@ -155,7 +131,7 @@ def test_BUILDER_ARCH_01_ast_config_get_and_tagged_raises() -> None:
                         if BUILDER_TAG_RE.search(exc_src):
                             continue
                         if isinstance(sub.exc, ast.Call) and any(
-                            isinstance(arg, ast.Name) and arg.id in local_tags for arg in sub.exc.args
+                            isinstance(a, ast.Name) and a.id in local_tags for a in sub.exc.args
                         ):
                             continue
                         raise_violations.append(f"UNTAGGED_RAISE {rel}:{sub.lineno} -> {exc_src}")
@@ -205,12 +181,18 @@ def test_BUILDER_ARCH_01_ssot_spec_tag_and_test_bijection() -> None:
     assert not orphan_specs, f"[BUILDER-ARCH-01] Unreferenced BUILDER-* specs: {orphan_specs}"
 
 
+def _is_sys_path(node: ast.AST) -> bool:
+    """Return True when an AST expression represents `sys.path`."""
+    return isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "sys" and node.attr == "path"
+
+
 def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
-    """Enforce zero cross-perimeter imports, zero sys.path mutation, zero Parquet, and zero legacy tokens."""
+    """Enforce zero cross-perimeter imports, zero sys.path mutation, zero Parquet, and zero forbidden CLI/legacy leaks."""
     import_violations: List[str] = []
     sys_path_violations: List[str] = []
     parquet_violations: List[str] = []
     legacy_violations: List[str] = []
+    cli_violations: List[str] = []
     self_rel = Path(__file__).resolve().relative_to(MODULE_ROOT).as_posix()
 
     assert not (MODULE_ROOT / "core/mixins/builder_private").exists()
@@ -224,43 +206,38 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        root_pkg = alias.name.split(".")[0]
-                        if root_pkg in FORBIDDEN_IMPORTS:
-                            import_violations.append(f"{rel}:{node.lineno} import {alias.name}")
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    root_pkg = node.module.split(".")[0]
-                    if root_pkg in FORBIDDEN_IMPORTS:
-                        import_violations.append(f"{rel}:{node.lineno} from {node.module}")
-                elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                    recv = node.func.value
-                    if (
-                        isinstance(recv, ast.Attribute)
-                        and isinstance(recv.value, ast.Name)
-                        and recv.value.id == "sys"
-                        and recv.attr == "path"
-                        and node.func.attr in {"append", "insert", "extend", "pop", "remove", "clear"}
-                    ):
-                        sys_path_violations.append(f"{rel}:{node.lineno} sys.path.{node.func.attr}")
+                    import_violations.extend(
+                        f"{rel}:{node.lineno} import {a.name}" for a in node.names if a.name.split(".")[0] in FORBIDDEN_IMPORTS
+                    )
+                elif isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[0] in FORBIDDEN_IMPORTS:
+                    import_violations.append(f"{rel}:{node.lineno} from {node.module}")
+                elif (
+                    isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and _is_sys_path(node.func.value)
+                    and node.func.attr in {"append", "insert", "extend", "pop", "remove", "clear"}
+                ):
+                    sys_path_violations.append(f"{rel}:{node.lineno} sys.path.{node.func.attr}")
                 elif isinstance(node, (ast.Assign, ast.AugAssign)):
                     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                    for tgt in targets:
-                        if (
-                            isinstance(tgt, ast.Attribute)
-                            and isinstance(tgt.value, ast.Name)
-                            and tgt.value.id == "sys"
-                            and tgt.attr == "path"
-                        ):
-                            sys_path_violations.append(f"{rel}:{node.lineno} sys.path assign")
+                    sys_path_violations.extend(
+                        f"{rel}:{node.lineno} sys.path assign" for tgt in targets if _is_sys_path(tgt)
+                    )
 
         if rel == self_rel or ONESHOT_MISSION_RE.match(rel) or path.suffix.lower() in {".jpeg", ".jpg", ".png"}:
             continue
         txt = path.read_text(encoding="utf-8", errors="ignore")
-        for token in FORBIDDEN_LEGACY_TOKENS:
-            if token in txt:
-                legacy_violations.append(f"{rel} contains '{token}'")
+        legacy_violations.extend(f"{rel} contains '{tok}'" for tok in FORBIDDEN_LEGACY_TOKENS if tok in txt)
+        if (
+            (rel.startswith(("config/", "core/", "tools/")) and path.suffix == ".py")
+            or rel == "Makefile"
+            or (rel.startswith("makefiles/") and path.suffix == ".mk")
+        ):
+            cli_violations.extend(
+                f"{rel} matches forbidden '{lbl}' CLI invocation" for lbl, pat in FORBIDDEN_CLI_PATTERNS if pat.search(txt)
+            )
 
     assert not import_violations, f"[BUILDER-ARCH-01] Forbidden imports: {import_violations}"
     assert not sys_path_violations, f"[BUILDER-ARCH-01] Forbidden sys.path mutations: {sys_path_violations}"
     assert not parquet_violations, f"[BUILDER-ARCH-01] Parquet outside data/: {parquet_violations}"
     assert not legacy_violations, f"[BUILDER-ARCH-01] Legacy private tokens detected: {legacy_violations}"
+    assert not cli_violations, f"[BUILDER-ARCH-01] Forbidden CLI invocations: {cli_violations}"

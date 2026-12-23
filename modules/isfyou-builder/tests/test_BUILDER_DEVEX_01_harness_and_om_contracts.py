@@ -12,12 +12,8 @@ GIT_CMD_RE = re.compile(
     r"\bgit\s+(?:status|log|diff|add|commit|push|pull|checkout|reset|branch|fetch|merge|rebase|rev-parse|clone)\b"
 )
 CANONICAL_SECTIONS: List[str] = [
-    "Contexte",
-    "Faits & Mesures",
-    "Rapports Sources",
-    "Objectif & Invariants",
-    "Pistes d'Exploration",
-    "Validation",
+    "Contexte", "Faits & Mesures", "Rapports Sources",
+    "Objectif & Invariants", "Pistes d'Exploration", "Validation",
 ]
 LEGACY_PRIVATE_TARGET = "build" + "-private"
 
@@ -27,30 +23,13 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
     assert not (MODULE_ROOT / "tests/test_bootstrap_smoke.py").exists()
 
     required_files: Tuple[str, ...] = (
-        "Dockerfile",
-        "requirements.txt",
-        "mypy.ini",
-        "pytest.ini",
-        ".gitignore",
-        ".dockerignore",
-        "Makefile",
-        "makefiles/00_helpers.mk",
-        "makefiles/01_build.mk",
-        "makefiles/02_publish.mk",
-        "config/agent_harness_contract.yaml",
-        "AGENTS.md",
-        "meta_prompt.yaml",
-        "docs/ssot/prompt_initio.txt",
-        "docs/ssot/yaml/specs/00_document.yaml",
-        "docs/prompts/om_read.txt",
-        "docs/prompts/om_plan.txt",
-        "docs/prompts/om_write.txt",
-        "docs/prompts/inv_read.txt",
-        "docs/prompts/inv_plan.txt",
-        "docs/prompts/inv_write.txt",
-        "docs/prompts/run_read.txt",
-        "docs/prompts/run_plan.txt",
-        "docs/prompts/run_write.txt",
+        "Dockerfile", "requirements.txt", "mypy.ini", "pytest.ini", ".gitignore", ".dockerignore",
+        "Makefile", "makefiles/00_helpers.mk", "makefiles/01_build.mk", "makefiles/02_publish.mk",
+        "config/agent_harness_contract.yaml", "AGENTS.md", "meta_prompt.yaml",
+        "docs/ssot/prompt_initio.txt", "docs/ssot/yaml/specs/00_document.yaml",
+        "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt",
+        "docs/prompts/inv_read.txt", "docs/prompts/inv_plan.txt", "docs/prompts/inv_write.txt",
+        "docs/prompts/run_read.txt", "docs/prompts/run_plan.txt", "docs/prompts/run_write.txt",
     )
     missing = [rel for rel in required_files if not (MODULE_ROOT / rel).is_file()]
     if missing:
@@ -70,13 +49,7 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
         for ln in (MODULE_ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
         if ln.strip() and not ln.strip().startswith("#")
     ]
-    assert req_lines == [
-        "Jinja2==3.1.6",
-        "PyYAML==6.0.3",
-        "pytest==9.1.1",
-        "pytest-sugar==1.1.1",
-        "mypy==2.4.0",
-    ]
+    assert req_lines == ["Jinja2==3.1.6", "PyYAML==6.0.3", "pytest==9.1.1", "pytest-sugar==1.1.1", "mypy==2.4.0"]
     mypy_txt = (MODULE_ROOT / "mypy.ini").read_text(encoding="utf-8")
     assert "[mypy]" in mypy_txt and "^data|^tmp" in mypy_txt
     pytest_txt = (MODULE_ROOT / "pytest.ini").read_text(encoding="utf-8")
@@ -102,21 +75,17 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
     for target in ("help", "mypy", "test", "check-q", "clean", "build-public", "build-all", "publish-public"):
         assert re.search(rf"^{re.escape(target)}:", all_mk, re.MULTILINE) is not None, f"Missing target '{target}'"
     clean_match = re.search(r"^clean:\n((?:\t.*\n?)+)", helpers_mk, re.MULTILINE)
-    assert clean_match is not None and "tmp" not in clean_match.group(1)
+    assert clean_match is not None
+    clean_recipe = clean_match.group(1)
+    assert re.search(r"\bfind\s+\.", clean_recipe) is None
+    assert "tmp" not in clean_recipe and "data" not in clean_recipe
 
     # 4. AGENTS.md governance, SSOT matrix mention, and IP/AWS confinement
     agents_txt = (MODULE_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    assert len(agents_txt.encode("utf-8")) <= 8000
-    assert LEGACY_PRIVATE_TARGET not in agents_txt
+    assert len(agents_txt.encode("utf-8")) <= 8000 and LEGACY_PRIVATE_TARGET not in agents_txt
     for token in (
-        "build-public",
-        "build-datarade",
-        "v1.03",
-        "b747-lot320.5",
-        "~/.aws",
-        "AWS_*",
-        "docs/ssot/yaml/specs/",
-        "[BUILDER-DEVEX-01]",
+        "build-public", "build-datarade", "v1.03", "b747-lot320.5",
+        "~/.aws", "AWS_*", "docs/ssot/yaml/specs/", "[BUILDER-DEVEX-01]",
     ):
         assert token in agents_txt, f"Missing expected token '{token}' in AGENTS.md"
 
@@ -127,13 +96,8 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
     meta_doc = yaml.safe_load(meta_txt)
     assert isinstance(meta_doc, dict)
     for key in (
-        "document",
-        "ai_directives",
-        "ast_symbol_tree_guide",
-        "cli_investigation_routing",
-        "ssot_governance",
-        "paths",
-        "agent_harness_contract",
+        "document", "ai_directives", "ast_symbol_tree_guide", "cli_investigation_routing",
+        "ssot_governance", "paths", "agent_harness_contract",
     ):
         assert key in meta_doc, f"Missing top-level key '{key}' in meta_prompt.yaml"
     assert meta_doc["ast_symbol_tree_guide"]["path"] == "/app/tmp/repo_tree.txt"
@@ -186,11 +150,7 @@ def test_BUILDER_DEVEX_01_prompt_templates_and_kv_cache() -> None:
         assert GIT_CMD_RE.search(om_txt) is None, f"Forbidden git command found in {rel}"
 
     forbidden_parent_tools: Tuple[str, ...] = (
-        "sync_headers.py",
-        "make tree",
-        "make budget",
-        "make iso-activate",
-        "make etl",
+        "sync_headers.py", "make tree", "make budget", "make iso-activate", "make etl",
     )
     prompt_placeholders: Dict[str, Tuple[str, ...]] = {
         "docs/prompts/inv_read.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{DRAFT_CONTENT}"),
