@@ -9,7 +9,14 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.base_builder import BANNED_CRS_RE, BANNED_VIOLET_HEX_CODES
-from tools.base_tool import ANSI_BOLD_GREEN, ANSI_BOLD_RED, ANSI_BOLD_YELLOW, BaseCLITool, colorize
+from tools.base_tool import (
+    ANSI_BOLD_CYAN,
+    ANSI_BOLD_GREEN,
+    ANSI_BOLD_RED,
+    ANSI_BOLD_YELLOW,
+    BaseCLITool,
+    colorize,
+)
 
 REQUIRED_PUBLIC_FILES: Tuple[str, ...] = (
     "CNAME",
@@ -45,6 +52,18 @@ FORBIDDEN_PARTS: Tuple[str, ...] = (
 FORBIDDEN_EXTS: Tuple[str, ...] = (".parquet", ".geoparquet", ".gpkg", ".gz", ".db", ".sqlite", ".pem", ".key")
 FORBIDDEN_PRIVATE_TOKENS: Tuple[str, ...] = (
     "private", "v1_proptech", "v2_retail", "v3_mobility", "v4_insurance", "v5_logistics", "v6_crossborder",
+)
+FORBIDDEN_CONTENT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("forbidden_private_offer_content", re.compile(r"\bPRIVATE_OFFER\b", re.IGNORECASE)),
+    (
+        "forbidden_vertical_sku_content",
+        re.compile(
+            r"\bV[1-6]_(?:PROPTECH|RETAIL|MOBILITY|INSURANCE|INDUSTRY_LOGISTICS|LOGISTICS|CROSSBORDER)[A-Z0-9_]*\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("forbidden_aws_key_content", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z_]{4,}\b")),
+    ("forbidden_legacy_s3_content", re.compile(r"s3://geo-etl-commercial-eu-west-1|\beu-west-1\b", re.IGNORECASE)),
 )
 _LINK_RE = re.compile(r'(?:href|src)="([^"]+)"', re.IGNORECASE)
 
@@ -88,6 +107,9 @@ class PublishPublicTool(BaseCLITool):
                     violations.append(f"banned_crs:{rel}")
                 if any(hx in txt.upper() for hx in BANNED_VIOLET_HEX_CODES):
                     violations.append(f"banned_violet:{rel}")
+                for code, pat in FORBIDDEN_CONTENT_PATTERNS:
+                    if pat.search(txt):
+                        violations.append(f"{code}:{rel}")
                 if item.suffix.lower() == ".html":
                     html_files.append(item)
 
@@ -120,14 +142,37 @@ class PublishPublicTool(BaseCLITool):
         apply: bool = False,
         src_override: Optional[str] = None,
         dst_override: Optional[str] = None,
+        audit_only: bool = False,
     ) -> Dict[str, Any]:
+        if audit_only and apply:
+            raise ValueError("[BUILDER-PUB-04] Cannot combine audit_only=True with apply=True.")
+
+        src_dir = (Path(src_override) if src_override else (self.root_dir / str(self.config["paths.public_dist_dir"]))).resolve()
+        if audit_only:
+            print(colorize("[AUDIT-PUBLIC] MODE: audit_only=1 (AUDIT ONLY — zero rsync, zero destination access)", ANSI_BOLD_CYAN))
+            audit = self.audit_public_dist(src_dir)
+            print(
+                colorize(
+                    f"[AUDIT-PUBLIC] PASS | audited_files={audit['files_checked']} | html_files={audit['html_files_checked']} | src={src_dir.as_posix()}",
+                    ANSI_BOLD_GREEN,
+                )
+            )
+            return {
+                "apply": 0,
+                "audit_only": True,
+                "mode": "AUDIT_ONLY",
+                "src_dir": src_dir.as_posix(),
+                "dst_dir": None,
+                "rsync_cmd": [],
+                "audit": audit,
+            }
+
         apply_flag = 1 if apply else 0
         if apply_flag == 1:
             print(colorize("[PUBLISH-PUBLIC] MODE: apply=1 (LIVE APPLY — executing one-way rsync --delete --exclude='.git')", ANSI_BOLD_GREEN))
         else:
             print(colorize("[PUBLISH-PUBLIC] MODE: apply=0 (DRY-RUN — preview only, zero destination files modified)", ANSI_BOLD_YELLOW))
 
-        src_dir = (Path(src_override) if src_override else (self.root_dir / str(self.config["paths.public_dist_dir"]))).resolve()
         raw_dst = dst_override if dst_override else str(self.config["paths.site_out_dir"])
         dst_dir = Path(raw_dst) if Path(raw_dst).is_absolute() else (self.root_dir / raw_dst).resolve()
 
@@ -153,6 +198,7 @@ class PublishPublicTool(BaseCLITool):
         print(colorize(f"[PUBLISH-PUBLIC] DONE (apply={apply_flag}) | audited_files={audit['files_checked']} | dst={dst_dir.as_posix()}", done_col))
         return {
             "apply": apply_flag,
+            "audit_only": False,
             "mode": "APPLY" if apply_flag == 1 else "DRY_RUN",
             "src_dir": src_dir.as_posix(),
             "dst_dir": dst_dir.as_posix(),
@@ -166,6 +212,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     mode_grp = parser.add_mutually_exclusive_group()
     mode_grp.add_argument("--apply", action="store_true", help="Execute live rsync (apply=1).")
     mode_grp.add_argument("--dry-run", action="store_true", help="Preview rsync without modifying destination (apply=0, default).")
+    mode_grp.add_argument("--audit-only", action="store_true", help="Run public IP, content, and link audit only without rsync.")
     parser.add_argument("--root-dir", default=".")
     parser.add_argument("--src-dir", default=None)
     parser.add_argument("--dst-dir", default=None)
@@ -174,6 +221,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         apply=bool(args.apply),
         src_override=args.src_dir,
         dst_override=args.dst_dir,
+        audit_only=bool(args.audit_only),
     )
     return 0
 

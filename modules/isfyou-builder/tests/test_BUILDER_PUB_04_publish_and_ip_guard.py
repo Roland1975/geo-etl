@@ -1,9 +1,10 @@
 # tests/test_BUILDER_PUB_04_publish_and_ip_guard.py
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
-from typing import List
+from typing import List, Tuple
 import pytest
 
 from config.settings import load_config
@@ -123,5 +124,113 @@ def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(builder_workspace: 
     with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*banned_violet"):
         pub_tool.audit_public_dist(pub_dir)
     violet_css.unlink()
+
+    assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
+
+
+def test_BUILDER_PUB_04_audit_only_mode_and_cli(
+    builder_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """[BUILDER-PUB-04] Verifies audit_only=True and --audit-only run without rsync or dst_dir and fail fast."""
+    cfg = load_config(builder_workspace)
+    res = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg).run_build(target="public")
+    pub_dir = Path(res["public"]["public_dist_dir"])
+    missing_dst = builder_workspace.parent / "nonexistent_site_out_audit_only"
+    assert not missing_dst.exists()
+
+    seen_cmds: List[List[str]] = []
+
+    def forbid_run(
+        cmd: List[str],
+        capture_output: bool = True,
+        text: bool = True,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess[str]:
+        seen_cmds.append(list(cmd))
+        raise AssertionError(f"subprocess.run must not be called in audit_only mode: {cmd}")
+
+    monkeypatch.setattr(subprocess, "run", forbid_run)
+    pub_tool = PublishPublicTool(root_dir=builder_workspace, config=cfg)
+
+    r_audit = pub_tool.execute(audit_only=True, dst_override=missing_dst.as_posix())
+    out_audit = capsys.readouterr().out
+    assert r_audit["apply"] == 0
+    assert r_audit["audit_only"] is True
+    assert r_audit["mode"] == "AUDIT_ONLY"
+    assert r_audit["dst_dir"] is None
+    assert r_audit["rsync_cmd"] == []
+    assert r_audit["audit"]["status"] == "PASS"
+    assert "\033[1;36m" in out_audit and "\033[1;32m" in out_audit and "PASS" in out_audit
+    assert seen_cmds == []
+
+    rc = publish_public_main(
+        ["--audit-only", "--root-dir", builder_workspace.as_posix(), "--dst-dir", missing_dst.as_posix()]
+    )
+    out_cli = capsys.readouterr().out
+    assert rc == 0
+    assert "PASS" in out_cli and "\033[1;36m" in out_cli and "\033[1;32m" in out_cli
+    assert seen_cmds == []
+
+    with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\]"):
+        pub_tool.execute(apply=True, audit_only=True, dst_override=missing_dst.as_posix())
+
+    missing_src = builder_workspace / "missing_public_src"
+    with pytest.raises(FileNotFoundError, match=r"\[BUILDER-PUB-04\]"):
+        pub_tool.execute(audit_only=True, src_override=missing_src.as_posix(), dst_override=missing_dst.as_posix())
+
+    contaminated = pub_dir / "leak_probe.txt"
+    contaminated.write_text("Leaked PRIVATE_OFFER pricing tier\n", encoding="utf-8")
+    try:
+        with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*forbidden_private_offer_content:leak_probe\.txt"):
+            pub_tool.execute(audit_only=True, src_override=pub_dir.as_posix(), dst_override=missing_dst.as_posix())
+    finally:
+        contaminated.unlink()
+    assert seen_cmds == []
+
+
+def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(builder_workspace: Path) -> None:
+    """[BUILDER-PUB-04] Verifies text content leak scan across all 7 extensions and zero false positive on public copy."""
+    cfg = load_config(builder_workspace)
+    res = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg).run_build(target="public")
+    pub_dir = Path(res["public"]["public_dist_dir"])
+    pub_tool = PublishPublicTool(root_dir=builder_workspace, config=cfg)
+
+    index_html = (pub_dir / "index.html").read_text(encoding="utf-8")
+    assert "Private vertical cuts available on request" in index_html
+    assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
+
+    benign_prose = pub_dir / "prose_check.txt"
+    benign_prose.write_text("Public regional note covering Asia and Asian trade corridors.\n", encoding="utf-8")
+    try:
+        assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
+    finally:
+        benign_prose.unlink()
+
+    syn_akia = "AKIA" + "0123456789AB"
+    syn_asia = "ASIA" + "9876543210CD"
+    cases: Tuple[Tuple[str, str, str], ...] = (
+        ("scan_probe.html", '<!DOCTYPE html><html lang="en"><body>PRIVATE_OFFER</body></html>', "forbidden_private_offer_content"),
+        ("scan_probe.md", "# Draft\nSKU V1_PROPTECH_TIER1\n", "forbidden_vertical_sku_content"),
+        ("scan_probe.txt", "Route V2_RETAIL\n", "forbidden_vertical_sku_content"),
+        ("scan_probe.svg", "<svg><title>V3_MOBILITY</title></svg>", "forbidden_vertical_sku_content"),
+        ("scan_probe.css", "/* V4_INSURANCE internal theme */\nbody {}\n", "forbidden_vertical_sku_content"),
+        ("scan_probe.js", "const sku = 'V5_INDUSTRY_LOGISTICS';\n", "forbidden_vertical_sku_content"),
+        ("scan_probe.xml", "<note>V5_LOGISTICS</note>", "forbidden_vertical_sku_content"),
+        ("scan_v6.txt", "V6_CROSSBORDER cut\n", "forbidden_vertical_sku_content"),
+        ("scan_akia.js", f"const k = '{syn_akia}';\n", "forbidden_aws_key_content"),
+        ("scan_asia.xml", f"<token>{syn_asia}</token>", "forbidden_aws_key_content"),
+        ("scan_s3_uri.md", "Mirror: s3://geo-etl-commercial-eu-west-1/drop/\n", "forbidden_legacy_s3_content"),
+        ("scan_region.css", "/* eu-west-1 endpoint */\n", "forbidden_legacy_s3_content"),
+    )
+    for fname, payload, expected_code in cases:
+        probe = pub_dir / fname
+        probe.write_text(payload, encoding="utf-8")
+        try:
+            with pytest.raises(ValueError, match=rf"\[BUILDER-PUB-04\].*{expected_code}:{re.escape(fname)}"):
+                pub_tool.audit_public_dist(pub_dir)
+        finally:
+            probe.unlink()
 
     assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"

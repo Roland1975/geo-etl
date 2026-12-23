@@ -62,7 +62,7 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
         ]
         assert "*.csv" not in ignore_lines, f"Bare '*.csv' rule forbidden in {ignore_rel}"
 
-    # 3. Modular container-native Makefiles (zero docker exec, 8 real targets, clean preserves tmp/)
+    # 3. Modular container-native Makefiles (zero docker exec, 10 real targets, clean preserves tmp/)
     root_mk = (MODULE_ROOT / "Makefile").read_text(encoding="utf-8")
     helpers_mk = (MODULE_ROOT / "makefiles/00_helpers.mk").read_text(encoding="utf-8")
     build_mk = (MODULE_ROOT / "makefiles/01_build.mk").read_text(encoding="utf-8")
@@ -72,8 +72,12 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
         assert f"include {inc}" in root_mk
     all_mk = "\n".join((root_mk, helpers_mk, build_mk, pub_mk))
     assert "docker exec" not in all_mk and LEGACY_PRIVATE_TARGET not in all_mk
-    for target in ("help", "mypy", "test", "check-q", "clean", "build-public", "build-all", "publish-public"):
+    for target in (
+        "help", "mypy", "test", "check-q", "clean",
+        "build-public", "build-datarade", "build-all", "audit-public", "publish-public",
+    ):
         assert re.search(rf"^{re.escape(target)}:", all_mk, re.MULTILINE) is not None, f"Missing target '{target}'"
+    assert "make build-datarade" in helpers_mk and "make audit-public" in helpers_mk
     clean_match = re.search(r"^clean:\n((?:\t.*\n?)+)", helpers_mk, re.MULTILINE)
     assert clean_match is not None
     clean_recipe = clean_match.group(1)

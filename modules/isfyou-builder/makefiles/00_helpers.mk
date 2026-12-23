@@ -10,6 +10,7 @@ help:
 	@echo "  make build-public [json=0|1]       Build public EN portal into data/isfyou-builder/dist/public/"
 	@echo "  make build-datarade [json=0|1]     Build Datarade editorial kit into data/isfyou-builder/dist/datarade/"
 	@echo "  make build-all [json=0|1]          Build all active portal targets into data/isfyou-builder/dist/"
+	@echo "  make audit-public [src=dir]        Audit dist/public/ IP, content, and links without rsync"
 	@echo "  make publish-public [apply=0|1]    Audit and rsync dist/public/ to isfyou-site (apply=0 dry-run default)"
 	@echo "  make mypy                          Run mypy static type analysis"
 	@echo "  make test [k=expr]                 Run pytest test suite"
