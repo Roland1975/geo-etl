@@ -152,3 +152,33 @@ class TestRegExp03DataradeSqlSvgMaps(ExportsSuiteMixin, BaseGeoETLTest):
         for bad_ov in ("dr_t:q_t:4.39,50.80,4.33,50.83", "bad_item", f"dr_t:q_t:{_BANNED_CRS_4326}"):
             with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"): proc.parse_map_view_overrides(bad_ov, str(cfg_s30["global.metric_crs"]))
         with pytest.raises(ValueError, match=r"\[REG-EXP-03\]"): proc.execute_business_sql_previews(p_dir, [{"route_id": "dr_bad", "sku_id": "FREE_SAMPLE", "territory_slug": "sample_brussels_uccle", "multi_table": [{"id": "bad_q", "question": "Bad?", "sql": "SELECT * FROM read_parquet('../outside.parquet') LIMIT 5;"}], "tables": {}}])
+
+        # 7) Overture Time Capsule raw basemap fallback (explicit & "active" via manifest) + legacy & non-OVERTURE_* hermeticity
+        metric_crs = str(cfg_s30["global.metric_crs"]).strip().strip('"')
+        tc_div_dir = self.tmp_path / "OVERTURE_20261222T152211_2026-11-18.0_benelux_border_corridor" / "derived" / "divisions"
+        tc_div_dir.mkdir(parents=True, exist_ok=True)
+        (tc_div_dir / "division_L4_locality.parquet").write_bytes((ov_div_dir / "division_L4_locality.parquet").read_bytes())
+        raw_base = self.tmp_path / "raw_ov_base"
+        raw_ds = raw_base / "2026-11-18.0" / "benelux_border_corridor"
+        raw_ds.mkdir(parents=True, exist_ok=True)
+        (raw_ds / "raw_base_land_use_benelux_border_corridor.parquet").write_bytes((ov_lake / "raw_base_land_use_test.parquet").read_bytes())
+        (raw_ds / "raw_transportation_segment_benelux_border_corridor.parquet").write_bytes((ov_lake / "raw_transportation_segment_test.parquet").read_bytes())
+        ov_man = self.tmp_path / "overture_manifest.json"
+        ov_man.write_text(json.dumps({"active_release": "2026-11-18.0"}), encoding="utf-8")
+        tc_cache = {"sample_brussels_uccle": {"bounds": bru_b, "basemap_bounds": bru_bm}}
+        for rel_val in ("2026-11-18.0", "active"):
+            cfg_tc = dict(cfg_s30, **{"global.overture_base_dir": raw_base.as_posix(), "global.overture_release": rel_val, "global.overture_source_dataset": "benelux_border_corridor", "global.overture_manifest_path": ov_man.as_posix()})
+            proc_tc = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_tc)
+            bm_tc = proc_tc.extract_territory_sql_basemaps(tc_div_dir, tc_cache, metric_crs)
+            assert bm_tc["sample_brussels_uccle"]["communes"] and bm_tc["sample_brussels_uccle"]["parks"] and bm_tc["sample_brussels_uccle"]["roads"]
+            ul_tc, _ = proc_tc.render_clipped_topographic_basemap(bm_tc["sample_brussels_uccle"], {}, [], MINIMAP_VIEWPORT, bru_bm, [], "sample_brussels_uccle")
+            assert '<g class="topo-parks" fill="#DCFCE7" stroke="#86EFAC" stroke-width="0.6"><path ' in ul_tc and '<g class="topo-roads-' in ul_tc
+        cfg_leg = dict(cfg_s30, **{"global.overture_base_dir": (self.tmp_path / "missing_raw").as_posix(), "global.overture_release": "2026-11-18.0", "global.overture_source_dataset": "benelux_border_corridor"})
+        bm_leg = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_leg).extract_territory_sql_basemaps(ov_div_dir, tc_cache, metric_crs)
+        assert bm_leg["sample_brussels_uccle"]["parks"] and bm_leg["sample_brussels_uccle"]["roads"]
+        plain_div = self.tmp_path / "ov_div"
+        plain_div.mkdir(parents=True, exist_ok=True)
+        (plain_div / "division_L4_locality.parquet").write_bytes((ov_div_dir / "division_L4_locality.parquet").read_bytes())
+        cfg_pl = dict(cfg_s30, **{"global.overture_base_dir": raw_base.as_posix(), "global.overture_release": "2026-11-18.0", "global.overture_source_dataset": "benelux_border_corridor"})
+        bm_pl = ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_pl).extract_territory_sql_basemaps(plain_div, tc_cache, metric_crs)
+        assert bm_pl["sample_brussels_uccle"]["communes"] and not bm_pl["sample_brussels_uccle"]["parks"] and not bm_pl["sample_brussels_uccle"]["roads"]

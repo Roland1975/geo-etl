@@ -9,6 +9,8 @@ import pyproj
 from shapely import wkb
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box
 
+from core.utils.utils_execution import resolve_active_overture_release
+
 logger = logging.getLogger(__name__)
 
 MINIMAP_VIEWPORT: Tuple[float, float, float, float] = (16.0, 82.0, 780.0, 462.0)
@@ -39,6 +41,11 @@ class DataradeSqlBasemapMixin:
         ov_root = div_dir.parent.parent
         l4_src = (div_dir / "division_L4_locality.parquet") if (div_dir / "division_L4_locality.parquet").is_file() else None
         lu_m, rd_m = sorted(ov_root.glob("raw_base_land_use*.parquet")), sorted(ov_root.glob("raw_transportation_segment*.parquet"))
+        if (not lu_m or not rd_m) and div_dir.parent.name == "derived" and ov_root.name.startswith("OVERTURE_"):
+            raw_dir = Path(str(self.config["global.overture_base_dir"]).strip().strip('"').strip("'")) / resolve_active_overture_release(self.config) / str(self.config["global.overture_source_dataset"]).strip().strip('"').strip("'")
+            if raw_dir.is_dir():
+                lu_m = lu_m or sorted(raw_dir.glob("raw_base_land_use*.parquet"))
+                rd_m = rd_m or sorted(raw_dir.glob("raw_transportation_segment*.parquet"))
         lu_src, rd_src = (lu_m[0] if lu_m else None), (rd_m[0] if rd_m else None)
         if l4_src is None and lu_src is None and rd_src is None:
             return res_map

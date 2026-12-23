@@ -2,6 +2,7 @@
 
 import ast
 import contextlib
+import json
 from pathlib import Path
 import subprocess
 from typing import Any, Dict, Tuple
@@ -14,6 +15,7 @@ from core.mixins.exp_assemble_portal_kits_and_map import DataradeInteractiveMapM
 import core.utils.geometry as geom_pkg
 from core.utils.geometry.halo_envelope import parse_map_view_overrides as halo_parse_map_view_overrides
 from core.utils.utils_dag_routing import get_dag_spec
+from core.utils.utils_execution import get_stage_dir_name
 import core.utils.utils_geometry as geom_facade
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.config.mixin_config import ConfigSuiteMixin
@@ -133,3 +135,47 @@ class TestRegExp03MapViewOverride(BaseGeoETLTest):
         del cfg_missing["exp_assemble_portal_kits_and_map.sql_minimap_bbox_overrides"]
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\]"):
             ExpAssemblePortalKitsAndMapProcessor(self.db, config=cfg_missing).process_portal_kits_and_map(canonical_root=c_root, rollups_root=r_root, release_dir=rel_dir, root_dir=Path("."))
+
+        # 5) CLI catalog_version= override (make -n, stages 10-40 & 30-40 triplet_glob, variants, Fail-Fast, HANDS_OFF_INI & 5 .PHONY)
+        for tgt, extra in (("exp-activate", ("stages=10-40",)), ("exp-docs", ())):
+            mk_no_cv = subprocess.run(["make", "-n", tgt, *extra], capture_output=True, text=True, check=True)
+            assert 'if [ -n "" ]; then CMD="$CMD --catalog-version \\"\\""; fi;' in mk_no_cv.stdout and "v1.03.01" not in mk_no_cv.stdout
+            mk_cv = subprocess.run(["make", "-n", tgt, *extra, "catalog_version=v1.03.01"], capture_output=True, text=True, check=True)
+            assert '--catalog-version \\"v1.03.01\\"' in mk_cv.stdout
+
+        runs_cv = self.tmp_path / "runs_cv"
+        iso_run = runs_cv / "iso" / "ISO_20261222T235708_2026-11-18.0_benelux_border_corridor_benelux_fr_de"
+        iso_run.mkdir(parents=True)
+        (iso_run / "lineage_manifest.json").write_text(json.dumps({"active_toi": "benelux_fr_de", "overture_dataset": "benelux_border_corridor", "overture_release": "2026-11-18.0", "profile": "benelux_fr_de__gtfs_peak", "drop_date": "2026-12-09"}), encoding="utf-8")
+        ov_1040 = self.tmp_path / "ov_cv_1040"
+        ov_p1040 = ToggleAliasesTool.generate_override_file(parse_stages("10-40", exec_order), exec_order, override_dir=ov_1040, runs_base_dir=runs_cv, dag_name="exports", parent_run_override=iso_run.name, catalog_version_override="v1.03.01")
+        txt_1040 = ov_p1040.read_text(encoding="utf-8")
+        assert txt_1040.count("[exp_build_canonical_packs]") == 1 and 'catalog_version = "v1.03.01"' in txt_1040 and f'parent_iso_run = "{iso_run.name}"' in txt_1040
+        assert all(not ConfigSuiteMixin.has_inline_comment(ln) for ln in txt_1040.splitlines() if ln.strip() and not ln.lstrip().startswith((";", "#")))
+        rel_1040 = load_config(override_dir_name=ov_1040.as_posix(), apply_override=True, dag_name="exports")
+        assert rel_1040["exp_build_canonical_packs.catalog_version"] == "v1.03.01" and rel_1040["exp_build_canonical_packs.parent_iso_run"] == iso_run.name
+
+        s10_dir, s20_dir = get_stage_dir_name(base_cfg, "exp_build_canonical_packs"), get_stage_dir_name(base_cfg, "exp_build_rollups_and_gis")
+        exp_v03 = runs_cv / "exports" / "EXP_20261223T002949_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.03"
+        exp_v0301 = runs_cv / "exports" / "EXP_20261223T170000_2026-11-18.0_benelux_border_corridor_benelux_fr_de_v1.03.01"
+        for erun in (exp_v03, exp_v0301):
+            for sd in (s10_dir, s20_dir):
+                (erun / sd).mkdir(parents=True, exist_ok=True)
+                (erun / sd / "part_00.parquet").write_bytes(b"PAR1")
+        ov_3040 = self.tmp_path / "ov_cv_3040"
+        ov_p3040 = ToggleAliasesTool.generate_override_file(parse_stages("30-40", exec_order), exec_order, override_dir=ov_3040, runs_base_dir=runs_cv, dag_name="exports", parent_run_override=iso_run.name, catalog_version_override="v1.03.01")
+        txt_3040 = ov_p3040.read_text(encoding="utf-8")
+        assert txt_3040.count("[exp_build_canonical_packs]") == 1 and exp_v0301.name in txt_3040 and f"{exp_v03.name}/" not in txt_3040
+        for cv_ok in ("v1.0", "v1.03", "v1.03.01", "v1.03.01_beta001"):
+            ov_v = self.tmp_path / f"ov_cv_{cv_ok.replace('.', '_')}"
+            ToggleAliasesTool.generate_override_file(parse_stages("10-40", exec_order), exec_order, override_dir=ov_v, dag_name="exports", catalog_version_override=cv_ok)
+            assert load_config(override_dir_name=ov_v.as_posix(), apply_override=True, dag_name="exports")["exp_build_canonical_packs.catalog_version"] == cv_ok
+        for bad_cv in ("", "   ", "v1.03\n[global]", "v1.03\r", "v1.03;bad", 'v1.03"bad', "v1.03'bad", "v1.03#c", "../v1.03", "v1.03/sub", "v1.03\\sub", "1.03", "v1.03.1", "v1.03.001", "v1.03 01", "v1.03_beta1", "latest"):
+            with pytest.raises(ValueError, match=r"\[REG-EXP-01\].*\[GLOBAL-ARC-25\]"):
+                ToggleAliasesTool.generate_override_file(parse_stages("10-40", exec_order), exec_order, override_dir=self.tmp_path / "ov_cv_bad", dag_name="exports", catalog_version_override=bad_cv)
+        iso_order = get_dag_spec(base_cfg, "iso")["execution_order"]
+        with pytest.raises(ValueError, match=r"\[REG-EXP-01\].*\[GLOBAL-ARC-25\]"):
+            ToggleAliasesTool.generate_override_file(parse_stages("0-100", iso_order), iso_order, override_dir=self.tmp_path / "ov_cv_iso", dag_name="iso", catalog_version_override="v1.03.01")
+        assert load_config(apply_override=False)["exp_build_canonical_packs.catalog_version"] == "v1.03"
+        phony_lines = [ln for ln in Path("makefiles/04_dag_exports.mk").read_text(encoding="utf-8").splitlines() if ln.startswith(".PHONY:")]
+        assert len(phony_lines) == 1 and len(phony_lines[0].split(":", 1)[1].split()) == 5

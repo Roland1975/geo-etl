@@ -49,6 +49,7 @@ class ToggleAliasesTool(
         *args: Any,
         parent_run_override: Optional[str] = None,
         map_view_override: Optional[str] = None,
+        catalog_version_override: Optional[str] = None,
         **kwargs: Any,
     ) -> Path:
         args_list: List[Any] = list(args)
@@ -105,6 +106,8 @@ class ToggleAliasesTool(
                             if inherited_val:
                                 if has_pos: args_list[arg_idx] = inherited_val
                                 else: kwargs[kw_name] = inherited_val
+        if catalog_version_override is not None:
+            kwargs["catalog_version_override"] = catalog_version_override
         ov_path = super().generate_override_file(*args_list, **kwargs)
         if parent_path is not None:
             cls.inject_parent_run_into_override(ov_path, parent_path, execution_order=execution_order, cli_overrides=cli_overrides)
@@ -169,6 +172,7 @@ if __name__ == "__main__":
     parser.add_argument("--graph-hash", type=str, default=None)
     parser.add_argument("--res6-scope", type=str, default=None)
     parser.add_argument("--map-view", type=str, default=None)
+    parser.add_argument("--catalog-version", type=str, default=None)
     parser.add_argument("--lean", action="store_true")
     args = parser.parse_args()
     base_cfg = load_config(apply_override=False)
@@ -191,6 +195,7 @@ if __name__ == "__main__":
         graph_hash_override=args.graph_hash,
         res6_scope_override=args.res6_scope,
         map_view_override=args.map_view,
+        catalog_version_override=args.catalog_version,
     )
     print(f"✅ Override file generated: {created.as_posix()}")
     print_audit(exec_order, dag_name=str(dag_spec["name"]))
