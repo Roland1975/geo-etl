@@ -39,13 +39,22 @@ class InfraCacheAdminMixin:
             except (FileNotFoundError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unavailable active Overture release: %s", exc)
         if ov_rel:
             if not (ov_base / ov_rel / ov_ds).is_dir() and (ov_base / ov_rel / eff_toi).is_dir(): ov_ds = eff_toi
+            if ov_man_p.is_file():
+                try:
+                    om_doc = json.loads(ov_man_p.read_text(encoding="utf-8"))
+                    if isinstance(om_doc, dict) and str(om_doc.get("active_release") or "").strip() == ov_rel and isinstance(om_doc.get("datasets"), dict):
+                        om_ent = om_doc["datasets"].get(ov_ds)
+                        if isinstance(om_ent, dict):
+                            orig_h = str(om_ent.get("overture_origins_hash") or "").strip().lower()
+                            tgt_h = str(om_ent.get("overture_targets_hash") or "").strip().lower()
+                except (OSError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unreadable overture_manifest.json %s: %s", ov_man_p.as_posix(), exc)
             ov_ds_man = ov_base / ov_rel / ov_ds / "dataset_manifest.json"
-            if ov_ds_man.is_file():
+            if (not orig_h or not tgt_h) and ov_ds_man.is_file():
                 try:
                     ov_doc = json.loads(ov_ds_man.read_text(encoding="utf-8"))
                     if isinstance(ov_doc, dict):
-                        orig_h = str(ov_doc.get("overture_origins_hash") or "").strip().lower()
-                        tgt_h = str(ov_doc.get("overture_targets_hash") or "").strip().lower()
+                        if not orig_h: orig_h = str(ov_doc.get("overture_origins_hash") or "").strip().lower()
+                        if not tgt_h: tgt_h = str(ov_doc.get("overture_targets_hash") or "").strip().lower()
                 except (OSError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unreadable dataset_manifest.json %s: %s", ov_ds_man.as_posix(), exc)
         if (not orig_h or not tgt_h) and im_p.is_file():
             try:

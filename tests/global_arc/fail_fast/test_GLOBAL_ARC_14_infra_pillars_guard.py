@@ -164,6 +164,14 @@ class TestGlobalArc14InfraPillarsGuard(BaseValhallaTest):
         ov_ds_man.write_text(json.dumps({"schema_version": "overture_v3", "overture_origins_hash": "ffffffffffffffff", "overture_targets_hash": tgt_h}), encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
             verify_infra_v3_pillars_preflight(cfg, manifest_doc, iso_stages)
+        # Capsule-first precedence: overture_manifest.json hashes supersede stale legacy dataset_manifest.json
+        ov_man_bak = ov_man_p.read_text(encoding="utf-8")
+        ov_man_p.write_text(json.dumps({"schema_version": "overture_v3", "active_release": ov_rel, "datasets": {"brussels": {"schema_version": "overture_v3", "derived_run_id": ov_cap.name, "overture_origins_hash": orig_h, "overture_targets_hash": tgt_h}}}), encoding="utf-8")
+        assert verify_infra_v3_pillars_preflight(cfg, manifest_doc, iso_stages)["overture_origins_hash"] == orig_h
+        ov_man_p.write_text(json.dumps({"schema_version": "overture_v3", "active_release": ov_rel, "datasets": {"brussels": {"schema_version": "overture_v3", "derived_run_id": ov_cap.name, "overture_origins_hash": "eeeeeeeeeeeeeeee", "overture_targets_hash": tgt_h}}}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-14\].*\[REG-VAL-11\]"):
+            verify_infra_v3_pillars_preflight(cfg, manifest_doc, iso_stages)
+        ov_man_p.write_text(ov_man_bak, encoding="utf-8")
         ov_ds_man.write_text(ov_ds_bak, encoding="utf-8")
 
         # 5) resolve_infra_v3_table_expr, resolve_overture_v3_routing_path & O(1) infra_targets preflight + messages

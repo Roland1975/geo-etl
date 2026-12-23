@@ -154,17 +154,31 @@ def verify_infra_v3_pillars_preflight(
     if ov_rel:
         if not (ov_base / ov_rel / ov_ds).is_dir() and (ov_base / ov_rel / active_toi).is_dir():
             ov_ds = active_toi
+        om_ds_ent: Optional[Dict[str, Any]] = None
+        if ov_man_p.is_file():
+            try:
+                om_doc = json.loads(ov_man_p.read_text(encoding="utf-8"))
+                if isinstance(om_doc, dict) and str(om_doc.get("active_release") or "").strip() == ov_rel and isinstance(om_doc.get("datasets"), dict):
+                    cand_ent = om_doc["datasets"].get(ov_ds)
+                    if isinstance(cand_ent, dict):
+                        om_ds_ent = cand_ent
+            except (OSError, ValueError) as exc:
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid Overture overture_manifest.json {ov_man_p.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
         ov_ds_man = ov_base / ov_rel / ov_ds / "dataset_manifest.json"
+        ov_doc: Optional[Dict[str, Any]] = None
         if ov_ds_man.is_file():
             try:
-                ov_doc = json.loads(ov_ds_man.read_text(encoding="utf-8"))
+                loaded_ov = json.loads(ov_ds_man.read_text(encoding="utf-8"))
+                if isinstance(loaded_ov, dict):
+                    ov_doc = loaded_ov
             except (OSError, ValueError) as exc:
                 tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Invalid Overture dataset_manifest.json {ov_ds_man.as_posix()}: {exc}"; logger.error(tagged_msg); raise ValueError(tagged_msg) from exc
-            if isinstance(ov_doc, dict):
-                for hk, exp_h in (("overture_origins_hash", man_orig), ("overture_targets_hash", man_tgt)):
-                    live_ov_h = str(ov_doc.get(hk) or "").strip().lower()
-                    if live_ov_h and live_ov_h != exp_h:
-                        tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Overture v3 live {hk} drift ({ov_rel}/{ov_ds}): live={live_ov_h!r} != infra={exp_h!r}; run 'make infra'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+        for hk, exp_h in (("overture_origins_hash", man_orig), ("overture_targets_hash", man_tgt)):
+            live_ov_h = str(om_ds_ent.get(hk) or "").strip().lower() if om_ds_ent is not None else ""
+            if not live_ov_h and ov_doc is not None:
+                live_ov_h = str(ov_doc.get(hk) or "").strip().lower()
+            if live_ov_h and live_ov_h != exp_h:
+                tagged_msg = f"[GLOBAL-ARC-14] [REG-VAL-11] Overture v3 live {hk} drift ({ov_rel}/{ov_ds}): live={live_ov_h!r} != infra={exp_h!r}; run 'make infra'."; logger.error(tagged_msg); raise ValueError(tagged_msg)
 
     req_tiles = compute_toi_required_h3_res6(cfg_dict, toi_slug=active_toi)
     pin_scope = parse_pinned_res6_scope(config["global.pinned_res6_scope"]) if "global.pinned_res6_scope" in config else []

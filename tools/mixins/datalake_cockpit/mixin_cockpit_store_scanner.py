@@ -74,10 +74,10 @@ class CockpitStoreScannerMixin:
             ds_key = f"{rel}/{ds}"
             rec: Dict[str, Any] = {
                 "key": ds_key, "release": rel, "dataset": ds, "is_active_release": (rel == active_release),
-                "dataset_manifest_status": ds_status, "schema_version": str(ds_doc.get("schema_version") or om_ent.get("schema_version") or ""),
+                "dataset_manifest_status": ds_status, "schema_version": str(om_ent.get("schema_version") or ds_doc.get("schema_version") or ""),
                 "total_rows": tot_rows, "schemas_count": int(om_ent.get("schemas_count") or len(files_map)),
-                "overture_origins_hash": str(ds_doc.get("overture_origins_hash") or om_ent.get("overture_origins_hash") or "").strip().lower(),
-                "overture_targets_hash": str(ds_doc.get("overture_targets_hash") or om_ent.get("overture_targets_hash") or "").strip().lower(),
+                "overture_origins_hash": str(om_ent.get("overture_origins_hash") or ds_doc.get("overture_origins_hash") or "").strip().lower(),
+                "overture_targets_hash": str(om_ent.get("overture_targets_hash") or ds_doc.get("overture_targets_hash") or "").strip().lower(),
                 "diff_severity": str(ds_doc.get("diff_severity") or om_ent.get("diff_severity") or ""),
                 "producer_run_id": str(ds_doc.get("producer_run_id") or om_ent.get("producer_run_id") or "").strip(), "derived_run_id": str(om_ent.get("derived_run_id") or ds_doc.get("derived_run_id") or "").strip(), "updated_at_utc": str(ds_doc.get("updated_at_utc") or ""),
                 "build_id": str(ds_doc.get("build_id") or mdoc.get("build_id") or ""), "lot_id": str(ds_doc.get("lot_id") or mdoc.get("lot_id") or ""),
