@@ -1,10 +1,8 @@
 # tools/mixins/sandbox_validator/mixin_sandbox_business_sql.py
 
-import html, re
+import html, re, xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Set, Tuple
-import xml.etree.ElementTree as ET
-
 from core.engine import get_duckdb_connection
 
 BUSINESS_SQL_DOC_REL: str = "docs/BUSINESS_USE_CASES_AND_SQL.md"
@@ -36,20 +34,15 @@ class SandboxBusinessSqlMixin:
         if not doc_path.is_file(): raise FileNotFoundError(f"[REG-EXP-04] Missing Datarade business SQL document: {doc_path.as_posix()}")
         raw = doc_path.read_text(encoding="utf-8")
         errs: List[str] = [f"forbidden_legacy_{k}_dir:{rel}" for k, rel in (("business_sql", "docs/business_sql"), ("portal_routes", "docs/portal/routes")) if (p_dir / rel).exists() or (p_dir / rel).is_symlink()]
-        if "portal/routes/" in raw: errs.append(f"forbidden_legacy_portal_routes_link:{BUSINESS_SQL_DOC_REL}")
-        if not raw.strip(): errs.append("empty_business_sql_markdown")
-        if _BANNED_CRS_RE.search(raw) or _UNRESOLVED_PH_RE.search(raw) or any(hx in raw.upper() for hx in _BANNED_VIOLET_HEX):
-            errs.append(f"{'banned_crs' if _BANNED_CRS_RE.search(raw) else ('unresolved_placeholder' if _UNRESOLVED_PH_RE.search(raw) else 'banned_violet_hex')}:{BUSINESS_SQL_DOC_REL}")
-        portal_root, assets_root = (p_dir / "docs" / "portal").resolve(), (p_dir / "docs" / "portal" / "assets").resolve()
-        route_links = list(dict.fromkeys(_MD_ROUTE_HTML_RE.findall(raw)))
+        errs.extend(m for c, m in (("portal/routes/" in raw, f"forbidden_legacy_portal_routes_link:{BUSINESS_SQL_DOC_REL}"), (not raw.strip(), "empty_business_sql_markdown"), (bool(_BANNED_CRS_RE.search(raw) or _UNRESOLVED_PH_RE.search(raw) or any(hx in raw.upper() for hx in _BANNED_VIOLET_HEX)), f"{'banned_crs' if _BANNED_CRS_RE.search(raw) else ('unresolved_placeholder' if _UNRESOLVED_PH_RE.search(raw) else 'banned_violet_hex')}:{BUSINESS_SQL_DOC_REL}")) if c)
+        portal_root, assets_root, route_links = (p_dir / "docs" / "portal").resolve(), (p_dir / "docs" / "portal" / "assets").resolve(), list(dict.fromkeys(_MD_ROUTE_HTML_RE.findall(raw)))
         if not route_links: errs.append(f"missing_route_html_links:{BUSINESS_SQL_DOC_REL}")
         errs.extend(f"missing_route_html_target:{rh}" for rh in route_links if not (t := (doc_path.parent / rh).resolve()).is_relative_to(portal_root) or not t.is_file())
         showcase_secs = _MD_SHOWCASE_SEC_RE.findall(raw)
         if not showcase_secs: errs.append(f"no_sql_blocks:{BUSINESS_SQL_DOC_REL}")
         queries: List[str] = []; primary_queries: List[str] = []; alt_queries: List[str] = []; checked_svgs: Set[Path] = set()
         for r_id, qk, title, sec_body in showcase_secs:
-            is_alt, sec_tag = (qk.endswith("_alt") or "quick alternative" in title.lower()), f"{r_id}:{qk}"
-            bv_lines = _MD_BV_LINE_RE.findall(sec_body)
+            is_alt, sec_tag, bv_lines = (qk.endswith("_alt") or "quick alternative" in title.lower()), f"{r_id}:{qk}", _MD_BV_LINE_RE.findall(sec_body)
             if not bv_lines: errs.append(f"missing_business_value:{sec_tag}")
             elif any(_BV_QA_JARGON_RE.search(m) for m in bv_lines): errs.append(f"bv_qa_jargon_leak:{sec_tag}")
             sec_sqls = _SQL_FENCE_RE.findall(sec_body)
@@ -60,9 +53,7 @@ class SandboxBusinessSqlMixin:
                 if not paths: errs.append(f"missing_read_parquet:{sec_tag}")
                 errs.extend(f"unconfined_read_parquet_path:{sec_tag}:{rp}" for rp in paths if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"))
                 queries.append(sql_txt); (alt_queries if is_alt else primary_queries).append(sql_txt)
-            if not (_MD_TABLE_SEP_RE.search(sec_body) or (is_alt and "_0 rows returned for current dataset slice._" in sec_body)): errs.append(f"missing_md_preview_table:{sec_tag}")
-            if r_id == "dr_sample_brussels_free" and _BRUSSELS_FORBIDDEN_RE.search(f"{title}\n{sec_body}"): errs.append(f"brussels_lux_leak:{sec_tag}")
-            if (r_id.startswith(("dr_be_", "dr_lu_nat")) or r_id == "dr_sample_brussels_free") and "**Cross-Border**:" in sec_body: errs.append(f"mono_country_xborder_leak:{sec_tag}")
+            errs.extend(m for c, m in ((not (_MD_TABLE_SEP_RE.search(sec_body) or (is_alt and "_0 rows returned for current dataset slice._" in sec_body)), f"missing_md_preview_table:{sec_tag}"), (r_id == "dr_sample_brussels_free" and bool(_BRUSSELS_FORBIDDEN_RE.search(f"{title}\n{sec_body}")), f"brussels_lux_leak:{sec_tag}"), ((r_id.startswith(("dr_be_", "dr_lu_nat")) or r_id == "dr_sample_brussels_free") and "**Cross-Border**:" in sec_body, f"mono_country_xborder_leak:{sec_tag}")) if c)
             svg_refs = _MD_SVG_IMG_RE.findall(sec_body)
             if len(svg_refs) != 1: errs.append(f"missing_md_svg_ref:{sec_tag}:{len(svg_refs)}")
             for rel_svg in svg_refs:
@@ -70,18 +61,12 @@ class SandboxBusinessSqlMixin:
                 if not svg_p.is_relative_to(assets_root) or not svg_p.is_file(): errs.append(f"missing_sql_minimap_svg:{rel_svg}"); continue
                 if svg_p in checked_svgs: continue
                 checked_svgs.add(svg_p); s_txt = svg_p.read_text(encoding="utf-8")
-                if _BANNED_CRS_RE.search(s_txt): errs.append(f"banned_crs_svg:{rel_svg}")
-                if "paint-order" in s_txt.lower(): errs.append(f"svg_banned_paint_order:{rel_svg}")
-                if any(hx in s_txt.upper() for hx in _BANNED_VIOLET_HEX): errs.append(f"svg_banned_violet:{rel_svg}")
-                if any(lbl in s_txt for lbl in _SVG_FORBIDDEN_LBLS): errs.append(f"svg_forbidden_legacy_label:{rel_svg}")
+                errs.extend(m for c, m in ((bool(_BANNED_CRS_RE.search(s_txt)), f"banned_crs_svg:{rel_svg}"), ("paint-order" in s_txt.lower(), f"svg_banned_paint_order:{rel_svg}"), (any(hx in s_txt.upper() for hx in _BANNED_VIOLET_HEX), f"svg_banned_violet:{rel_svg}"), (any(lbl in s_txt for lbl in _SVG_FORBIDDEN_LBLS), f"svg_forbidden_legacy_label:{rel_svg}")) if c)
                 try: s_root = ET.fromstring(s_txt)
                 except ET.ParseError as exc: errs.append(f"invalid_svg_xml:{rel_svg}:{exc}")
                 else:
-                    if not ("viewBox" in s_root.attrib and s_root.attrib["viewBox"] == "0 0 1200 560"): errs.append(f"svg_invalid_viewbox:{rel_svg}")
                     txt_vals = ["".join(el.itertext()).strip() for el in s_root.iter() if (el.tag == "text" or el.tag.endswith("}text")) and "".join(el.itertext()).strip()]
-                    if len(txt_vals) < 4: errs.append(f"svg_insufficient_text:{rel_svg}:{len(txt_vals)}")
-                    if not any(el.tag == "clipPath" or el.tag.endswith("}clipPath") for el in s_root.iter()) or not _SVG_CLIP_REF_RE.search(s_txt): errs.append(f"svg_missing_clip_path:{rel_svg}")
-                    if any(_RAW_H3_TOKEN_RE.search(tv) for tv in txt_vals): errs.append(f"svg_raw_h3_preview_label:{rel_svg}")
+                    errs.extend(m for c, m in ((not ("viewBox" in s_root.attrib and s_root.attrib["viewBox"] == "0 0 1200 560"), f"svg_invalid_viewbox:{rel_svg}"), (len(txt_vals) < 4, f"svg_insufficient_text:{rel_svg}:{len(txt_vals)}"), (not any(el.tag == "clipPath" or el.tag.endswith("}clipPath") for el in s_root.iter()) or not _SVG_CLIP_REF_RE.search(s_txt), f"svg_missing_clip_path:{rel_svg}"), (any(_RAW_H3_TOKEN_RE.search(tv) for tv in txt_vals), f"svg_raw_h3_preview_label:{rel_svg}")) if c)
         all_sql_cnt, hdr_m = len(_SQL_FENCE_RE.findall(raw)), _MD_SHOWCASE_HDR_RE.search(raw)
         if all_sql_cnt != len(showcase_secs) or all_sql_cnt != len(checked_svgs) or (hdr_m is not None and all_sql_cnt != int(hdr_m.group(1))) or (len(route_links) == 13 and not (len(primary_queries) == 21 and len(alt_queries) == 21)): errs.append(f"invalid_showcase_digest_blocks:{all_sql_cnt}/{len(showcase_secs)}/{len(checked_svgs)}")
         if errs: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Datarade business SQL Markdown validation failed ({len(errs)} issues): {errs[:8]}")
@@ -95,7 +80,7 @@ class SandboxBusinessSqlMixin:
         if not idx_p.is_file(): errs.append("missing_portal_index_html")
         elif not _L1_BUSINESS_SQL_HREF_RE.search(idx_p.read_text(encoding="utf-8")): errs.append("missing_l1_business_sql_link:docs/portal/index.html")
         html_pages = sorted(portal_root.rglob("*.html")) if portal_root.is_dir() else []
-        level4_pages, level5_pages, html_sql_blocks_checked, showcase_sql_blocks, html_preview_tables_checked, html_sql_maps_checked = 0, 0, 0, 0, 0, 0
+        level4_pages = level5_pages = html_sql_blocks_checked = showcase_sql_blocks = html_preview_tables_checked = html_sql_maps_checked = 0
         html_queries: List[str] = []; html_primary_queries: List[str] = []; html_alt_queries: List[str] = []
         route_html_sqls: Dict[Tuple[str, str, str], Set[str]] = {}; l4_card_ids: Dict[Tuple[str, str, str], Set[str]] = {}; l5_anchors: List[Tuple[Path, str, List[str]]] = []
         for html_p in html_pages:
@@ -106,63 +91,44 @@ class SandboxBusinessSqlMixin:
             if depth not in (4, 5): continue
             t_slug, cat, sku_id = parts[0], parts[1], parts[2]
             if t_slug in _MONO_TERRS and _XBORDER_PILL_RE.search(raw): errs.append(f"mono_country_xborder_leak:{rel_html}")
-            is_priv, r_key = cat == "private", (t_slug, cat, sku_id)
-            route_html_sqls.setdefault(r_key, set())
+            is_priv, r_key = cat == "private", (t_slug, cat, sku_id); route_html_sqls.setdefault(r_key, set())
             level4_pages += 1 if depth == 4 else 0; level5_pages += 1 if depth == 5 else 0
-            blocks, n_alts = _HTML_SQL_BLOCK_RE.findall(raw), raw.count('<div class="sql-alt">'); n_blocks = len(blocks)
-            exp_cards = (6 if cat == "free_sample" else (3 if cat == "public" else 1)) if depth == 4 else 0
-            if raw.count('class="copy-sql-btn"') != n_blocks: errs.append(f"missing_copy_sql_btn:{rel_html}")
-            if len(ang_lists := _HTML_ANGLE_LIST_RE.findall(raw)) != exp_cards or any('class="angle-pill"' not in al or 'class="angle-desc"' not in al for al in ang_lists): errs.append(f"missing_html_angle_list:{rel_html}:{len(ang_lists)}")
-            if cat in ("free_sample", "public") and any(_RAW_TT1_RE.search(ad) for al in ang_lists for ad in _HTML_ANGLE_DESC_RE.findall(al)): errs.append(f"{'free_sample' if cat == 'free_sample' else 'public'}_raw_tt1_angle:{rel_html}")
-            if "`" in raw: errs.append(f"raw_backtick_in_html_card:{rel_html}")
+            blocks, n_alts, ang_lists = _HTML_SQL_BLOCK_RE.findall(raw), raw.count('<div class="sql-alt">'), _HTML_ANGLE_LIST_RE.findall(raw)
+            n_blocks, exp_cards = len(blocks), ((6 if cat == "free_sample" else (3 if cat == "public" else 1)) if depth == 4 else 0)
+            errs.extend(m for c, m in ((raw.count('class="copy-sql-btn"') != n_blocks, f"missing_copy_sql_btn:{rel_html}"), (len(ang_lists) != exp_cards or any('class="angle-pill"' not in al or 'class="angle-desc"' not in al for al in ang_lists), f"missing_html_angle_list:{rel_html}:{len(ang_lists)}"), (cat in ("free_sample", "public") and any(_RAW_TT1_RE.search(ad) for al in ang_lists for ad in _HTML_ANGLE_DESC_RE.findall(al)), f"{'free_sample' if cat == 'free_sample' else 'public'}_raw_tt1_angle:{rel_html}"), ("`" in raw, f"raw_backtick_in_html_card:{rel_html}")) if c)
             if depth == 4:
-                if not ((n_alts == 6) if cat == "free_sample" else ((n_alts == 3) if cat == "public" else (n_alts == 0))): errs.append(f"missing_html_sql_alt:{rel_html}:{n_alts}")
-                if n_blocks != (exp_l4 := exp_cards + n_alts): errs.append(f"invalid_level4_sql_block_count:{rel_html}:{n_blocks}/{exp_l4}")
-                showcase_sql_blocks += n_blocks if cat in ("free_sample", "public") else 0
-                if is_priv and any(sr not in raw for sr in _PRIV_SAMPLE_HTML_REFS): errs.append(f"missing_private_sample_link:{rel_html}")
-                card_ids = _HTML_CARD_ID_RE.findall(raw); l4_card_ids[r_key] = set(card_ids)
-                if len(card_ids) != exp_cards: errs.append(f"missing_level4_sql_card_id:{rel_html}:{len(card_ids)}/{exp_cards}")
-                tbl_links = _HTML_TBL_LINK_RE.findall(raw)
-                if len(tbl_links) < 2 * exp_cards: errs.append(f"missing_level4_tbl_links:{rel_html}:{len(tbl_links)}")
-                for tl in tbl_links:
-                    tp = (html_p.parent / tl.split("#", 1)[0].split("?", 1)[0]).resolve()
-                    if not tp.is_relative_to(p_dir) or not tp.is_file() or tp.suffix.lower() != ".html": errs.append(f"broken_level4_tbl_link:{rel_html}:{tl}")
+                card_ids, tbl_links, exp_l4 = _HTML_CARD_ID_RE.findall(raw), _HTML_TBL_LINK_RE.findall(raw), exp_cards + n_alts
+                l4_card_ids[r_key] = set(card_ids); showcase_sql_blocks += n_blocks if cat in ("free_sample", "public") else 0
+                errs.extend(m for c, m in ((not ((n_alts == 6) if cat == "free_sample" else ((n_alts == 3) if cat == "public" else (n_alts == 0))), f"missing_html_sql_alt:{rel_html}:{n_alts}"), (n_blocks != exp_l4, f"invalid_level4_sql_block_count:{rel_html}:{n_blocks}/{exp_l4}"), (is_priv and any(sr not in raw for sr in _PRIV_SAMPLE_HTML_REFS), f"missing_private_sample_link:{rel_html}"), (len(card_ids) != exp_cards, f"missing_level4_sql_card_id:{rel_html}:{len(card_ids)}/{exp_cards}"), (len(tbl_links) < 2 * exp_cards, f"missing_level4_tbl_links:{rel_html}:{len(tbl_links)}")) if c)
+                errs.extend(f"broken_level4_tbl_link:{rel_html}:{tl}" for tl in tbl_links if not (tp := (html_p.parent / tl.split("#", 1)[0].split("?", 1)[0]).resolve()).is_relative_to(p_dir) or not tp.is_file() or tp.suffix.lower() != ".html")
             else:
                 if n_blocks != 0: errs.append(f"invalid_level5_sql_block_count:{rel_html}:{n_blocks}")
                 if n_alts != 0: errs.append(f"missing_html_sql_alt:{rel_html}:{n_alts}")
-                rel_links = _HTML_TBL_LINK_RE.findall(raw)
-                if not rel_links: errs.append(f"missing_level5_sql_anchor_link:{rel_html}")
+                if not (rel_links := _HTML_TBL_LINK_RE.findall(raw)): errs.append(f"missing_level5_sql_anchor_link:{rel_html}")
                 else: l5_anchors.append((html_p, rel_html, rel_links))
-            pv_bodies = _HTML_PV_TBL_RE.findall(raw); zero_pv = raw.count("0 rows returned.</p>") if (depth == 4 and cat in ("free_sample", "public")) else 0
+            pv_bodies, zero_pv = _HTML_PV_TBL_RE.findall(raw), (raw.count("0 rows returned.</p>") if (depth == 4 and cat in ("free_sample", "public")) else 0)
             if zero_pv > n_alts or len(pv_bodies) < exp_cards or (len(pv_bodies) + zero_pv) != n_blocks or any("<tr" not in tb.lower() for tb in pv_bodies): errs.append(f"missing_sql_preview_tbl:{rel_html}:{len(pv_bodies)}")
             html_preview_tables_checked += len(pv_bodies); map_srcs = _HTML_MAP_IMG_RE.findall(raw)
             if is_priv and map_srcs: errs.append(f"unexpected_private_sql_map:{rel_html}:{len(map_srcs)}")
             elif depth == 5 and map_srcs: errs.append(f"unexpected_level5_sql_map:{rel_html}:{len(map_srcs)}")
             elif not is_priv and len(map_srcs) != n_blocks: errs.append(f"missing_sql_map_img:{rel_html}:{len(map_srcs)}/{n_blocks}")
             if (is_priv or depth == 5) and 'class="imap-shell"' in raw: errs.append(f"unexpected_private_imap_shell:{rel_html}")
-            for ms in map_srcs:
-                mp = (html_p.parent / ms.split("#", 1)[0].split("?", 1)[0]).resolve()
-                if not mp.is_relative_to((portal_root / "assets").resolve()) or not mp.is_file() or mp.suffix.lower() != ".svg": errs.append(f"broken_sql_map_img:{rel_html}:{ms}")
+            errs.extend(f"broken_sql_map_img:{rel_html}:{ms}" for ms in map_srcs if not (mp := (html_p.parent / ms.split("#", 1)[0].split("?", 1)[0]).resolve()).is_relative_to((portal_root / "assets").resolve()) or not mp.is_file() or mp.suffix.lower() != ".svg")
             html_sql_maps_checked += len(map_srcs)
             alt_page_set = {html.unescape(ab).strip() for ab in _HTML_ALT_SQL_RE.findall(raw) if html.unescape(ab).strip()} if depth == 4 else set()
             for b_idx, raw_blk in enumerate(blocks, start=1):
                 sql_txt = html.unescape(raw_blk).strip(); html_sql_blocks_checked += 1
                 if not sql_txt: errs.append(f"empty_html_sql_block:{rel_html}#{b_idx}"); continue
-                if _BANNED_CRS_RE.search(sql_txt): errs.append(f"banned_crs_html_sql:{rel_html}#{b_idx}")
-                if _UNRESOLVED_PH_RE.search(sql_txt): errs.append(f"unresolved_placeholder_html_sql:{rel_html}#{b_idx}")
                 paths = _READ_PARQUET_PATH_RE.findall(sql_txt)
-                if not paths: errs.append(f"missing_read_parquet_html_sql:{rel_html}#{b_idx}")
+                errs.extend(m for c, m in ((bool(_BANNED_CRS_RE.search(sql_txt)), f"banned_crs_html_sql:{rel_html}#{b_idx}"), (bool(_UNRESOLVED_PH_RE.search(sql_txt)), f"unresolved_placeholder_html_sql:{rel_html}#{b_idx}"), (not paths, f"missing_read_parquet_html_sql:{rel_html}#{b_idx}"), (depth == 4 and not _JOIN_KW_RE.search(sql_txt), f"level4_sql_missing_join:{rel_html}#{b_idx}")) if c)
                 errs.extend(f"unconfined_read_parquet_path:{rel_html}#{b_idx}:{rp}" for rp in paths if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"))
-                if depth == 4 and not _JOIN_KW_RE.search(sql_txt): errs.append(f"level4_sql_missing_join:{rel_html}#{b_idx}")
                 html_queries.append(sql_txt); route_html_sqls[r_key].add(sql_txt); (html_alt_queries if sql_txt in alt_page_set else html_primary_queries).append(sql_txt)
         for html_p, rel_html, rel_links in l5_anchors:
             for rl in rel_links:
                 tp = (html_p.parent / rl.split("#", 1)[0]).resolve() if "#sql-" in rl else None
                 t_p = tp.relative_to(portal_root).parts if (tp is not None and tp.is_relative_to(portal_root) and tp.name == "index.html" and tp.is_file()) else ()
                 if len(t_p) != 4 or rl.split("#", 1)[1] not in (l4_card_ids[(t_p[0], t_p[1], t_p[2])] if (t_p[0], t_p[1], t_p[2]) in l4_card_ids else set()): errs.append(f"broken_level5_sql_anchor_link:{rel_html}:{rl}")
-        for (t_s, c_s, s_id), r_sqls in sorted(route_html_sqls.items()):
-            exp_n = 12 if c_s == "free_sample" else (6 if c_s == "public" else 1)
-            if len(r_sqls) != exp_n: errs.append(f"invalid_route_html_sql_count:{t_s}/{c_s}/{s_id}:{len(r_sqls)}/{exp_n}")
+        errs.extend(f"invalid_route_html_sql_count:{t_s}/{c_s}/{s_id}:{len(r_sqls)}/{exp_n}" for (t_s, c_s, s_id), r_sqls in sorted(route_html_sqls.items()) if len(r_sqls) != (exp_n := 12 if c_s == "free_sample" else (6 if c_s == "public" else 1)))
         if level4_pages < 1 or level5_pages < 1: errs.append("missing_level4_sku_pages" if level4_pages < 1 else "missing_level5_deliverable_pages")
         if errs: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Datarade HTML portal business SQL validation failed ({len(errs)} issues): {errs[:8]}")
         return {"level4_pages": level4_pages, "level5_pages": level5_pages, "html_sql_blocks_checked": html_sql_blocks_checked, "showcase_sql_blocks": showcase_sql_blocks, "html_preview_tables_checked": html_preview_tables_checked, "html_sql_maps_checked": html_sql_maps_checked, "html_queries": html_queries, "html_primary_queries": html_primary_queries, "html_alt_queries": html_alt_queries}
@@ -175,25 +141,24 @@ class SandboxBusinessSqlMixin:
         if not queries: raise ValueError("[REG-EXP-04] Cannot execute empty DuckDB business SQL query sequence.")
         if not _MEM_LIMIT_RE.fullmatch(mem_clean) or int(threads) < 1: raise ValueError(f"[REG-EXP-04] Invalid DuckDB sandbox resource limits: memory_limit={memory_limit!r}, threads={threads!r}.")
         for q_idx, raw_q in enumerate(queries, start=1):
-            sql_q = str(raw_q).strip()
-            if not sql_q: raise ValueError(f"[REG-EXP-04] Empty DuckDB business SQL query at index #{q_idx}.")
+            if not (sql_q := str(raw_q).strip()): raise ValueError(f"[REG-EXP-04] Empty DuckDB business SQL query at index #{q_idx}.")
             for rp in _READ_PARQUET_PATH_RE.findall(sql_q):
                 if rp.startswith("/") or ".." in Path(rp).parts or "\\" in rp or not rp.startswith("data/"): raise ValueError(f"[REG-EXP-04] Unconfined read_parquet path in query #{q_idx}: '{rp}'.")
         escaped_root, total_rows, alt_seen, alt_rows = p_dir.as_posix().replace("'", "''"), 0, 0, 0
         with get_duckdb_connection({"engine.mode": "memory"}, context_id="sandbox_business_sql", load_spatial=False) as conn:
             conn.execute(f"SET memory_limit='{mem_clean}'; SET threads={int(threads)}; SET file_search_path='{escaped_root}';")
             for q_idx, raw_q in enumerate(queries, start=1):
-                sql_q = str(raw_q).strip()
+                sql_q = str(raw_q).strip(); snip = " ".join(sql_q.split())[:140]
                 try: cur = conn.execute(sql_q); cols = [str(d[0]).lower() for d in (cur.description or [])]; rows = cur.fetchall()
-                except Exception as exc: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-27] DuckDB execution failed on query #{q_idx} ({' '.join(sql_q.split())[:140]}): {exc}") from exc
+                except Exception as exc: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-27] DuckDB execution failed on query #{q_idx} ({snip}): {exc}") from exc
                 if sql_q in allow_z: alt_seen += 1; alt_rows += len(rows)
-                elif len(rows) < 1: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} returned 0 rows ({' '.join(sql_q.split())[:140]}).")
+                elif len(rows) < 1: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} returned 0 rows ({snip}).")
                 q_paths = _READ_PARQUET_PATH_RE.findall(sql_q); is_fs_q = bool(q_paths) and all(rp.startswith("data/free_sample/") for rp in q_paths)
                 ctry_idxs, rail_idx = [i for i, c in enumerate(cols) if c in ("country_iso2", "country_iso2_dominant")], (cols.index("avg_rail_tc_s") if "avg_rail_tc_s" in cols else -1)
                 for row in rows:
-                    if any(row[i] is not None and str(row[i]).strip().upper() == "UNKNOWN" for i in ctry_idxs): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} unknown_country_iso2 ({' '.join(sql_q.split())[:140]}).")
-                    if rail_idx >= 0 and row[rail_idx] is None: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} null_rail_tc_s ({' '.join(sql_q.split())[:140]}).")
-                    if is_fs_q and any(v is None for v in row): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} null_free_sample_cell ({' '.join(sql_q.split())[:140]}).")
+                    if any(row[i] is not None and str(row[i]).strip().upper() == "UNKNOWN" for i in ctry_idxs): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} unknown_country_iso2 ({snip}).")
+                    if rail_idx >= 0 and row[rail_idx] is None: raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} null_rail_tc_s ({snip}).")
+                    if is_fs_q and any(v is None for v in row): raise ValueError(f"[REG-EXP-04] DuckDB query #{q_idx} null_free_sample_cell ({snip}).")
                 total_rows += len(rows)
         if alt_seen > 0 and alt_rows < 1: raise ValueError("[REG-EXP-04] All quick_alternative_sql queries returned 0 rows globally.")
         return {"status": "PASS", "queries_executed": len(queries), "total_rows_returned": total_rows}

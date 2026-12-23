@@ -21,6 +21,12 @@ if TYPE_CHECKING:
     FORBIDDEN_DEFAULT_SIGNATURES: Dict[Tuple[str, str], Tuple[str, ...]]
 
 _LAZY_EXPORTS = frozenset({"LEGACY_FILES_TO_ELIMINATE", "TOOL_MIXIN_SUBDIRS", "EXPECTED_MIXIN_SUBDIRS", "FORBIDDEN_DEFAULT_SIGNATURES"})
+_CEILING_CFG_KEYS: Tuple[Tuple[str, str], ...] = (
+    ("PROD", "global.fractal_max_lines_prod"), ("SQL", "global.fractal_max_lines_sql_and_helpers"),
+    ("TEST", "global.fractal_max_lines_test"), ("TOOL", "global.fractal_max_lines_tools"),
+    ("INI", "global.fractal_max_lines_ini"), ("CONFTEST", "fractal_limits.max_lines_conftest"),
+    ("YAML_SPEC", "fractal_limits.max_lines_yaml_spec"),
+)
 
 
 class AuditWorkspaceTool(
@@ -29,102 +35,74 @@ class AuditWorkspaceTool(
 ):
     """[GLOBAL-ARC-25], [GLOBAL-ARC-27], [GLOBAL-ARC-31] & [TOOL-DEVEX-01] OOP Workspace Integrity Auditor."""
 
-    def _execute_targeted(
-        self, ceilings: Dict[str, int], dirty_only: bool, files_filter: Optional[List[str]], rules_path: Optional[Path] = None
-    ) -> int:
+    def _execute_targeted(self, ceilings: Dict[str, int], dirty_only: bool, files_filter: Optional[List[str]], rules_path: Optional[Path] = None) -> int:
         if files_filter:
             rel_targets = list(dict.fromkeys(f.strip().replace("\\", "/").lstrip("./") for f in files_filter if f.strip()))
-        elif dirty_only:
-            rel_targets = sorted(WorkspaceScannerMixin.resolve_dirty_files(self.root_dir))
         else:
-            rel_targets = []
+            rel_targets = sorted(WorkspaceScannerMixin.resolve_dirty_files(self.root_dir)) if dirty_only else []
         target_paths = [self.root_dir / r for r in rel_targets if not ({"modules", "orchestrator"} & set(Path(r).parts)) and (self.root_dir / r).is_file()]
         target_rels = [(p, p.relative_to(self.root_dir).as_posix()) for p in target_paths]
         line_err, hdr_err = self.collect_targeted_line_and_header_issues(self.root_dir, target_paths, ceilings)
-        ast_err: List[str] = []
-        yaml_err: List[str] = []
+        ast_err: List[str] = []; yaml_err: List[str] = []
         utils_root, sql_root = self.root_dir / "core/utils", self.root_dir / "core/sql"
         for p, rel in target_rels:
             if p.suffix == ".py" and p.name != "__init__.py" and rel.startswith(("core/mixins/", "executors/mixins/", "tools/mixins/")):
                 sibling_classes: Set[str] = set()
                 for sib in sorted(p.parent.glob("*.py")):
                     if sib.name != "__init__.py":
-                        s_tree = ast.parse(sib.read_text(encoding="utf-8"), filename=sib.name)
-                        sibling_classes.update(n.name for n in s_tree.body if isinstance(n, ast.ClassDef))
+                        sibling_classes.update(n.name for n in ast.parse(sib.read_text(encoding="utf-8"), filename=sib.name).body if isinstance(n, ast.ClassDef))
                 ast_err.extend(self._audit_single_mixin_ast(p, rel, sibling_classes))
             elif p.suffix == ".py" and p.name != "__init__.py" and rel.startswith("core/utils/"):
                 u_tree = ast.parse(p.read_text(encoding="utf-8"), filename=rel)
                 u_defs = [n.name for n in ast.walk(u_tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
                 if p.parent == utils_root:
-                    if u_defs:
-                        ast_err.append(f"{rel}: facade must have 0 def, found {u_defs}")
+                    if u_defs: ast_err.append(f"{rel}: facade must have 0 def, found {u_defs}")
                 else:
-                    if not (1 <= len(u_defs) <= 4):
-                        ast_err.append(f"{rel}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
+                    if not (1 <= len(u_defs) <= 4): ast_err.append(f"{rel}: core/utils micro-module must have 1..4 def, found {len(u_defs)}")
                     u_nested = sorted({(c.lineno, c.name) for fn in ast.walk(u_tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))})
-                    if u_nested:
-                        ast_err.append(f"{rel}: forbidden nested def/async def ({[f'{n}:{ln}' for ln, n in u_nested]})")
+                    if u_nested: ast_err.append(f"{rel}: forbidden nested def/async def ({[f'{n}:{ln}' for ln, n in u_nested]})")
             elif p.suffix == ".sql" and p.parent == sql_root:
                 ast_err.append(f"{rel}: flat SQL in core/sql/ forbidden")
             elif p.suffix in (".yaml", ".yml"):
-                try:
-                    yaml.safe_load(p.read_text(encoding="utf-8"))
-                except yaml.YAMLError as exc:
-                    yaml_err.append(f"{rel}: invalid YAML syntax ({exc})")
+                try: yaml.safe_load(p.read_text(encoding="utf-8"))
+                except yaml.YAMLError as exc: yaml_err.append(f"{rel}: invalid YAML syntax ({exc})")
         target_prod_py = [p for p, rel in target_rels if p.suffix == ".py" and (rel == "main.py" or rel.startswith(("config/", "core/", "executors/", "tools/")))]
         target_all_py = target_prod_py + [p for p, rel in target_rels if p.suffix == ".py" and rel.startswith("tests/")]
         target_inis = {rel for p, rel in target_rels if p.suffix == ".ini" and rel.startswith("config/ini/")}
         ini_err = [e for e in self.collect_ini_hygiene_issues(self.root_dir, ceilings["INI"]) if e.split(":", 1)[0] in target_inis] if target_inis else []
         raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, target_prod_py, rules_path=rules_path)
         imp_err = self.collect_ast_unused_imports_issues(self.root_dir, target_all_py)
-        issues = (
-            [f"[MIXIN AST] {e}" for e in ast_err] + [f"[LINE CEILING] {e}" for e in line_err]
-            + [f"[HEADER] {e}" for e in hdr_err] + [f"[INI HYGIENE] {e}" for e in ini_err]
-            + [f"[YAML SYNTAX] {e}" for e in yaml_err] + [f"[UNTAGGED RAISE] {e}" for e in raise_err]
-            + [f"[SIGNATURE / SQL] {e}" for e in sig_err] + [f"[UNUSED IMPORT] {e}" for e in imp_err]
-        )
+        issues = [
+            f"[{tag}] {e}"
+            for tag, errs in (
+                ("MIXIN AST", ast_err), ("LINE CEILING", line_err), ("HEADER", hdr_err), ("INI HYGIENE", ini_err),
+                ("YAML SYNTAX", yaml_err), ("UNTAGGED RAISE", raise_err), ("SIGNATURE / SQL", sig_err), ("UNUSED IMPORT", imp_err),
+            )
+            for e in errs
+        ]
         if issues:
             print("❌ DETAILED TARGETED ANOMALIES:\n" + "\n".join(f"  - {i}" for i in issues))
             return 1
         print(f"✅ TARGETED WORKSPACE AUDIT OK ({len(target_paths)} file(s) verified).")
         return 0
 
-    def execute(
-        self, clean_stray: bool = False, dirty_only: bool = False, files_filter: Optional[List[str]] = None, rules_path: Optional[Path] = None
-    ) -> int:
-        max_prod = int(self.config["global.fractal_max_lines_prod"])
-        max_sql = int(self.config["global.fractal_max_lines_sql_and_helpers"])
-        max_test = int(self.config["global.fractal_max_lines_test"])
-        max_tools = int(self.config["global.fractal_max_lines_tools"])
-        max_ini = int(self.config["global.fractal_max_lines_ini"])
-        max_conftest = int(self.config["fractal_limits.max_lines_conftest"])
-        max_yaml_spec = int(self.config["fractal_limits.max_lines_yaml_spec"])
-        ceilings: Dict[str, int] = {
-            "PROD": max_prod, "SQL": max_sql, "TEST": max_test, "TOOL": max_tools,
-            "INI": max_ini, "CONFTEST": max_conftest, "YAML_SPEC": max_yaml_spec,
-        }
+    def execute(self, clean_stray: bool = False, dirty_only: bool = False, files_filter: Optional[List[str]] = None, rules_path: Optional[Path] = None) -> int:
+        ceilings: Dict[str, int] = {k: int(self.config[ck]) for k, ck in _CEILING_CFG_KEYS}
         if dirty_only or files_filter is not None:
             return self._execute_targeted(ceilings, dirty_only=dirty_only, files_filter=files_filter, rules_path=rules_path)
         stray_f, cleaned_f = self.collect_stray_files(self.root_dir, clean_stray=clean_stray, rules_path=rules_path)
-        prod_py: List[Path] = (
-            ([self.root_dir / "main.py"] if (self.root_dir / "main.py").exists() else [])
-            + [
-                p for d in ("config", "core", "executors", "tools")
-                if (self.root_dir / d).exists()
-                for p in sorted((self.root_dir / d).rglob("*.py"))
-            ]
-        )
-        stem_map, dup_stems, miss_sub, mixin_f, ast_err = self.collect_stem_and_mixin_ast_issues(
-            self.root_dir, prod_py, rules_path=rules_path
-        )
+        prod_py: List[Path] = ([self.root_dir / "main.py"] if (self.root_dir / "main.py").exists() else []) + [
+            p for d in ("config", "core", "executors", "tools") if (self.root_dir / d).exists() for p in sorted((self.root_dir / d).rglob("*.py"))
+        ]
+        stem_map, dup_stems, miss_sub, mixin_f, ast_err = self.collect_stem_and_mixin_ast_issues(self.root_dir, prod_py, rules_path=rules_path)
         line_err, hdr_targets, hdr_err = self.collect_line_and_header_issues(
-            self.root_dir, prod_py, max_prod, max_sql, max_test, max_tools, max_conftest, max_yaml_spec
+            self.root_dir, prod_py, ceilings["PROD"], ceilings["SQL"], ceilings["TEST"], ceilings["TOOL"], ceilings["CONFTEST"], ceilings["YAML_SPEC"]
         )
         tree_err = self.collect_repo_tree_drift_issues(self.root_dir)
         if clean_stray and tree_err and (self.root_dir / "Makefile").exists():
             sync_repo_tree(self.root_dir)
             tree_err = self.collect_repo_tree_drift_issues(self.root_dir)
-        ini_err = self.collect_ini_hygiene_issues(self.root_dir, max_ini_lines=max_ini)
+        ini_err = self.collect_ini_hygiene_issues(self.root_dir, max_ini_lines=ceilings["INI"])
         raise_err, sig_err = self.collect_untagged_raises_and_defaults(self.root_dir, prod_py, rules_path=rules_path)
         all_py = prod_py + (sorted((self.root_dir / "tests").rglob("*.py")) if (self.root_dir / "tests").exists() else [])
         imp_err = self.collect_ast_unused_imports_issues(self.root_dir, all_py)
@@ -143,27 +121,27 @@ class AuditWorkspaceTool(
             ("2. Duplicate Module Stems", f"{len(stem_map)} unique stems", "OK" if not dup_stems else f"FAIL ({len(dup_stems)})"),
             ("3. Target Mixin Subpackages & __init__", f"{tot_sub - len(miss_sub)}/{tot_sub} subdirs", "OK" if not miss_sub else f"FAIL ({len(miss_sub)})"),
             ("4. Orthogonal Mixin & core/utils AST", f"{len(mixin_f)} micro-mixins audited", "OK" if not ast_err else f"FAIL ({len(ast_err)})"),
-            ("5. Fractal Line-Count & INI Hygiene", f"Prod<={max_prod}, SQL<={max_sql}, Tools<={max_tools}", "OK" if not (line_err or ini_err) else f"FAIL ({len(line_err) + len(ini_err)})"),
+            ("5. Fractal Line-Count & INI Hygiene", f"Prod<={ceilings['PROD']}, SQL<={ceilings['SQL']}, Tools<={ceilings['TOOL']}", "OK" if not (line_err or ini_err) else f"FAIL ({len(line_err) + len(ini_err)})"),
             ("6. 1-Line Headers & AST Repo Tree Sync", f"{len(hdr_targets)} files verified", "OK" if not (hdr_err or tree_err) else f"FAIL ({len(hdr_err) + len(tree_err)})"),
             ("7. Tagged Raises, Signatures & AST Imports", f"{len(all_py)} py files audited", "OK" if not (raise_err or sig_err or imp_err) else f"FAIL ({len(raise_err) + len(sig_err) + len(imp_err)})"),
             ("8. End-to-End 7-Layer SSOT Graph", "INI/CSV/Contracts/Specs/Tags/SQL", "OK" if not (graph_err or ssot7_err) else f"FAIL ({len(graph_err) + len(ssot7_err)})"),
             ("9. CSV Sovereignty & Doc Coherence", "Scoped CSV/FK/AST/SQL/Docs", "OK" if not (csv_sov_err or csv_fb_err or doc_coh_err) else f"FAIL ({len(csv_sov_err) + len(csv_fb_err) + len(doc_coh_err)})"),
         ]
         print("=" * 95 + f"\n🔍 GEO-ETL WORKSPACE & REFACTORING AUDIT REPORT (Build: {self.get_current_build_id()})\n" + "=" * 95)
-        if cleaned_f:
-            print(f"🧹 Auto-cleaned stray files: {', '.join(cleaned_f)}\n")
+        if cleaned_f: print(f"🧹 Auto-cleaned stray files: {', '.join(cleaned_f)}\n")
         print(format_ascii_table(("Audit Dimension", "Scope / Metric", "Status"), rows))
-        issues = (
-            [f"[STRAY FILE] {p.relative_to(self.root_dir).as_posix()}" for p in stray_f]
-            + [f"[DUPLICATE STEM] {k}: {v}" for k, v in dup_stems.items()]
-            + [f"[MISSING SUBDIR] {d}" for d in miss_sub] + [f"[MIXIN AST] {e}" for e in ast_err]
-            + [f"[LINE CEILING] {e}" for e in line_err] + [f"[INI HYGIENE] {e}" for e in ini_err]
-            + [f"[HEADER] {e}" for e in hdr_err] + [f"[REPO TREE DRIFT] {e}" for e in tree_err]
-            + [f"[UNTAGGED RAISE] {e}" for e in raise_err] + [f"[SIGNATURE / SQL] {e}" for e in sig_err]
-            + [f"[UNUSED IMPORT] {e}" for e in imp_err] + [f"[GRAPH DRIFT] {e}" for e in graph_err]
-            + [f"[SSOT 7-LAYER] {e}" for e in ssot7_err] + [f"[CSV SOVEREIGNTY] {e}" for e in csv_sov_err]
-            + [f"[CSV SILENT FALLBACK] {e}" for e in csv_fb_err] + [f"[DOC COHERENCE] {e}" for e in doc_coh_err]
-        )
+        issues = [
+            f"[{tag}] {e}"
+            for tag, errs in (
+                ("STRAY FILE", [p.relative_to(self.root_dir).as_posix() for p in stray_f]),
+                ("DUPLICATE STEM", [f"{k}: {v}" for k, v in dup_stems.items()]), ("MISSING SUBDIR", miss_sub),
+                ("MIXIN AST", ast_err), ("LINE CEILING", line_err), ("INI HYGIENE", ini_err), ("HEADER", hdr_err),
+                ("REPO TREE DRIFT", tree_err), ("UNTAGGED RAISE", raise_err), ("SIGNATURE / SQL", sig_err),
+                ("UNUSED IMPORT", imp_err), ("GRAPH DRIFT", graph_err), ("SSOT 7-LAYER", ssot7_err),
+                ("CSV SOVEREIGNTY", csv_sov_err), ("CSV SILENT FALLBACK", csv_fb_err), ("DOC COHERENCE", doc_coh_err),
+            )
+            for e in errs
+        ]
         if issues:
             print("\n❌ DETAILED ANOMALIES:\n" + "\n".join(f"  - {i}" for i in issues))
             return 1
@@ -171,25 +149,17 @@ class AuditWorkspaceTool(
         return 0
 
 
-def run_workspace_audit(
-    root_dir: Path = Path("."), clean_stray: bool = False, dirty_only: bool = False,
-    files_filter: Optional[List[str]] = None, rules_path: Optional[Path] = None,
-) -> int:
+def run_workspace_audit(root_dir: Path = Path("."), clean_stray: bool = False, dirty_only: bool = False, files_filter: Optional[List[str]] = None, rules_path: Optional[Path] = None) -> int:
     return AuditWorkspaceTool(root_dir=root_dir).execute(clean_stray=clean_stray, dirty_only=dirty_only, files_filter=files_filter, rules_path=rules_path)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Audit workspace headers, directories, and fractal limits.")
-    for flg in ("--clean", "--dirty"):
-        parser.add_argument(flg, action="store_true")
-    for flg in ("--files", "--root-dir", "--rules-path"):
-        parser.add_argument(flg, type=str, default=None)
+    for flg in ("--clean", "--dirty"): parser.add_argument(flg, action="store_true")
+    for flg in ("--files", "--root-dir", "--rules-path"): parser.add_argument(flg, type=str, default=None)
     args = parser.parse_args(argv)
     files_list = [f.strip() for f in re.split(r"[\s,]+", str(args.files).strip()) if f.strip()] if args.files else None
-    return run_workspace_audit(
-        root_dir=Path(args.root_dir) if args.root_dir else Path("."), clean_stray=bool(args.clean),
-        dirty_only=bool(args.dirty), files_filter=files_list, rules_path=Path(args.rules_path) if args.rules_path else None,
-    )
+    return run_workspace_audit(root_dir=Path(args.root_dir) if args.root_dir else Path("."), clean_stray=bool(args.clean), dirty_only=bool(args.dirty), files_filter=files_list, rules_path=Path(args.rules_path) if args.rules_path else None)
 
 
 def __getattr__(name: str) -> Any:
@@ -204,7 +174,6 @@ def __dir__() -> List[str]:
 
 
 __all__ = ["AuditWorkspaceTool", "LEGACY_FILES_TO_ELIMINATE", "TOOL_MIXIN_SUBDIRS", "EXPECTED_MIXIN_SUBDIRS", "FORBIDDEN_DEFAULT_SIGNATURES", "run_workspace_audit", "main"]
-
 
 if __name__ == "__main__":
     sys.exit(main())
