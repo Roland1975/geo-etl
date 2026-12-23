@@ -1,0 +1,46 @@
+# config/agent_harness_contract.yaml
+
+auto_spawn_read_only_contract:
+  spec_id: TOOL-DEVEX-07
+  target: isfyou-builder
+  mission_modes:
+    READ_ONLY: "Audit monophase (inv_read->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, 0 manifeste)."
+    READ_ONLY_PLAN: "Plan monophase (inv_plan->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, Fail-Fast si manifeste absent)."
+    WRITE_COMMIT: "Remédiation in-place dans modules/isfyou-builder/ (MUTATIONS: ALLOWED, validation make check-q, commit orchestré côté hôte geo-etl)."
+  mission_catalog_conventions:
+    generic_range: "001..049 (suivis Git, pérennes ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"
+    oneshot_range: "050..999 (gitignorés, manuels/auto-spawn WRITE_COMMIT depth=1)"
+    archive_dir: "docs/missions/_archive/"
+  max_spawn_depth: 1
+  max_non_doc_files_normative: 12
+  max_non_doc_files_fail_fast: 15
+  split_1_to_n_rule: "Cible <=12 fichiers hors docs/, 0 OVER, 1 axe/sous-lot WRITE_COMMIT ; scinder >12 Depth-First (depth=1). Fail-Fast [TOOL-DEVEX-07] si >15. 0 placeholder entre chevrons dans title/context_source/validation_cmd/objectives ({slug})."
+  fractal_header_3_lines:
+    line_1: "# docs/missions/<id>_<slug>.md"
+    line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
+    line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
+    line_4: "<!-- OM_TEMPLATE: om_write -->"
+  manifest_markers:
+    start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
+    end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
+  yaml_template: |
+    mode: WRITE_COMMIT
+    missions:
+      - slug: "{lot_slug_snake_case}"
+        target: "isfyou-builder"
+        title: "{titre_concis_1_axe}"
+        context_source: "{audit_source}"
+        objectives: ["{objectif_1}"]
+        target_files: ["modules/isfyou-builder/{fichier_1}"]
+        ssot_specs: ["GLOBAL-ARC-31", "TOOL-DEVEX-07"]
+        requires_etl_replay: false
+        validation_cmd: "make check-q"
+
+module_scope_contract:
+  spec_id: TOOL-DEVEX-07
+  target: isfyou-builder
+  root_rel: "modules/isfyou-builder"
+  requires_etl_replay: false
+  validation_cmd: "make check-q"
+  allowed_build_outputs: ["build-public", "build-datarade"]
+  forbidden_container_tools: ["git", "aws-cli", "docker"]

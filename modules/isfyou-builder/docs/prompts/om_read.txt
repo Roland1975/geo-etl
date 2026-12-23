@@ -1,0 +1,25 @@
+# docs/missions/<id>_<slug>.md
+# Mission <id> [READ_ONLY] — <Titre>
+<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_read -->
+
+## Contexte
+- **Périmètre** : <à compléter : audit diagnostique pur dans `modules/isfyou-builder`, 0 mutation disque hors rapport, 0 manifeste requis>
+- **Question directrice** : <à compléter>
+
+## Faits & Mesures
+- <à compléter : constats vérifiés sur disque, lecture `/app/tmp/repo_tree.txt`, couple amont `:ro` `(v1.03, b747-lot320.5)`>
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Produire un diagnostic factuel vérifié sur disque dans `final_report.md` (aucune modification du dépôt, aucun manifeste requis, `0` commande `git`, `0` accès AWS).
+- Invariants à contrôler : <à compléter>
+
+## Pistes d'Exploration
+- Fichiers candidats : `<path/to/file>`
+- Commandes lecture seule : `make help`, lecture `/app/tmp/repo_tree.txt`
+
+## Validation
+- `make help` et contrôle d'absence de mutation hors `final_report.md`

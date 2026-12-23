@@ -1,0 +1,25 @@
+# docs/missions/<id>_<slug>.md
+# Mission <id> [WRITE_COMMIT] — <Titre>
+<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_write -->
+
+## Contexte
+- **Périmètre** : <à compléter : remédiation in-place dans `modules/isfyou-builder`, respect des budgets fractals `0 OVER`, étanchéité `[GLOBAL-ARC-31]` et confinement IP>
+- **Spécifications SSOT** : <à compléter>
+
+## Faits & Mesures
+- <à compléter : ligne de base vérifiée, constats issus du lot parent ou des audits>
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Implémenter la remédiation in-place dans `modules/isfyou-builder/` sans régression (`make check-q` OK, `0` import cross-périmètre, `0` commande `git`, `0` accès AWS, confinement strict des sorties `build-public` et `build-datarade`).
+- Critères d'acceptation : <à compléter>
+
+## Pistes d'Exploration
+- Fichiers cibles : `<path/to/file>`
+- Boucle de vérification : `make check-q`
+
+## Validation
+- `make check-q`

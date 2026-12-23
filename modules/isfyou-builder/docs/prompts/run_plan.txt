@@ -1,0 +1,14 @@
+[TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde lecture seule (`make help`, inspection locale) pour la session de cadrage (`MODE: READ_ONLY_PLAN`, `target: isfyou-builder`).
+
+Repli mince rétro-compatible aligné sur `inv_plan.txt` : ne jamais modifier `docs/ssot/prompt_initio.txt` ni aucun fichier du module (`MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN`, `COMMIT_SHA=READ_ONLY_PLAN`, `0` rejeu ETL).
+Étanchéité stricte `[GLOBAL-ARC-31]` / `[TOOL-DEVEX-07]` : `0` commande `git` dans le conteneur, `0` outil du dépôt parent, `0` accès AWS (`0` `aws-cli`, `0` `~/.aws`), consommation `:ro` exclusive du couple scellé `(v1.03, b747-lot320.5)`.
+Contrat Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire ou rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
+1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml`, `AGENTS.md`, puis `PROMPT_FILE`. Relis `/app/tmp/repo_tree.txt` (tranches 200L -> EOF) uniquement si un chemin ou une cote fractale manque dans `PROMPT_FILE`.
+2. Vérifie les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) sans ré-exécuter les sondes déjà consignées.
+3. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->`) : constats sourcés, découpage séquentiel atomique et bloc `AUTO_PLAN_MANIFEST` obligatoire à `EXIT 0` (`target: isfyou-builder`, `<= 12` fichiers hors `docs/`, `0 OVER`, `requires_etl_replay: false`, `validation_cmd: make check-q`, `0` chevron).
+
+[TÉLÉMÉTRIE FIN] Fusionne `END_TS` dans ta dernière commande lecture seule et affiche directement un bloc `=== RAPPORT DE CLÔTURE ===` concis (`<= 15` lignes, `0` tableau dupliquant `REPORT_FILE`) : début/fin/durée, `REPORT_FILE`, `0 mutation` (`COMMIT_SHA=READ_ONLY_PLAN`) et nombre de sous-lots `WRITE_COMMIT`.
+
+- BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
+- PROMPT_FILE={PROMPT_FILE} | REPORT_FILE={REPORT_FILE}
+{AUTO_PLAN_BLOCK}

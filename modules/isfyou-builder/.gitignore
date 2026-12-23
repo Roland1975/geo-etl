@@ -1,0 +1,61 @@
+# .gitignore
+# Module ignore rules for isfyou-builder (100% EN, no bare CSV wildcard)
+
+# Virtual environments
+.venv/
+env
+venv/
+ENV/
+
+# Python caches & tests
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local IDE metadata
+.vscode/
+.idea/
+
+# Local mounts, outputs & temporary artifacts
+data
+tmp/
+override/*.ini
+!override/.gitkeep
+
+# Data & logs
+*.parquet
+*.log
+
+# Secrets & credentials
+.env
+.env.*
+.aws/
+*.pem
+*.key
+*accessKeys*.csv
+*credentials*.csv
+
+# ==========================================
+# STRICT DOCUMENTATION RULES (docs/)
+# ==========================================
+docs/*
+!docs/*/
+docs/*/*
+!docs/*/yaml/
+!docs/*/prompt_initio.txt
+!docs/guides/*/
+!docs/guides/*/*.md
+!docs/architecture/*.md
+!docs/prompts/inv.txt
+!docs/prompts/run.txt
+!docs/prompts/inv_*.txt
+!docs/prompts/run_*.txt
+!docs/prompts/om_*.txt
+!docs/missions/*.md
+docs/missions/_archive/
+docs/missions/0[5-9][0-9]_*
+docs/missions/[1-9][0-9][0-9]_*

@@ -1,0 +1,14 @@
+[TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde (`make help`, contrôle local) (`MODE: WRITE_COMMIT`, `target: isfyou-builder`).
+
+O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent `PROMPT_FILE`), `meta_prompt.yaml`, `AGENTS.md`, puis `PROMPT_FILE` (zone custom ; ne jamais modifier `docs/ssot/prompt_initio.txt`). Relis `/app/tmp/repo_tree.txt` (tranches 200L -> EOF) uniquement si un chemin ou une cote manque dans `PROMPT_FILE`.
+Étanchéité `[GLOBAL-ARC-31]`/`[TOOL-DEVEX-07]` : `0` commande `git` (contrôle `check-scope` et commit orchestrés côté hôte), `0` outil du dépôt parent, `0` accès AWS (`0` `aws-cli`, `0` `~/.aws`), `0` mutation hors `/app`, lecture `:ro` exclusive du couple `(v1.03, b747-lot320.5)`.
+Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; `0` écriture ou redirection (`>`, `>>`, `tee`) vers `LOG_FILE`.
+0. Ancre-toi sur les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) et exécute l'OM `MODE: WRITE_COMMIT | MUTATIONS: ALLOWED` in-place dans `/app`.
+1. Respecte `meta_prompt.yaml` et `AGENTS.md` : bilinguisme (`100% EN` pour code/HTML/CSS/JS/configs/Makefile/tests), plafonds fractals (`0 OVER`), `0` import cross-périmètre, et confinement IP de `/site_out`.
+2. Validation QA autonome : exécute `make check-q` (`mypy` + `pytest`, `exit=0`), puis les smokes `build-public`, `build-datarade` et `audit-public` dès que ces cibles existent dans `Makefile` (`0` rejeu ETL).
+3. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->`) : constats, fichiers modifiés, statut `make check-q` et métriques. Ne relance pas `make check-q` après `REPORT_FILE` si aucun fichier du module n'a changé.
+
+[TÉLÉMÉTRIE FIN] Fusionne `END_TS` dans ta dernière commande QA et affiche `=== RAPPORT DE CLÔTURE ===` concis (`<= 15` L, `0` tableau dupliquant `REPORT_FILE`) : début/fin/durée, fichiers impactés, statut `make check-q` et inventaire.
+
+- BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
+- PROMPT_FILE={PROMPT_FILE} | REPORT_FILE={REPORT_FILE}

@@ -1,0 +1,32 @@
+# .dockerignore
+# Docker build context exclusions for isfyou-builder (100% EN, no bare CSV wildcard)
+
+# Version control & IDE metadata
+.git
+.vscode
+.idea
+
+# Python caches & virtual environments
+__pycache__
+**/__pycache__
+*.py[cod]
+.mypy_cache
+.pytest_cache
+.venv
+venv
+
+# Local runtime state, data mounts & overrides
+data
+tmp
+override/*.ini
+*.log
+*.parquet
+
+# Secrets, credentials & private key material
+.env
+.env.*
+.aws
+*.pem
+*.key
+*accessKeys*.csv
+*credentials*.csv

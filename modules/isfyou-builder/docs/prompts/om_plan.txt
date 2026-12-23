@@ -1,0 +1,25 @@
+# docs/missions/<id>_<slug>.md
+# Mission <id> [READ_ONLY_PLAN] — <Titre>
+<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_plan -->
+
+## Contexte
+- **Périmètre** : <à compléter : cadrage Plan-and-Execute 1-à-N pour `target: isfyou-builder` vers `AUTO_PLAN_MANIFEST`, 0 mutation disque hors rapport>
+- **Enjeu d'architecture** : <à compléter>
+
+## Faits & Mesures
+- <à compléter : constats vérifiés, cotes `/app/tmp/repo_tree.txt`, couple amont `:ro` `(v1.03, b747-lot320.5)`>
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant le chantier en sous-lots `WRITE_COMMIT` atomiques (`target: isfyou-builder`, `<= 12` fichiers hors `docs/`, `0 OVER`, `requires_etl_replay: false`, `validation_cmd: make check-q`, 1 axe technique par sous-lot).
+- Invariants de cadrage : <à compléter>
+
+## Pistes d'Exploration
+- Fichiers candidats : `<path/to/file>`
+- Commandes lecture seule : `make help`, lecture `/app/tmp/repo_tree.txt`
+
+## Validation
+- `make help` et validation structurelle de `AUTO_PLAN_MANIFEST` (0 mutation hors `final_report.md`)
