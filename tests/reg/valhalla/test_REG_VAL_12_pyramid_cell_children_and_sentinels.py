@@ -1,5 +1,6 @@
 # tests/reg/valhalla/test_REG_VAL_12_pyramid_cell_children_and_sentinels.py
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -9,7 +10,6 @@ import pyarrow.parquet as pq
 import pytest
 import shapely.geometry
 
-from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.logic_infra_build_transit_isochrones import InfraBuildTransitIsochronesProcessor
 from core.mixins.infra_build_isochrones_res9.mixin_iso_origins import IsoOriginsMixin
@@ -43,7 +43,7 @@ class TestRegVal12PyramidCellChildrenAndSentinels(BaseValhallaTest):
                 assert set(tbl.column("target_res9").to_pylist()) == exp_tgts
 
         # 2. IsoOriginsMixin: 11 v3 tiers without silent overwrite, mode & tier_id filtering, habitable vs maritime tile
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         v3_profs = IsoOriginsMixin.resolve_active_isochrone_profiles(prod_cfg, scope="v3")
         assert len(v3_profs) == 11 and len({p["tier_id"] for p in v3_profs}) == 11
         assert [p["tier_id"] for p in IsoOriginsMixin.resolve_active_isochrone_profiles(prod_cfg, modes_override="pedestrian", scope="v3")] == ["pedestrian_r10", "pedestrian_r9"]
@@ -103,7 +103,9 @@ class TestRegVal12PyramidCellChildrenAndSentinels(BaseValhallaTest):
 
         pyr_contract = ParquetContractValidator().get_contract("valhalla_isochrones_pyramid")
         lin_h = {"overture_origins_hash": "1111222233334444", "overture_targets_hash": "5555666677778888", "routing_cfg_hash": "9999aaaabbbbcccc"}
-        with patch("requests.Session.post", side_effect=_fake_post):
+        pool_patch = "core.mixins.infra_build_isochrones_res9.mixin_iso_fetcher.ProcessPoolExecutor"
+        _inproc_pool = lambda max_workers=1, **_kw: ThreadPoolExecutor(max_workers=max_workers)
+        with patch("requests.Session.post", side_effect=_fake_post), patch(pool_patch, side_effect=_inproc_pool):
             res_pk = ValhallaIsochronesTool(config=cfg).execute(
                 toi_override="uccle_churchill", h3_res6_override=[hab_tile, sea_tile], skip_health_check=True,
                 config_override=cfg, cache_layout="h3_res6_v3", habitable_origins_parquet=hab_pq, lineage_hashes=lin_h,
@@ -128,7 +130,7 @@ class TestRegVal12PyramidCellChildrenAndSentinels(BaseValhallaTest):
 
         # Partial tier override preserves sibling tiers of the same mode (pedestrian_r9 kept when rebuilding pedestrian_r10)
         http_calls.clear()
-        with patch("requests.Session.post", side_effect=_fake_post):
+        with patch("requests.Session.post", side_effect=_fake_post), patch(pool_patch, side_effect=_inproc_pool):
             ValhallaIsochronesTool(config=cfg).execute(
                 toi_override="uccle_churchill", modes_override="pedestrian_r10", h3_res6_override=[hab_tile],
                 skip_health_check=True, config_override=cfg, cache_layout="h3_res6_v3", habitable_origins_parquet=hab_pq,
@@ -148,7 +150,7 @@ class TestRegVal12PyramidCellChildrenAndSentinels(BaseValhallaTest):
             InfraBuildTransitIsochronesProcessor(self.db, config=cfg_off).process_build_transit_isochrones(run_dir, out_tr, skip_health_check=True, cache_layout="legacy_v2", habitable_origins_parquet=hab_pq)
         with patch("core.logic_infra_build_isochrones_res9.compute_toi_required_h3_res6", return_value=[hab_tile, sea_tile]), \
                 patch("core.logic_infra_build_transit_isochrones.compute_toi_required_h3_res6", return_value=[hab_tile, sea_tile]), \
-                patch("requests.Session.post", side_effect=_fake_post):
+                patch("requests.Session.post", side_effect=_fake_post), patch(pool_patch, side_effect=_inproc_pool):
             http_calls.clear()
             s40_off = InfraBuildIsochronesRes9Processor(self.db, config=cfg_off).process_build_isochrones_res9(run_dir, out_stage, skip_health_check=True, habitable_origins_parquet=hab_pq, publish_manifest=False)
             assert s40_off["status"] == "skipped_idempotent" and s40_off["scope_filter"] == "shared" and len(s40_off["validated_partitions"]) == 2 and s40_off["computed_partitions"] == [] and len(http_calls) == 0

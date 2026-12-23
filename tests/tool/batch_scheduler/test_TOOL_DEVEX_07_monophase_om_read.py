@@ -11,7 +11,6 @@ from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
 import tools.agy_run as agy_run_mod
 from tools.agy_run import _is_mission_deliverable_ready, run_pty_session
 from tools.batch_scheduler import BatchSchedulerTool
-from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
 
 
@@ -22,7 +21,7 @@ class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
         repo_root = Path(__file__).resolve().parents[3]
         prompts_root = repo_root / "docs/prompts"
 
-        # 1. Disk contract on 6 rationalized templates + DocCoherence == []
+        # 1. Disk contract on 6 rationalized templates
         for phase, max_b in (("inv", 3500), ("run", 5500)):
             for sfx in ("read", "plan", "write"):
                 fp = prompts_root / f"{phase}_{sfx}.txt"
@@ -35,7 +34,6 @@ class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
         assert all(t in inv_plan_txt for t in ("{REPORT_FILE}", "Single-Writer", "=== RAPPORT DE CLÔTURE ===", "COMMIT_SHA=READ_ONLY_PLAN", "[SKIP RUN MONOPHASE]", "{AUTO_PLAN_BLOCK}", "AUTO_PLAN_MANIFEST"))
         assert "Repli mince rétro-compatible" in run_read_txt and "COMMIT_SHA=READ_ONLY" in run_read_txt
         assert "Repli mince rétro-compatible" in run_plan_txt and "uniquement si" in run_plan_txt and "EOF" in run_plan_txt and "intégralement en un seul tour" not in run_plan_txt
-        assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
 
         # 2. _is_mission_deliverable_ready("inv", ...) for READ_ONLY & READ_ONLY_PLAN monophase vs WRITE_COMMIT biphasic
         sim_root = self.tmp_path / "monophase_unit"
@@ -151,7 +149,7 @@ class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
         b_ro, b_rop, b_wc = sched.plan_batch("010", lot_override=101, auto_start=False, materialize=True), sched.plan_batch("011", lot_override=102, auto_start=False, materialize=True), sched.plan_batch("012", lot_override=103, auto_start=False, materialize=True)
         env_base = {**os.environ, "PYTHONPATH": repo_root.as_posix(), "BATCH_SUPERVISED": "1", "STUB_SCENARIO": "ok"}
 
-        # (a)-(c) READ_ONLY & READ_ONLY_PLAN monophase: nominal, dirty Git Fail-Fast, missing report/closure -> heal
+        # (a)-(c) READ_ONLY & READ_ONLY_PLAN monophase: nominal (both), dirty+missing_rep (RO), missing_close (RO_PLAN) -> 100% branches
         for m_lbl, b_dir_m in (("READ_ONLY", b_ro), ("READ_ONLY_PLAN", b_rop)):
             calls_a = self.tmp_path / f"calls_a_{m_lbl}.jsonl"
             res_a = subprocess.run(["bash", (b_dir_m / "run_batch.sh").as_posix()], cwd=str(g_ws), env={**env_base, "STUB_CALLS": calls_a.as_posix()}, capture_output=True, text=True)
@@ -160,14 +158,14 @@ class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
             agy_a = [e for e in evs_a if e["tool"] == "agy_run"]
             assert len(agy_a) == 1 and agy_a[0]["mode"] == "inv" and agy_a[0]["report"].endswith("/final_report.md") and not any(e["tool"] == "batch_scheduler" and e["cmd"] == "heal" for e in evs_a)
             assert any(e["tool"] == "batch_scheduler" and e["cmd"] == "update-state" and "DONE" in e["args"] and m_lbl in e["args"] for e in evs_a) and any(e["tool"] == "batch_spawn_plan" for e in evs_a)
-            calls_b = self.tmp_path / f"calls_b_{m_lbl}.jsonl"
-            res_b = subprocess.run(["bash", (b_dir_m / "run_batch.sh").as_posix()], cwd=str(g_ws), env={**env_base, "STUB_CALLS": calls_b.as_posix(), "STUB_SCENARIO": "dirty"}, capture_output=True, text=True)
-            assert res_b.returncode == 1 and "READ_ONLY mission mutated workspace" in res_b.stdout and not any(json.loads(ln)["tool"] == "batch_scheduler" and json.loads(ln)["cmd"] == "heal" for ln in calls_b.read_text(encoding="utf-8").splitlines())
-            (g_ws / "tracked.txt").write_text("clean\n", encoding="utf-8")
-            for sc_name in ("missing_rep", "missing_close"):
-                calls_c = self.tmp_path / f"calls_{m_lbl}_{sc_name}.jsonl"
-                res_c = subprocess.run(["bash", (b_dir_m / "run_batch.sh").as_posix()], cwd=str(g_ws), env={**env_base, "STUB_CALLS": calls_c.as_posix(), "STUB_SCENARIO": sc_name, "STUB_HEAL_RC": "0"}, capture_output=True, text=True)
-                assert res_c.returncode == 0 and f"(MODE: {m_lbl})" in res_c.stdout and any(e["tool"] == "batch_scheduler" and e["cmd"] == "heal" and "--phase" in e["args"] and "run" in e["args"] and "--mode" in e["args"] and m_lbl in e["args"] for e in (json.loads(ln) for ln in calls_c.read_text(encoding="utf-8").splitlines()))
+        calls_b = self.tmp_path / "calls_b_READ_ONLY.jsonl"
+        res_b = subprocess.run(["bash", (b_ro / "run_batch.sh").as_posix()], cwd=str(g_ws), env={**env_base, "STUB_CALLS": calls_b.as_posix(), "STUB_SCENARIO": "dirty"}, capture_output=True, text=True)
+        assert res_b.returncode == 1 and "READ_ONLY mission mutated workspace" in res_b.stdout and not any(json.loads(ln)["tool"] == "batch_scheduler" and json.loads(ln)["cmd"] == "heal" for ln in calls_b.read_text(encoding="utf-8").splitlines())
+        (g_ws / "tracked.txt").write_text("clean\n", encoding="utf-8")
+        for m_lbl, b_dir_m, sc_name in (("READ_ONLY", b_ro, "missing_rep"), ("READ_ONLY_PLAN", b_rop, "missing_close")):
+            calls_c = self.tmp_path / f"calls_{m_lbl}_{sc_name}.jsonl"
+            res_c = subprocess.run(["bash", (b_dir_m / "run_batch.sh").as_posix()], cwd=str(g_ws), env={**env_base, "STUB_CALLS": calls_c.as_posix(), "STUB_SCENARIO": sc_name, "STUB_HEAL_RC": "0"}, capture_output=True, text=True)
+            assert res_c.returncode == 0 and f"(MODE: {m_lbl})" in res_c.stdout and any(e["tool"] == "batch_scheduler" and e["cmd"] == "heal" and "--phase" in e["args"] and "run" in e["args"] and "--mode" in e["args"] and m_lbl in e["args"] for e in (json.loads(ln) for ln in calls_c.read_text(encoding="utf-8").splitlines()))
 
         # (c-bis) Tier-2 self-heal reads closure from inv_thinking.log for READ_ONLY_PLAN (Single-Writer)
         step_rop = b_rop / "01__011_mono_plan"

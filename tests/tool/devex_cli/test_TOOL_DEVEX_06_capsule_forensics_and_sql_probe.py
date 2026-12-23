@@ -21,17 +21,12 @@ from tools.sql_probe import SqlProbeTool, _DEFAULT_EXPLAIN_SAMPLE_BLOCKS
 
 
 class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLTest):
-    """
-    [TOOL-DEVEX-06] & [GLOBAL-ARC-46] Validates InspectCapsuleTool on ZSTD Parquet telemetry
-    (R1/R2/R4, --compare, --logs, anomaly alerts), SqlProbeTool, and make budget (--dirty).
-    """
+    """[TOOL-DEVEX-06] & [GLOBAL-ARC-46] Validates InspectCapsuleTool (R1/R2/R4, --compare, --logs, alerts), SqlProbeTool & make budget."""
 
     def test_TOOL_DEVEX_06_inspect_capsule_sql_probe_and_dirty_budget(self) -> None:
         meta_doc = yaml.safe_load(Path("meta_prompt.yaml").read_text(encoding="utf-8"))
-        assert "telemetry_parquet_contracts" in meta_doc
         t_contracts = meta_doc["telemetry_parquet_contracts"]
-        assert t_contracts["contract_file"] == "config/contracts/contract_telemetry.yaml"
-        assert "telemetry_heartbeats" in t_contracts["tables"] and "telemetry_events" in t_contracts["tables"]
+        assert t_contracts["contract_file"] == "config/contracts/contract_telemetry.yaml" and "telemetry_heartbeats" in t_contracts["tables"] and "telemetry_events" in t_contracts["tables"]
 
         runs_root = self.tmp_path / "runs"
         run_ref = runs_root / "ISO_20261119T150000_2026-10-21.0_uccle_churchill_uccle_churchill"
@@ -177,52 +172,40 @@ class TestToolDevex06CapsuleForensicsAndSqlProbe(DevexCliSuiteMixin, BaseGeoETLT
             res = run_fractal_audit(*a, **kw)  # type: ignore[arg-type]
             captured_budget.extend(res); return res
         with patch("tools.audit_fractal.run_fractal_audit", side_effect=_cap_fractal):
-            assert audit_fractal_main(["--dirty", "--prod", "300"]) == 0
+            assert audit_fractal_main(["--prod", "300", "--files", "core/base_processor.py"]) == 0
         assert any(r[6] == "NEAR" and "/" in str(r[7]) for r in captured_budget)
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"): run_fractal_audit(root_dir=Path("."), dirty_only=True, prod_sim=0)
 
-        assert audit_fractal_main(["--dirty", "--files", "tools/audit_fractal.py"]) == 0
+        f_root = self.tmp_path / "dirty_frac"; (f_root / "tools").mkdir(parents=True)
+        (f_root / "tools/audit_fractal.py").write_text("# tools/audit_fractal.py\nX = 1\n", encoding="utf-8")
+        assert audit_fractal_main(["--dirty", "--files", "tools/audit_fractal.py", "--root-dir", f_root.as_posix()]) == 0
         assert audit_fractal_main(["--files", "tools/audit_fractal.py"]) == 0
         assert audit_fractal_main(["--prod", "80", "--files", "core/base_processor.py"]) == 1
         repo_root = Path(__file__).resolve().parents[3]
         assert subprocess.run([sys.executable, "tools/audit_fractal.py", "--prod", "80", "--files", "core/base_processor.py"], cwd=str(repo_root), capture_output=True, text=True).returncode == 1
 
         tree_txt = Path("tmp/repo_tree.txt").read_text(encoding="utf-8")
-        assert "L | def=" in tree_txt
-        assert "tools/mixins/audit_fractal/mixin_workspace_scanner.py [" in tree_txt and "def=4/4]" in tree_txt
+        assert "L | def=" in tree_txt and "tools/mixins/audit_fractal/mixin_workspace_scanner.py [" in tree_txt and "def=4/4]" in tree_txt
 
-        infra_run = runs_root / "INFRA_20261120T120000_2026-09-09_20261002_uccle_churchill"
-        infra_run.mkdir(parents=True, exist_ok=True)
+        infra_run = runs_root / "INFRA_20261120T120000_2026-09-09_20261002_uccle_churchill"; infra_run.mkdir(parents=True, exist_ok=True)
         (infra_run / "settings.ini").write_text("[global]\n", encoding="utf-8")
-        with contextlib.redirect_stdout(io.StringIO()):
-            res_inf = tool.execute(dag_name="infra", runs_base_dir=runs_root)
-        assert res_inf["run_dir"] == infra_run
-        assert any("[WARN-CAPSULE-ARTIFACT-MISSING]" in a and "csv/*_cfg.csv" in a for a in res_inf["ascii_alerts"])
+        with contextlib.redirect_stdout(io.StringIO()): res_inf = tool.execute(dag_name="infra", runs_base_dir=runs_root)
+        assert res_inf["run_dir"] == infra_run and any("[WARN-CAPSULE-ARTIFACT-MISSING]" in a and "csv/*_cfg.csv" in a for a in res_inf["ascii_alerts"])
 
-        mock_specs = self.tmp_path / "docs" / "v1.61" / "yaml" / "specs" / "tool"
-        mock_specs.mkdir(parents=True, exist_ok=True)
+        mock_specs = self.tmp_path / "docs/v1.61/yaml/specs/tool"; mock_specs.mkdir(parents=True, exist_ok=True)
         (mock_specs / "MOCK_35.yaml").write_text("\n".join(f"# L{i}" for i in range(35)) + "\n", encoding="utf-8")
         (mock_specs / "MOCK_39.yaml").write_text("\n".join(f"# L{i}" for i in range(39)) + "\n", encoding="utf-8")
         mock_rows = {r[1].split("/")[-1]: r[6] for r in run_fractal_audit(root_dir=self.tmp_path, include_all=True)}
         assert mock_rows["MOCK_35.yaml"] == "OK" and mock_rows["MOCK_39.yaml"] == "NEAR"
 
         iso_probe_root = self.tmp_path / "probe_iso_pref"
-        for src_r in (run_new, infra_run):
-            dst_r = iso_probe_root / "data" / "runs" / src_r.name
-            dst_r.mkdir(parents=True, exist_ok=True)
+        for src_r in (run_new, infra_run): (iso_probe_root / "data/runs" / src_r.name).mkdir(parents=True, exist_ok=True)
         assert InspectCapsuleTool(root_dir=iso_probe_root, config=self.config).resolve_run_dir(None, dag_name="iso").name == run_new.name
-        p_sum, p_viol = SqlProbeTool(root_dir=iso_probe_root, config=self.config).probe_sql_explain(
-            stage_id="prep_targets_0d_point",
-            sql_path=(repo_root / "core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql").resolve(),
-        )
+        p_sum, p_viol = SqlProbeTool(root_dir=iso_probe_root, config=self.config).probe_sql_explain(stage_id="prep_targets_0d_point", sql_path=(repo_root / "core/sql/prep_targets_0d_point/01_targets_0d_and_hygiene.sql").resolve())
         assert len(p_sum) >= 1 and p_viol == []
-        with contextlib.redirect_stdout(io.StringIO()):
-            res_ws = tool.execute(run_override=run_new.name, stage_filter="  prep_targets_0d_point  ", runs_base_dir=runs_root)
+        with contextlib.redirect_stdout(io.StringIO()): res_ws = tool.execute(run_override=run_new.name, stage_filter="  prep_targets_0d_point  ", runs_base_dir=runs_root)
         assert len(res_ws["r1_stages"]) == 1
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\].*\[GLOBAL-ARC-27\]"):
-            tool.execute(run_override=run_new.name, runs_base_dir=runs_root, sample_size=-1)
-        q_root = self.tmp_path / "runs_o'reilly"
-        shutil.copytree(run_ref, q_root / run_ref.name)
-        with contextlib.redirect_stdout(io.StringIO()):
-            res_q = tool.execute(run_override=run_ref.name, runs_base_dir=q_root, include_logs=True)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-06\].*\[GLOBAL-ARC-27\]"): tool.execute(run_override=run_new.name, runs_base_dir=runs_root, sample_size=-1)
+        q_root = self.tmp_path / "runs_o'reilly"; shutil.copytree(run_ref, q_root / run_ref.name)
+        with contextlib.redirect_stdout(io.StringIO()): res_q = tool.execute(run_override=run_ref.name, runs_base_dir=q_root, include_logs=True)
         assert res_q["exit_code"] == 0 and len(res_q["r1_stages"]) == 1 and res_q["r4_parquets"][0][2] == "2" and len(res_q["events"]) >= 1

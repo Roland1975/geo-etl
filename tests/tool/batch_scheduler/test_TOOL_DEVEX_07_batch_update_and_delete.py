@@ -1,6 +1,6 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_update_and_delete.py
 
-import os
+import contextlib, io, os
 from pathlib import Path
 import subprocess
 from unittest.mock import MagicMock, patch
@@ -10,14 +10,7 @@ import pytest
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import LEAKED_MAKE_ENV_KEYS, _isolated_batch_env, collect_unisolated_batch_make_calls
-from tools.batch_scheduler import (
-    BATCH_QUEUE_SCHEMA,
-    BATCH_STATE_SCHEMA,
-    DEFAULT_AGY_INV_MODEL,
-    DEFAULT_AGY_RUN_MODEL,
-    BatchSchedulerTool,
-    main as batch_main,
-)
+from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL, BatchSchedulerTool, main as batch_main
 
 
 class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
@@ -29,10 +22,7 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
         batches_dir.mkdir(parents=True, exist_ok=True)
         tool = BatchSchedulerTool(root_dir=sim_root)
 
-        b41_id = "ISO_20261124_100000_lot41"
-        b42_id = "ISO_20261124_110000_lot42"
-        b43_id = "ISO_20261124_120000_lot43"
-        b44_id = "ISO_20261124_130000_lot44"
+        b41_id, b42_id, b43_id, b44_id = "ISO_20261124_100000_lot41", "ISO_20261124_110000_lot42", "ISO_20261124_120000_lot43", "ISO_20261124_130000_lot44"
         for bid in (b41_id, b42_id, b43_id, b44_id):
             (batches_dir / bid).mkdir(parents=True, exist_ok=True)
             (batches_dir / bid / "batch_master.log").write_text(f"log {bid}\n", encoding="utf-8")
@@ -151,20 +141,24 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
         assert 'batch_scheduler.py delete --lot "$TARGET"' in r_del_lot.stdout and 'TARGET="41"' in r_del_lot.stdout
         assert 'batch_scheduler.py delete --lot "$TARGET"' in r_del_id.stdout and 'TARGET="41"' in r_del_id.stdout
 
-        # 5. Real make batch-status / batch-update / batch-archive / batch-delete pinned to sim_root + live worker masking
+        # 5. Real make batch-update/delete pinned to sim_root + in-process live worker masking & batch-archive dry-run
         b45_id = "ISO_20261124_150000_lot45"
         (batches_dir / b45_id).mkdir(parents=True, exist_ok=True)
         (batches_dir / b45_id / "run_batch.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
         tool.write_queue_parquet_atomic([{**init_rows[0], "batch_id": b45_id, "lot": 45, "status": "FAILED"}])
         (batches_dir / "batch_active.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
-        st_masked = subprocess.run(["make", "--no-print-directory", "batch-status"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        st_live = subprocess.run(["make", "--no-print-directory", "batch-status"], cwd=str(repo_root), env=_isolated_batch_env(sim_root, ignore_live_worker=False), capture_output=True, text=True, check=True)
-        assert "⚪ [BATCH STATUS]" in st_masked.stdout and b45_id in st_masked.stdout and "🟢 [BATCH STATUS]" in st_live.stdout
+        buf_masked, buf_live = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, iso_env, clear=True), contextlib.redirect_stdout(buf_masked): assert batch_main(["status"]) == 0
+        with patch.dict(os.environ, _isolated_batch_env(sim_root, ignore_live_worker=False), clear=True), contextlib.redirect_stdout(buf_live): assert batch_main(["status"]) == 0
+        assert "⚪ [BATCH STATUS]" in buf_masked.getvalue() and b45_id in buf_masked.getvalue() and "🟢 [BATCH STATUS]" in buf_live.getvalue()
         (batches_dir / "batch_active.pid").unlink()
         subprocess.run(["make", "--no-print-directory", "batch-update", "id=lot45", "status=DONE"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         assert tool.read_queue_rows()[0]["status"] == "DONE"
-        arc_real = subprocess.run(["make", "--no-print-directory", "batch-archive", "lot=45", "dry_run=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        assert "[DRY-RUN]" in arc_real.stdout and b45_id in arc_real.stdout
+        arc_dry_mk = subprocess.run(["make", "-n", "batch-archive", "lot=45", "dry_run=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert "batch_scheduler.py archive" in arc_dry_mk.stdout and "--dry-run" in arc_dry_mk.stdout
+        buf_arc = io.StringIO()
+        with patch.dict(os.environ, iso_env, clear=True), contextlib.redirect_stdout(buf_arc): assert batch_main(["archive", "--lot", "45", "--dry-run"]) == 0
+        assert "[DRY-RUN]" in buf_arc.getvalue() and b45_id in buf_arc.getvalue()
         subprocess.run(["make", "--no-print-directory", "batch-delete", "lot=45"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
         assert tool.read_queue_rows() == [] and not (batches_dir / b45_id).exists()
 
@@ -187,8 +181,8 @@ class TestToolDevex07BatchUpdateAndDelete(BaseGeoETLTest):
                 assert tool.run_worker_loop() == 0
                 assert all(k not in m_pop.call_args.kwargs["env"] for k in ("lot", "ids", "MAKEOVERRIDES", "MAKELEVEL"))
 
-        # 7. AST guardrail across tests/**/test_*.py (batch-* & om-*) + negative unit test
-        assert collect_unisolated_batch_make_calls(sorted((repo_root / "tests").rglob("test_*.py"))) == []
+        # 7. AST guardrail self-check (full tests/** covered by test_GLOBAL_ARC_28_anti_blind_mocks) + positive/negative unit tests
+        assert collect_unisolated_batch_make_calls([Path(__file__)]) == []
         bad_f, ok_f = self.tmp_path / "bad_make.py", self.tmp_path / "ok_make.py"
         bad_f.write_text('import os, subprocess\nsubprocess.run(["make", "-n", "batch-status"], check=True)\nsubprocess.run(["make", "-n", "batch-update", "id=lot41"], env=os.environ.copy())\nsubprocess.run(["make", "-n", "om-lint", "id=348"], check=True)\n', encoding="utf-8")
         ok_f.write_text('import subprocess\nfrom pathlib import Path\nfrom tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env\nsubprocess.run(["make", "-n", "batch-status"], env=_isolated_batch_env(Path(".")), check=True)\nsubprocess.run(["make", "-n", "om-lint", "id=348"], env=_isolated_batch_env(Path(".")), check=True)\n', encoding="utf-8")
