@@ -1,14 +1,9 @@
 # core/mixins/exp_assemble_portal_kits_and_map/mixin_lots_interactive_svg.py
 
-import html
-import json
-import logging
-import os
+import html, json, logging, os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
-import duckdb
-import h3
-import pyproj
+import duckdb, h3, pyproj
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
@@ -27,42 +22,32 @@ class LotsInteractiveSvgMixin:
     config: Dict[str, Any]
 
     def _extract_res6_tile_matrix_and_contours(
-        self: Any, canonical_root: Path, territories_cfg: Mapping[str, Mapping[str, Any]],
-        overture_divisions_dir: Optional[Path], simplify_tol_m: float,
-        reference_cities: Optional[Sequence[Mapping[str, Any]]] = None,
+        self: Any, canonical_root: Path, territories_cfg: Mapping[str, Mapping[str, Any]], overture_divisions_dir: Optional[Path],
+        simplify_tol_m: float, reference_cities: Optional[Sequence[Mapping[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """1. Aggregates H3 res6 tiles across enabled territories, clips country envelopes in metric CRS and projects hexes, contours & cities."""
         metric_crs = str(self.config["global.metric_crs"]).strip().strip('"').strip("'")
         slug_order = [s for s, t in territories_cfg.items() if bool(t["enabled"])]
-        tile_masks: Dict[str, int] = {}
-        tile_stats: Dict[str, List[int]] = {}
-        tile_cc: Dict[str, Dict[int, int]] = {}
+        tile_masks: Dict[str, int] = {}; tile_stats: Dict[str, List[int]] = {}; tile_cc: Dict[str, Dict[int, int]] = {}
         slug_r6: Dict[str, List[str]] = {s: [] for s in slug_order}
         for bit_idx, slug in enumerate(slug_order):
             s_dir = Path(canonical_root) / "pack_spine_res12" / f"territory={slug}"
-            if not s_dir.is_dir() or not list(s_dir.glob("part-*.parquet")):
-                continue
+            if not s_dir.is_dir() or not list(s_dir.glob("part-*.parquet")): continue
             glob_esc = (s_dir / "part-*.parquet").as_posix().replace("'", "''")
             rows = self.conn.execute(
                 f"SELECT h3_res8::BIGINT, COALESCE(country_iso2, 'UNKNOWN'), COUNT(*)::BIGINT, COUNT(DISTINCT h3_res9)::BIGINT "
                 f"FROM read_parquet('{glob_esc}') WHERE h3_res8 IS NOT NULL GROUP BY 1, 2"
             ).fetchall()
-            seen_s: set[str] = set()
-            r8_seen: Dict[str, set[int]] = {}
-            is_ref = slug == "benelux_fr_de_corridor"
+            seen_s: set[str] = set(); r8_seen: Dict[str, set[int]] = {}; is_ref = slug == "benelux_fr_de_corridor"
             for r8_int, c_iso, r12_c, r9_c in rows:
                 h6 = h3.cell_to_parent(h3.int_to_str(int(r8_int)), 6)
-                seen_s.add(h6)
-                tile_masks[h6] = tile_masks.get(h6, 0) | (1 << bit_idx)
+                seen_s.add(h6); tile_masks[h6] = tile_masks.get(h6, 0) | (1 << bit_idx)
                 if is_ref or h6 not in tile_stats:
-                    if h6 not in tile_stats:
-                        tile_stats[h6], tile_cc[h6] = [0, 0, 0], {}
+                    if h6 not in tile_stats: tile_stats[h6], tile_cc[h6] = [0, 0, 0], {}
                     if is_ref or tile_stats[h6][0] == 0:
-                        tile_stats[h6][0] += int(r12_c)
-                        tile_stats[h6][1] += int(r9_c)
+                        tile_stats[h6][0] += int(r12_c); tile_stats[h6][1] += int(r9_c)
                         if int(r8_int) not in r8_seen.setdefault(h6, set()):
-                            r8_seen[h6].add(int(r8_int))
-                            tile_stats[h6][2] += 1
+                            r8_seen[h6].add(int(r8_int)); tile_stats[h6][2] += 1
                         ci = _COUNTRY_INDEX.get(str(c_iso), 5)
                         tile_cc[h6][ci] = tile_cc[h6].get(ci, 0) + int(r12_c)
             slug_r6[slug] = sorted(seen_s)
@@ -72,14 +57,12 @@ class LotsInteractiveSvgMixin:
         min_x, max_x, min_y, max_y = 1e18, -1e18, 1e18, -1e18
         for h6 in sorted_h6:
             raw_hex_xy[h6] = [(float(px), float(py)) for lat, lon in h3.cell_to_boundary(h6) for px, py in (transformer.transform(float(lon), float(lat)),)]
-            for px, py in raw_hex_xy[h6]:
-                min_x, max_x, min_y, max_y = min(min_x, px), max(max_x, px), min(min_y, py), max(max_y, py)
-        if not sorted_h6:
-            min_x, max_x, min_y, max_y = 3700000.0, 4150000.0, 2900000.0, 3220000.0
+            for px, py in raw_hex_xy[h6]: min_x, max_x, min_y, max_y = min(min_x, px), max(max_x, px), min(min_y, py), max(max_y, py)
+        if not sorted_h6: min_x, max_x, min_y, max_y = 3700000.0, 4150000.0, 2900000.0, 3220000.0
         span_x, span_y = max(1.0, max_x - min_x), max(1.0, max_y - min_y)
         scale = min(1156.0 / span_x, 806.0 / span_y)
         off_x, off_y = 24.0 + (1156.0 - span_x * scale) * 0.5, 70.0 + (806.0 - span_y * scale) * 0.5
-        tile_d_paths, tile_tuples = [], []
+        tile_d_paths: List[str] = []; tile_tuples: List[List[int]] = []
         for h6 in sorted_h6:
             pts_i = [(int(round(off_x + (px - min_x) * scale)), int(round(off_y + (max_y - py) * scale))) for px, py in raw_hex_xy[h6]]
             tile_d_paths.append(f"M{pts_i[0][0]} {pts_i[0][1]}" + "".join(f"l{pts_i[i][0] - pts_i[i - 1][0]} {pts_i[i][1] - pts_i[i - 1][1]}" for i in range(1, len(pts_i))) + "z")
@@ -88,17 +71,14 @@ class LotsInteractiveSvgMixin:
             tile_tuples.append([int(tile_masks[h6]), int(dom_ci), int(st[0]), int(st[1]), int(st[2])])
         outline_paths: Dict[str, List[str]] = {}
         for slug in slug_order:
-            if not slug_r6[slug]:
-                outline_paths[slug] = []
-                continue
+            if not slug_r6[slug]: outline_paths[slug] = []; continue
             merged = unary_union([Polygon(raw_hex_xy[h]) for h in slug_r6[slug]])
             outline_paths[slug] = [
                 f"M{coords[0][0]} {coords[0][1]}" + "".join(f"L{x} {y}" for x, y in coords[1:]) + "Z"
                 for g in (list(merged.geoms) if hasattr(merged, "geoms") else [merged]) if hasattr(g, "exterior")
                 for coords in ([(int(round(off_x + (x - min_x) * scale)), int(round(off_y + (max_y - y) * scale))) for x, y in g.exterior.coords],) if len(coords) >= 3
             ]
-        contour_paths: List[str] = []
-        country_rings_xy: Dict[str, List[List[Tuple[float, float]]]] = {}
+        contour_paths: List[str] = []; country_rings_xy: Dict[str, List[List[Tuple[float, float]]]] = {}
         env_pq = (Path(overture_divisions_dir) / "country_envelopes.parquet") if overture_divisions_dir is not None else None
         if env_pq is not None and env_pq.is_file():
             env_esc, pad = env_pq.as_posix().replace("'", "''"), 0.35 * max(span_x, span_y)
@@ -110,8 +90,7 @@ class LotsInteractiveSvgMixin:
                 f"FROM read_parquet('{env_esc}') WHERE geometry IS NOT NULL"
             ).fetchall()
             for c_iso, gj_raw in c_rows:
-                if not gj_raw:
-                    continue
+                if not gj_raw: continue
                 gj = json.loads(str(gj_raw))
                 sub_geoms = gj["geometries"] if gj.get("type") == "GeometryCollection" and "geometries" in gj else [gj]
                 rings = [sg["coordinates"][0] for sg in sub_geoms if sg.get("type") == "Polygon"] + [p[0] for sg in sub_geoms if sg.get("type") == "MultiPolygon" for p in sg.get("coordinates", [])]
@@ -126,34 +105,27 @@ class LotsInteractiveSvgMixin:
              "sy": round(off_y + (max_y - float(my)) * scale, 1), "dx": float(c["dx"]), "dy": float(c["dy"]), "anchor": str(c["anchor"]), "tier": str(c["tier"])}
             for c in (reference_cities or ()) for mx, my in (transformer.transform(float(c["lon"]), float(c["lat"])),)
         ]
-        return {
-            "slug_order": slug_order, "tile_d_paths": tile_d_paths, "tile_tuples": tile_tuples,
-            "outline_paths": outline_paths, "contour_paths": contour_paths, "country_rings_xy": country_rings_xy,
-            "raw_hex_xy": raw_hex_xy, "slug_r6": slug_r6, "cities": cities_proj, "bounds": (min_x, max_x, min_y, max_y),
-        }
+        return {"slug_order": slug_order, "tile_d_paths": tile_d_paths, "tile_tuples": tile_tuples, "outline_paths": outline_paths, "contour_paths": contour_paths, "country_rings_xy": country_rings_xy, "raw_hex_xy": raw_hex_xy, "slug_r6": slug_r6, "cities": cities_proj, "bounds": (min_x, max_x, min_y, max_y)}
 
     def _build_portal_preset_bitmasks(
         self: Any, catalog: Mapping[str, Any], slug_order: Sequence[str], portal_preset_labels: Mapping[str, str],
     ) -> Dict[str, Dict[str, Any]]:
         """2. Declaratively computes the 4 portal preset bitmasks from commercial_portal_routing_cfg.csv."""
         idx_map = {slug: i for i, slug in enumerate(slug_order)}
-        presets: Dict[str, Dict[str, Any]] = {}
+        presets_out: Dict[str, Dict[str, Any]] = {}
         active_routes = [r for r in catalog["routes"].values() if bool(r["enabled"])]
         for portal, label in portal_preset_labels.items():
             p_routes = [r for r in active_routes if str(r["target_portal"]) == portal]
-            if not p_routes:
-                continue
+            if not p_routes: continue
             mask, selected_slugs = 0, []
             for r in p_routes:
                 mode, slug = str(r["exposure_mode"]), str(r["territory_slug"])
-                if (portal == "datarade" and mode != "PUBLIC_LISTING") or (portal == "snowflake" and mode == "FREE_SAMPLE"):
-                    continue
+                if (portal == "datarade" and mode != "PUBLIC_LISTING") or (portal == "snowflake" and mode == "FREE_SAMPLE"): continue
                 if slug in idx_map:
                     mask |= 1 << idx_map[slug]
-                    if slug not in selected_slugs:
-                        selected_slugs.append(slug)
-            presets[portal] = {"label": label, "bitmask": mask, "route_count": len(p_routes), "territories": selected_slugs}
-        return presets
+                    if slug not in selected_slugs: selected_slugs.append(slug)
+            presets_out[portal] = {"label": label, "bitmask": mask, "route_count": len(p_routes), "territories": selected_slugs}
+        return presets_out
 
     def _build_interactive_svg_script(self: Any) -> str:
         """3. Emits autonomous embedded JS with CTM tooltip projection, clamping, preset switching, tier selector & initial_sel reset."""
@@ -201,22 +173,20 @@ class LotsInteractiveSvgMixin:
         map_geom: Mapping[str, Any], svg_max_bytes: int, catalog_version: str, templates: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """4. Renders native 1600x900 commercial_lots_map.svg with pre-colored static hexes, CDATA JSON & Fail-Fast XML/palette/size validation."""
-        tpl = templates if templates is not None else self._load_yaml_template(
-            self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.playbooks_and_legal_templates_yaml"]), Path("."))
-        )
+        tpl = templates if templates is not None else self._load_yaml_template(self._resolve_cfg_path(str(self.config["exp_assemble_portal_kits_and_map.playbooks_and_legal_templates_yaml"]), Path(".")))
         ui_svg = tpl["svg_ui_labels"]
         mui, b_lines, t_lbls = ui_svg["map_ui_labels"], ui_svg["boundary_notice_lines"], ui_svg["map_ui_labels"]["tier_labels"]
         slug_order: List[str] = list(map_geom["slug_order"])
         presets = self._build_portal_preset_bitmasks(catalog, slug_order, mui["portal_preset_labels"])
-        lots_payload: List[Dict[str, Any]] = []
-        for idx, slug in enumerate(slug_order):
-            m, t_mb = territory_metrics[slug], float(territory_metrics[slug]["total_zstd_mb"])
-            lots_payload.append({
+        lots_payload: List[Dict[str, Any]] = [
+            {
                 "idx": idx, "slug": slug, "name": str(m["display_name"]), "color": VIOLET_FREE_PALETTE[idx % len(VIOLET_FREE_PALETTE)],
                 "r12": int(m["res12_cells"]), "r9": int(m["res9_cells"]), "r8": int(m["res8_cells"]), "r6": int(m["res6_tiles"]),
                 "mb": {"discovery": round(t_mb * 0.25, 2), "pro": round(t_mb, 2), "enterprise": round(t_mb * 1.15, 2), "rollup_res9": round(float(m["rollups_mb"]), 2)},
                 "caveat": str(m["bounds_caveat_note"]),
-            })
+            }
+            for idx, slug in enumerate(slug_order) for m, t_mb in ((territory_metrics[slug], float(territory_metrics[slug]["total_zstd_mb"])),)
+        ]
         initial_bitmask = 1 if lots_payload else 0
         hex_paths_svg, static_kpis = self._build_static_hex_grid_and_kpis(map_geom["tile_d_paths"], map_geom["tile_tuples"], lots_payload, initial_bitmask=initial_bitmask)
         outlines_svg = [
@@ -244,8 +214,7 @@ class LotsInteractiveSvgMixin:
         ]
         safe_payload_json = json.dumps({"initial_sel": initial_bitmask, "lots": lots_payload, "presets": presets, "countries": list(_COUNTRY_ORDER), "tiles": map_geom["tile_tuples"]}, separators=(",", ":")).replace("]]>", r"]]\u003e")
         land_svg, borders_cities_svg = self._render_light_basemap_and_cities(map_geom["country_rings_xy"], map_geom["cities"], (24.0, 70.0, 1156.0, 806.0), map_geom["bounds"], None, ("major",), True)
-        r_title = html.escape(str(mui["root_title"]).format(catalog_version=catalog_version))
-        r_sub = html.escape(str(mui["root_subtitle"]).format(territories_count=len(lots_payload), active_portals_count=len(presets)))
+        r_title, r_sub = html.escape(str(mui["root_title"]).format(catalog_version=catalog_version)), html.escape(str(mui["root_subtitle"]).format(territories_count=len(lots_payload), active_portals_count=len(presets)))
         r_lots_hdr = html.escape(str(mui["root_lots_heading"]).format(territories_count=len(lots_payload)))
         svg_text = "\n".join([
             '<?xml version="1.0" encoding="UTF-8"?>',
@@ -279,9 +248,6 @@ class LotsInteractiveSvgMixin:
             "</g>", f'<script type="application/json" id="lots-data"><![CDATA[{safe_payload_json}]]></script>', self._build_interactive_svg_script(), "</svg>",
         ]) + "\n"
         size_bytes = self.validate_svg_xml_and_palette(svg_text, "commercial_lots_map.svg", svg_max_bytes=svg_max_bytes)
-        out_p = Path(out_svg_path)
-        out_p.parent.mkdir(parents=True, exist_ok=True)
-        tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.svg")
-        tmp_p.write_text(svg_text, encoding="utf-8")
-        os.replace(tmp_p, out_p)
+        out_p = Path(out_svg_path); out_p.parent.mkdir(parents=True, exist_ok=True)
+        tmp_p = out_p.with_suffix(f".tmp.{os.getpid()}.svg"); tmp_p.write_text(svg_text, encoding="utf-8"); os.replace(tmp_p, out_p)
         return {"svg_path": out_p, "size_bytes": size_bytes, "res6_tiles_count": len(map_geom["tile_tuples"]), "svg_text": svg_text}

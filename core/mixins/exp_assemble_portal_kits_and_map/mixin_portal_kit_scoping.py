@@ -1,12 +1,7 @@
 # core/mixins/exp_assemble_portal_kits_and_map/mixin_portal_kit_scoping.py
 
-import errno
-import hashlib
-import json
-import os
+import errno, hashlib, json, os, re, shutil
 from pathlib import Path
-import re
-import shutil
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pyarrow.parquet as pq
 
@@ -14,16 +9,8 @@ from core.mixins.exp_assemble_portal_kits_and_map.mixin_datarade_flat_catalog im
 from core.utils.config.exports_catalog_loader import FORBIDDEN_INTERNAL_COL_PATTERNS
 
 PORTAL_ORDER: Tuple[str, ...] = ("snowflake", "datarade", "databricks", "carto")
-PORTAL_SQL_FILES: Dict[str, Tuple[str, ...]] = {
-    "snowflake": ("snowflake_ddl_and_views.sql", "snowflake_usage_examples.sql"),
-    "datarade": (),
-    "databricks": ("databricks_views_v1_v6.sql",),
-    "carto": ("carto_workflows_join.sql",),
-}
-PORTAL_NOTEBOOK_KEYS: Dict[str, Tuple[str, ...]] = {
-    "snowflake": ("quickstart_snowflake",), "datarade": (),
-    "databricks": ("quickstart_databricks",), "carto": (),
-}
+PORTAL_SQL_FILES: Dict[str, Tuple[str, ...]] = {"snowflake": ("snowflake_ddl_and_views.sql", "snowflake_usage_examples.sql"), "datarade": (), "databricks": ("databricks_views_v1_v6.sql",), "carto": ("carto_workflows_join.sql",)}
+PORTAL_NOTEBOOK_KEYS: Dict[str, Tuple[str, ...]] = {"snowflake": ("quickstart_snowflake",), "datarade": (), "databricks": ("quickstart_databricks",), "carto": ()}
 SKU_CANONICAL_PACKS_MAP: Dict[str, Tuple[str, ...]] = {
     "FREE_SAMPLE": ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_bool", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "poles_hierarchy_ref", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob"),
     "PRO_FULL": ("pack_spine_res12", "pack_local_res12", "pack_magnets_res12_bool", "pack_magnets_res12_pro", "pack_poles_hierarchy_res12", "poles_hierarchy_ref", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob", "pack_gtfs_tt_res12_full"),
@@ -38,15 +25,10 @@ SKU_CANONICAL_PACKS_MAP: Dict[str, Tuple[str, ...]] = {
     "V6_CROSSBORDER_BENELUX": ("pack_spine_res12", "pack_poles_hierarchy_res12", "pack_gtfs_tt_res12_bool", "pack_gtfs_tt_res12_mob"),
 }
 _PACK_SKU_TO_CANONICAL: Dict[str, Tuple[str, ...]] = {
-    "pack_magnets_res12": ("pack_magnets_res12_pro", "pack_magnets_res12_ent"),
-    "pack_magnets_res12:bool": ("pack_magnets_res12_bool",),
-    "pack_magnets_res12:pro": ("pack_magnets_res12_pro",),
-    "pack_magnets_res12:ent": ("pack_magnets_res12_ent",),
-    "pack_poles_hierarchy_res12:bool": ("pack_poles_hierarchy_res12",),
-    "pack_poles_hierarchy_res12:ent": ("pack_poles_hierarchy_res12",),
-    "pack_gtfs_tt_res12:bool": ("pack_gtfs_tt_res12_bool",),
-    "pack_gtfs_tt_res12:mob": ("pack_gtfs_tt_res12_mob",),
-    "pack_gtfs_tt_res12:full": ("pack_gtfs_tt_res12_full",),
+    "pack_magnets_res12": ("pack_magnets_res12_pro", "pack_magnets_res12_ent"), "pack_magnets_res12:bool": ("pack_magnets_res12_bool",),
+    "pack_magnets_res12:pro": ("pack_magnets_res12_pro",), "pack_magnets_res12:ent": ("pack_magnets_res12_ent",),
+    "pack_poles_hierarchy_res12:bool": ("pack_poles_hierarchy_res12",), "pack_poles_hierarchy_res12:ent": ("pack_poles_hierarchy_res12",),
+    "pack_gtfs_tt_res12:bool": ("pack_gtfs_tt_res12_bool",), "pack_gtfs_tt_res12:mob": ("pack_gtfs_tt_res12_mob",), "pack_gtfs_tt_res12:full": ("pack_gtfs_tt_res12_full",),
 }
 _BANNED_CRS_RE = re.compile(r"\bEPSG" + r":(?:4326|3812)\b", re.IGNORECASE)
 _ROLLUP_RES9_DICT_COLS: Tuple[Tuple[str, str, str, str, str, str, str], ...] = (
@@ -89,55 +71,43 @@ class PortalKitScopingMixin:
 
     def resolve_portal_scope(self: Any, portal: str, catalog: Mapping[str, Any]) -> Dict[str, Any]:
         """1. Resolves declarative routes, territories, SKUs, formats, EULA, packs, SQL and notebooks for a single target portal."""
-        if portal not in PORTAL_ORDER:
-            raise ValueError(f"[REG-EXP-03] Unknown target portal '{portal}' (expected one of {PORTAL_ORDER}).")
+        if portal not in PORTAL_ORDER: raise ValueError(f"[REG-EXP-03] Unknown target portal '{portal}' (expected one of {PORTAL_ORDER}).")
         p_routes = [r for r in catalog["routes"].values() if bool(r["enabled"]) and str(r["target_portal"]) == portal]
-        if not p_routes:
-            raise ValueError(f"[REG-EXP-03] No enabled commercial routes found for portal '{portal}'.")
+        if not p_routes: raise ValueError(f"[REG-EXP-03] No enabled commercial routes found for portal '{portal}'.")
         routed = list(dict.fromkeys(str(r["territory_slug"]) for r in p_routes))
         samples = list(dict.fromkeys(str(r["sample_territory_slug"]) for r in p_routes))
         skus = list(dict.fromkeys(str(r["sku_id"]) for r in p_routes))
         formats = list(dict.fromkeys(str(fmt) for r in p_routes for fmt in r["required_formats"]))
         eulas = list(dict.fromkeys(str(r["eula_template"]) for r in p_routes))
-        if len(eulas) != 1:
-            raise ValueError(f"[REG-EXP-03] Portal '{portal}' must map to exactly 1 EULA template, got {eulas}.")
+        if len(eulas) != 1: raise ValueError(f"[REG-EXP-03] Portal '{portal}' must map to exactly 1 EULA template, got {eulas}.")
         canonical_packs: List[str] = []
         for sku_id in skus:
-            if sku_id not in SKU_CANONICAL_PACKS_MAP:
-                raise ValueError(f"[REG-EXP-03] Unknown commercial SKU '{sku_id}' for portal '{portal}'.")
+            if sku_id not in SKU_CANONICAL_PACKS_MAP: raise ValueError(f"[REG-EXP-03] Unknown commercial SKU '{sku_id}' for portal '{portal}'.")
             for pack_id in SKU_CANONICAL_PACKS_MAP[sku_id]:
-                if portal == "datarade" and pack_id in ("pack_magnets_res12_bool", "pack_gtfs_tt_res12_bool"):
-                    continue
-                if pack_id not in canonical_packs:
-                    canonical_packs.append(pack_id)
+                if portal == "datarade" and pack_id in ("pack_magnets_res12_bool", "pack_gtfs_tt_res12_bool"): continue
+                if pack_id not in canonical_packs: canonical_packs.append(pack_id)
         rollup_res = {res for res in ("res9", "res8") if any(f.endswith(f"_{res}") for f in formats)}
         return {
             "portal": portal, "routes": p_routes, "routed_territories": routed, "sample_territories": samples,
-            "all_territories": list(dict.fromkeys([*routed, *samples])), "skus": skus, "formats": formats,
-            "eula_templates": eulas, "canonical_packs": canonical_packs, "has_rollups": bool(rollup_res),
-            "rollup_resolutions": rollup_res, "sql_files": PORTAL_SQL_FILES[portal],
-            "notebook_keys": PORTAL_NOTEBOOK_KEYS[portal], "has_delta_sharing": portal == "databricks",
+            "all_territories": list(dict.fromkeys([*routed, *samples])), "skus": skus, "formats": formats, "eula_templates": eulas,
+            "canonical_packs": canonical_packs, "has_rollups": bool(rollup_res), "rollup_resolutions": rollup_res,
+            "sql_files": PORTAL_SQL_FILES[portal], "notebook_keys": PORTAL_NOTEBOOK_KEYS[portal], "has_delta_sharing": portal == "databricks",
         }
 
     def filter_columns_for_portal(
-        self: Any, columns_cfg: Mapping[str, Mapping[str, Any]], scope: Mapping[str, Any],
-        rollup_extra_cols: Optional[Sequence[Tuple[str, ...]]] = None,
+        self: Any, columns_cfg: Mapping[str, Mapping[str, Any]], scope: Mapping[str, Any], rollup_extra_cols: Optional[Sequence[Tuple[str, ...]]] = None,
     ) -> List[List[str]]:
         """2. Filters commercial_columns_cfg rows strictly to a portal's routed canonical packs, tiers and rollup resolutions."""
-        portal = str(scope["portal"])
-        allowed_packs, has_enterprise = set(scope["canonical_packs"]), "ENTERPRISE" in set(scope["skus"])
+        portal, allowed_packs, has_enterprise = str(scope["portal"]), set(scope["canonical_packs"]), "ENTERPRISE" in set(scope["skus"])
         rows_out: List[List[str]] = []
         for col_name, meta in columns_cfg.items():
-            if not bool(meta["enabled"]):
-                continue
+            if not bool(meta["enabled"]): continue
             if any(pat.search(col_name) for pat in FORBIDDEN_INTERNAL_COL_PATTERNS):
                 raise ValueError(f"[REG-EXP-03] Forbidden internal column detected for DATA_DICTIONARY.csv: '{col_name}'.")
-            if str(meta["tier_min"]) == "ENTERPRISE" and not has_enterprise:
-                continue
+            if str(meta["tier_min"]) == "ENTERPRISE" and not has_enterprise: continue
             raw_pack = str(meta["pack_sku"])
             mapped = _PACK_SKU_TO_CANONICAL[raw_pack] if raw_pack in _PACK_SKU_TO_CANONICAL else (raw_pack,)
-            if not any(pk in allowed_packs for pk in mapped):
-                continue
+            if not any(pk in allowed_packs for pk in mapped): continue
             out_pack = raw_pack
             if portal == "datarade":
                 matched_pk = next((pk for pk in mapped if pk in allowed_packs and pk in DATARADE_PACK_THEME_MAP), None)
@@ -145,18 +115,14 @@ class PortalKitScopingMixin:
                     raise ValueError(f"[REG-EXP-03] Unmapped Datarade pack_sku '{raw_pack}' for column '{col_name}'.")
                 out_pack = DATARADE_PACK_THEME_MAP[matched_pk]
             verts = "|".join(meta["verticals"]) if meta["verticals"] else "NONE"
-            rows_out.append([
-                col_name, str(meta["block_id"]), out_pack, str(meta["tier_min"]), verts, str(meta["public_dtype"]),
-                str(meta["rollup_agg_rule"]), str(meta["license_tag"]), str(meta["qa_policy"]), str(meta["unit"]), str(meta["description"]),
-            ])
+            rows_out.append([col_name, str(meta["block_id"]), out_pack, str(meta["tier_min"]), verts, str(meta["public_dtype"]), str(meta["rollup_agg_rule"]), str(meta["license_tag"]), str(meta["qa_policy"]), str(meta["unit"]), str(meta["description"])])
         if bool(scope["has_rollups"]):
             rollup_res = set(scope["rollup_resolutions"])
             rollup_sku = "06_neighborhood_res9" if portal == "datarade" else "|".join(f"rollup_{r}" for r in ("res9", "res8") if r in rollup_res)
             src_rollup = rollup_extra_cols if rollup_extra_cols is not None else _ROLLUP_RES9_DICT_COLS
             for item in src_rollup:
                 col_name, dtype, agg_rule, lic, qa_pol, unit, desc = (item if len(item) == 7 else (item[0], item[1], "ROLLUP_DERIVED", item[2], item[3], "value", f"Rollup BI attribute {item[0]}"))
-                if (col_name in ("h3_res9", "h3_res9_hex") and "res9" not in rollup_res) or (col_name in ("h3_res8", "h3_res8_hex") and "res8" not in rollup_res):
-                    continue
+                if (col_name in ("h3_res9", "h3_res9_hex") and "res9" not in rollup_res) or (col_name in ("h3_res8", "h3_res8_hex") and "res8" not in rollup_res): continue
                 rows_out.append([col_name, "ROLLUP_BI", rollup_sku, "DISCOVERY", "ALL", dtype, agg_rule, lic, qa_pol, unit, desc])
             if portal != "datarade" and "res8" in rollup_res and rollup_extra_cols is None:
                 rows_out.append(["h3_res8", "ROLLUP_BI", rollup_sku, "DISCOVERY", "ALL", "BIGINT", "GROUP_KEY", "CDLA_2_0", "rollup_bi_res9_res8", "id", "Signed 64-bit H3 Resolution 8 parent hexagon index"])
@@ -167,13 +133,10 @@ class PortalKitScopingMixin:
         self: Any, canonical_root: Path, rollups_root: Path, portal_dir: Path, scope: Mapping[str, Any],
     ) -> List[Path]:
         """3. Materializes autonomous {portal}/data/ tree via zero-copy hardlinks (shutil.copy2 on EXDEV, 0 symlinks, 0 unrouted files)."""
-        c_root, r_root = Path(canonical_root), Path(rollups_root)
-        portal_data_dir = Path(portal_dir) / "data"
+        c_root, r_root, portal_data_dir = Path(canonical_root), Path(rollups_root), Path(portal_dir) / "data"
         if portal_data_dir.exists():
-            p_res = portal_data_dir.resolve()
-            c_res, r_res = c_root.resolve(), r_root.resolve()
-            if p_res != c_res and p_res != r_res and p_res not in c_res.parents and p_res not in r_res.parents:
-                shutil.rmtree(portal_data_dir)
+            p_res, c_res, r_res = portal_data_dir.resolve(), c_root.resolve(), r_root.resolve()
+            if p_res != c_res and p_res != r_res and p_res not in c_res.parents and p_res not in r_res.parents: shutil.rmtree(portal_data_dir)
         formats, territories = set(scope["formats"]), list(scope["all_territories"])
         pairs: List[Tuple[Path, Path]] = []
         if "parquet_res12" in formats or "delta_res12" in formats:
@@ -191,34 +154,24 @@ class PortalKitScopingMixin:
                         if src_d.is_dir():
                             dst_d = portal_data_dir / "rollups" / sub / pat / f"territory={slug}"
                             pairs.extend((p, dst_d / p.name) for p in sorted(src_d.glob(ext)) if p.is_file())
-            if f"gpkg_{res_key}" in formats:
-                for slug in territories:
-                    src_d = r_root / "gpkg" / f"territory={slug}"
-                    if src_d.is_dir():
-                        dst_d = portal_data_dir / "rollups" / "gpkg" / f"territory={slug}"
-                        pairs.extend((p, dst_d / p.name) for p in sorted(src_d.glob(f"rollup_{res_key}.gpkg")) if p.is_file())
-            if f"csv_{res_key}" in formats:
-                for slug in territories:
-                    src_d = r_root / "csv_gz" / f"territory={slug}"
-                    if src_d.is_dir():
-                        dst_d = portal_data_dir / "rollups" / "csv_gz" / f"territory={slug}"
-                        pairs.extend((p, dst_d / p.name) for p in sorted(src_d.glob(f"rollup_{res_key}.csv.gz")) if p.is_file())
+            for fmt_pfx, sub_dir, pat in (("gpkg", "gpkg", f"rollup_{res_key}.gpkg"), ("csv", "csv_gz", f"rollup_{res_key}.csv.gz")):
+                if f"{fmt_pfx}_{res_key}" in formats:
+                    for slug in territories:
+                        src_d = r_root / sub_dir / f"territory={slug}"
+                        if src_d.is_dir():
+                            dst_d = portal_data_dir / "rollups" / sub_dir / f"territory={slug}"
+                            pairs.extend((p, dst_d / p.name) for p in sorted(src_d.glob(pat)) if p.is_file())
         materialized: List[Path] = []
         for src_file, dst_file in pairs:
-            real_src = src_file.resolve()
-            dst_file.parent.mkdir(parents=True, exist_ok=True)
+            real_src = src_file.resolve(); dst_file.parent.mkdir(parents=True, exist_ok=True)
             if dst_file.exists() or dst_file.is_symlink():
                 if not dst_file.is_symlink() and dst_file.exists() and os.path.samefile(real_src, dst_file):
-                    materialized.append(dst_file)
-                    continue
+                    materialized.append(dst_file); continue
                 dst_file.unlink()
-            try:
-                os.link(real_src, dst_file)
+            try: os.link(real_src, dst_file)
             except OSError as exc:
-                if exc.errno == errno.EXDEV:
-                    shutil.copy2(real_src, dst_file)
-                else:
-                    raise OSError(f"[REG-EXP-03] [GLOBAL-ARC-27] Failed to link '{real_src.as_posix()}' -> '{dst_file.as_posix()}': {exc}") from exc
+                if exc.errno == errno.EXDEV: shutil.copy2(real_src, dst_file)
+                else: raise OSError(f"[REG-EXP-03] [GLOBAL-ARC-27] Failed to link '{real_src.as_posix()}' -> '{dst_file.as_posix()}': {exc}") from exc
             materialized.append(dst_file)
         return sorted(dict.fromkeys(materialized))
 
@@ -227,38 +180,27 @@ class PortalKitScopingMixin:
         lineage_meta: Mapping[str, Any], catalog_version: str, release_mode: str, file_hash_cache: Dict[Tuple[int, int], Dict[str, Any]],
     ) -> Dict[str, Any]:
         """4. Writes portal-scoped manifests/territory_boundaries.geojson and manifests/release_manifest.json (0 ../data/, inode SHA-256 cache)."""
-        rel_root = Path(release_dir)
-        portal_dir = rel_root / portal
-        manifests_dir = portal_dir / "manifests"
-        manifests_dir.mkdir(parents=True, exist_ok=True)
+        portal_dir = Path(release_dir) / portal; manifests_dir = portal_dir / "manifests"; manifests_dir.mkdir(parents=True, exist_ok=True)
         scoped_features = [features_by_slug[s] for s in scope["all_territories"] if s in features_by_slug]
         gj_txt = json.dumps({"type": "FeatureCollection", "name": f"{portal}_territory_boundaries", "portal": portal, "crs_name": "OGC:CRS84", "features": scoped_features}, indent=2) + "\n"
-        if _BANNED_CRS_RE.search(gj_txt):
-            raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS found in {portal}/manifests/territory_boundaries.geojson.")
-        gj_path = manifests_dir / "territory_boundaries.geojson"
-        tmp_gj = gj_path.with_suffix(f".tmp.{os.getpid()}.geojson")
-        tmp_gj.write_text(gj_txt, encoding="utf-8")
-        os.replace(tmp_gj, gj_path)
+        if _BANNED_CRS_RE.search(gj_txt): raise ValueError(f"[REG-EXP-03] [GLOBAL-ARC-10] Banned legacy CRS found in {portal}/manifests/territory_boundaries.geojson.")
+        gj_path = manifests_dir / "territory_boundaries.geojson"; tmp_gj = gj_path.with_suffix(f".tmp.{os.getpid()}.geojson")
+        tmp_gj.write_text(gj_txt, encoding="utf-8"); os.replace(tmp_gj, gj_path)
 
         manifest_path = manifests_dir / "release_manifest.json"
         all_paths = [p for p in sorted(portal_dir.rglob("*")) if p.is_file() and p != manifest_path and ".tmp." not in p.name]
-        entries: List[Dict[str, Any]] = []
-        total_bytes = 0
+        entries: List[Dict[str, Any]] = []; total_bytes = 0
         for fpath in all_paths:
-            rel_p = fpath.relative_to(portal_dir).as_posix()
-            st = fpath.stat()
+            rel_p, st = fpath.relative_to(portal_dir).as_posix(), fpath.stat()
             inode_key = (int(st.st_dev), int(st.st_ino))
             if inode_key not in file_hash_cache:
                 h = hashlib.sha256()
                 with fpath.open("rb") as fh:
-                    for chunk in iter(lambda: fh.read(65536), b""):
-                        h.update(chunk)
+                    for chunk in iter(lambda: fh.read(65536), b""): h.update(chunk)
                 cached: Dict[str, Any] = {"size_bytes": int(st.st_size), "sha256": h.hexdigest()}
-                if fpath.suffix in (".parquet", ".geoparquet"):
-                    cached["num_rows"] = int(pq.read_metadata(fpath.as_posix()).num_rows)
+                if fpath.suffix in (".parquet", ".geoparquet"): cached["num_rows"] = int(pq.read_metadata(fpath.as_posix()).num_rows)
                 file_hash_cache[inode_key] = cached
-            meta = file_hash_cache[inode_key]
-            total_bytes += int(meta["size_bytes"])
+            meta = file_hash_cache[inode_key]; total_bytes += int(meta["size_bytes"])
             role = "qa_companion_txt" if (rel_p.startswith("data/") and rel_p.endswith(".txt")) else ("deliverable" if rel_p.startswith("data/") else "portal_kit_doc")
             entries.append({"path": rel_p, "artifact_role": role, **meta})
 
@@ -266,22 +208,14 @@ class PortalKitScopingMixin:
         deliverable_files_count = sum(1 for e in entries if str(e["artifact_role"]) == "deliverable")
         qa_companion_txt_count = sum(1 for e in entries if str(e["artifact_role"]) == "qa_companion_txt")
         kit_files_count = len(entries) - data_files_count
+        lin = {k: (str(lineage_meta[k]) if k in lineage_meta else "UNKNOWN") for k in ("parent_iso_run_id", "overture_release", "overture_dataset", "drop_date")}
         mf_doc = {
-            "schema_version": "1.0.0", "catalog_version": catalog_version, "release_mode": release_mode, "portal": portal, "crs": "OGC:CRS84",
-            "parent_iso_run_id": str(lineage_meta["parent_iso_run_id"]) if "parent_iso_run_id" in lineage_meta else "UNKNOWN",
-            "overture_release": str(lineage_meta["overture_release"]) if "overture_release" in lineage_meta else "UNKNOWN",
-            "overture_dataset": str(lineage_meta["overture_dataset"]) if "overture_dataset" in lineage_meta else "UNKNOWN",
-            "drop_date": str(lineage_meta["drop_date"]) if "drop_date" in lineage_meta else "UNKNOWN",
+            "schema_version": "1.0.0", "catalog_version": catalog_version, "release_mode": release_mode, "portal": portal, "crs": "OGC:CRS84", **lin,
             "routed_territories": list(scope["routed_territories"]), "sample_territories": list(scope["sample_territories"]),
             "skus": list(scope["skus"]), "required_formats": list(scope["formats"]), "eula_template": str(scope["eula_templates"][0]),
             "files_count": len(entries), "kit_files_count": kit_files_count, "data_files_count": data_files_count,
-            "deliverable_files_count": deliverable_files_count, "qa_companion_txt_count": qa_companion_txt_count,
-            "total_size_bytes": total_bytes, "files": entries,
+            "deliverable_files_count": deliverable_files_count, "qa_companion_txt_count": qa_companion_txt_count, "total_size_bytes": total_bytes, "files": entries,
         }
         tmp_mf = manifest_path.with_suffix(f".tmp.{os.getpid()}.json")
-        tmp_mf.write_text(json.dumps(mf_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp_mf, manifest_path)
-        return {
-            "territory_boundaries": gj_path, "release_manifest": manifest_path, "files_count": len(entries),
-            "kit_files_count": kit_files_count, "data_files_count": data_files_count, "total_size_bytes": total_bytes,
-        }
+        tmp_mf.write_text(json.dumps(mf_doc, indent=2, sort_keys=True) + "\n", encoding="utf-8"); os.replace(tmp_mf, manifest_path)
+        return {"territory_boundaries": gj_path, "release_manifest": manifest_path, "files_count": len(entries), "kit_files_count": kit_files_count, "data_files_count": data_files_count, "total_size_bytes": total_bytes}
