@@ -84,8 +84,12 @@ class TestToolDevex07MultitargetScopeAndDockerExec(BaseGeoETLTest):
         assert geo_spec["is_default"] is True and geo_spec["root_dir"] == repo_root.resolve() and geo_spec["supports_etl_replay"] is True
         assert mod_spec["is_default"] is False and mod_spec["root_rel"] == "modules/isfyou-builder"
         assert mod_spec["root_dir"] == (repo_root / "modules/isfyou-builder").resolve()
-        assert mod_spec["docker_container"] is None and mod_spec["supports_etl_replay"] is False
+        assert mod_spec["docker_container"] == "isfyou-builder" and mod_spec["supports_etl_replay"] is False
         assert mod_spec["allowed_git_prefixes"] == ["modules/isfyou-builder/"] and mod_spec["forbidden_git_prefixes"] == []
+        ib_svc = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["isfyou-builder"]
+        assert ib_svc["container_name"] == mod_spec["docker_container"] == "isfyou-builder"
+        assert "profiles" not in ib_svc and "depends_on" not in ib_svc and ib_svc["user"] == "1000:1000"
+        assert not any(".aws" in str(v) for v in ib_svc["volumes"]) and not any("docker.sock" in str(v) for v in ib_svc["volumes"])
 
         # Minimal sandbox fallback (no file or no workspace_targets key) vs explicit contract_path Fail-Fast
         empty_sb = self.tmp_path / "empty_sandbox"

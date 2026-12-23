@@ -150,7 +150,7 @@ workspace_targets:
       missions_rel: "modules/isfyou-builder/docs/missions"
       allowed_git_prefixes: ["modules/isfyou-builder/"]
       forbidden_git_prefixes: []
-      docker_container: null
+      docker_container: "isfyou-builder"
       supports_etl_replay: false
       qa_command: "make check-q"
       smoke_command: null

@@ -34,6 +34,11 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
             subdirs=("config", "docs/missions", "docs/prompts", "docs/ssot", "tmp", "modules/isfyou-builder/docs/missions", "modules/isfyou-builder/docs/prompts", "modules/isfyou-builder/tmp"),
             copy_from_repo=(repo_root, copy_rels), write_prompt_initio=True, init_git=True,
         )
+        c_p = sim_root / "config/agent_harness_contract.yaml"
+        c_doc: Dict[str, Any] = yaml.safe_load(c_p.read_text(encoding="utf-8"))
+        assert c_doc["workspace_targets"]["targets"]["isfyou-builder"]["docker_container"] == "isfyou-builder"
+        c_doc["workspace_targets"]["targets"]["isfyou-builder"]["docker_container"] = None
+        c_p.write_text("# config/agent_harness_contract.yaml\n" + yaml.safe_dump(c_doc, sort_keys=False), encoding="utf-8")
         mod_root = sim_root / "modules/isfyou-builder"
         (mod_root / "docs/missions/050_mod_jit.md").write_text(render_canonical_om("docs/missions/050_mod_jit.md", "050", mode="WRITE_COMMIT", title="Module JIT Demo"), encoding="utf-8")
         (mod_root / "docs/prompts/inv_write.txt").write_text("CUSTOM_MODULE_INV_WRITE_PROMPT\n- BUILD={BUILD_ID}\n", encoding="utf-8")
@@ -191,8 +196,6 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
         assert (step_mod / "run_thinking.log").read_text(encoding="utf-8") == ""
         assert read_self_heal_events(b_mod)[-1]["verdict"] == "RECOVERED"
 
-        c_p = sim_root / "config/agent_harness_contract.yaml"
-        c_doc = yaml.safe_load(c_p.read_text(encoding="utf-8"))
         c_doc["workspace_targets"]["targets"]["isfyou-builder"]["docker_container"] = "isfyou-builder-box"
         c_doc["workspace_targets"]["targets"]["isfyou-builder"]["smoke_command"] = "pytest -q"
         c_p.write_text("# config/agent_harness_contract.yaml\n" + yaml.safe_dump(c_doc, sort_keys=False), encoding="utf-8")
