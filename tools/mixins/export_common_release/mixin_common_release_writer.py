@@ -117,6 +117,10 @@ class CommonReleaseWriterMixin:
                 fp = target_dir / str(f_ent["path"])
                 if not fp.is_file() or fp.is_symlink() or self.sha256_file(fp) != str(f_ent["sha256"]):
                     raise FileExistsError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Existing common bundle '{target_dir.as_posix()}' payload corrupted at '{f_ent['path']}'.")
+            expected_rels = {str(f_ent["path"]) for f_ent in existing["files"]} | {COMMON_MANIFEST_FILENAME}
+            actual_rels = {p.relative_to(target_dir).as_posix() for p in target_dir.rglob("*") if p.is_file() or p.is_symlink()}
+            if actual_rels != expected_rels:
+                raise FileExistsError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Existing common bundle '{target_dir.as_posix()}' contains unexpected/missing files: extra={sorted(actual_rels - expected_rels)}, missing={sorted(expected_rels - actual_rels)}.")
             return {
                 "status": "already_exported", "common_export_rel": common_rel, "target_dir": target_dir.as_posix(),
                 "bundle_sha256": str(existing["bundle_sha256"]), "manifest": existing,

@@ -38,7 +38,7 @@ class CommonReleaseGuardsMixin:
         status = str(release_doc.get("status") or "").strip().upper()
         if status != "RELEASE":
             raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing non-RELEASE pin '{clean_id}' with status={status!r} (BETA/TEST_ONLY forbidden).")
-        doc_rid = str(release_doc.get("release_id") or clean_id).strip()
+        doc_rid = str(release_doc.get("release_id") or "").strip()
         if doc_rid != clean_id:
             raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Release manifest release_id mismatch: '{doc_rid}' != '{clean_id}'.")
 
@@ -143,6 +143,8 @@ class CommonReleaseGuardsMixin:
         crs, s3_bucket_uri, s3_region = str(rm_doc.get("crs") or "").strip(), str(s3_doc.get("s3_bucket_uri") or "").strip(), str(s3_doc.get("s3_region") or "").strip()
         if not crs or not s3_bucket_uri or not s3_region:
             raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Missing required Datarade manifest fields (crs={crs!r}, s3_bucket_uri={s3_bucket_uri!r}, s3_region={s3_region!r}).")
+        if crs != "OGC:CRS84":
+            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unsupported Datarade CRS {crs!r} (expected strict 'OGC:CRS84').")
 
         s40_cands = [p for p in sorted(Path(exports_dir).glob("*_exp_validate_sandbox_and_publish")) if p.is_dir()]
         if not s40_cands:

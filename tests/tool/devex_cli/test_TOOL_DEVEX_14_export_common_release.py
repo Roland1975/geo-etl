@@ -1,6 +1,6 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_14_export_common_release.py
 
-import ast, json, os, subprocess, sys
+import ast, hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 from typing import Any, Dict, Tuple
 import pytest
@@ -156,6 +156,10 @@ class TestToolDevex14ExportCommonRelease(BaseGeoETLTest):
         orig_doc = json.loads(mp_f.read_text(encoding="utf-8"))
         mp_f.write_text(json.dumps({**orig_doc, "status": "TEST_ONLY"}), encoding="utf-8")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"): ftool.export_release(release_id="v1.03", data_dir=data_f)
+        mp_f.write_text(json.dumps({k: v for k, v in orig_doc.items() if k != "release_id"}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\].*release_id"): ftool.export_release(release_id="v1.03", data_dir=data_f)
+        mp_f.write_text(json.dumps({**orig_doc, "release_id": ""}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\].*release_id"): ftool.export_release(release_id="v1.03", data_dir=data_f)
         mp_f.unlink()
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-14\]"): ftool.export_release(release_id="v1.03", data_dir=data_f)
         mp_f.write_text(json.dumps(orig_doc), encoding="utf-8")
@@ -189,9 +193,34 @@ class TestToolDevex14ExportCommonRelease(BaseGeoETLTest):
         with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-14\]"): ftool.export_release(release_id="v1.03", data_dir=data_f)
         leg_p.write_text(leg_txt, encoding="utf-8")
 
+        rm_p = exp_f / "release_v1.03/datarade/manifests/release_manifest.json"
+        orig_rm = rm_p.read_text(encoding="utf-8")
+        rm_p.write_text(json.dumps({**json.loads(orig_rm), "crs": "EPSG:3857"}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\].*OGC:CRS84"): ftool.export_release(release_id="v1.03", data_dir=data_f)
+        rm_p.write_text(orig_rm, encoding="utf-8")
+
+        mp_f.write_text(json.dumps({**orig_doc, "ssot_build_id": "b001-lot1.0"}), encoding="utf-8")
+        with pytest.raises(FileExistsError, match=r"\[TOOL-DEVEX-14\].*Partial seal"): ftool.export_release(release_id="v1.03", data_dir=data_f)
         mp_f.write_text(json.dumps({**orig_doc, "ssot_build_id": "b001-lot1.0", "ssot_snapshot_rel": "ssot/b001-lot1.0", "ssot_bundle_sha256": "0" * 64, "common_export_rel": "common/v1.03_b001-lot1.0", "common_bundle_sha256": "f" * 64}), encoding="utf-8")
         with pytest.raises(FileExistsError, match=r"\[TOOL-DEVEX-14\]"): ftool.export_release(release_id="v1.03", data_dir=data_f)
         assert not (data_f / "common/v1.03_b741-lot319.4").exists()
+
+        # Nominal fallbacks: config/csv/<f> when exports/csv/ absent & release_*/datarade/docs/MASTER_CATALOG_AND_PRICING_MATRIX.md
+        mp_f.write_text(json.dumps(orig_doc), encoding="utf-8")
+        shutil.copytree(exp_f / "csv", repo_f / "config/csv")
+        shutil.rmtree(exp_f / "csv")
+        (exp_f / "MASTER_CATALOG_AND_PRICING_MATRIX.md").unlink()
+        fb_doc_txt = "# Master Catalog Fallback\n"
+        (exp_f / "release_v1.03/datarade/docs/MASTER_CATALOG_AND_PRICING_MATRIX.md").write_text(fb_doc_txt, encoding="utf-8")
+        fb_res = ftool.export_release(release_id="v1.03", data_dir=data_f, dry_run=True)
+        assert fb_res["status"] == "dry_run" and fb_res["manifest"]["file_count"] == 14 and fb_res["manifest"]["catalog_summary"]["gtfs_operators_count"] == 2
+        mc_entry = next(f for f in fb_res["manifest"]["files"] if f["path"] == "exports_meta/MASTER_CATALOG_AND_PRICING_MATRIX.md")
+        assert mc_entry["sha256"] == hashlib.sha256(fb_doc_txt.encode("utf-8")).hexdigest()
+
+        rogue_p = bundle_dir / "rogue.py"
+        rogue_p.write_text("# intrus\n", encoding="utf-8")
+        with pytest.raises(FileExistsError, match=r"\[TOOL-DEVEX-14\].*unexpected"): tool.export_release(release_id="v1.03", data_dir=data_dir)
+        rogue_p.unlink()
 
         (bundle_dir / COMMON_MANIFEST_FILENAME).write_text(json.dumps({**cm, "bundle_sha256": "a" * 64}), encoding="utf-8")
         with pytest.raises(FileExistsError, match=r"\[TOOL-DEVEX-14\]"): tool.export_release(release_id="v1.03", data_dir=data_dir)
