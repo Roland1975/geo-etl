@@ -40,6 +40,10 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             assert all(tok in m_txt_chk for tok in ("AGENTS.md", "config/agent_harness_contract.yaml"))
         assert all(tok in m018_txt for tok in ("targets=", "1 lot = 1 cible", "0[0-4][0-9]_*.md", "025", "timeout=50400", "NO-GO", "14 000 B", "HANDS_OFF_INI", "make cockpit", "data/pins/v*/release.json"))
         assert "25/25" not in m018_txt and "001..025" not in m018_txt and "`001`..`025`" not in m018_txt
+        assert all(tok in m018_txt for tok in (
+            "GLOBAL-ARC-31", "workspace_targets", "forbidden_git_prefixes", "050..999", "vX.XX.YY", "origin_dag", "change_reason",
+            "catalog_version=", "make common-export", "make ssot-publish", "make status", "tools/live_status.py", "mission_path_drift_at_dequeue",
+        ))
         om_tool = OmManagerTool(root_dir=root)
         for mf in generic_missions:
             m_txt = mf.read_text(encoding="utf-8")
