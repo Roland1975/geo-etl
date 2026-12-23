@@ -11,6 +11,9 @@ from tools.sync_headers import sync_all_headers, validate_file_header
 _LEGACY_DOC_VER_RE = re.compile(r"^v\d+\.\d+$")
 _BUILD_ID_RE = re.compile(r"^b\d+-lot\d+\.\d+$")
 _VALID_EXPORT_VER_RE = re.compile(r"^(?:ssot|v\d+\.\d+|b\d+-lot\d+\.\d+)$")
+_DEFAULT_FRACTAL_CEILINGS: Dict[str, int] = {
+    "PROD": 350, "SQL": 120, "TOOL": 250, "TEST": 300, "INI": 140, "CONFTEST": 60, "YAML_SPEC": 45,
+}
 
 
 class ExportSectionWriterMixin:
@@ -32,16 +35,16 @@ class ExportSectionWriterMixin:
             ("YAML_SPEC", "fractal_limits", "max_lines_yaml_spec"),
             ("CONFTEST", "fractal_limits", "max_lines_conftest"),
         )
+        ceilings = dict(_DEFAULT_FRACTAL_CEILINGS)
         local_ini_dir = Path(root_dir) / "config/ini"
         ini_files = sorted(local_ini_dir.glob("*.ini")) if local_ini_dir.is_dir() else []
         if ini_files:
             parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
             parser.read(ini_files, encoding="utf-8")
-            if all(parser.has_option(sec, opt) for _, sec, opt in key_map):
-                return {cat: int(parser[sec][opt].strip()) for cat, sec, opt in key_map}
-        from config.settings import CONFIG
-
-        return {cat: int(CONFIG[f"{sec}.{opt}"]) for cat, sec, opt in key_map}
+            for cat, sec, opt in key_map:
+                if parser.has_option(sec, opt):
+                    ceilings[cat] = int(parser[sec][opt].strip())
+        return ceilings
 
     @classmethod
     def _write_tree_only_bundle(

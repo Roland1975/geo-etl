@@ -1,6 +1,7 @@
 # tools/mixins/audit_fractal/mixin_workspace_scanner.py
 
 import ast
+import os
 from pathlib import Path
 import subprocess
 from typing import Dict, List, Optional, Set, Tuple
@@ -17,6 +18,7 @@ SKIP_DIRS = {
     "venv",
     ".venv",
     "qgis_profile",
+    "modules",
 }
 
 
@@ -108,11 +110,14 @@ class WorkspaceScannerMixin:
             else set()
         )
         rows: List[Tuple[str, str, int, int, int, int, str, str]] = []
-        candidates = (
-            [root_dir / rel for rel in sorted(flt_set)]
-            if flt_set and not include_all and not dirty_only
-            else sorted(root_dir.rglob("*"))
-        )
+        if flt_set and not include_all and not dirty_only:
+            candidates = [root_dir / rel for rel in sorted(flt_set)]
+        else:
+            candidates = []
+            for cur_root, dirnames, filenames in os.walk(root_dir):
+                dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+                cur_p = Path(cur_root)
+                candidates.extend(cur_p / fn for fn in sorted(filenames))
         for path in candidates:
             if not path.is_file() or path.suffix not in {".py", ".sql", ".ini", ".yaml"}:
                 continue

@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from tools.mixins.audit_fractal.mixin_workspace_scanner import WorkspaceScannerMixin
 
-_TAG_RE = re.compile(r"\[(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
+_TAG_RE = re.compile(r"\[(?:(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+|[A-Z]{2,}-[A-Z0-9]+(?:-[A-Z0-9]+)*-\d+)\]")
 _CONTRACT_GETTER_RE = re.compile(r"^get_[a-z0-9_]+_contract$")
 _UTILS_FACADE_RE = re.compile(r"^core/utils/utils_[a-z0-9_]+\.py$")
 _MAX_FREE_FUNCS = 8

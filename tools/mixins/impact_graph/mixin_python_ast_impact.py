@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Set
 _TAG_RE = re.compile(r"\[((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]")
 _BARE_TAG_RE = re.compile(r"^\[?((?:GLOBAL-ARC|GLOBAL-CFG|GLOBAL-DEF|REG|TOOL)-[A-Z0-9_.-]+)\]?$")
 _UPPER_CONST_RE = re.compile(r"^_?[A-Z][A-Z0-9_]+$")
-_BASENAME_SKIP_DIRS = frozenset({".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".venv", "venv", "data", "tmp", "override", "logs", "qgis_profile", "_archive", "node_modules"})
+_BASENAME_SKIP_DIRS = frozenset({".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".venv", "venv", "data", "tmp", "override", "logs", "qgis_profile", "_archive", "node_modules", "modules"})
 _PY_SCAN_ROOTS = ("main.py", "config", "core", "executors", "tools", "tests")
 _KNOWN_EXTS = (".py", ".sql", ".yaml", ".ini", ".csv", ".mk")
 _GENERIC_CALLS = {"__init__", "execute", "main", "run", "get", "items", "keys", "values"}

@@ -76,14 +76,14 @@ class StrayScannerMixin:
             if not pkg_root.exists():
                 continue
             for sub in sorted(pkg_root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
-                if sub.is_dir() and sub.name != "__pycache__":
+                if sub.is_dir() and sub.name != "__pycache__" and "modules" not in sub.relative_to(root_dir).parts:
                     for pyc in sub.glob("__pycache__"):
                         shutil.rmtree(pyc, ignore_errors=True)
                     if not any(sub.iterdir()):
                         sub.rmdir()
 
         stray: List[Path] = [
-            root_dir / p for p in legacy_files if (root_dir / p).exists()
+            root_dir / p for p in legacy_files if "modules" not in Path(p).parts and (root_dir / p).exists()
         ]
         for m_rel in ("core/mixins", "executors/mixins", "tools/mixins"):
             m_root = root_dir / m_rel
