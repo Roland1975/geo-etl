@@ -203,9 +203,9 @@ class TestRegExp01CommercialExportsInvariants(ExportsSuiteMixin, BaseGeoETLTest)
 
         rel_s30, p30 = self.tmp_path / "rel_s30_fail", ExpAssemblePortalKitsAndMapProcessor(self.db, base_cfg)
         (rel_s30 / "data/canonical").mkdir(parents=True); (rel_s30 / "data/canonical/sentinel.txt").write_text("x", encoding="utf-8")
-        with pytest.raises(FileNotFoundError): p30.process_portal_kits_and_map(rel_s30 / "missing_c", rel_s30 / "missing_r", rel_s30, root_dir=root, prune_shared_staging_data=True)
+        with pytest.raises(FileNotFoundError, match=r"\[REG-EXP-03\].*Missing Stage 10/20 directories"): p30.process_portal_kits_and_map(rel_s30 / "missing_c", rel_s30 / "missing_r", rel_s30, root_dir=root, prune_shared_staging_data=True)
         assert (rel_s30 / "data/canonical/sentinel.txt").is_file()
-        with pytest.raises(FileNotFoundError): p30.process_portal_kits_and_map(rel_s30 / "missing_c", rel_s30 / "missing_r", rel_s30, root_dir=root, prune_shared_staging_data=True, staging_is_ephemeral=True)
+        with pytest.raises(FileNotFoundError, match=r"\[REG-EXP-03\].*Missing Stage 10/20 directories"): p30.process_portal_kits_and_map(rel_s30 / "missing_c", rel_s30 / "missing_r", rel_s30, root_dir=root, prune_shared_staging_data=True, staging_is_ephemeral=True)
         assert not (rel_s30 / "data").exists()
         (rel_s30 / "data/canonical").mkdir(parents=True); (rel_s30 / "data/rollups").mkdir(parents=True)
         with patch("core.logic_exp_assemble_portal_kits_and_map.validate_commercial_exports_catalog", return_value={"routes": {}, "territories": {}, "columns": {}, "routes_count": 0, "territories_count": 0}), patch.object(p30, "build_territory_boundaries_geojson", return_value=({}, {})), patch.object(p30, "build_data_dictionary_and_changelog", side_effect=RuntimeError("boom_s30")), pytest.raises(RuntimeError, match="boom_s30"):

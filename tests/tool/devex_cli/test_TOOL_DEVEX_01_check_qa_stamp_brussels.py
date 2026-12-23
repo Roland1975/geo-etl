@@ -85,7 +85,7 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
         assert list((s_repo / "tmp").glob("*.tmp.*")) == []
         assert s_tool.check_stamp() is True
 
-        # 3. Non-Python SSOT declarative targeting on repo_root (10 families + Makefile + commercial CSV)
+        # 3. Non-Python SSOT declarative targeting on repo_root (21 declarative rules incl. 7 root/sandbox/prompt rules)
         t_csv_sov = "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py"
         t_csv_fp = "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_canonical_footprint_cascade.py"
         t_exp01 = "tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py"
@@ -102,6 +102,14 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
         t_prm_rt = "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py"
         t_om_cli = "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py"
         t_ssot_fr = "tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py"
+        t_mro = "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py"
+        t_mod_iso = "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py"
+        t_orc_iso = "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_orchestrator_isolation.py"
+        t_ws_int = "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_workspace_integrity.py"
+        t_exp04 = "tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py"
+        t_arc42 = "tests/global_arc/scale_up/test_GLOBAL_ARC_42_asymmetric_worker_ram.py"
+        t_val10 = "tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py"
+        t_prm_iso = "tests/tool/batch_scheduler/test_TOOL_DEVEX_04_prompt_initio_isolation.py"
 
         res_csv = CheckQaTool.resolve_impacted_tests(repo_root, ["config/csv/routing_tuples_cfg.csv"])
         assert {t_csv_sov, t_csv_fp}.issubset(res_csv) and t_exp01 not in res_csv
@@ -127,11 +135,25 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
         assert t_gen_om in CheckQaTool.resolve_impacted_tests(repo_root, ["docs/missions/015_plan_medium_suite_tests_couverture_et_rapidite.md"])
         assert {t_prm_rt, t_om_cli}.issubset(CheckQaTool.resolve_impacted_tests(repo_root, ["docs/prompts/run_write.txt"]))
         assert t_ssot_fr in CheckQaTool.resolve_impacted_tests(repo_root, ["meta_prompt.yaml"])
+        for root_f, exp_set in (
+            ("mypy.ini", {t_mro, t_mod_iso, t_orc_iso}),
+            (".gitignore", {t_mod_iso, t_orc_iso}),
+            ("config/audit_rules.yaml", {t_yaml, t_ws_int, t_check_qa}),
+            ("Dockerfile.sandbox", {t_exp04}),
+            ("requirements-sandbox.txt", {t_exp04}),
+            ("docker-compose.yml", {t_arc42, t_exp04, t_val10}),
+            ("docs/ssot/prompt_initio.txt", {t_prm_iso, t_prm_rt, t_om_cli}),
+        ):
+            assert set(CheckQaTool.resolve_impacted_tests(repo_root, [root_f])) == exp_set
 
         dedup_res = CheckQaTool.resolve_impacted_tests(repo_root, ["config/contracts/contract_build_daas_index_res12.yaml", "config/ini/global_dags.ini"])
         assert dedup_res.count(t_ini_sync) == 1 and len(dedup_res) == len(set(dedup_res))
         dedup_ssot = CheckQaTool.resolve_impacted_tests(repo_root, ["docs/ssot/yaml/specs/tool/TOOL_DEVEX_01.yaml", "docs/ssot/yaml/pipeline/build_daas_index_res12.yaml"])
         assert dedup_ssot.count(t_yaml) == 1 and len(dedup_ssot) == len(set(dedup_ssot))
+        dedup_mono = CheckQaTool.resolve_impacted_tests(repo_root, ["mypy.ini", ".gitignore"])
+        assert dedup_mono.count(t_mod_iso) == 1 and dedup_mono.count(t_orc_iso) == 1 and len(dedup_mono) == len(set(dedup_mono))
+        dedup_sbx = CheckQaTool.resolve_impacted_tests(repo_root, ["Dockerfile.sandbox", "requirements-sandbox.txt", "docker-compose.yml"])
+        assert dedup_sbx.count(t_exp04) == 1 and len(dedup_sbx) == len(set(dedup_sbx))
 
         # 4. Zero false positives on non-matching extensions/docs and synthetic repo resilience
         for ignored_rel in (
@@ -139,12 +161,17 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
             "config/ini/notes.md", "config/templates/exports/notes.md", "makefiles/README.md", "Makefile.bak", "config/sources_catalog.yaml",
             "docs/ssot/yaml/specs/notes.txt", "docs/ssot/yaml/pipeline/notes.txt", "docs/missions/618_oneshot.md",
             "docs/missions/_archive/001_old.md", "docs/missions/015_notes.txt", "docs/prompts/README.md",
-            "meta_prompt.yaml.bak", "docs/meta_prompt.yaml",
+            "meta_prompt.yaml.bak", "docs/meta_prompt.yaml", "mypy.ini.bak", "docs/.gitignore", "config/audit_rules.yaml.bak",
+            "Dockerfile.sandbox.bak", "requirements-sandbox.txt.bak", "docker-compose.yml.bak", "docs/prompt_initio.txt",
         ):
             assert CheckQaTool.resolve_impacted_tests(repo_root, [ignored_rel]) == []
 
         assert CheckQaTool.resolve_impacted_tests(
-            s_repo, ["config/ini/global_dags.ini", "makefiles/00_helpers.mk", "docs/ssot/yaml/specs/tool/TOOL_DEVEX_01.yaml", "docs/missions/015_plan_medium_suite_tests_couverture_et_rapidite.md", "docs/prompts/run_write.txt", "meta_prompt.yaml"]
+            s_repo, [
+                "config/ini/global_dags.ini", "makefiles/00_helpers.mk", "docs/ssot/yaml/specs/tool/TOOL_DEVEX_01.yaml",
+                "docs/missions/015_plan_medium_suite_tests_couverture_et_rapidite.md", "docs/prompts/run_write.txt", "meta_prompt.yaml",
+                "mypy.ini", ".gitignore", "config/audit_rules.yaml", "Dockerfile.sandbox", "requirements-sandbox.txt", "docker-compose.yml", "docs/ssot/prompt_initio.txt",
+            ],
         ) == []
 
         # 5. Fast loop integration on non-Python INI target: MYPY skipped, PYTEST executed with targeted governance tests
