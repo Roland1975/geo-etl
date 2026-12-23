@@ -10,6 +10,7 @@ import pyarrow.parquet as pq
 import pytest
 import yaml
 
+from core.utils.logging import cli_doc_consolidator
 from core.utils.utils_logging_cli import (
     get_latest_doc_version,
     resolve_current_build_id,
@@ -17,6 +18,7 @@ from core.utils.utils_logging_cli import (
 )
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
+from tools import base_tool
 from tools.base_tool import BaseCLITool, resolve_current_build_id as resolve_tools_build_id
 from tools.generate_docs import generate_capsule_docs, main as generate_docs_main
 
@@ -120,34 +122,43 @@ class TestGlobalArc04StandaloneDocs(TimeCapsuleSuiteMixin, BaseGeoETLTest):
             )
             assert resolve_current_build_id(bid_root) == "b1-lot10.0"
             q_path.unlink()
-            git_new = subprocess.CompletedProcess(args=["git"], returncode=0, stdout="b217-lot144.7: update_readme_ssot_specs\n", stderr="")
-            with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_new):
-                assert resolve_current_build_id(bid_root) == "b217-lot144.7"
-            git_legacy = subprocess.CompletedProcess(args=["git"], returncode=0, stdout="[b42-lot12.3] feat(core): test\n", stderr="")
-            with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_legacy):
-                assert resolve_current_build_id(bid_root) == "b42-lot12.3"
-            for bad_msg in ("chore: untagged\n", "b42-lot12.3x: bad\n"):
+            assert cli_doc_consolidator._GIT_BUILD_ID_RE.pattern == base_tool._GIT_BUILD_ID_RE.pattern
+            assert resolve_current_build_id is cli_doc_consolidator.resolve_current_build_id
+            for subj, exp_bid in (
+                ("b747-lot320.5: legacy\n", "b747-lot320.5"),
+                ("b217-lot144.7: update_readme_ssot_specs\n", "b217-lot144.7"),
+                ("[b42-lot12.3] feat(core): test\n", "b42-lot12.3"),
+                (f"{ext_bid}: ext\n", ext_bid),
+                (f"[geo-etl] {ext_bid}: pfx\n", ext_bid),
+                ("[geo-etl] [b42-lot12.3]: pfx_br\n", "b42-lot12.3"),
+                ("b0766-lot325.0__isfyou-builder__20261223T153409 [isfyou-builder]: sfx\n", "b0766-lot325.0__isfyou-builder__20261223T153409"),
+            ):
+                git_ok = subprocess.CompletedProcess(args=["git"], returncode=0, stdout=subj, stderr="")
+                with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_ok), patch(
+                    "tools.base_tool.subprocess.run", return_value=git_ok
+                ):
+                    core_res = resolve_current_build_id(bid_root)
+                    tools_res = resolve_tools_build_id(bid_root)
+                    assert core_res == tools_res == exp_bid
+            for bad_msg in (
+                "chore: untagged\n",
+                "b42-lot12.3x: bad\n",
+                "b123456-lot1.0: over\n",
+                "b0766-lot325.0__BAD__20261223T153409: upper\n",
+                "b0766-lot325.0__geo-etl__20261223: short\n",
+            ):
                 git_miss = subprocess.CompletedProcess(args=["git"], returncode=0, stdout=bad_msg, stderr="")
-                with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_miss):
-                    assert resolve_current_build_id(bid_root) == "b0-lot0.0"
+                with patch("core.utils.logging.cli_doc_consolidator.subprocess.run", return_value=git_miss), patch(
+                    "tools.base_tool.subprocess.run", return_value=git_miss
+                ):
+                    core_res = resolve_current_build_id(bid_root)
+                    tools_res = resolve_tools_build_id(bid_root)
+                    assert core_res == tools_res == "b0-lot0.0"
 
         tool = BaseCLITool(root_dir=iso_root)
         assert tool.resolve_ssot_dir() == iso_root / "docs" / "ssot"
         with patch.dict(os.environ, {"GEO_ETL_BUILD_ID": "b211-lot144.1"}):
             assert tool.get_current_build_id() == "b211-lot144.1"
-        with patch.dict(os.environ, clean_env, clear=True):
-            for subj, exp_bid in (
-                ("b747-lot320.5: legacy\n", "b747-lot320.5"),
-                ("[b42-lot12.3] feat(core): test\n", "b42-lot12.3"),
-                (f"{ext_bid}: ext\n", ext_bid),
-                (f"[geo-etl] {ext_bid}: pfx\n", ext_bid),
-                ("b0766-lot325.0__isfyou-builder__20261223T153409 [isfyou-builder]: sfx\n", "b0766-lot325.0__isfyou-builder__20261223T153409"),
-            ):
-                with patch("tools.base_tool.subprocess.run", return_value=subprocess.CompletedProcess(args=["git"], returncode=0, stdout=subj, stderr="")):
-                    assert resolve_tools_build_id(bid_root) == exp_bid
-            for bad_msg in ("chore: untagged\n", "b42-lot12.3x: bad\n", "b123456-lot1.0: over\n", "b0766-lot325.0__BAD__20261223T153409: upper\n", "b0766-lot325.0__geo-etl__20261223: short\n"):
-                with patch("tools.base_tool.subprocess.run", return_value=subprocess.CompletedProcess(args=["git"], returncode=0, stdout=bad_msg, stderr="")):
-                    assert resolve_tools_build_id(bid_root) == "b0-lot0.0"
 
         # 8. Static guard: zero jinja2 imports and zero obsolete HTML templates
         assert "jinja2" not in Path("tools/generate_docs.py").read_text(encoding="utf-8").lower()
