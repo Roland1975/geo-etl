@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ page_title }}</title>
+  <meta name="description" content="{{ meta_description }}">
+  <link rel="canonical" href="{{ canonical_url }}">
+  <link rel="stylesheet" href="{{ root_prefix }}assets/css/site.css">
+</head>
+<body>
+  <div class="wrap">
+    {% include "partials/header.html" %}
+    {% if breadcrumbs %}
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      {% for crumb in breadcrumbs %}
+        {% if not loop.first %}<span class="sep">/</span>{% endif %}
+        {% if crumb.href %}<a href="{{ root_prefix }}{{ crumb.href }}">{{ crumb.label }}</a>{% else %}<span>{{ crumb.label }}</span>{% endif %}
+      {% endfor %}
+    </nav>
+    {% endif %}
+    <main>
+      {% block content %}{% endblock %}
+    </main>
+    {% include "partials/footer.html" %}
+  </div>
+  <script src="{{ root_prefix }}assets/js/site.js" defer></script>
+</body>
+</html>

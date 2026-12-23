@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="hero">
+  <div class="badge">{{ site_meta.hero_badge }}</div>
+  <h1>{{ site_meta.hero_headline }}</h1>
+  <p class="lead">{{ site_meta.hero_lead }}</p>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="{{ root_prefix }}datasets/index.html">Explore Commercial Datasets</a>
+    <a class="btn btn-secondary" href="{{ root_prefix }}samples/index.html">Browse Free Samples</a>
+    <a class="btn btn-secondary" href="mailto:{{ site.contact_email }}?subject=Benelux%20H3%20Data%20Inquiry">Request Info</a>
+  </div>
+</div>
+
+<div class="kpis">
+  <div class="kpi">
+    <strong>{{ kpis.res12_display }}</strong>
+    <span>H3 Res 12 street cells (~10&nbsp;m)</span>
+  </div>
+  <div class="kpi">
+    <strong>{{ kpis.res9_display }}</strong>
+    <span>H3 Res 9 blocks (~175&nbsp;m)</span>
+  </div>
+  <div class="kpi">
+    <strong>{{ kpis.gtfs_operators_display }}</strong>
+    <span>Official transit schedules (5 countries)</span>
+  </div>
+  <div class="kpi">
+    <strong>0 PII</strong>
+    <span>100% open data · GDPR-safe · No DPA</span>
+  </div>
+</div>
+
+<section id="products">
+  <h2>Public Commercial Editions ({{ public_datasets | length }})</h2>
+  <div class="grid">
+    {% for ds in public_datasets %}
+    <article class="card">
+      <div>
+        <h3><a href="{{ root_prefix }}datasets/{{ ds.slug }}/index.html">{{ ds.title }}</a></h3>
+        <p>{{ ds.short_summary }}</p>
+      </div>
+      <div>
+        <div class="meta">{{ ds.res12_display }} Res 12 cells · {{ ds.cadence }}</div>
+        <div class="cta-row">
+          <a class="btn btn-secondary" href="{{ root_prefix }}datasets/{{ ds.slug }}/index.html">View Edition Details</a>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section id="samples">
+  <h2>Free Evaluation Samples ({{ public_samples | length }})</h2>
+  <div class="grid">
+    {% for sm in public_samples %}
+    <article class="card">
+      <div>
+        <div class="badge">{{ sm.badge }}</div>
+        <h3><a href="{{ root_prefix }}{{ sm.portal_entry_rel }}">{{ sm.title }}</a></h3>
+        <p>{{ sm.short_summary }}</p>
+      </div>
+      <div class="cta-row">
+        <a class="btn btn-secondary" href="{{ root_prefix }}{{ sm.portal_entry_rel }}">Open Sample Mini-Portal</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section id="compliance">
+  <h2>Built for Analytics, ML &amp; GIS</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>Standard Open Formats</h3>
+      <p>Delivered in Parquet (H3 Res 12 tabular) and GeoParquet 1.1, GeoPackage, and CSV.gz (H3 Res 9 polygons) using strict <code>OGC:CRS84</code> and <code>INT32/INT64</code> types.</p>
+    </div>
+    <div class="card">
+      <h3>Privacy-Native (0 PII)</h3>
+      <p>Derived exclusively from public infrastructure sources: Overture Maps (CDLA-2.0), OpenStreetMap (ODbL-1.0), and official GTFS feeds. Zero mobile device tracking.</p>
+    </div>
+    <div class="card">
+      <h3>Tailored Vertical Cuts</h3>
+      <p>Private vertical cuts available on request for PropTech/AVM, Retail, Mobility/GTFS, Insurance/ESG, Logistics, and Cross-Border analysis.</p>
+    </div>
+  </div>
+</section>
+{% endblock %}

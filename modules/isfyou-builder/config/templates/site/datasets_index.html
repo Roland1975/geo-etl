@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-hero">
+  <div class="badge">Public Catalog · Release {{ release.catalog_version }}</div>
+  <h1>Commercial Geospatial Datasets</h1>
+  <p class="lead">Three flagship territorial editions precomputed on H3 Resolution 12 (~10&nbsp;m) and Resolution 9 (~175&nbsp;m) with strict <code>OGC:CRS84</code> and <code>INT32/INT64</code> schemas.</p>
+</div>
+
+<section>
+  <div class="grid">
+    {% for ds in public_datasets %}
+    <article class="card">
+      <div>
+        <div class="badge">{{ ds.badge }}</div>
+        <h3><a href="{{ root_prefix }}datasets/{{ ds.slug }}/index.html">{{ ds.title }}</a></h3>
+        <p>{{ ds.short_summary }}</p>
+      </div>
+      <div>
+        <div class="meta">{{ ds.res12_display }} Res 12 · {{ ds.res9_display }} Res 9 · {{ ds.cadence }}</div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="{{ root_prefix }}datasets/{{ ds.slug }}/index.html">Open Dataset Sheet</a>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-hero">
+  <div class="badge">{{ dataset.badge }}</div>
+  <h1>{{ dataset.title }}</h1>
+  <p class="lead">{{ dataset.short_summary }}</p>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="mailto:{{ site.contact_email }}?subject={{ dataset.title | urlencode }}%20Dataset%20Inquiry">Request Commercial Quote</a>
+    <a class="btn btn-secondary" href="{{ root_prefix }}samples/index.html">Test Free Samples</a>
+  </div>
+</div>
+
+<div class="kpis">
+  <div class="kpi">
+    <strong>{{ dataset.res12_display }}</strong>
+    <span>H3 Res 12 cells (~10&nbsp;m)</span>
+  </div>
+  <div class="kpi">
+    <strong>{{ dataset.res9_display }}</strong>
+    <span>H3 Res 9 hexagons (~175&nbsp;m)</span>
+  </div>
+  <div class="kpi">
+    <strong>{{ dataset.zstd_mb_display }}</strong>
+    <span>ZSTD compressed volume</span>
+  </div>
+  <div class="kpi">
+    <strong>OGC:CRS84</strong>
+    <span>Strict INT32/INT64 · 0 PII</span>
+  </div>
+</div>
+
+{% if dataset.map_img_rel %}
+<section>
+  <h2>Territorial Coverage Map</h2>
+  <figure class="map-frame">
+    <img src="{{ root_prefix }}{{ dataset.map_img_rel }}" alt="{{ dataset.title }} coverage map (OGC:CRS84)" loading="lazy">
+  </figure>
+  <p class="map-caption">Partition: <code>territory={{ dataset.territory_slug }}</code> · {{ dataset.coverage_label }} · Release {{ release.catalog_version }}</p>
+</section>
+{% endif %}
+
+<section>
+  <h2>Key Capabilities</h2>
+  <ul class="spec-list">
+    {% for item in dataset.highlights %}
+    <li>{{ item }}</li>
+    {% endfor %}
+  </ul>
+  <div class="caveat">
+    <strong>Boundary Transparency:</strong> {{ dataset.boundary_note }}
+  </div>
+</section>
+
+<section>
+  <h2>Delivery Formats &amp; Governance</h2>
+  <ul class="spec-list">
+    {% for fmt in dataset.formats %}
+    <li>{{ fmt }}</li>
+    {% endfor %}
+    <li>Update cadence: {{ dataset.cadence }}</li>
+    <li>Licensing &amp; privacy: <a href="{{ root_prefix }}legal/eula/index.html">Direct B2B EULA</a> · <a href="{{ root_prefix }}legal/attribution/index.html">Attribution</a> · <a href="{{ root_prefix }}legal/privacy/index.html">GDPR Statement (0 PII)</a></li>
+  </ul>
+</section>
+{% endblock %}

@@ -1,0 +1,12 @@
+<header class="site-header">
+  <a class="brand-link" href="{{ root_prefix }}index.html">
+    <img class="brand-logo" src="{{ root_prefix }}{{ site_meta.logo_rel_path }}" alt="{{ site.brand_short }} — {{ site.brand_name }}">
+  </a>
+  <nav class="site-nav" aria-label="Primary navigation">
+    <a href="{{ root_prefix }}index.html" class="{% if active_nav == 'home' %}is-active{% endif %}">Home</a>
+    <a href="{{ root_prefix }}datasets/index.html" class="{% if active_nav == 'datasets' %}is-active{% endif %}">Datasets</a>
+    <a href="{{ root_prefix }}samples/index.html" class="{% if active_nav == 'samples' %}is-active{% endif %}">Free Samples</a>
+    <a href="{{ root_prefix }}legal/index.html" class="{% if active_nav == 'legal' %}is-active{% endif %}">Legal &amp; Privacy</a>
+    <a href="mailto:{{ site.contact_email }}?subject=Benelux%20H3%20Data%20Inquiry">Contact</a>
+  </nav>
+</header>

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-hero">
+  <div class="badge">Legal Document · Release {{ release.catalog_version }}</div>
+  <h1>{{ legal_doc.title }}</h1>
+  <p class="lead">{{ legal_doc.short_summary }}</p>
+  <div class="cta-row">
+    <a class="btn btn-secondary" href="{{ root_prefix }}{{ legal_doc.datarade_raw_rel_path }}">Download Raw Reference ({{ legal_doc.source_legal_filename }})</a>
+  </div>
+</div>
+
+<section>
+  <div class="legal-doc">
+    <pre>{{ legal_doc.raw_text }}</pre>
+  </div>
+</section>
+{% endblock %}

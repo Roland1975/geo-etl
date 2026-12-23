@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-hero">
+  <div class="badge">Compliance · 0 PII · GDPR-Safe</div>
+  <h1>Legal, Attribution &amp; Privacy</h1>
+  <p class="lead">All datasets are built exclusively from open infrastructure data (Overture Maps CDLA-2.0, OpenStreetMap ODbL-1.0, and official GTFS feeds) with zero personal data.</p>
+</div>
+
+<section>
+  <div class="grid">
+    {% for doc in legal_documents %}
+    <article class="card">
+      <div>
+        <h3><a href="{{ root_prefix }}{{ doc.html_page_rel_path }}">{{ doc.title }}</a></h3>
+        <p>{{ doc.short_summary }}</p>
+      </div>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="{{ root_prefix }}{{ doc.html_page_rel_path }}">Read HTML</a>
+        <a class="btn btn-secondary" href="{{ root_prefix }}{{ doc.datarade_raw_rel_path }}">Raw File</a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

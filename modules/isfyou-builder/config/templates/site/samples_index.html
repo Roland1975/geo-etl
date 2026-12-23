@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-hero">
+  <div class="badge">Free Evaluation · EUR 0 / yr</div>
+  <h1>Free Sample Mini-Portals</h1>
+  <p class="lead">Inspect real schemas, DuckDB SQL queries, Top-10 previews, and topographic minimaps directly in your browser before licensing a full edition.</p>
+</div>
+
+<section>
+  <div class="grid">
+    {% for sm in public_samples %}
+    <article class="card">
+      <div>
+        <div class="badge">{{ sm.badge }}</div>
+        <h3><a href="{{ root_prefix }}{{ sm.portal_entry_rel }}">{{ sm.title }}</a></h3>
+        <p>{{ sm.short_summary }}</p>
+      </div>
+      <div>
+        <div class="meta">{{ sm.res12_display }} Res 12 cells · {{ sm.res9_display }} Res 9 hexes</div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="{{ root_prefix }}{{ sm.portal_entry_rel }}">Open Mini-Portal</a>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+{% if samples_map_img_rel %}
+<section>
+  <h2>Sample Footprints Overview</h2>
+  <figure class="map-frame">
+    <img src="{{ root_prefix }}{{ samples_map_img_rel }}" alt="Brussels Uccle and Arlon-Luxembourg free samples map" loading="lazy">
+  </figure>
+</section>
+{% endif %}
+{% endblock %}
