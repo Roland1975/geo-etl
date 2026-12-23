@@ -101,6 +101,7 @@ class CockpitReleasePinsMixin:
             rec: Dict[str, Any] = {
                 "release_id": entry.name, "status": status, "is_latest": (status == "RELEASE" and entry.name == latest_id),
                 "parent": str(doc.get("parent") or "").strip(), "promotion_mode": str(doc.get("promotion_mode") or "").strip(),
+                "origin_dag": str(doc.get("origin_dag") or "").strip(), "change_reason": str(doc.get("change_reason") or "").strip(),
                 "created_at": str(doc.get("created_at") or "").strip(), "build_id": str(doc.get("build_id") or "").strip(),
                 "git_commit": str(doc.get("git_commit") or "").strip(), "lot_id": str(doc.get("lot_id") or "").strip(),
                 "batch_id": str(doc.get("batch_id") or "").strip(), "go_verdict_report": str(doc.get("go_verdict_report") or "").strip(),
@@ -112,7 +113,7 @@ class CockpitReleasePinsMixin:
             if status == "RELEASE" and RELEASE_ID_RE.match(entry.name): officials.append(rec)
             elif status == "BETA": betas.append(rec)
 
-        officials.sort(key=lambda r: tuple(int(x) for x in r["release_id"][1:].split(".", 1)), reverse=True)
+        officials.sort(key=lambda r: tuple(int(x) for x in (r["release_id"][1:].split(".") + ["0"])[:3]), reverse=True)
         betas.sort(key=lambda r: str(r["release_id"]))
         off_ids, beta_parents, betas_by_parent = {r["release_id"] for r in officials}, {b["release_id"]: b["parent"] for b in betas}, {}  # type: Tuple[Any, Dict[str, str], Dict[str, List[Dict[str, Any]]]]
         for b in betas:
@@ -184,12 +185,15 @@ class CockpitReleasePinsMixin:
         rel_rows: List[str] = []; svg_blocks: List[str] = []; beta_blocks: List[str] = []
         for r in officials:
             rid, par_v, ver_raw = str(r.get("release_id") or ""), str(r.get("parent") or ""), str(r.get("go_verdict_report") or "")
+            orig_v, reason_v = str(r.get("origin_dag") or "").strip(), str(r.get("change_reason") or "").strip()
+            orig_t = f' title="{e(reason_v, quote=True)}"' if reason_v else ""
+            orig_b = f' <span class="chip"{orig_t}>origin:{e(orig_v, quote=True)}</span>' if orig_v else ""
             lat_b, ver_p = (' <span class="badge badge-latest">LATEST</span>' if r.get("is_latest") else ""), ((root_dir / ver_raw) if ver_raw else None)
             ver_h = f'<a class="link-pill" href="{e(cls.rel_fs_href(page_p, ver_p), quote=True)}">GO Verdict</a>' if (ver_p is not None and ver_p.is_file()) else (f"<code>{e(ver_raw, quote=True)}</code>" if ver_raw else "-")
             ptr_cells = "".join(cls._render_release_pointer_cell(dk, (r.get("pointers") or {}).get(dk) or {}, page_p, root_dir, ctx) for dk in PIN_DAG_KEYS)
             dr_s = f"{float(r['total_duration_s']):,.1f}s" if r.get("total_duration_s") is not None else "-"
             rs_s = f"{float(r['peak_rss_mb']) / 1024.0:.1f} GB" if r.get("peak_rss_mb") is not None else "-"
-            rel_rows.append(f'<tr><td><code>{e(rid, quote=True)}</code> <span class="badge badge-release">RELEASE</span>{lat_b}</td><td>{f"<code>{e(par_v, quote=True)}</code>" if par_v else "-"}</td><td><span class="chip">{e(str(r.get("promotion_mode") or "-"), quote=True)}</span></td><td><code>{e(str(r.get("build_id") or "-"), quote=True)}</code> / <code>{e(str(r.get("git_commit") or "-"), quote=True)}</code></td><td>{ver_h}</td>{ptr_cells}<td>{e(dr_s, quote=True)} / {e(rs_s, quote=True)}</td></tr>')
+            rel_rows.append(f'<tr><td><code>{e(rid, quote=True)}</code> <span class="badge badge-release">RELEASE</span>{lat_b}</td><td>{f"<code>{e(par_v, quote=True)}</code>" if par_v else "-"}</td><td><span class="chip">{e(str(r.get("promotion_mode") or "-"), quote=True)}</span>{orig_b}</td><td><code>{e(str(r.get("build_id") or "-"), quote=True)}</code> / <code>{e(str(r.get("git_commit") or "-"), quote=True)}</code></td><td>{ver_h}</td>{ptr_cells}<td>{e(dr_s, quote=True)} / {e(rs_s, quote=True)}</td></tr>')
             ing = r.get("release_ingestion") or {}
             svg_blocks.append(f'<details class="release-svg-details"><summary>Release {e(rid, quote=True)} Stage Ingestion SVG ({int(ing.get("stages_count") or 0)} stages &middot; {float(ing.get("total_duration_s") or 0.0):,.1f}s)</summary><div class="vsvg-wrap">{cls._render_release_vertical_svg(r, ctx)}</div></details>')
         off_order = [str(r["release_id"]) for r in officials]

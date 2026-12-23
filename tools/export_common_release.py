@@ -91,6 +91,8 @@ class ExportCommonReleaseTool(CommonReleaseGuardsMixin, CommonReleaseWriterMixin
             "seal_status": seal_res["status"],
             "release_manifest_path": seal_res["manifest_path"],
             "seal_fields": seal_fields,
+            "origin_dag": manifest.get("origin_dag"),
+            "change_reason": manifest.get("change_reason"),
             "manifest": bundle_res["manifest"],
         }
 
@@ -120,10 +122,11 @@ class ExportCommonReleaseTool(CommonReleaseGuardsMixin, CommonReleaseWriterMixin
             "already_exported": "⏭️ [COMMON ALREADY EXPORTED]",
             "dry_run": "🧪 [COMMON DRY-RUN]",
         }[res["status"]]
+        orig_s = f", origin={m['origin_dag']}" if m.get("origin_dag") else ""
         print(
             f"{tag} {res['release_id']}_{res['build_id']} "
             f"({m['file_count']} files, {m['total_bytes']} B, sha256={res['bundle_sha256'][:12]}, "
-            f"ssot={res['ssot_status']}:{res['ssot_bundle_sha256'][:12]}, seal={res['seal_status']}) "
+            f"ssot={res['ssot_status']}:{res['ssot_bundle_sha256'][:12]}, seal={res['seal_status']}{orig_s}) "
             f"-> {res['target_dir']}"
         )
         return 0
@@ -133,7 +136,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="[TOOL-DEVEX-14] Export immutable Option A common release bundle under data/common/ and seal data/pins/{release}/release.json."
     )
-    parser.add_argument("--release", required=True, type=str, help="Official RELEASE pin id (e.g., v1.03).")
+    parser.add_argument("--release", required=True, type=str, help="Official RELEASE pin id (e.g., v1.03 or v1.03.01).")
     parser.add_argument("--build-id", type=str, default=None, help="Explicit build_id (overrides HEAD subject and GEO_ETL_BUILD_ID).")
     parser.add_argument("--data-dir", type=str, default=None, help="Base data directory (default: parent of global.output_base_dir).")
     parser.add_argument("--root-dir", type=str, default=None, help="Repository root directory (default: geo-etl repo root).")

@@ -5,12 +5,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from core.utils.dag.pin_resolver import PIN_DAG_KEYS, RELEASE_ID_RE, RELEASE_MANIFEST_FILENAME, RELEASE_SCHEMA_VERSION
+from core.utils.dag.pin_resolver import PATCH_RELEASE_ID_RE, PIN_DAG_KEYS, RELEASE_ID_RE, RELEASE_MANIFEST_FILENAME, RELEASE_SCHEMA_VERSION
 from tools.base_tool import now_brussels
-from tools.mixins.export_common_release import (
-    COMMON_CATALOG_CSVS, COMMON_EXPORTS_META_FILES, COMMON_LEGAL_FILES, COMMON_SCHEMA_VERSION, FORBIDDEN_COMMON_EXTS,
-)
-from tools.mixins.manage_pins import PinReleaseGuardMixin
+from tools.mixins.export_common_release import COMMON_CATALOG_CSVS, COMMON_EXPORTS_META_FILES, COMMON_LEGAL_FILES, COMMON_SCHEMA_VERSION, FORBIDDEN_COMMON_EXTS
+from tools.mixins.manage_pins import ORIGIN_TO_PATCH_MODE, PATCH_CASCADE_OWN_DAGS, PATCH_ORIGIN_DAGS, PinReleaseGuardMixin
 
 
 class CommonReleaseGuardsMixin:
@@ -20,7 +18,7 @@ class CommonReleaseGuardsMixin:
         """[TOOL-DEVEX-14] [GLOBAL-ARC-27] Validates official RELEASE pin, confined symlinks, Stage 40 certification, and inter-DAG coherence."""
         clean_id = str(release_id).strip()
         if not clean_id or not RELEASE_ID_RE.match(clean_id):
-            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid official RELEASE id {release_id!r} (expected ^v\\d+\\.\\d{{2}}$; BETA/TEST_ONLY rejected).")
+            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid official RELEASE id {release_id!r} (expected ^v\\d+\\.\\d{{2}}(?:\\.\\d{{2}})?$; BETA/TEST_ONLY rejected).")
         data_root, rel_dir = Path(data_dir).resolve(), Path(data_dir) / "pins" / clean_id
         if rel_dir.is_symlink() or not rel_dir.is_dir():
             raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Official RELEASE pin directory not found: '{rel_dir.as_posix()}'.")
@@ -41,6 +39,13 @@ class CommonReleaseGuardsMixin:
         doc_rid = str(release_doc.get("release_id") or "").strip()
         if doc_rid != clean_id:
             raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Release manifest release_id mismatch: '{doc_rid}' != '{clean_id}'.")
+        is_patch, promo, raw_origin = bool(PATCH_RELEASE_ID_RE.match(clean_id)), str(release_doc.get("promotion_mode") or "").strip().upper(), str(release_doc.get("origin_dag") or "").strip().lower()
+        if is_patch and promo not in PATCH_CASCADE_OWN_DAGS:
+            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Patch RELEASE '{clean_id}' requires PATCH_* promotion_mode (got {promo!r}).")
+        if is_patch and raw_origin and (raw_origin not in PATCH_ORIGIN_DAGS or ORIGIN_TO_PATCH_MODE[raw_origin] != promo):
+            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Patch RELEASE '{clean_id}' origin_dag={raw_origin!r} conflicts with promotion_mode={promo!r}.")
+        if not is_patch and (promo in PATCH_CASCADE_OWN_DAGS or raw_origin):
+            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Non-patch RELEASE '{clean_id}' forbids PATCH_* promotion_mode={promo!r} or origin_dag={raw_origin!r}.")
 
         resolved_targets: Dict[str, Path] = {}
         for dk in PIN_DAG_KEYS:
@@ -186,6 +191,7 @@ class CommonReleaseGuardsMixin:
             "git_commit": git_state["git_commit"], "git_commit_short": git_state["git_commit_short"],
             "git_branch": git_state["git_branch"], "git_dirty": bool(git_state["git_dirty"]),
             "promotion_mode": release_doc.get("promotion_mode"),
+            "origin_dag": str(release_doc.get("origin_dag") or "").strip().lower() or None, "change_reason": str(release_doc.get("change_reason") or "").strip() or None,
             "exported_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "exported_at_brussels": now_brussels().isoformat(timespec="seconds"),
             "file_count": len(files_meta), "total_bytes": sum(int(item["size_bytes"]) for item in files_meta),
@@ -194,6 +200,8 @@ class CommonReleaseGuardsMixin:
                 "release_id": release_id, "pin_dir_rel": f"pins/{release_id}", "release_manifest_rel": f"pins/{release_id}/{RELEASE_MANIFEST_FILENAME}",
                 "producer_build_id": release_doc.get("build_id"), "producer_git_commit": release_doc.get("git_commit"),
                 "parent": release_doc.get("parent"), "exports_source_run_id": exp_ptr.get("source_run_id"), "iso_source_run_id": iso_ptr.get("source_run_id"),
+                "own": [str(x) for x in release_doc["own"]] if isinstance(release_doc.get("own"), list) else [],
+                "inherited": {str(k): str(v) for k, v in release_doc["inherited"].items()} if isinstance(release_doc.get("inherited"), dict) else {},
             },
             "ssot_ref": {
                 "build_id": ssot_info["build_id"], "snapshot_rel": ssot_info["snapshot_rel"], "bundle_sha256": ssot_info["bundle_sha256"],
