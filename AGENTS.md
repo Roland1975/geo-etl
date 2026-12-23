@@ -25,8 +25,13 @@ Complète `meta_prompt.yaml` (règles d'ingénierie, budgets fractals, routage C
 - **Interdiction mutation AWS/S3 autonome** : interdiction absolue d'exécuter toute commande AWS/S3 mutante ou destructive (`cp`, `sync`, `mv`, `rm`, `rb`, `mb`, `put-*`, `delete-*`) sans validation humaine explicite préalable ; uploads commerciaux réservés à l'opérateur humain après `--dryrun`, filtre `--exclude "*.txt"` et sans `--delete`.
 - **Isolation headless (`tools/agy_run.py`)** : `build_isolated_agy_env()` purge toute variable `AWS_*` de l'enfant et injecte `AWS_SHARED_CREDENTIALS_FILE=/dev/null`, `AWS_CONFIG_FILE=/dev/null` et `AWS_EC2_METADATA_DISABLED=true` sans muter `os.environ` ni casser les shells interactifs ; `redact_aws_secrets()` masque `AKIA`/`ASIA` (`[REDACTED_AWS_ACCESS_KEY_ID]`) et `aws_secret_access_key`/`aws_session_token` (`[REDACTED_AWS_SECRET]`) dans `_emit_dual()` (`log_f`, `raw_f`, `stdout`) et `raw_handle` (`_read_until_prompt_ready()`).
 
+## [Isolation Monorepo — geo-etl/modules/* ([GLOBAL-ARC-31])]
+- **AST** : `0` import `modules.*` (`geo-etl`), `0` import cross-périmètre/évasion `sys.path` dans `modules/*` (homonymes OK ; `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py`).
+- **QA** : `modules/` exclu (`export_codebase`/`sync_headers`/`audit_fractal`/`audit_workspace`/`audit_dead_refs`/`impact_graph`), `0` `--profile module`, AST `--root-dir modules/<mod>`.
+- **DevEx** : `config/agent_harness_contract.yaml` (`.gitignore`, `mypy.ini`, `docker_compose_scope: module_service_only`, `0` `valhalla`/`valhalla-2`).
+
 ## Références Normatives SSOT
 - Charte & guides : `docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md`, `docs/guides/qa_and_exports/geo_sandbox_test_guide.md`, `docs/guides/devex_batch/agy_batch_debugging_and_recovery.md`
 - Contrats IA : `meta_prompt.yaml`, `config/agent_harness_contract.yaml`
-- Specs SSOT : `docs/ssot/yaml/specs/reg/REG_EXP_01.yaml`, `REG_EXP_03.yaml`, `REG_EXP_04.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml`, `TOOL_DEVEX_16.yaml`, `TOOL_DEVEX_17.yaml`
+- Specs SSOT : `docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_31.yaml`, `docs/ssot/yaml/specs/reg/REG_EXP_01.yaml`, `REG_EXP_03.yaml`, `REG_EXP_04.yaml`, `docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml`, `TOOL_DEVEX_16.yaml`, `TOOL_DEVEX_17.yaml`
 - Chargeur & catalogues : `core/utils/config/exports_catalog_loader.py`, `config/csv/commercial_territories_cfg.csv`, `config/csv/commercial_portal_routing_cfg.csv`, `config/csv/commercial_columns_cfg.csv`, `config/templates/exports/datarade_business_sql_templates.yaml`

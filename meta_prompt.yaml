@@ -81,6 +81,7 @@ known_pitfalls:
   - {id: OVERTURE_PROMOTE_NO_SYNC_INI_AND_DIFF_ORDER, tags: [GLOBAL-ARC-14, GLOBAL-ARC-52], file: tools/mixins/overture_admin/mixin_overture_lifecycle.py, rule: "overture-diff AVANT promote ; overture_v3_guard : derived/*+SHA256+WKB."}
   - {id: WKB_DOUBLE_GUARD_AND_BRANDS_NON_COMMERCIAL_FILTER, tags: [GLOBAL-ARC-43, TOOL-DEVEX-11, TOOL-DEVEX-15], file: tools/audit_parquet_meta.py, rule: "WKB O(1) (--dag) : 8 QGIS_WKB_REQUIRED vs 38 SCALAR_WKB_FORBIDDEN ; [NON_COMMERCIAL_NETWORK]."}
   - {id: BATCH_HARNESS_TWO_TIER_SELF_HEALING, tags: [TOOL-DEVEX-16, TOOL-DEVEX-07], file: tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py, rule: "T1->T2 (max=2, 900s, heal_attempt<k>.log, 0 git dirty) + Couche 3 (max_auto_resume=1, resume_context.md, make batch-resume)."}
+  - {id: MONOREPO_MODULES_ISOLATION, tags: [GLOBAL-ARC-31, TOOL-DEVEX-04, TOOL-DEVEX-07], file: tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py, rule: "0 import geo-etl<->modules/* (homonymes locaux OK) ; outils racine excluent modules/ ; 0 --profile module."}
 
 agent_harness_contract:
   contract_file: config/agent_harness_contract.yaml
