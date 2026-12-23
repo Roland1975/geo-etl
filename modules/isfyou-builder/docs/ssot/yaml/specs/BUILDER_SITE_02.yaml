@@ -1,0 +1,20 @@
+# docs/ssot/yaml/specs/BUILDER_SITE_02.yaml
+specifications:
+  - id: "BUILDER-SITE-02"
+    perimeters:
+      - "CONFIG"
+      - "PORTAL"
+    title: "Contrat portal_build.ini, Catalogue Public YAML, 11 Gabarits Jinja2 EN & Légal Datarade"
+    description: >-
+      Spécifie la couche déclarative et visuelle du portail public statique d'isfyou-builder :
+      1) config/ini/portal_build.ini (HANDS_OFF_INI, 0 commentaire inline, <= 140 L) verrouille
+      les sources amont, les sorties canoniques data/isfyou-builder/dist/{public,datarade} et
+      /site_out, ainsi que les listes blanches de territoires publics et samples.
+      2) config/site_public_catalog.yaml déclare en 100 % EN les 3 fiches publiques, les 2
+      mini-portails samples et le mapping 1:1 des 3 dossiers légaux Datarade préservés intacts
+      sous data/{attribution,eula,privacy}/ avec miroirs HTML sous legal/{attribution,eula,privacy}/.
+      3) 11 gabarits Jinja2 100 % EN sous config/templates/site/ et assets statiques sous
+      config/static/ (thème sombre #0B1120/#22D3EE, 0 violet, 0 CRS legacy, assets/img/logo.jpeg).
+    implementation: "config/ini/portal_build.ini, config/site_public_catalog.yaml, config/static/*, config/templates/site/**/*, core/mixins/builder_public/mixin_builder_public.py"
+    test_binding:
+      - "test_BUILDER_SITE_02_public_render_and_samples.py"

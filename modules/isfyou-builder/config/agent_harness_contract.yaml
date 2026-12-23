@@ -1,4 +1,5 @@
 # config/agent_harness_contract.yaml
+# [BUILDER-DEVEX-01] [TOOL-DEVEX-07] Agent harness and module scope contract
 
 auto_spawn_read_only_contract:
   spec_id: TOOL-DEVEX-07
@@ -38,6 +39,7 @@ auto_spawn_read_only_contract:
 
 module_scope_contract:
   spec_id: TOOL-DEVEX-07
+  module_spec_id: BUILDER-DEVEX-01
   target: isfyou-builder
   root_rel: "modules/isfyou-builder"
   requires_etl_replay: false

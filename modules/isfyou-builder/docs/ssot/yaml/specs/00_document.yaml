@@ -1,0 +1,4 @@
+# docs/ssot/yaml/specs/00_document.yaml
+document:
+  title: "ISFYOU-BUILDER — SSOT Tag-Driven Specification Matrix"
+  scope: "Studio statique Jinja2 autonome pour build-public (isfyou.com) et build-datarade (data/isfyou-builder/dist/datarade/)"

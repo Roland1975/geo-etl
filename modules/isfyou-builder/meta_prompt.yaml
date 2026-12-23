@@ -18,9 +18,16 @@ ast_symbol_tree_guide:
   usage_protocol: "Lire /app/tmp/repo_tree.txt par tranches parallèles de 200 lignes jusqu'à EOF (en 1 tour en phase inv, conditionnellement en phase run)."
 
 cli_investigation_routing:
-  rule: "Utiliser uniquement les cibles autonomes du Makefile local avant toute recherche brute ; 0 outil geo-etl, 0 commande git."
-  available_targets: "make help ; make mypy ; make test [k=expr] ; make check-q ; make clean"
-  planned_portal_targets: "make build-public ; make build-datarade ; make audit-public"
+  rule: "Utiliser uniquement les cibles autonomes du Makefile local ([BUILDER-DEVEX-01]) avant toute recherche brute ; 0 outil geo-etl, 0 commande git."
+  available_targets: "make help ; make build-public ; make build-all ; make publish-public [apply=0|1] ; make mypy ; make test [k=expr] ; make check-q ; make clean"
+  planned_portal_targets: "make build-datarade ; make audit-public"
+
+ssot_governance:
+  internal_ssot_dir: docs/ssot/
+  internal_specs_dir: docs/ssot/yaml/specs/
+  upstream_couple_ro: "(v1.03, b747-lot320.5)"
+  spec_tags: "[BUILDER-*] (BUILDER-ARCH-01, BUILDER-SITE-02, BUILDER-BUILD-03, BUILDER-PUB-04, BUILDER-DEVEX-01)"
+  harness_spec_id: "[BUILDER-DEVEX-01]"
 
 paths:
   module_root: "/app (montage ./modules/isfyou-builder:/app)"

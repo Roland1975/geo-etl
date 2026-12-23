@@ -1,0 +1,22 @@
+# docs/ssot/yaml/specs/BUILDER_ARCH_01.yaml
+specifications:
+  - id: "BUILDER-ARCH-01"
+    perimeters:
+      - "GLOBAL"
+      - "PORTAL"
+    title: "Architecture 3 Périmètres [GLOBAL-ARC-31], Double SSOT :ro & Garde-Fous AST/Isolation"
+    description: >-
+      Ancre l'étanchéité stricte entre geo-etl (usine ETL privée parente), modules/isfyou-builder
+      (studio statique Jinja2 autonome dans /app) et ../isfyou-site (/site_out, dépôt public
+      GitHub Pages isfyou.com jamais ouvert dans VS Code) :
+      1) Double SSOT lecture seule (:ro) : docs/ssot/ interne et couple amont scellé
+      (v1.03, b747-lot320.5) vérifié Fail-Fast au build sans mutation.
+      2) Configuration stricte StrictConfig (0 config.get(), exceptions taguées [BUILDER-*],
+      0 raise nu) et deux sorties canoniques exclusives : build-public et build-datarade.
+      3) Confinement IP et garde-fous AST/fractales/isolation : 0 import cross-périmètre
+      (executors, geo_etl, modules.*), 0 mutation sys.path, 0 fichier Parquet hors data/,
+      0 aws-cli/boto3/git, 0 sortie legacy hors périmètre, en-têtes 1L et plafonds fractals.
+    implementation: "AGENTS.md, meta_prompt.yaml, config/settings.py, core/base_builder.py, core/mixins/builder_sources/mixin_builder_sources.py"
+    test_binding:
+      - "test_BUILDER_ARCH_01_config_and_sources.py"
+      - "test_BUILDER_ARCH_01_isolation_and_ast_guards.py"

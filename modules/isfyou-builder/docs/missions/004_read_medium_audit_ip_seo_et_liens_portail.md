@@ -1,0 +1,26 @@
+# docs/missions/004_read_medium_audit_ip_seo_et_liens_portail.md
+# Mission 004 [READ_ONLY] — Audit Diagnostique Confinement IP, SEO & Liens du Portail
+<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_read -->
+
+## Contexte
+- **Périmètre** : audit diagnostique pur dans `target: isfyou-builder` (`modules/isfyou-builder`, `requires_etl_replay: false`, `0` mutation disque hors rapport `final_report.md`, `0` manifeste requis).
+- **Question directrice** : les gabarits Jinja2, les assets statiques et les distributions `data/isfyou-builder/dist/{public,datarade}/` respectent-ils intégralement le confinement IP de `/site_out`, l'hygiène visuelle/CRS, les invariants SEO et la résolution `100 %` des liens relatifs ?
+
+## Faits & Mesures
+- Périmètre audité en lecture seule : `config/templates/site/`, `config/static/`, `config/site_public_catalog.yaml`, `tools/publish_public.py`, `data/isfyou-builder/dist/public/` et `data/isfyou-builder/dist/datarade/` (lorsqu'existants), couple amont `:ro` `(v1.03, b747-lot320.5)`.
+- Contraintes : `0` commande `git`, `0` accès AWS, `0` écriture dans `/app/data/` ou `/site_out`, `0` modification du dépôt.
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Produire un diagnostic factuel vérifié sur disque dans `final_report.md` (aucune modification du dépôt, `0` manifeste `AUTO_PLAN_MANIFEST` requis, `0` commande `git`, `0` accès AWS).
+- Invariants à contrôler : `0` fichier `.parquet`/`.geoparquet` dans la sortie publique, `0` marqueur `PRIVATE_OFFER` ou artefact dev/IDE/Docker/Makefile, `0` CRS legacy (`EPSG:4326`/`WGS84`) et `0` teinte violette, présence et validité SEO (`robots.txt`, `sitemap.xml`, `CNAME`), résolution `100 %` des liens relatifs HTML, préservation intacte des `3` dossiers légaux Datarade `data/{attribution,eula,privacy}/`, et compatibilité QA `make check-q`.
+
+## Pistes d'Exploration
+- Fichiers candidats : `config/templates/site/**/*`, `config/static/**/*`, `config/site_public_catalog.yaml`, `core/mixins/builder_public/mixin_builder_public.py`, `tools/publish_public.py`, `tests/test_BUILDER_SITE_02_public_render_and_samples.py`, `tests/test_BUILDER_PUB_04_publish_and_ip_guard.py`.
+- Commandes lecture seule : `make help`, `make check-q`, lecture `/app/tmp/repo_tree.txt`.
+
+## Validation
+- `make help`, vérification de l'absence totale de mutation disque hors `final_report.md` et synthèse structurée des écarts IP/SEO/liens.

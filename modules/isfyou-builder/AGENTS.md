@@ -35,3 +35,8 @@ Toute génération dans `isfyou-builder` consomme exclusivement en lecture seule
 - **Non-divulgation secrets AWS** : interdiction absolue pour tout agent autonome de lire, afficher, copier, exfiltrer ou journaliser `/home/ubuntu/.aws/credentials`, `~/.aws/config`, `*accessKeys*.csv`, `*credentials*.csv`, `*.pem`, `*.key` ou toute variable d'environnement `AWS_*`.
 - **Interdiction mutation AWS/S3 autonome** : aucune commande AWS/S3 mutante ou destructive ne peut être exécutée par un agent ; toute synchronisation S3 reste strictement manuelle côté opérateur humain hors conteneur `isfyou-builder`.
 - **Opérations Git réservées à l'hôte `geo-etl`** : ne jamais invoquer de commandes `git` dans `isfyou-builder` ; la vérification de périmètre (`check-scope`) et le commit final sont orchestrés exclusivement côté `geo-etl`.
+
+## [Matrice SSOT Interne & Harnais Autonome ([BUILDER-DEVEX-01])]
+
+- **Matrice SSOT interne (`docs/ssot/yaml/specs/`)** : `00_document.yaml` et `5` spécifications normatives (`BUILDER-ARCH-01`, `BUILDER-SITE-02`, `BUILDER-BUILD-03`, `BUILDER-PUB-04`, `BUILDER-DEVEX-01`), chacune plafonnée à `<= 45 L` et liée en bijection exacte aux tags `[BUILDER-*]` et aux `6` suites `tests/test_BUILDER_*.py`.
+- **Harnais autonome (`[BUILDER-DEVEX-01]`)** : Makefiles modulaires `100 %` conteneur (`Makefile`, `makefiles/{00_helpers,01_build,02_publish}.mk`, `0` `docker exec`), contrat `config/agent_harness_contract.yaml`, prompts `docs/prompts/{om,inv,run}_{read,plan,write}.txt` et catalogue d'OM génériques `docs/missions/001..005_*.md`.

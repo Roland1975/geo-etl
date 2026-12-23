@@ -1,0 +1,36 @@
+# makefiles/00_helpers.mk
+# [BUILDER-DEVEX-01] Autonomous container-native QA and helper targets (100% EN)
+
+.PHONY: help check-q mypy test clean
+
+# Purpose: Display grouped Makefile command reference for isfyou-builder
+help:
+	@echo "isfyou-builder targets:"
+	@echo "  make help                          Display available Makefile targets"
+	@echo "  make build-public [json=0|1]       Build public EN portal into data/isfyou-builder/dist/public/"
+	@echo "  make build-all [json=0|1]          Build all active portal targets into data/isfyou-builder/dist/"
+	@echo "  make publish-public [apply=0|1]    Audit and rsync dist/public/ to isfyou-site (apply=0 dry-run default)"
+	@echo "  make mypy                          Run mypy static type analysis"
+	@echo "  make test [k=expr]                 Run pytest test suite"
+	@echo "  make check-q                       Run QA tollgate (mypy + pytest)"
+	@echo "  make clean                         Remove Python, mypy and pytest caches (preserves staged artifacts)"
+
+# Purpose: Run mypy static type analysis across builder packages
+mypy:
+	@$(PYTHON) -m mypy .
+
+# Purpose: Run pytest test suite (optionally filtered with k=<expr>)
+test:
+	@if [ -n "$(k)" ]; then \
+		$(PYTHON) -m pytest tests/ -k "$(k)"; \
+	else \
+		$(PYTHON) -m pytest tests/; \
+	fi
+
+# Purpose: Run combined QA tollgate (mypy + pytest)
+check-q: mypy test
+
+# Purpose: Clean Python, mypy and pytest caches without touching staged files
+clean:
+	rm -rf .mypy_cache .pytest_cache
+	find . -type d -name "__pycache__" -exec rm -rf {} +

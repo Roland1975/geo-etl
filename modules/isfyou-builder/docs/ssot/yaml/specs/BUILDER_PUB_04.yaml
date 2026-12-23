@@ -1,0 +1,19 @@
+# docs/ssot/yaml/specs/BUILDER_PUB_04.yaml
+specifications:
+  - id: "BUILDER-PUB-04"
+    perimeters:
+      - "TOOLS"
+      - "PORTAL"
+    title: "Publication Sens Unique publish-public (apply=0|1 ANSI) & Audit IP/Liens Pré-Rsync"
+    description: >-
+      Spécifie le garde-fou pré-publication et la synchronisation sens unique vers /site_out :
+      1) tools/publish_public.py et makefiles/02_publish.mk (make publish-public [apply=0|1])
+      exécutent apply=0 (DRY-RUN jaune ANSI, zéro écriture cible) par défaut et apply=1 (LIVE
+      vert ANSI) uniquement sur opt-in explicite.
+      2) Audit IP et liens strict pré-rsync : 0 fichier Parquet/GeoParquet, 0 artefact dev/IDE/
+      Docker/Makefile/missions, 0 fuite privée, 0 CRS legacy, 0 violet, 100 % des liens relatifs
+      HTML résolus sans échappement hors dist/public/.
+      3) Synchronisation sens unique via rsync -av --delete --exclude='.git' vers ../isfyou-site.
+    implementation: "tools/publish_public.py, makefiles/02_publish.mk"
+    test_binding:
+      - "test_BUILDER_PUB_04_publish_and_ip_guard.py"
