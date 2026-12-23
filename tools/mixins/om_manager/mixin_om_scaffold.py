@@ -42,7 +42,9 @@ class OmScaffoldMixin:
             if m is None or int(m.group(1)) <= 0: raise ValueError(f"[TOOL-DEVEX-07] Invalid from_lot token '{tok}'. Expected <N>, <N.M>, lot<N>[.<M>] or _lot<N>[.<M>].")
             parsed_tokens.append((tok, int(m.group(1)), int(m.group(2)) if m.group(2) is not None else None))
 
-        batches_dir = self.root_dir / "data/batches"
+        orch_root = getattr(self, "orchestrator_root", self.root_dir)
+        batches_base = self.root_dir if (self.root_dir / "data/batches").is_dir() else orch_root
+        batches_dir = batches_base / "data/batches"
         q_path = batches_dir / "batch_queue.parquet"
         q_rows: List[Dict[str, Any]] = []
         if q_path.is_file() and q_path.stat().st_size > 0:
@@ -60,12 +62,12 @@ class OmScaffoldMixin:
                 done_paths: Set[str] = set()
                 for rep_file in sorted(bdir.glob("*/final_report.md")):
                     if rep_file.is_file():
-                        rel_p = rep_file.relative_to(self.root_dir).as_posix()
+                        rel_p = rep_file.relative_to(batches_base).as_posix()
                         done_paths.add(rel_p); indexed.append((b_major, b_minor, bdir.name, rel_p, "DONE"))
                 if is_active and q_status_by_id.get(bdir.name) in (None, "QUEUED", "RUNNING"):
                     for step_dir in sorted(bdir.iterdir()):
                         if step_dir.is_dir() and _STEP_DIR_RE.match(step_dir.name):
-                            if (pred_rel := (step_dir / "final_report.md").relative_to(self.root_dir).as_posix()) not in done_paths:
+                            if (pred_rel := (step_dir / "final_report.md").relative_to(batches_base).as_posix()) not in done_paths:
                                 indexed.append((b_major, b_minor, bdir.name, pred_rel, "PENDING"))
         for r in q_rows:
             bid, st = str(r["batch_id"]), str(r.get("status") or "").strip().upper()
@@ -75,7 +77,8 @@ class OmScaffoldMixin:
                 b_min = int(r.get("lot_minor") or 0) if r.get("lot_minor") is not None else (int(bm.group(2)) if (bm and bm.group(2)) else 0)
                 if b_maj <= 0: continue
                 enq_p = [p.strip() for p in str(r.get("enqueued_paths") or "").split(",") if p.strip()]
-                stems = [Path(p).stem for p in enq_p] if enq_p else [p.stem for mid in str(r.get("mission_ids") or "").split(",") if mid.strip() for p in sorted((self.root_dir / "docs/missions").glob(f"{mid.strip()}_*.md"))[:1]]
+                m_dirs = (self.root_dir / "docs/missions",) if batches_base == self.root_dir else (self.root_dir / "docs/missions", batches_base / "docs/missions")
+                stems = [Path(p).stem for p in enq_p] if enq_p else [p.stem for mid in str(r.get("mission_ids") or "").split(",") if mid.strip() for p in [f for md in m_dirs for f in sorted(md.glob(f"{mid.strip()}_*.md"))][:1]]
                 indexed.extend((b_maj, b_min, bid, f"data/batches/{bid}/{s_idx:02d}__{stem}/final_report.md", "PENDING") for s_idx, stem in enumerate(stems, start=1))
 
         matched_by_path: Dict[str, Tuple[int, int, str, str, str]] = {}
@@ -150,9 +153,10 @@ class OmScaffoldMixin:
             f"<!-- OM_TEMPLATE: {spec['template_name']} -->",
         ]
 
+        orch_root = getattr(self, "orchestrator_root", self.root_dir)
         is_skeleton = body_path is None
         if body_path is not None:
-            resolved_body = body_path if body_path.is_absolute() else ((self.root_dir / body_path) if (self.root_dir / body_path).is_file() else body_path)
+            resolved_body = body_path if body_path.is_absolute() else next((c for c in (self.root_dir / body_path, orch_root / body_path, body_path) if c.is_file()), body_path)
             if not resolved_body.is_file():
                 raise FileNotFoundError(f"[TOOL-DEVEX-07] Mission body file not found: {body_path}")
             sections = self.parse_body_sections(resolved_body.read_text(encoding="utf-8"))
@@ -163,8 +167,8 @@ class OmScaffoldMixin:
                 tpl_path = next((p for p in cands if p.is_file()), None)
                 if tpl_path is None: raise FileNotFoundError(f"[TOOL-DEVEX-07] OM template not found in explicit ssot_dir '{self.ssot_dir}': {tpl_name}")
             else:
-                local_tpl, fallback_tpl = self.root_dir / "docs/prompts" / tpl_name, Path(__file__).resolve().parents[3] / "docs/prompts" / tpl_name
-                tpl_path = local_tpl if local_tpl.is_file() else fallback_tpl
+                tpl_cands = (self.root_dir / "docs/prompts" / tpl_name, orch_root / "docs/prompts" / tpl_name, Path(__file__).resolve().parents[3] / "docs/prompts" / tpl_name)
+                tpl_path = next((p for p in tpl_cands if p.is_file()), tpl_cands[-1])
                 if not tpl_path.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-07] OM template not found: docs/prompts/{tpl_name}")
             sections = self.parse_body_sections(tpl_path.read_text(encoding="utf-8"))
 

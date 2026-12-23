@@ -11,7 +11,7 @@ from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_materializer import DEQUEUE_GUARD_ERROR_CODES
 from tools.mixins.batch_scheduler.mixin_batch_resume_recovery import AUTO_RESUME_ACTIVE_ENV
 
-_STRIP_MAKE_ENV_KEYS = frozenset({"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after", "timeout", "idle_timeout", "slug", "body", "from_lot", "dryrun", "file", "title", "keep_recent", "compact"})
+_STRIP_MAKE_ENV_KEYS = frozenset({"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after", "timeout", "idle_timeout", "slug", "body", "from_lot", "dryrun", "file", "title", "keep_recent", "compact", "target"})
 
 
 class BatchWorkerMixin:

@@ -413,10 +413,12 @@ datalake-clean:
 # Examples:
 #   make om-read slug=audit_s52_ram
 #   make om-read slug=audit_s52_ram body=tmp/body.md from_lot=176.1 dryrun=1
+#   make om-read slug=audit_builder target=isfyou-builder
 om-read:
 	@SLUG="$(if $(filter command line,$(origin slug)),$(slug),)"; \
-	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-read slug=<snake_case> [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
+	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-read slug=<snake_case> [target=<name>] [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
 	python3 tools/om_manager.py read --slug "$$SLUG" \
+		$(if $(filter command line,$(origin target)),--target "$(target)",) \
 		$(if $(filter command line,$(origin body)),--body "$(body)",) \
 		$(if $(filter command line,$(origin from_lot)),--from-lot "$(from_lot)",) \
 		$(if $(filter command line,$(origin title)),--title "$(title)",) \
@@ -426,10 +428,12 @@ om-read:
 # Examples:
 #   make om-plan slug=plan_devex_cli
 #   make om-plan slug=plan_devex_cli body=tmp/body.md from_lot=176.1,177.0 dryrun=1
+#   make om-plan slug=plan_builder target=isfyou-builder
 om-plan:
 	@SLUG="$(if $(filter command line,$(origin slug)),$(slug),)"; \
-	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-plan slug=<snake_case> [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
+	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-plan slug=<snake_case> [target=<name>] [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
 	python3 tools/om_manager.py plan --slug "$$SLUG" \
+		$(if $(filter command line,$(origin target)),--target "$(target)",) \
 		$(if $(filter command line,$(origin body)),--body "$(body)",) \
 		$(if $(filter command line,$(origin from_lot)),--from-lot "$(from_lot)",) \
 		$(if $(filter command line,$(origin title)),--title "$(title)",) \
@@ -439,23 +443,27 @@ om-plan:
 # Examples:
 #   make om-write slug=fix_s52_spill
 #   make om-write slug=fix_s52_spill body=tmp/body.md from_lot=178.0 title="Fix S52 Spill" dryrun=1
+#   make om-write slug=fix_builder target=isfyou-builder
 om-write:
 	@SLUG="$(if $(filter command line,$(origin slug)),$(slug),)"; \
-	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-write slug=<snake_case> [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
+	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-write slug=<snake_case> [target=<name>] [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
 	python3 tools/om_manager.py write --slug "$$SLUG" \
+		$(if $(filter command line,$(origin target)),--target "$(target)",) \
 		$(if $(filter command line,$(origin body)),--body "$(body)",) \
 		$(if $(filter command line,$(origin from_lot)),--from-lot "$(from_lot)",) \
 		$(if $(filter command line,$(origin title)),--title "$(title)",) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dryrun)),$(dryrun),)),--dryrun,)
 
-# Purpose: Lint a mission file (latest by default, or targeted by id, lot, or file) via tools/om_manager.py
+# Purpose: Lint a mission file (latest by default, or targeted by id, lot, file, or target) via tools/om_manager.py
 # Examples:
 #   make om-lint
 #   make om-lint id=001
 #   make om-lint lot=001
+#   make om-lint target=isfyou-builder id=050
 #   make om-lint file=docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md
 om-lint:
 	@python3 tools/om_manager.py lint \
+		$(if $(filter command line,$(origin target)),--target "$(target)",) \
 		$(if $(filter command line,$(origin id)),--id "$(id)",) \
 		$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
 		$(if $(filter command line,$(origin file)),--file "$(file)",)

@@ -21,6 +21,7 @@
 # Purpose: Plan, queue, start, or resume an autonomous mission batch via tools/batch_scheduler.py
 # Examples:
 #   make batch-plan ids="136"
+#   make batch-plan ids="050" target=isfyou-builder
 #   make batch-plan ids="136" timeout=43200 idle_timeout=1800
 #   make batch-plan ids="136" head=1
 #   make batch-plan ids="136" after=127.7
@@ -40,9 +41,10 @@ batch-plan:
 			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
 	else \
 		if [ -z "$(if $(filter command line,$(origin ids)),$(ids),)" ]; then \
-			echo "❌ Usage: make batch-plan ids=\"001,002\" [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=<sec>] [idle_timeout=<sec>] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1] [timeout=<sec>] [idle_timeout=<sec>]"; exit 1; \
+			echo "❌ Usage: make batch-plan ids=\"001,002\" [target=<name>] [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=<sec>] [idle_timeout=<sec>] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1] [timeout=<sec>] [idle_timeout=<sec>]"; exit 1; \
 		fi; \
 		python3 tools/batch_scheduler.py plan --ids "$(if $(filter command line,$(origin ids)),$(ids),)" \
+			$(if $(filter command line,$(origin target)),--target "$(target)",) \
 			$(if $(filter command line,$(origin runs)),--runs "$(runs)",) \
 			$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
 			$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin head)),$(head),)),--head,) \
