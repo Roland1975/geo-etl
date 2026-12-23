@@ -179,6 +179,7 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
     }.issubset(mp_doc.keys())
 
     specs_dir = ORCH_ROOT / "docs/ssot/yaml/specs"
+    expected_counts: Dict[str, int] = {"ORCH-ARC-01": 3, "ORCH-AGY-01": 1, "ORCH-BATCH-01": 5}
     known_spec_ids: Set[str] = set()
     active_spec_ids: Set[str] = set()
     active_bindings: Set[str] = set()
@@ -197,14 +198,17 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
         spec: Dict[str, Any] = entries[0]
         sid, status, binding = str(spec["id"]), str(spec["status"]), spec["test_binding"]
         known_spec_ids.add(sid)
-        if sid == "ORCH-ARC-01":
-            assert status == "active" and isinstance(binding, list) and len(binding) == 3
-            active_spec_ids.add(sid); active_bindings.update(str(b) for b in binding)
-        else:
-            assert status == "planned" and binding == []
+        assert sid in expected_counts and status == "active", f"[ORCH-ARC-01] Spec '{sid}' must be active"
+        assert isinstance(binding, list) and len(binding) == expected_counts[sid]
+        expected_prefix = f"test_{sid.replace('-', '_')}_"
+        spec_tests = [str(b) for b in binding]
+        assert len(spec_tests) == len(set(spec_tests))
+        assert all(t.startswith(expected_prefix) and t.endswith(".py") for t in spec_tests)
+        assert active_bindings.isdisjoint(spec_tests), f"[ORCH-ARC-01] Overlapping test_binding in '{sid}'"
+        active_spec_ids.add(sid); active_bindings.update(spec_tests)
 
     actual_tests = {p.name for p in (ORCH_ROOT / "tests").glob("test_*.py")}
-    assert len(actual_tests) == 3 and active_bindings == actual_tests
+    assert len(actual_tests) == 9 and active_bindings == actual_tests
 
     found_tags: Set[str] = {
         tag for rel in get_physical_files(ORCH_ROOT)
