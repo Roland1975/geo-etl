@@ -359,3 +359,30 @@ Workflow type côté dépôt consommateur :
 ### 9.4 Isolation Git, Audits Code & Protection Disque (`make datalake-clean`)
 - **Git & audits code** : `data/ssot/` est gitignoré (`.gitignore`) et exclu des scans code/headers/arbre (`tools/audit_fractal.py`, `tools/sync_headers.py`, `tools/export_codebase.py`).
 - **Protection disque absolue** : `data/ssot/` est strictement hors périmètre de `make datalake-clean` (`tools/mixins/clean_datalake/mixin_clean_scanner.py`), y compris avec `apply=1 include_archives=1` — aucun snapshot SSOT publié ne peut être purgé accidentellement par la maintenance du datalake.
+
+---
+
+## 10. Orchestration Multi-Cibles (`1 lot = 1 cible`) & Routage Conteneur Docker
+
+### 10.1 Contrat `workspace_targets` & Périmètre `MODULE_ONLY`
+- **Déclaration SSOT (`config/agent_harness_contract.yaml`)** : la section `workspace_targets` déclare `geo-etl` (défaut, `root_rel: "."`, `forbidden_git_prefixes: ["modules/"]`) et les modules autonomes tels que `isfyou-builder` (`root_rel: "modules/isfyou-builder"`, `allowed_git_prefixes: ["modules/isfyou-builder/"]`, `supports_etl_replay: false`) (`[TOOL-DEVEX-07]`).
+- **Périmètre `MODULE_ONLY` (`[TOOL-DEVEX-17]`)** : prioritaire sur les regex pipeline `geo-etl` (`requires_etl_replay: false`, `0` ETL, validation `qa_command` / `make check-q`) ; `BatchSsotPublishMixin.maybe_auto_publish_ssot()` (`tools/mixins/batch_scheduler/mixin_batch_ssot_publish.py`) saute systématiquement la publication SSOT (`reason='module_target'`) sur tout lot non-`geo-etl`.
+- **Auto-spawn cross-périmètres** : un plan parent `READ_ONLY_PLAN` peut enchaîner en Depth-First des sous-lots `geo-etl -> isfyou-builder -> geo-etl` (allocation d'ID par cible, prompts module avec repli orchestrateur, confinement strict par lot).
+
+### 10.2 Commandes Opérationnelles & Garde Pré-Commit
+```bash
+# Créer, valider et planifier une mission ciblant un module (JIT)
+make om-plan slug=audit_module target=isfyou-builder
+make om-write slug=fix_module target=isfyou-builder
+make om-lint id=050 target=isfyou-builder
+make batch-plan ids="050" target=isfyou-builder
+
+# Vérifier le confinement Git de la cible avant commit ou diagnostic
+python3 tools/batch_scheduler.py check-scope --target isfyou-builder
+make batch-status
+```
+
+### 10.3 Routage Pré-Conteneur vs Conteneur Docker Actif & Self-Heal
+- **Mode pré-conteneur (`docker_container: null`)** : `tools/agy_run.py` et `run_batch.sh` exécutent AGY, la génération `make tree` cible et la QA module localement avec `cwd=target_root` et `PYTHONPATH` isolé (`build_isolated_agy_env()`, purge `AWS_*`).
+- **Mode conteneur actif (`docker_container: "<name>"`)** : `run_batch.sh` valide Fail-Fast `docker inspect` avant tout step, puis `AgyDockerExecMixin` (`tools/mixins/batch_scheduler/mixin_agy_docker_exec.py`) route AGY et `qa_command` via `docker exec` (purge `AWS_*`, marqueur `AGY_DOCKER_SESSION_ID`, cleanup déterministe `SIGTERM -> SIGKILL` anti-orphelins).
+- **Confinement & Self-Heal (`[TOOL-DEVEX-16]`)** : la QA cible est suivie de `python3 tools/batch_scheduler.py check-scope --target "${TARGET_NAME}"` avant `git add -A && git commit` ; en cas d'échec, le self-heal Tier-2 (`tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py`) route vers le conteneur ou `target_root`, et toute fuite hors périmètre déclenche `target_scope_confinement_breach` (`FATAL`).
