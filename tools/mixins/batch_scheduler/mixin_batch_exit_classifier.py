@@ -1,7 +1,7 @@
 # tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py
 """[TOOL-DEVEX-16] & [GLOBAL-ARC-31] Orthogonal premature-exit taxonomy classifier and Tier-1 deterministic self-healing mixin."""
 
-import fcntl, json, math, os, re, time
+import fcntl, json, math, os, re, time, yaml
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 from config.settings import CONFIG
@@ -112,9 +112,15 @@ class BatchExitClassifierMixin:
             sanitized = "\n".join(lines) + ("\n" if had_nl or changes else "")
         return sanitized, changes
 
-    def apply_tier1_deterministic_heal(self: Any, phase: str, mode: str, batch_dir: Path, seq: str, target_path: Optional[Path] = None, stderr_text: str = "", error_report_text: str = "") -> Dict[str, Any]:
+    def apply_tier1_deterministic_heal(self: Any, phase: str, mode: str, batch_dir: Path, seq: str, target_path: Optional[Path] = None, stderr_text: str = "", error_report_text: str = "", target_spec: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         t0, phase_norm, mode_norm = time.monotonic(), (phase or "").strip().lower(), (mode or "").strip().upper()
         bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
+        t_root = Path(target_spec["root_dir"]) if target_spec is not None else self.root_dir
+        if target_spec is None and (plan_p := bdir / "batch_plan.yaml").is_file():
+            try: p_doc = yaml.safe_load(plan_p.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, yaml.YAMLError): p_doc = None
+            if isinstance(p_doc, dict) and (p_tgt := str(p_doc.get("target") or "").strip()) and p_tgt != "geo-etl" and hasattr(self, "resolve_target_spec"):
+                t_root = Path(self.resolve_target_spec(self.root_dir, target_ref=p_tgt)["root_dir"])
         cls_info = self.classify_premature_exit(phase=phase_norm, mode=mode_norm, exit_code=1, stderr_text=stderr_text, error_report_text=error_report_text)
         changes: List[str] = []; healed, action = False, "noop"
         if phase_norm in ("spawn", "om_lint"):
@@ -126,18 +132,21 @@ class BatchExitClassifierMixin:
                 if changes and sanitized != raw_text:
                     is_valid = False
                     if AUTO_PLAN_START_MARKER in sanitized:
-                        try: is_valid = BatchAutoSpawnMixin.extract_auto_plan_manifest(sanitized) is not None
+                        try: is_valid = BatchAutoSpawnMixin.extract_auto_plan_manifest(sanitized, root_dir=self.root_dir) is not None
                         except (ValueError, RuntimeError): is_valid = False
                     else:
-                        tgt_res, root_res = tgt.resolve(), self.root_dir.resolve()
-                        rel_p = tgt_res.relative_to(root_res).as_posix() if tgt_res.is_relative_to(root_res) else tgt.as_posix()
-                        is_valid = OmManagerTool(root_dir=self.root_dir, ssot_dir=getattr(self, "ssot_dir", None)).lint_mission_text(rel_p, sanitized, preflight=False) == []
+                        tgt_res, t_root_res = tgt.resolve(), t_root.resolve()
+                        rel_p = tgt_res.relative_to(t_root_res).as_posix() if tgt_res.is_relative_to(t_root_res) else tgt.as_posix()
+                        is_valid = OmManagerTool(root_dir=t_root, ssot_dir=getattr(self, "ssot_dir", None), orchestrator_root=self.root_dir).lint_mission_text(rel_p, sanitized, preflight=False) == []
                     if is_valid:
                         tmp_p = tgt.with_name(f".{tgt.name}.tmp.{os.getpid()}")
                         tmp_p.write_text(sanitized, encoding="utf-8"); os.replace(tmp_p, tgt); healed, action = True, "sanitize_and_rewrite_atomic"
                     else: action = "sanitize_rejected_post_validation"
         elif phase_norm == "qa" and mode_norm == "WRITE_COMMIT":
-            sync_all_headers(self.root_dir); sync_repo_tree(self.root_dir); changes, healed, action = ["sync_all_headers", "sync_repo_tree"], True, "sync_headers_and_repo_tree"
+            sync_all_headers(t_root)
+            if t_root.resolve() != self.root_dir.resolve(): sync_repo_tree(t_root, version="ssot")
+            else: sync_repo_tree(t_root)
+            changes, healed, action = ["sync_all_headers", "sync_repo_tree"], True, "sync_headers_and_repo_tree"
         verdict = "RECOVERED" if healed else "NOOP"
         print(f"🩹 [AUTO-HEAL TIER-1] phase={phase_norm} seq={seq} verdict={verdict} changes={len(changes)}")
         bdir.mkdir(parents=True, exist_ok=True); events_path = bdir / SELF_HEAL_EVENTS_FILENAME

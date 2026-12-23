@@ -62,12 +62,16 @@ class BatchHierarchyMixin:
         build_id = str(plan_payload.get("build_id") or "").strip() or (
             self.get_current_build_id(batch_dir=batch_dir) if hasattr(self, "get_current_build_id") else f"b0-lot{major}.{minor}"
         )
+        target_name = str(plan_payload.get("target") or "geo-etl").strip() or "geo-etl"
+        target_root_rel = str(plan_payload.get("target_root_rel") or ".").strip() or "."
+        docker_c = str(plan_payload.get("docker_container") or "").strip() or "none"
         lines: List[str] = [
             f"<!-- {batch_path}/LOT_CONTEXT.md -->",
             f"# Lot Context — lot{major}.{minor} ({batch_id})",
             f"- **batch_id**: `{batch_id}` | **build_id**: `{build_id}` | **lot**: `{major}` | **lot_minor**: `{minor}` | **spawn_depth**: `{spawn_depth}`",
             f"- **parent_batch_id**: `{parent_bid}` | **parent_lot**: `{parent_lot}` | **parent_report**: `{parent_rep}`",
             f"- **inv_model**: `{inv_m}` | **run_model**: `{run_m}` | **created_at**: `{created_at}`",
+            f"- **target**: `{target_name}` | **target_root**: `{target_root_rel}` | **docker_container**: `{docker_c}`",
             "", "## Missions", "| SEQ | ID | SLUG | STEP_DIR | SOURCE_FILE |", "| :--- | :--- | :--- | :--- | :--- |",
         ]
         for m in missions:

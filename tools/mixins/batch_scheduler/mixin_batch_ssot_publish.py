@@ -93,18 +93,26 @@ class BatchSsotPublishMixin:
         skip_reason: Optional[str] = None
         skip_extra: Dict[str, Any] = {}
         log_line: Optional[str] = None
-        if not contract["enabled"]:
-            skip_reason = "disabled"
-        elif not (self.root_dir / ".git").exists() or not (pre_lot_head or "").strip():
-            skip_reason = "no_git_head"
-        elif (state_path := batch_dir / "batch_state.parquet").is_file():
-            s_rows: List[Dict[str, Any]] = pq.read_table(state_path).to_pylist()
-            if any(str(r["status"] or "") != "DONE" for r in s_rows):
-                return {"status": "skipped", "reason": "incomplete_lot"}
-            if all(str(r["commit_sha"] or "").strip() in _NON_COMMIT_MARKERS for r in s_rows):
-                skip_reason = "no_write_commit"
-            elif hasattr(self, "resolve_om_type") and not any(self.resolve_om_type(batch_dir, step_row=r) == "om-write" for r in s_rows):
-                skip_reason = "read_only_lot"
+        if (plan_p := batch_dir / "batch_plan.yaml").is_file():
+            try:
+                p_doc = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
+            except (OSError, yaml.YAMLError):
+                p_doc = None
+            if isinstance(p_doc, dict) and "target" in p_doc and str(p_doc["target"] or "").strip() not in ("", "geo-etl"):
+                skip_reason = "module_target"
+        if skip_reason is None:
+            if not contract["enabled"]:
+                skip_reason = "disabled"
+            elif not (self.root_dir / ".git").exists() or not (pre_lot_head or "").strip():
+                skip_reason = "no_git_head"
+            elif (state_path := batch_dir / "batch_state.parquet").is_file():
+                s_rows: List[Dict[str, Any]] = pq.read_table(state_path).to_pylist()
+                if any(str(r["status"] or "") != "DONE" for r in s_rows):
+                    return {"status": "skipped", "reason": "incomplete_lot"}
+                if all(str(r["commit_sha"] or "").strip() in _NON_COMMIT_MARKERS for r in s_rows):
+                    skip_reason = "no_write_commit"
+                elif hasattr(self, "resolve_om_type") and not any(self.resolve_om_type(batch_dir, step_row=r) == "om-write" for r in s_rows):
+                    skip_reason = "read_only_lot"
         if skip_reason is None:
             st_proc = subprocess.run(["git", "status", "--porcelain"], cwd=str(self.root_dir), capture_output=True, text=True, timeout=15, check=False)
             if st_proc.returncode != 0 or st_proc.stdout.strip():

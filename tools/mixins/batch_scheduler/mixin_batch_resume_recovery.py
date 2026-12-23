@@ -1,7 +1,7 @@
 # tools/mixins/batch_scheduler/mixin_batch_resume_recovery.py
 """[TOOL-DEVEX-16] [TOOL-DEVEX-07] & [GLOBAL-ARC-31] Worker-level bounded auto-resume eligibility and KV-safe resume context mixin."""
 
-import hashlib, json, math, os, re, subprocess
+import hashlib, json, math, os, re, subprocess, yaml
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 import pyarrow.parquet as pq
@@ -33,18 +33,13 @@ class BatchResumeRecoveryMixin:
         """Resolve bounded worker auto-resume budget with strict precedence: override > AGY_MAX_AUTO_RESUME > INI."""
         raw: Any
         env_raw = "" if ignore_env else os.environ.get(MAX_AUTO_RESUME_ENV, "").strip()
-        if override is not None:
-            raw, source = override, "CLI/argument override"
-        elif env_raw:
-            raw, source = env_raw, f"env '{MAX_AUTO_RESUME_ENV}'"
+        if override is not None: raw, source = override, "CLI/argument override"
+        elif env_raw: raw, source = env_raw, f"env '{MAX_AUTO_RESUME_ENV}'"
         else:
             settings_map: Mapping[str, Any] = CONFIG if config is None else config
-            try:
-                raw, source = settings_map["batch.max_auto_resume"], "INI 'batch.max_auto_resume'"
-            except KeyError as exc:
-                raise KeyError("[GLOBAL-ARC-25] [TOOL-DEVEX-16] Missing required configuration key 'batch.max_auto_resume'.") from exc
-        if isinstance(raw, bool):
-            raise ValueError(f"[TOOL-DEVEX-16] max_auto_resume must be a non-negative integer ({source}), got bool {raw!r}.")
+            try: raw, source = settings_map["batch.max_auto_resume"], "INI 'batch.max_auto_resume'"
+            except KeyError as exc: raise KeyError("[GLOBAL-ARC-25] [TOOL-DEVEX-16] Missing required configuration key 'batch.max_auto_resume'.") from exc
+        if isinstance(raw, bool): raise ValueError(f"[TOOL-DEVEX-16] max_auto_resume must be a non-negative integer ({source}), got bool {raw!r}.")
         if isinstance(raw, float):
             if not math.isfinite(raw) or not raw.is_integer(): raise ValueError(f"[TOOL-DEVEX-16] max_auto_resume must be an exact integer ({source}), got float {raw!r}.")
             val = int(raw)
@@ -79,9 +74,13 @@ class BatchResumeRecoveryMixin:
         mode_txts = [p.read_text(encoding="utf-8", errors="replace") for p in ((step_dir / "draft.md", step_dir / "prompt_initio.txt") if step_dir is not None else ()) if p.is_file()]
         mode = next((m_name for txt in mode_txts for rx, m_name in _MODE_RULES if rx.search(txt)), "WRITE_COMMIT")
         log_order = ("inv_thinking.log", "run_thinking.log") if mode in ("READ_ONLY", "READ_ONLY_PLAN") else ("run_thinking.log", "inv_thinking.log")
-        diag_parts: List[str] = []
-        if (qa_p := root_dir / "tmp/last_error_report.txt").is_file() and (qa_t := qa_p.read_text(encoding="utf-8", errors="replace").strip()):
-            diag_parts.append(qa_t[:_MAX_ERROR_EXCERPT_CHARS])
+        diag_parts: List[str] = []; t_root = root_dir
+        if (pp := bdir / "batch_plan.yaml").is_file():
+            try:
+                if isinstance((pd := yaml.safe_load(pp.read_text(encoding="utf-8", errors="replace"))), dict) and (t_rel := str(pd.get("target_root_rel") or "").strip()) and t_rel != ".": t_root = (root_dir / t_rel).resolve()
+            except (OSError, yaml.YAMLError): t_root = root_dir
+        qa_p = next((p for p in (t_root / "tmp/last_error_report.txt", root_dir / "tmp/last_error_report.txt") if p.is_file()), None)
+        if qa_p is not None and (qa_t := qa_p.read_text(encoding="utf-8", errors="replace").strip()): diag_parts.append(qa_t[:_MAX_ERROR_EXCERPT_CHARS])
         for lp in (*([step_dir / fn for fn in log_order] if step_dir is not None else []), bdir / "batch_master.log"):
             if lp.is_file() and (body := lp.read_text(encoding="utf-8", errors="replace").rsplit("=================================\n", 1)[-1].strip()):
                 diag_parts.append(body[-_MAX_ERROR_EXCERPT_CHARS:])
@@ -158,26 +157,20 @@ class BatchResumeRecoveryMixin:
                 if g_out.returncode == 0 and g_out.stdout.strip(): git_lines.extend(ln.rstrip() for ln in g_out.stdout.splitlines() if ln.strip())
             except OSError: break
         git_block = "\n".join(git_lines[:_MAX_GIT_LINES]) if git_lines else "(clean or non-git workspace)"
-        err_chunks: List[str] = []
-        if (qa_p := root_dir / "tmp/last_error_report.txt").is_file() and (qa_t := qa_p.read_text(encoding="utf-8", errors="replace").strip()):
-            err_chunks.append(f"[tmp/last_error_report.txt]\n{qa_t[:_MAX_ERROR_EXCERPT_CHARS]}")
+        err_chunks: List[str] = []; t_root = root_dir
+        if (pp := bdir / "batch_plan.yaml").is_file():
+            try:
+                if isinstance((pd := yaml.safe_load(pp.read_text(encoding="utf-8", errors="replace"))), dict) and (t_rel := str(pd.get("target_root_rel") or "").strip()) and t_rel != ".": t_root = (root_dir / t_rel).resolve()
+            except (OSError, yaml.YAMLError): t_root = root_dir
+        qa_p = next((p for p in (t_root / "tmp/last_error_report.txt", root_dir / "tmp/last_error_report.txt") if p.is_file()), None)
+        if qa_p is not None and (qa_t := qa_p.read_text(encoding="utf-8", errors="replace").strip()): err_chunks.append(f"[tmp/last_error_report.txt]\n{qa_t[:_MAX_ERROR_EXCERPT_CHARS]}")
         for lp in (step_dir / "run_thinking.log", step_dir / "inv_thinking.log", bdir / "batch_master.log"):
             if lp.is_file() and (tail := lp.read_text(encoding="utf-8", errors="replace").rsplit("=================================\n", 1)[-1].strip()):
                 err_chunks.append(f"[{lp.name}]\n{tail[-_MAX_ERROR_EXCERPT_CHARS:]}"); break
         raw_excerpt = "\n".join(err_chunks).strip()[:_MAX_ERROR_EXCERPT_CHARS]
-        directives = [
-            "- Diagnose the failure below before editing; prefer a targeted in-place direct fix.",
-            "- If out of scope, enqueue a corrective lot via `make batch-plan ids=\"...\" head=1` or `after=...`.",
-            "- Never bypass QA/SSOT tollgates (`sync_headers`, `make tree`, `make budget`, `make check-q`).",
-        ]
-        if mode in ("READ_ONLY", "READ_ONLY_PLAN"):
-            directives.append(f"- STRICT {mode} CONFINEMENT: zero tracked-file mutations (`git status --porcelain` MUST stay empty).")
-        header = (
-            f"## [RESUME CONTEXT — {attempt_label}]\n"
-            f"- batch_id={batch_id} | lot={lot_lbl} | seq={seq} | status={q_row.get('status', 'UNKNOWN')} | exit_code={int(exit_code)} | error_reason={err_r} | mode={mode} | ts={now_brussels().strftime('%Y-%m-%d %H:%M:%S')}\n"
-            f"### Recent Self-Heal Events\n" + ("\n".join(ev_lines) if ev_lines else "- none") + "\n"
-            f"### Git Workspace\n{git_block}\n"
-        )
+        directives = ["- Diagnose the failure below before editing; prefer a targeted in-place direct fix.", "- If out of scope, enqueue a corrective lot via `make batch-plan ids=\"...\" head=1` or `after=...`.", "- Never bypass QA/SSOT tollgates (`sync_headers`, `make tree`, `make budget`, `make check-q`)."]
+        if mode in ("READ_ONLY", "READ_ONLY_PLAN"): directives.append(f"- STRICT {mode} CONFINEMENT: zero tracked-file mutations (`git status --porcelain` MUST stay empty).")
+        header = f"## [RESUME CONTEXT — {attempt_label}]\n- batch_id={batch_id} | lot={lot_lbl} | seq={seq} | status={q_row.get('status', 'UNKNOWN')} | exit_code={int(exit_code)} | error_reason={err_r} | mode={mode} | ts={now_brussels().strftime('%Y-%m-%d %H:%M:%S')}\n### Recent Self-Heal Events\n" + ("\n".join(ev_lines) if ev_lines else "- none") + f"\n### Git Workspace\n{git_block}\n"
         footer, err_hdr = "\n### Recovery Directives\n" + "\n".join(directives) + "\n", "### Failure Excerpt\n"
         avail = max(0, _MAX_RESUME_CONTEXT_CHARS - len(header) - len(footer) - len(err_hdr))
         body_excerpt = (raw_excerpt[: max(0, avail - 15)] + "\n...[truncated]") if len(raw_excerpt) > avail else raw_excerpt

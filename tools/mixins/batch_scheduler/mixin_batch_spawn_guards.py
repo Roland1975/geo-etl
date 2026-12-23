@@ -19,12 +19,15 @@ class BatchSpawnGuardsMixin:
     """[TOOL-DEVEX-07] & [GLOBAL-ARC-31] Orthogonal mixin providing auto-spawn markdown rendering, settings resolution, idempotence and rollback."""
 
     @staticmethod
-    def render_spawned_mission_markdown(mission_id: str, spec: Dict[str, Any], parent_batch_id: str, parent_report_rel: str) -> str:
+    def render_spawned_mission_markdown(mission_id: str, spec: Dict[str, Any], parent_batch_id: str, parent_report_rel: str, target_name: Optional[str] = None) -> str:
         rel_path = f"docs/missions/{mission_id}_{str(spec['slug']).strip()}.md"
         objectives_md = "\n".join(f"- {obj.strip()}" for obj in spec["objectives"])
         files_md = "\n".join(f"- `{fp.strip()}`" for fp in spec["target_files"])
         specs_md = ", ".join(f"`{s.strip()}`" for s in spec["ssot_specs"])
         replay_flag = "true" if spec["requires_etl_replay"] else "false"
+        raw_t = target_name if target_name is not None else (spec["target"] if "target" in spec and spec["target"] is not None else "")
+        clean_t = str(raw_t).strip()
+        target_line = f"\n- **Target** : `{clean_t}`" if clean_t and clean_t != "geo-etl" else ""
         raw_dc_scope = spec["docker_compose_scope"] if "docker_compose_scope" in spec and spec["docker_compose_scope"] is not None else ""
         dc_scope = str(raw_dc_scope).strip()
         dc_scope_line = f"\n- **Docker Compose Scope** : `{dc_scope}` (0 modification sur services `valhalla`/`valhalla-2`)" if dc_scope else ""
@@ -34,7 +37,7 @@ class BatchSpawnGuardsMixin:
             f"# {rel_path}\n# Mission {mission_id} [WRITE_COMMIT] — {str(spec['title']).strip()}\n"
             "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
             "<!-- OM_TEMPLATE: om_write -->\n\n"
-            f"## Contexte\n- **Parent Batch** : `{parent_batch_id}` (depth `{MAX_SPAWN_DEPTH}`)\n"
+            f"## Contexte\n- **Parent Batch** : `{parent_batch_id}` (depth `{MAX_SPAWN_DEPTH}`){target_line}\n"
             f"- **Spécifications SSOT** : {specs_md}\n- **Requires ETL Replay** : `{replay_flag}`{dc_scope_line}\n\n"
             f"## Faits & Mesures\n- **Source** : {str(spec['context_source']).strip()}\n\n"
             f"## Rapports Sources\n{rep_md}\n\n"

@@ -84,11 +84,19 @@ class BatchGitCommitMixin:
         if not mission_paths or not (self.root_dir / ".git").exists():
             return ""
         root_res = self.root_dir.resolve()
-        missions_root = (root_res / "docs/missions").resolve()
+        allowed_roots: List[Path] = [(root_res / "docs/missions").resolve()]
+        allowed_prefixes_set: Set[str] = {"docs/missions/"}
+        for entry in self.load_workspace_targets(root_res)["targets"].values():
+            cand_root = (root_res / str(entry["missions_rel"])).resolve()
+            if cand_root.is_relative_to(root_res):
+                if cand_root not in allowed_roots:
+                    allowed_roots.append(cand_root)
+                allowed_prefixes_set.add(cand_root.relative_to(root_res).as_posix().rstrip("/") + "/")
+        allowed_prefixes = tuple(sorted(allowed_prefixes_set))
         rel_paths: List[str] = []
         for mp in mission_paths:
             cand = (mp if mp.is_absolute() else (self.root_dir / mp)).resolve()
-            if not cand.is_relative_to(missions_root) or cand.suffix.lower() != ".md":
+            if not any(cand.is_relative_to(ar) for ar in allowed_roots) or cand.suffix.lower() != ".md":
                 raise ValueError(
                     f"[TOOL-DEVEX-07] Fail-Fast: Refusing parent plan commit outside docs/missions/*.md: '{mp.as_posix()}'."
                 )
@@ -98,7 +106,7 @@ class BatchGitCommitMixin:
         )
         if pre_idx.returncode != 0:
             raise RuntimeError(f"[TOOL-DEVEX-07] Fail-Fast: Unable to inspect Git index: {pre_idx.stderr.strip()}")
-        unrelated = [p.strip() for p in pre_idx.stdout.splitlines() if p.strip() and not p.strip().startswith("docs/missions/")]
+        unrelated = [p.strip() for p in pre_idx.stdout.splitlines() if p.strip() and not p.strip().startswith(allowed_prefixes)]
         if unrelated:
             raise RuntimeError(
                 f"[TOOL-DEVEX-07] Fail-Fast: Refusing parent plan commit with unrelated staged files: {', '.join(unrelated)}"
@@ -136,7 +144,7 @@ class BatchGitCommitMixin:
         if not staged:
             self.sync_queue_commit_sha(bdir.name, bdir)
             return ""
-        bad_staged = [p for p in staged if not (p.startswith("docs/missions/") and p.endswith(".md"))]
+        bad_staged = [p for p in staged if not (p.startswith(allowed_prefixes) and p.endswith(".md"))]
         if bad_staged:
             subprocess.run(["git", "reset", "-q", "HEAD", "--"], cwd=str(root_res), capture_output=True, text=True, check=False)
             raise RuntimeError(

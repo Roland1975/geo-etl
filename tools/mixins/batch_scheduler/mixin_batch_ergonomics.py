@@ -8,6 +8,7 @@ import pyarrow.parquet as pq
 import yaml
 
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
+from tools.mixins.batch_scheduler.mixin_batch_target_scope import DEFAULT_TARGET_NAME
 
 _LOT_PREFIX_RE = re.compile(r"^_?(?:lot|[a-z]+)")
 _LOT_BOUND_RE = re.compile(r"^_?(?:lot)?(\d+)(?:\.(\d+))?$", re.IGNORECASE)
@@ -135,33 +136,18 @@ class BatchErgonomicsMixin:
         return selected
 
     @staticmethod
-    def build_batch_plan_command(
-        ids_str: str,
-        inv_model: str,
-        run_model: str,
-        runs_str: Optional[str] = None,
-        target_runs: Optional[List[Dict[str, str]]] = None,
-        effort: Optional[str] = None,
-        timeout: Optional[float] = None,
-        idle_timeout: Optional[float] = None,
-    ) -> str:
+    def build_batch_plan_command(ids_str: str, inv_model: str, run_model: str, runs_str: Optional[str] = None, target_runs: Optional[List[Dict[str, str]]] = None, effort: Optional[str] = None, timeout: Optional[float] = None, idle_timeout: Optional[float] = None, target: Optional[str] = None) -> str:
         ids_clean = ",".join(t.strip() for t in (ids_str or "").split(",") if t.strip())
         cmd = f'make batch-plan ids="{ids_clean}" inv_model="{inv_model}" run_model="{run_model}"'
-        resolved_ids = [
-            str(r["run_id"]).strip()
-            for r in (target_runs or [])
-            if isinstance(r, dict) and str(r.get("run_id") or "").strip()
-        ]
+        resolved_ids = [str(r["run_id"]).strip() for r in (target_runs or []) if isinstance(r, dict) and str(r.get("run_id") or "").strip()]
         if (runs_str and runs_str.strip()) or len(resolved_ids) > 1:
             runs_val = ",".join(resolved_ids) if resolved_ids else (runs_str or "").strip()
-            if runs_val:
-                cmd += f' runs="{runs_val}"'
-        if effort and effort.strip():
-            cmd += f' effort="{effort.strip().lower()}"'
-        if timeout is not None:
-            cmd += f' timeout="{timeout}"'
-        if idle_timeout is not None:
-            cmd += f' idle_timeout="{idle_timeout}"'
+            if runs_val: cmd += f' runs="{runs_val}"'
+        if effort and effort.strip(): cmd += f' effort="{effort.strip().lower()}"'
+        if timeout is not None: cmd += f' timeout="{timeout}"'
+        if idle_timeout is not None: cmd += f' idle_timeout="{idle_timeout}"'
+        clean_t = str(target or "").strip()
+        if clean_t and clean_t != DEFAULT_TARGET_NAME: cmd += f' target="{clean_t}"'
         return cmd
 
     def format_batch_replay_command(self: Any, batch_ref: Any) -> str:
@@ -205,4 +191,4 @@ class BatchErgonomicsMixin:
         )
         raw_tr = plan.get("target_runs")
         t_runs: List[Dict[str, str]] = [r for r in raw_tr if isinstance(r, dict)] if isinstance(raw_tr, list) else []
-        return self.build_batch_plan_command(ids_str, inv_m, run_m, target_runs=t_runs, timeout=plan.get("timeout"), idle_timeout=plan.get("idle_timeout"))
+        return self.build_batch_plan_command(ids_str, inv_m, run_m, target_runs=t_runs, timeout=plan.get("timeout"), idle_timeout=plan.get("idle_timeout"), target=str(plan.get("target") or "").strip() or None)
