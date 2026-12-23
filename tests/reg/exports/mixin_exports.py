@@ -7,6 +7,7 @@ import h3, pyarrow.parquet as pq, pytest
 
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.exports_catalog_loader import load_commercial_territories_cfg, validate_commercial_exports_catalog
+from core.utils.dag.dag_stage_paths import get_stage_dir_name
 from tests.base_test import BaseGeoETLTest
 
 DATARADE_CANONICAL_PACKS: Tuple[str, ...] = (
@@ -155,3 +156,84 @@ class ExportsSuiteMixin(BaseGeoETLTest):
         ov_div_dir = self.tmp_path / "ov_div"; ov_div_dir.mkdir(parents=True, exist_ok=True)
         (ov_div_dir / "country_envelopes.parquet").write_bytes(self.given_parquet("env_be", v3.get_contract("country_envelopes"), [{"country_iso2": "'BE'", "geometry": "ST_GeomFromText('MULTIPOLYGON(((4.2 50.7,4.6 50.7,4.6 50.9,4.2 50.9,4.2 50.7)))')"}], filename="country_envelopes.parquet").read_bytes())
         return rel_dir, canonical_root, rollups_root, ov_div_dir, territories, synth_rows
+
+    def build_stage10_canonical_packs_fixture(self) -> Tuple[ParquetContractValidator, List[int], Dict[str, Path], Path, Path, Path, Dict[str, Any]]:
+        """[REG-EXP-01] Materialize 8-cell parent ISO + Overture v3 Parquets, lineage_manifest & config for Stage 10."""
+        V, v3 = ParquetContractValidator, ParquetContractValidator()
+        raw_pts = [(50.805, 4.340, 3918000.0, 3082000.0), (50.815, 4.355, 3919000.0, 3083000.0), (49.683, 5.816, 4020000.0, 2955000.0), (49.659, 5.918, 4028000.0, 2952000.0), (50.802, 6.482, 4070000.0, 3080000.0), (50.851, 4.365, 3920500.0, 3087000.0), (50.861, 4.375, 3921500.0, 3088000.0), (49.756, 6.641, 4082000.0, 2962000.0)]
+        sorted_geo = sorted((h3.str_to_int(h3.latlng_to_cell(la, lo, 12)), la, lo, x, y) for la, lo, x, y in raw_pts)
+        dh_by_idx = (101, 101, 102, 103, 104, 101, 0, 105)
+        cells = [(g[0], g[1], g[2], dh_by_idx[i], g[3], g[4]) for i, g in enumerate(sorted_geo)]
+        c12s = [c[0] for c in cells]
+        r9s, r8s, r11s = ([h3.str_to_int(h3.cell_to_parent(h3.int_to_str(c), res)) for c in c12s] for res in (9, 8, 11))
+        wb_ctr = {**{k: v for k, v in V.get_wide_feature_bool_res12_contract().items() if not k.startswith("<")}, **{k: "BOOLEAN" for k in (
+            "is_macro_cat_education_10m_pedestrian", "is_macro_cat_grocery_10m_pedestrian", "is_macro_cat_healthcare_10m_pedestrian", "is_macro_cat_park_10m_pedestrian",
+            "is_macro_cat_quarter_commercial_10m_pedestrian", "is_macro_cat_restaurant_all_10m_pedestrian", "is_macro_cat_highway_access_10m_auto", "is_macro_cat_urban_core_30m_transit", "is_macro_cat_public_transit_10m_pedestrian",
+        )}}
+        wc_ctr = {**{k: v for k, v in V.get_wide_feature_count_res12_contract().items() if not k.startswith("<")}, **{k: "INTEGER" for k in (
+            "bld_residential__house_local_count", "bld_residential__apartments_local_count", "bld_industrial__industrial_local_count", "macro_cat_education_10m_pedestrian_count", "macro_cat_education_15m_transit_count",
+            "macro_cat_grocery_10m_pedestrian_count", "macro_cat_grocery_15m_transit_count", "macro_cat_healthcare_10m_pedestrian_count", "macro_cat_healthcare_15m_transit_count", "macro_cat_park_10m_pedestrian_count",
+            "macro_cat_park_15m_transit_count", "macro_cat_quarter_commercial_10m_pedestrian_count", "macro_cat_quarter_commercial_10m_bicycle_count", "macro_cat_restaurant_all_10m_pedestrian_count", "macro_cat_restaurant_all_10m_bicycle_count",
+            "macro_cat_highway_access_10m_auto_count", "macro_cat_highway_access_30m_auto_count", "poi_pharmacy_and_drug_store__pharmacy_10m_pedestrian_count", "poi_food_and_beverage_store__grocery_store_10m_pedestrian_count", "poi_hospital__hospital_15m_auto_count",
+            "bld_education__school_10m_pedestrian_count", "highway_motorway_onramp_10m_auto_count", "macro_cat_urban_core_30m_transit_count", "macro_cat_urban_core_15m_auto_count", "nms_n1_retail_daily_10m_pedestrian_count",
+            "nms_n2_quarter_commercial_10m_bicycle_count", "nms_n3_urban_core_hub_30m_transit_count", "macro_cat_public_transit_10m_pedestrian_count", "macro_cat_public_transit_30m_transit_count", "stop_stib__stop_bus_10m_pedestrian_count",
+            "stop_stib__stop_tram_10m_pedestrian_count", "stop_stib__stop_metro_10m_pedestrian_count", "stop_sncb__stop_rail_15m_pedestrian_count", "stop_sncb__stop_rail_30m_auto_count", "stop_sncb__stop_rail_30m_transit_count",
+            "stop_mobiliteit_lu__stop_rail_30m_transit_count", "stop_delfi_de__stop_bus_10m_pedestrian_count",
+        )}}
+        mag_rows: List[Dict[str, Any]] = []
+        tt_rows: List[Dict[str, Any]] = []
+        pyr_rows: List[Dict[str, Any]] = []
+        omap_rows: List[Dict[str, Any]] = []
+        wb_rows: List[Dict[str, Any]] = []
+        wc_rows: List[Dict[str, Any]] = []
+        for idx, (c12, la, lo, dh, x, y) in enumerate(cells):
+            wkt = f"ST_GeomFromText('MULTIPOINT(({x} {y}))')::GEOMETRY('EPSG:3035')"
+            mag_rows.append({"h3_res12": c12, "h3_res11": r11s[idx], "h3_res9": r9s[idx], "h3_res8": r8s[idx], "div_hash_id": dh, "postcode": "'1180'", "street_fr": f"'Rue {idx}'", "n_buildings": 2 if idx != 6 else 0, "n_bosa_units": 3 if idx != 6 else 0, "n_stops": 1, "n_routes": 2, "has_tram": True, "has_bus": True, "daas_confidence_score": 0.9123456, "conf_3d_morpho": 0.85, "conf_road_attrs": 0.8, "geometry": wkt})
+            tt_rows.append({"h3_res12": c12, "h3_res9": r9s[idx], "circuity_walk": 3.8123456 if idx == 4 else 1.2345678, "barrier_ratio_park_walk": 1.1, "tt1_sncb_rail_walk_s": 300})
+            pyr_rows.append({"h3_res12": c12, "h3_res11": r11s[idx], "h3_res9": r9s[idx], "h3_res8": r8s[idx], "score_n1_retail_loco": 10.0, "score_n3_core_loco": 50.0})
+            omap_rows.append({"h3_res12": c12, "origin_res11": r11s[idx], "anchor_res12": c12, "h3_res9": r9s[idx], "h3_res8": r8s[idx], "flow_direction": "'TWOWAY'", "d_orig_offset_m": 12.4})
+            has_t, has_p = idx not in (0, 1), idx not in (0, 2)
+            wb_rows.append({"h3_res12": c12, "h3_res9": r9s[idx], "h3_res8": r8s[idx], "div_hash_id": dh, "is_macro_cat_education_10m_pedestrian": has_p, "is_macro_cat_urban_core_30m_transit": has_t, "is_macro_cat_public_transit_10m_pedestrian": has_p})
+            wc_rows.append({"h3_res12": c12, "h3_res9": r9s[idx], "h3_res8": r8s[idx], "div_hash_id": dh, "total_local_buildings_count": 2 if idx != 6 else 0, "total_local_bosa_units_count": 3 if idx != 6 else 0, "stop_stib__stop_bus_10m_pedestrian_count": 3 if idx in (3, 5) else 0, "stop_stib__stop_tram_10m_pedestrian_count": 1 if idx == 5 else 0, "stop_stib__stop_metro_10m_pedestrian_count": 2 if idx == 5 else 0, "stop_sncb__stop_rail_15m_pedestrian_count": 1 if idx == 5 else 0, "stop_sncb__stop_rail_30m_auto_count": 4 if idx == 5 else 0, "stop_sncb__stop_rail_30m_transit_count": 1 if idx == 4 else 0, "stop_mobiliteit_lu__stop_rail_30m_transit_count": 1 if idx == 4 else 0, "stop_delfi_de__stop_bus_10m_pedestrian_count": 2 if idx == 3 else 0})
+        div_lkp_rows = [
+            {"div_hash_id": 101, "country_iso2": "'BE'", "region_scope": "'BE-BRU'", "language_zone": "'FR_NL'", "region_local": "'Brussels'", "admin_local": "'Bruxelles'", "locality_local": "'Uccle - Ukkel'", "neighborhood_local": "'Churchill'"},
+            {"div_hash_id": 102, "country_iso2": "'BE'", "region_scope": "'BE-WAL'", "language_zone": "'FR'", "region_local": "'Wallonie'", "admin_local": "'Luxembourg'", "locality_local": "'Arlon'", "neighborhood_local": "'Centre'"},
+            {"div_hash_id": 103, "country_iso2": "'LU'", "region_scope": "'LU-CAP'", "language_zone": "'FR_DE_LB'", "region_local": "'Luxembourg'", "admin_local": "'Capellen'", "locality_local": "'Stengefort'", "locality_fr": "'Steinfort'", "neighborhood_local": "'Capellen'"},
+            {"div_hash_id": 104, "country_iso2": "'DE'", "region_scope": "'DE-NW'", "language_zone": "'DE'", "region_local": "'NRW'", "admin_local": "'Kreis Düren'", "locality_local": "'Düren'", "neighborhood_local": "'Mitte'"},
+            {"div_hash_id": 105, "country_iso2": "'DE'", "region_scope": "'DE-RP'", "language_zone": "'DE'", "region_local": "'RLP'", "admin_local": "'Trier'", "locality_local": "'Mitte-Gartenfeld'", "neighborhood_local": "'Mitte'"},
+        ]
+        div_br_rows = [{"h3_cell": r9s[3], "hierarchy_level": 1, "division_id": "'d_be'", "country_iso2": "'BE'"}, {"h3_cell": r9s[3], "hierarchy_level": 1, "division_id": "'d_lu'", "country_iso2": "'LU'"}]
+        t0d_rows = [{"entity_id": f"'t_{i}'", "tuple_slug": "'poi_pharmacy'", "target_res11": r11s[i], "target_res12": c12s[i], "x_3812": cells[i][4] + 100.0, "y_3812": cells[i][5] + 100.0, "walk_s_m": "'600:500'", "tc_s_m": "'900:1500'"} for i in range(3)]
+        far_r9, halo_r9 = h3.str_to_int(h3.latlng_to_cell(52.5, 9.0, 9)), h3.str_to_int(h3.latlng_to_cell(50.85, 4.42, 9))
+        poles_rows = [
+            {"pole_id": "'p_in'", "pole_stratum_slug": "'nms_n1_retail_daily'", "level_id": "'N1'", "elected_cell_h3": r9s[0], "elected_h3_res": 9, "selection_regime": "'URBAN_ABS'", "r3_score_loco": 99.0, "entity_count_in_ring3": 12, "target_res11": r11s[0], "target_res9": r9s[0], "target_res8": r8s[0], "x_3812": cells[0][4], "y_3812": cells[0][5], "lon": cells[0][2], "lat": cells[0][1]},
+            {"pole_id": "'p_halo'", "pole_stratum_slug": "'nms_n2_quarter_commercial'", "level_id": "'N2'", "elected_cell_h3": halo_r9, "elected_h3_res": 9, "selection_regime": "'URBAN_ABS'", "r3_score_loco": 88.0, "entity_count_in_ring3": 8, "target_res11": r11s[0] + 1, "target_res9": halo_r9, "target_res8": r8s[0], "x_3812": cells[0][4] + 5000.0, "y_3812": cells[0][5], "lon": 4.42, "lat": 50.85},
+            {"pole_id": "'p_far'", "pole_stratum_slug": "'nms_n3_urban_core_hub'", "level_id": "'N3'", "elected_cell_h3": far_r9, "elected_h3_res": 9, "selection_regime": "'URBAN_ABS'", "r3_score_loco": 77.0, "entity_count_in_ring3": 5, "target_res11": r11s[0] + 2, "target_res9": far_r9, "target_res8": r8s[0], "x_3812": cells[0][4] + 80000.0, "y_3812": cells[0][5] + 80000.0, "lon": 9.0, "lat": 52.5},
+        ]
+        runs_base, ov_base = self.tmp_path / "data" / "runs", self.tmp_path / "overture"
+        iso_run_dir, ov_run_dir = runs_base / "iso" / "ISO_20261213T090000_2026-11-18.0_brussels_brussels", runs_base / "overture" / "OVERTURE_20261213T080000_2026-11-18.0_brussels"
+        ov_ds = ov_base / "2026-11-18.0" / "brussels"
+        iso_run_dir.mkdir(parents=True, exist_ok=True); ov_ds.mkdir(parents=True, exist_ok=True)
+        (iso_run_dir / "lineage_manifest.json").write_text(json.dumps({"schema_version": "lineage_v1", "dag_name": "iso", "active_toi": "brussels", "overture_release": "2026-11-18.0", "overture_dataset": "brussels", "overture_run_id": ov_run_dir.name, "res6_scope": ["861fa4047ffffff"]}), encoding="utf-8")
+        src_specs: Tuple[Tuple[str, Path, Dict[str, str], List[Dict[str, Any]], str], ...] = (
+            ("super_magnet_index", iso_run_dir / get_stage_dir_name(self.config, "build_daas_index_res12") / "super_magnet_index.parquet", V.get_super_magnet_index_contract(), mag_rows, "mag"),
+            ("magnet_pyramid_scores_res12", iso_run_dir / get_stage_dir_name(self.config, "build_pyramid_poles_nms") / "magnet_pyramid_scores_res12.parquet", V.get_magnet_pyramid_scores_res12_contract(), pyr_rows, "pyr"),
+            ("elected_nms_poles_res11", iso_run_dir / get_stage_dir_name(self.config, "build_pyramid_poles_nms") / "elected_nms_poles_res11.parquet", V.get_elected_nms_poles_res11_contract(), poles_rows, "pol"),
+            ("targets_0d_point_res11", iso_run_dir / get_stage_dir_name(self.config, "prep_targets_0d_point") / "targets_0d_point_res11.parquet", V.get_targets_0d_point_res11_contract(), t0d_rows, "t0d"),
+            ("res12_tt_matrix", iso_run_dir / get_stage_dir_name(self.config, "compute_tt_matrix_res12") / "res12_tt_matrix.parquet", V.get_tt_matrix_res12_contract(), tt_rows, "ttm"),
+            ("wide_feature_bool_res12", iso_run_dir / get_stage_dir_name(self.config, "build_wide_feature_table_res12") / "wide_feature_bool_res12.parquet", wb_ctr, wb_rows, "wb"),
+            ("wide_feature_count_res12", iso_run_dir / get_stage_dir_name(self.config, "build_wide_feature_table_res12") / "wide_feature_count_res12.parquet", wc_ctr, wc_rows, "wc"),
+            ("ov_division_lookup", ov_run_dir / "derived/morphology/ov_division_lookup.parquet", v3.get_contract("ov_division_lookup"), div_lkp_rows, "dlkp"),
+            ("division_h3_res9_bridge", ov_run_dir / "derived/divisions/division_h3_res9_bridge.parquet", V.get_overture_division_bridge_contract(), div_br_rows, "dbr"),
+            ("ov_origin_res12_to_res11_map", ov_run_dir / "derived/routing/ov_origin_res12_to_res11_map.parquet", v3.get_contract("ov_origin_res12_to_res11_map"), omap_rows, "omap"),
+            ("ov_targets_1d_line_res11", ov_run_dir / "derived/routing/ov_targets_1d_line_res11.parquet", v3.get_contract("ov_targets_1d_line_res11"), [], "t1d"),
+            ("ov_targets_2d_single_street", ov_run_dir / "derived/routing/ov_targets_2d_single_street.parquet", v3.get_contract("ov_targets_2d_single_street"), [], "t2s1"),
+            ("ov_targets_2d_multi_street", ov_run_dir / "derived/routing/ov_targets_2d_multi_street.parquet", v3.get_contract("ov_targets_2d_multi_street"), [], "t2sn"),
+        )
+        src_tbls: Dict[str, Path] = {}
+        for skey, dst_p, ctr, srows, stag in src_specs:
+            dst_p.parent.mkdir(parents=True, exist_ok=True)
+            dst_p.write_bytes(self.given_parquet(f"t_{stag}", ctr, srows, filename=f"src_{stag}.parquet").read_bytes())
+            src_tbls[skey] = dst_p
+        cfg_p = dict(self.config, **{"exp_build_canonical_packs.parent_iso_run": iso_run_dir.name, "exp_build_canonical_packs.catalog_version": "v1.0", "exp_build_canonical_packs.release_mode": "TEST_ONLY", "exp_build_canonical_packs.max_rows_per_file": 2, "exp_build_canonical_packs.chunk_threshold_mb": 0, "exp_build_canonical_packs.poles_halo_buffer_km": 15.0, "exp_build_canonical_packs.export_ascii_reports": True, "global.output_base_dir": runs_base.as_posix(), "global.overture_base_dir": ov_base.as_posix(), "global.export_parquet": True})
+        return v3, c12s, src_tbls, runs_base, iso_run_dir, ov_ds, cfg_p
