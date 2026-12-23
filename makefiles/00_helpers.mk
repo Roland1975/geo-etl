@@ -1,6 +1,6 @@
 # makefiles/00_helpers.mk
 
-.PHONY: help status check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean pin unpin pins om-read om-plan om-write om-lint ssot-publish
+.PHONY: help status check-q check-fast audit-workspace audit-fractal budget test capsule-inspect capsule-audit capsule-widget cockpit reproduce-script runs-migrate metrics-summary metrics-forecast metrics-chart metrics-matrix sql-probe impact schema-probe audit-dead-refs audit-parquet-meta diff-brands-stratum doc export tree export-validate release clean clean-overrides datalake-clean pin unpin pins om-read om-plan om-write om-lint ssot-publish common-export
 
 # Purpose: Display grouped Makefile command reference (use examples=1 for full usage examples)
 # Examples:
@@ -532,5 +532,18 @@ ssot-publish:
 		$(if $(filter command line,$(origin pin_file)),--pin-file "$(pin_file)",) \
 		$(if $(filter command line,$(origin write_pin)),--write-pin "$(write_pin)",) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin list)),$(list),)),--list,) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin json)),$(json),)),--json,)
+
+# Purpose: Export immutable Option A common release bundle under data/common/{release}_{build_id}/ and seal release.json
+# Examples:
+#   make common-export release=v1.03 dry_run=1
+#   make common-export release=v1.03 build_id=b739-lot319.2 json=1
+common-export:
+	@if [ -z "$(if $(filter command line,$(origin release)),$(release),)" ]; then echo "Usage: make common-export release=<vX.XX> [build_id=<bN-lotX.Y>] [data_dir=...] [dry_run=1] [json=1]"; exit 1; fi
+	@python3 tools/export_common_release.py \
+		$(if $(filter command line,$(origin release)),--release "$(release)",) \
+		$(if $(filter command line,$(origin build_id)),--build-id "$(build_id)",) \
+		$(if $(filter command line,$(origin data_dir)),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin json)),$(json),)),--json,)

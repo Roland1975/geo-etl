@@ -45,7 +45,7 @@ _CONSUMER_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in (
     "export_validate", "inspect_capsule", "live_status", "metrics_forecast", "qa_viewer", "reproduce_script", "schema_probe", "sql_probe",
 ))
 _CONSUMER_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in ("capsule_widget", "datalake_cockpit", "export_validate", "inspect_capsule", "live_status", "metrics_forecast", "reproduce_script"))
-_SHARED_CLI_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in ("clean_datalake", "manage_pins", "migrate_runs_layout", "toggle_aliases", "toi_country_selector"))
+_SHARED_CLI_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in ("clean_datalake", "export_common_release", "manage_pins", "migrate_runs_layout", "toggle_aliases", "toi_country_selector"))
 _MAX_DEPRECATED_WRAPPERS, _MAX_TESTS_ONLY_CONTRACT_DEFS, _MAX_TOOLS_IN_CORE_SCC = 7, 5, 0
 _FOUR_CLI_UTILS: FrozenSet[str] = frozenset({"now_brussels", "format_ascii_table", "resolve_ssot_dir", "resolve_current_build_id", "get_latest_doc_version"})
 _FOUR_CLI_MODS: FrozenSet[str] = frozenset({"core.utils.utils_logging_cli", "core.utils.utils_stats", "core.utils.logging.cli_log_formatters", "core.utils.logging.cli_doc_consolidator", "core.utils.stats.stats_ascii_formatter"})
