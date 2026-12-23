@@ -219,14 +219,57 @@ def test_sync_headers_realign_preserve_and_cli_no_pythonpath(tmp_path: Path) -> 
 
 
 def test_makefile_targets_wired_without_inline_snippets() -> None:
-    """[ORCH-ARC-01] Verifies Makefile delegates sync-headers, tree, budget, and check-q without inline python."""
-    mk_txt = (resolve_orchestrator_root() / "Makefile").read_text(encoding="utf-8")
+    """[ORCH-ARC-01] Verifies Makefile 20 QA/OM/batch targets, make -n probes, governance parity, and CUTOVER_RUNBOOK."""
+    orch_root = resolve_orchestrator_root()
+    mk_txt = (orch_root / "Makefile").read_text(encoding="utf-8")
     assert mk_txt.splitlines()[0] == "# Makefile"
-    for required in (
-        "sync-headers:", "tools/sync_headers.py --no-tree",
-        "budget:", "tools/export_codebase.py --budget",
-        "tree:", "tools/export_codebase.py --tree-only",
-        "check-q: budget mypy test",
+    qa_targets = ("help", "mypy", "test", "sync-headers", "budget", "tree", "check-q", "clean")
+    cli_targets = (
+        "om-read", "om-plan", "om-write", "om-lint", "batch-plan", "batch-status",
+        "batch-resume", "batch-stop", "batch-cancel", "batch-archive", "batch-export-reports", "batch-agy-clean",
+    )
+    m_phony = re.search(r"(?m)^\.PHONY:((?:.*\\\n)*.*)$", mk_txt)
+    assert m_phony is not None
+    phony_tokens = set(m_phony.group(1).replace("\\", " ").split())
+    for tgt in qa_targets + cli_targets:
+        assert tgt in phony_tokens, f"Missing '{tgt}' in .PHONY"
+        assert re.search(rf"(?m)^{re.escape(tgt)}:", mk_txt), f"Missing rule '{tgt}:' in Makefile"
+    for tok in (
+        "tools/sync_headers.py --no-tree", "tools/export_codebase.py --budget",
+        "tools/export_codebase.py --tree-only", "check-q: budget mypy test",
+        "tools/om_manager.py", "tools/batch_scheduler.py", "--om-targets", "--target",
     ):
-        assert required in mk_txt, f"Missing '{required}' in Makefile"
-    assert "$(PYTHON) -c" not in mk_txt
+        assert tok in mk_txt, f"Missing '{tok}' in Makefile"
+    assert "$(PYTHON) -c" not in mk_txt and "python3 -c" not in mk_txt
+
+    help_p = subprocess.run(["make", "help"], cwd=str(orch_root), capture_output=True, text=True, check=False)
+    assert help_p.returncode == 0, help_p.stderr
+    assert all(tgt in help_p.stdout for tgt in qa_targets + cli_targets)
+
+    probes = (
+        (["make", "-n", "batch-plan", "ids=001", "target=orchestrator", "om_targets=001,002"],
+         ('tools/batch_scheduler.py plan --ids "001"', '--target "orchestrator"', '--om-targets "001,002"', "--bg")),
+        (["make", "-n", "om-read", "slug=sample_audit", "target=orchestrator", "dryrun=1"],
+         ('SLUG="sample_audit"', 'tools/om_manager.py read --slug "$SLUG"', '--target "orchestrator"', "--dryrun")),
+        (["make", "-n", "batch-agy-clean", "keep_recent=50", "dry_run=1"],
+         ("tools/batch_scheduler.py agy-clean", '--keep-recent "50"', "--dry-run")),
+        (["make", "-n", "batch-status", "lot=334.5"], ("tools/batch_scheduler.py status", '--lot "334.5"')),
+    )
+    for cmd, expected_tokens in probes:
+        proc = subprocess.run(cmd, cwd=str(orch_root), capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, f"{cmd} failed: {proc.stderr}"
+        for tok in expected_tokens:
+            assert tok in proc.stdout, f"Expected '{tok}' in `{cmd}` output:\n{proc.stdout}"
+
+    mp_doc = yaml.safe_load((orch_root / "meta_prompt.yaml").read_text(encoding="utf-8"))
+    assert mp_doc["ssot_governance"]["active_specs"] == ["ORCH-ARC-01", "ORCH-BATCH-01", "ORCH-AGY-01"]
+    assert mp_doc["ssot_governance"]["planned_specs"] == [] and mp_doc["paths"]["cutover_runbook"] == "docs/CUTOVER_RUNBOOK.md"
+    routing_blob = str(mp_doc["cli_investigation_routing"])
+    assert all(tgt in routing_blob for tgt in cli_targets + ("om_targets=",))
+
+    agents_txt = (orch_root / "AGENTS.md").read_text(encoding="utf-8")
+    assert all(tok in agents_txt for tok in ("ORCH-ARC-01", "ORCH-BATCH-01", "ORCH-AGY-01", "CUTOVER_RUNBOOK.md", "verify_workspace_trusted()"))
+    assert "status: planned" not in agents_txt
+
+    rb_txt = (orch_root / "docs/CUTOVER_RUNBOOK.md").read_text(encoding="utf-8")
+    assert rb_txt.strip() and rb_txt.splitlines()[0] == "<!-- docs/CUTOVER_RUNBOOK.md -->"

@@ -7,9 +7,9 @@ ai_directives:
   absolute_rules:
     - {id: DIRECT_DISK_EDIT_ZERO_PLACEHOLDER, rule: "Édition in-place confinée à orchestrator/ (0 placeholder) ; tollgate python3 tools/sync_headers.py --no-tree && make tree && make budget && make check-q."}
     - {id: FRACTAL_ARCHITECTURE, rule: "PROD<=350L, TOOL<=250L, TEST<=300L, INI<=140L, YAML_SPEC<=45L, CONFTEST<=60L ; mixins outils 1..4 def ; en-tête 1 ligne sans VERSION ID."}
-    - {id: FAIL_FAST_STRICT_CONFIG, rule: "StrictConfig (config['clé'] strict, 0 config.get()) ; 0 bare raise ; exceptions taguées [ORCH-*] dans config/ et tools/."}
-    - {id: TAG_DRIVEN_TRACEABILITY, rule: "Tags [ORCH-*] en bijection avec docs/ssot/yaml/specs/ (ORCH-ARC-01 active ; ORCH-BATCH-01 et ORCH-AGY-01 planned jusqu'en Mission 051)."}
-    - {id: STRICT_BILINGUALISM, rule: "Code Python, docstrings, configs, Makefiles et tests 100% EN ; chat, AGENTS.md, meta_prompt.yaml, specs YAML et OM en FR."}
+    - {id: FAIL_FAST_STRICT_CONFIG, rule: "StrictConfig (config['clé'] strict, 0 config.get()) ; 0 bare raise ; exceptions taguées [ORCH-ARC-01]/[ORCH-BATCH-01]/[ORCH-AGY-01] dans config/ et tools/."}
+    - {id: TAG_DRIVEN_TRACEABILITY, rule: "3 specs actives (ORCH-ARC-01, ORCH-BATCH-01, ORCH-AGY-01) en bijection exacte avec les 9 suites hermétiques de tests/ (0 spec planned)."}
+    - {id: STRICT_BILINGUALISM, rule: "Code Python, docstrings, configs, Makefiles et tests 100% EN ; chat, AGENTS.md, meta_prompt.yaml, specs YAML, runbooks et OM en FR."}
     - {id: STRANGLER_FIG_ISOLATION, rule: "[GLOBAL-ARC-31] [ORCH-ARC-01] 0 code partagé, 0 import executors/geo_etl/modules/orchestrator.*/boto3/botocore/awscli, 0 évasion sys.path, 0 mutation hors orchestrator/."}
     - {id: SYNOPTIC_RO_AND_SINGLE_WRITER, rule: "Lecture synoptique :ro des 3 repo_tree.txt et git -C /app RO uniquement ; contrat Single-Writer sur LOG_FILE (0 écriture/redirection >, >>, tee)."}
     - {id: AWS_SECURITY_AND_ZERO_ETL, rule: "[TOOL-DEVEX-07] [TOOL-DEVEX-17] 0 lecture/exfiltration ~/.aws/* ou AWS_*, 0 mutation AWS/S3, 0 rejeu ETL (supports_etl_replay=false, docker_container=null)."}
@@ -25,8 +25,10 @@ ast_symbol_tree_guide:
   kvcache_prefix_invariance: "Préfixe statique invariant avant '\\n- BUILD=' (> 85 %, 0 variable avant BUILD=) sur docs/prompts/{inv,run}_{read,plan,write}.txt."
 
 cli_investigation_routing:
-  rule: "Privilégier le Makefile autonome d'orchestrator et git -C /app en lecture seule avant toute recherche brute (rg absent)."
+  rule: "Privilégier le Makefile autonome d'orchestrator (20 cibles QA/OM/batch) et git -C /app en lecture seule avant toute recherche brute (rg absent)."
   orchestrator_targets: "make help ; make sync-headers ; make tree ; make budget ; make mypy ; make test [k=expr] ; make check-q ; make clean"
+  om_targets: "make om-read slug=<slug> ; make om-plan slug=<slug> ; make om-write slug=<slug> ; make om-lint [target=...] [id=...] [lot=...] [file=...]"
+  batch_targets: "make batch-plan ids=\"...\" [target=...] [om_targets=\"...\"] ; make batch-status ; make batch-resume ; make batch-stop ; make batch-cancel ; make batch-archive ; make batch-export-reports ; make batch-agy-clean"
   git_ro_commands: "git -C /app status -sb ; git -C /app log --oneline -n 20 ; git -C /app diff --stat -- orchestrator/"
   tollgate_cmd: "python3 tools/sync_headers.py --no-tree && make tree && make budget && make check-q"
 
@@ -34,8 +36,8 @@ ssot_governance:
   local_ssot_dir: docs/ssot/
   local_specs_dir: docs/ssot/yaml/specs/
   parent_specs: [GLOBAL-ARC-31, TOOL-DEVEX-07, TOOL-DEVEX-16, TOOL-DEVEX-17]
-  active_specs: [ORCH-ARC-01]
-  planned_specs: [ORCH-BATCH-01, ORCH-AGY-01]
+  active_specs: [ORCH-ARC-01, ORCH-BATCH-01, ORCH-AGY-01]
+  planned_specs: []
   spec_ceilings: "YAML_SPEC <= 45 L et <= 24 576 B ; AGENTS.md <= 8 000 B ; meta_prompt.yaml <= 135 L et <= 14 000 B."
 
 paths:
@@ -46,6 +48,7 @@ paths:
   repo_tree_file: "tmp/repo_tree.txt"
   prompts_dir: "docs/prompts"
   prompt_initio_template: "docs/ssot/prompt_initio.txt"
+  cutover_runbook: "docs/CUTOVER_RUNBOOK.md"
   batches_shared_dir: "/app/data/batches"
 
 agent_harness_contract:
