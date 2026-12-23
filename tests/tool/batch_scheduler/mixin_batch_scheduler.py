@@ -4,6 +4,7 @@
 import ast, json, os, re, subprocess
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+import yaml
 
 _SUBPROCESS_EXEC_FUNCS = frozenset({"run", "Popen", "check_output", "check_call", "call"})
 _SHELL_BATCH_MAKE_RE = re.compile(r"\bmake\b.*\b(?:batch|om)-")
@@ -13,6 +14,10 @@ _CANONICAL_OM_MODES: Dict[str, Tuple[str, str]] = {
     "READ_ONLY": ("FORBIDDEN", "om_read"),
     "READ_ONLY_PLAN": ("FORBIDDEN", "om_plan"),
     "WRITE_COMMIT": ("ALLOWED", "om_write"),
+}
+EXPECTED_PROMPT_PFX_HASHES: Dict[str, str] = {
+    "inv_read": "7a0a61de", "run_read": "9d472eeb", "inv_plan": "ac7c1dad",
+    "run_plan": "d4953fde", "inv_write": "1b68d1b4", "run_write": "64e76614",
 }
 
 
@@ -151,6 +156,42 @@ def run_isolated_make(
     return subprocess.run(["make", *args], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=check)
 
 
+def git_run(repo_dir: Path, *args: str, env: Optional[Mapping[str, str]] = None) -> str:
+    """Run a git command in repo_dir (check=True) and return stripped stdout."""
+    return subprocess.run(["git", *args], cwd=str(repo_dir), env=env, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def build_auto_plan_manifest_md(
+    missions: Sequence[Mapping[str, Any]], *, mode: Optional[str] = "WRITE_COMMIT", fenced: bool = True, prefix: str = "",
+) -> str:
+    """[TOOL-DEVEX-07] Render an AUTO_PLAN_MANIFEST_START..END block with deterministic YAML serialization."""
+    from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
+    payload: Dict[str, Any] = {"missions": [dict(m) for m in missions]}
+    if mode is not None:
+        payload = {"mode": mode, **payload}
+    yml = yaml.safe_dump(payload, sort_keys=False).rstrip()
+    body = f"```yaml\n{yml}\n```" if fenced else yml
+    return f"{prefix}{AUTO_PLAN_START_MARKER}\n{body}\n{AUTO_PLAN_END_MARKER}\n"
+
+
+def publish_minimal_ssot_snapshot(
+    base_dir: Path, files: Mapping[str, str], *, commit_msg: str = "b999-lot292.3: sim_snap",
+    src_name: str = "src_ssot", out_name: str = "published_ssot",
+) -> Tuple[Path, Path]:
+    """[TOOL-DEVEX-07] Create a minimal Git repo, publish a full SSOT snapshot, and return (src_repo, snap_dir)."""
+    from tools.publish_ssot import PublishSsotTool
+    src_repo = base_dir / src_name
+    for rel_p, content in files.items():
+        dst = src_repo / rel_p
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(content, encoding="utf-8")
+    for gcmd in (("init",), ("config", "user.email", "ci@geo-etl.local"), ("config", "user.name", "CI"), ("add", "-A"), ("commit", "-m", commit_msg)):
+        git_run(src_repo, *gcmd)
+    pub_res = PublishSsotTool(root_dir=src_repo).publish(scope="full", output_dir=base_dir / out_name)
+    assert pub_res["status"] == "published"
+    return src_repo, Path(pub_res["target_dir"])
+
+
 def init_batch_sandbox_repo(
     sim_root: Path, *, subdirs: Sequence[str] = ("docs/missions", "docs/prompts", "docs/ssot", "tmp"),
     prompts: Optional[Mapping[str, str]] = None, copy_from_repo: Optional[Tuple[Path, Sequence[str]]] = None,
@@ -171,6 +212,6 @@ def init_batch_sandbox_repo(
         (sim_root / rel).write_text(render_canonical_om(rel, m_item[0], mode=m_item[2], title=m_item[3], note=m_item[4] if len(m_item) > 4 else "Ok"), encoding="utf-8")
     if init_git:
         (sim_root / "tracked.py").write_text(tracked_content, encoding="utf-8"); (sim_root / ".gitignore").write_text("data/\ntmp/\n", encoding="utf-8")
-        for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@t"], ["git", "config", "user.name", "t"], ["git", "add", "."], ["git", "commit", "-q", "-m", "init"]):
-            subprocess.run(gcmd, cwd=str(sim_root), check=True)
+        for gcmd in (("init", "-q"), ("config", "user.email", "t@t"), ("config", "user.name", "t"), ("add", "."), ("commit", "-q", "-m", "init")):
+            git_run(sim_root, *gcmd)
     return sim_root
