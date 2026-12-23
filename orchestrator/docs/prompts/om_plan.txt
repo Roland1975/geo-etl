@@ -1,0 +1,25 @@
+# docs/missions/<id>_<slug>.md
+# Mission <id> [READ_ONLY_PLAN] — <Titre>
+<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_plan -->
+
+## Contexte
+- **Périmètre** : <à compléter : cadrage Plan-and-Execute 1-à-N pour `target: orchestrator` (`requires_etl_replay: false`, `0` ETL) vers `AUTO_PLAN_MANIFEST`, `0` mutation disque hors rapport>
+- **Spécifications SSOT** : `ORCH-ARC-01`, `ORCH-BATCH-01`, `ORCH-AGY-01`
+
+## Faits & Mesures
+- <à compléter : constats vérifiés, cotes `tmp/repo_tree.txt`, visibilité synoptique `:ro`>
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant le chantier en sous-lots `WRITE_COMMIT` atomiques (`target: orchestrator`, `<= 12` fichiers hors `docs/`, `0 OVER`, `requires_etl_replay: false`, `validation_cmd: python3 tools/sync_headers.py --no-tree && make tree && make budget && make check-q`, 1 axe technique par sous-lot, ou `status: NO_OP_CLEAN`).
+- Invariants de cadrage : <à compléter>
+
+## Pistes d'Exploration
+- Fichiers candidats : `<path/to/file>`
+- Commandes lecture seule : `make help`, `make budget`, `git -C /app status -sb`
+
+## Validation
+- `make help` et validation structurelle de `AUTO_PLAN_MANIFEST` (`0` mutation hors `final_report.md`)

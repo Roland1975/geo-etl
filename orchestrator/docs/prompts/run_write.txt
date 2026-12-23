@@ -1,0 +1,14 @@
+[TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde (`git -C /app status -sb`, `git -C /app log --oneline -n 20`, `make help`, `make budget`) (`MODE: WRITE_COMMIT`, `target: orchestrator`).
+
+O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent `PROMPT_FILE`), `AGENTS.md`, `meta_prompt.yaml`, puis `PROMPT_FILE` (zone custom ; ne jamais modifier `docs/ssot/prompt_initio.txt`). Relis `tmp/repo_tree.txt` (200L -> EOF) si une cote manque ; lecture `:ro` autorisée sur `/app/tmp/repo_tree.txt` et `/app/modules/isfyou-builder/tmp/repo_tree.txt`.
+Confinement & sécurité `[GLOBAL-ARC-31]`/`[ORCH-ARC-01]`/`[TOOL-DEVEX-07]` : `0` mutation hors `orchestrator/`, `git -C /app` RO uniquement (`0` Git mutant), `0` rejeu ETL (`supports_etl_replay=false`, `docker_container=null`), `0` accès `~/.aws/*` ou `AWS_*`, `0` mutation AWS/S3.
+Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY (`0` écriture/redirection `>`, `>>`, `tee`).
+0. Ancre-toi sur les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) et exécute l'OM in-place dans `/app/orchestrator`.
+1. Respecte `AGENTS.md` et `meta_prompt.yaml` : bilinguisme (code/tests EN, gouvernance FR), en-têtes 1L sans `VERSION ID`, `0 OVER`, `StrictConfig` (`0 config.get()`), `0` bare `raise`, tags `[ORCH-*]` et étanchéité AST.
+2. Tollgate QA : `python3 tools/sync_headers.py --no-tree && make tree && make budget && make check-q` (`EXIT 0`, `0` ETL) et contrôle `git -C /app status --short` (`0` modification hors `orchestrator/`).
+3. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->`) : constats, fichiers modifiés, `make check-q` et métriques (`0` relance QA après `REPORT_FILE` si 0 fichier modifié).
+
+[TÉLÉMÉTRIE FIN] Fusionne `END_TS` dans ta dernière commande QA et affiche `=== RAPPORT DE CLÔTURE ===` (`<= 15` L, `0` tableau dupliquant `REPORT_FILE`) : début/fin/durée, fichiers impactés, `make check-q` et inventaire.
+
+- BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
+- PROMPT_FILE={PROMPT_FILE} | REPORT_FILE={REPORT_FILE}

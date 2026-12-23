@@ -1,0 +1,25 @@
+# docs/missions/<id>_<slug>.md
+# Mission <id> [WRITE_COMMIT] — <Titre>
+<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_write -->
+
+## Contexte
+- **Périmètre** : <à compléter : remédiation in-place confinée à `orchestrator/` (`target: orchestrator`, `requires_etl_replay: false`, `0` ETL), budgets fractals `0 OVER`, étanchéité `[GLOBAL-ARC-31]` / `[ORCH-ARC-01]`>
+- **Spécifications SSOT** : `ORCH-ARC-01`
+
+## Faits & Mesures
+- <à compléter : ligne de base vérifiée, constats issus du lot parent ou des audits>
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Implémenter la remédiation in-place dans `orchestrator/` sans régression (`make check-q` OK, `0` import banni, `0` évasion `sys.path`, `0` `config.get()`, `0` bare `raise`, exceptions taguées `[ORCH-*]`, `0` accès/mutation AWS, `0` mutation hors `orchestrator/`).
+- Critères d'acceptation : <à compléter>
+
+## Pistes d'Exploration
+- Fichiers cibles : `<path/to/file>`
+- Boucle de vérification : `python3 tools/sync_headers.py --no-tree && make tree && make budget && make check-q`
+
+## Validation
+- `python3 tools/sync_headers.py --no-tree && make tree && make budget && make check-q`

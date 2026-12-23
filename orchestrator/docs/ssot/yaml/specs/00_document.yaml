@@ -1,0 +1,7 @@
+# docs/ssot/yaml/specs/00_document.yaml
+document:
+  title: "ORCHESTRATOR - Tag-Driven SSOT Matrix"
+  scope: "orchestrator/"
+  description: >-
+    Matrice autonome de spécifications, contrats d'isolation Strangler Fig, plafonds fractals
+    et mappages stricts de tests pour le harnais multi-cibles orchestrator/.

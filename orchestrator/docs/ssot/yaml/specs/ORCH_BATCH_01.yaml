@@ -1,0 +1,27 @@
+# docs/ssot/yaml/specs/ORCH_BATCH_01.yaml
+specifications:
+  - id: "ORCH-BATCH-01"
+    status: "planned"
+    perimeters:
+      - "DEVEX"
+      - "ORCHESTRATOR"
+    parent_specs:
+      - "TOOL-DEVEX-07"
+      - "TOOL-DEVEX-16"
+      - "TOOL-DEVEX-17"
+    title: "Harnais Batch Multi-Cibles, Auto-Spawn, Self-Healing T1/T2/T3 & Backlog 5A/5B"
+    description: >-
+      Spécification planifiée (activation en Mission 051 lors du portage Strangler Fig depuis geo-etl)
+      couvrant le harnais d'orchestration autonome dans orchestrator/ :
+      1) Outils batch_scheduler.py, batch_spawn_plan.py et om_manager.py pilotés de manière 100 %
+      déclarative par config/agent_harness_contract.yaml (auto_spawn_read_only_contract, workspace_targets
+      geo-etl/isfyou-builder/orchestrator, ssot_publication_contract) et les hooks CLI par cible
+      (qa_command, qa_stamp_command, tree_command, sync_headers_command, ssot_publish_command).
+      2) Récupération bornée multi-niveaux (Tier-1 déterministe -> Tier-2 LLM headless -> Couche 3
+      Auto-Resume 1x, empreinte SAME_ERROR_STOP, anti-récursion, confinement READ_ONLY/READ_ONLY_PLAN,
+      0 mutation sur workspace sale, journal JSONL self_heal_events.jsonl).
+      3) Evolutions backlog 5A/5B intégrées dès le portage : capture pré-lot HEAD_BEFORE (5A),
+      numérotation Option 1 b{:04d}-lotY.Z avec colonne TARGET dans la file batch (5B), filtrage
+      om_targets=, statut NO_OP_CLEAN sans blocage de file et retry EPERM 1x sur opérations atomiques.
+    implementation: "config/agent_harness_contract.yaml (portage outils batch_scheduler/batch_spawn_plan/om_manager prévu Mission 051)"
+    test_binding: []

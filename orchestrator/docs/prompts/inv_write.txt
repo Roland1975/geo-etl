@@ -1,0 +1,16 @@
+[TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde RO (`git -C /app status -sb`, `git -C /app log --oneline -n 20`, `make help`, `make budget`) (`MODE: WRITE_COMMIT`, `target: orchestrator`).
+
+Discipline d'investigation : lecture seule hors `PROMPT_FILE` (`0` édition de `docs/ssot/prompt_initio.txt` ni fichier applicatif en `inv`, `0` Git mutant, `0` rejeu ETL, `supports_etl_replay=false`, `docker_container=null`).
+Étanchéité `[GLOBAL-ARC-31]`/`[ORCH-ARC-01]` & sécurité AWS `[TOOL-DEVEX-07]` : confinement `orchestrator/` (`0` mutation externe), `0` accès `~/.aws/*` ou `AWS_*`, `0` mutation AWS/S3 ; lecture synoptique `:ro` autorisée sur `tmp/repo_tree.txt`, `/app/tmp/repo_tree.txt` et `/app/modules/isfyou-builder/tmp/repo_tree.txt`.
+Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY (`0` écriture/redirection `>`, `>>`, `tee`).
+1. O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent `PROMPT_FILE`), `AGENTS.md`, `meta_prompt.yaml` et `config/agent_harness_contract.yaml`.
+2. Lis `tmp/repo_tree.txt` (tranches parallèles 200L -> EOF ; arbres `:ro` externes si nécessaire) pour vérifier chemins et cotes fractales.
+3. Exploite les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) en inspectant les fichiers cibles dans `/app/orchestrator`.
+4. Rédige l'OM `MODE: WRITE_COMMIT | MUTATIONS: ALLOWED` dans la zone custom de `PROMPT_FILE` : chemins exacts sous `orchestrator/`, `<= 12` fichiers hors `docs/`, `0 OVER`, gardes AST/SSOT `[ORCH-ARC-01]`, tollgate `python3 tools/sync_headers.py --no-tree && make tree && make budget && make check-q` et critères vérifiables.
+
+[TÉLÉMÉTRIE FIN] Fusionne `END_TS` dans ta dernière sonde RO et affiche un résumé concis (`<= 10` L, `0` tableau dupliquant `PROMPT_FILE`) : durée, fichiers ciblés et points clés.
+
+- BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
+- PROMPT_FILE={PROMPT_FILE}
+Besoin / Brouillon :
+{DRAFT_CONTENT}

@@ -1,0 +1,25 @@
+# docs/missions/<id>_<slug>.md
+# Mission <id> [READ_ONLY] — <Titre>
+<!-- MODE: READ_ONLY | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
+<!-- OM_TEMPLATE: om_read -->
+
+## Contexte
+- **Périmètre** : <à compléter : audit diagnostique pur sur `target: orchestrator` (`requires_etl_replay: false`, `0` ETL), `0` mutation disque hors rapport, `0` manifeste requis>
+- **Spécifications SSOT** : `ORCH-ARC-01`, `ORCH-BATCH-01`, `ORCH-AGY-01`
+
+## Faits & Mesures
+- <à compléter : constats vérifiés sur disque, lecture `tmp/repo_tree.txt` et arbres synoptiques `:ro`>
+
+## Rapports Sources
+- N/A
+
+## Objectif & Invariants
+- Produire un diagnostic factuel vérifié sur disque dans `final_report.md` (`0` modification du dépôt, `0` commande Git mutante, `0` accès AWS, `0` manifeste requis, `0` rejeu ETL).
+- Invariants à contrôler : <à compléter>
+
+## Pistes d'Exploration
+- Fichiers candidats : `<path/to/file>`
+- Commandes lecture seule : `make help`, `make budget`, `git -C /app status -sb`
+
+## Validation
+- `make help` et contrôle d'absence de mutation hors `final_report.md`

@@ -1,0 +1,36 @@
+# docs/ssot/yaml/specs/ORCH_ARC_01.yaml
+specifications:
+  - id: "ORCH-ARC-01"
+    status: "active"
+    perimeters:
+      - "GLOBAL"
+      - "ORCHESTRATOR"
+    parent_specs:
+      - "GLOBAL-ARC-31"
+      - "TOOL-DEVEX-07"
+      - "TOOL-DEVEX-17"
+    title: "Squelette Autonome Strangler Fig, Configuration Stricte, Outillage & Gardes AST/Fractales"
+    description: >-
+      Fonde le périmètre autonome orchestrator/ dans le monorepo sans code partagé (0 common-tooling) :
+      1) Plomberie de base : config/ini/orchestrator.ini (sections [batch], [fractal_limits], [paths]),
+      config/settings.py (StrictConfig Fail-Fast, 0 config.get(), typage bool/int/float/str, ancrage racine)
+      et tools/base_tool.py (BaseCLITool lazy config, resolve_orchestrator_root/repo_root/ssot_dir,
+      now_brussels, format_ascii_table, sha256_file, atomic_write_text/json).
+      2) Contrat & outillage locaux : config/agent_harness_contract.yaml (3 sections, 3 cibles, NO_OP_CLEAN),
+      tools/export_codebase.py (tmp/repo_tree.txt AST + audit fractal 0 OVER), tools/sync_headers.py
+      (en-têtes 1L sans VERSION ID) et Makefile autonome (help, sync-headers, tree, budget, mypy, test,
+      check-q, clean).
+      3) Gouvernance IA, SSOT & Prompts : AGENTS.md (<= 8 000 B), meta_prompt.yaml (<= 135 L / 14 000 B),
+      matrice docs/ssot/yaml/specs/ (<= 45 L / 24 576 B), docs/ssot/prompt_initio.txt et 9 gabarits
+      docs/prompts/{inv,run,om}_{read,plan,write}.txt (préfixe KV-cache > 85 %, 0 variable avant BUILD=).
+      4) Gardes AST, fractales & bijection : 0 import banni (executors, geo_etl, modules, orchestrator.*,
+      boto3, botocore, awscli), 0 évasion sys.path, 0 bare raise, exceptions taguées [ORCH-*], mixins
+      1..4 def, 0 commentaire inline INI et bijection exacte des specs actives et des 3 suites de tests.
+    implementation: >-
+      AGENTS.md, meta_prompt.yaml, Makefile, config/ini/orchestrator.ini, config/settings.py,
+      config/agent_harness_contract.yaml, tools/base_tool.py, tools/export_codebase.py,
+      tools/sync_headers.py, docs/ssot/prompt_initio.txt, docs/prompts/*.txt
+    test_binding:
+      - "test_ORCH_ARC_01_settings_and_base_tool.py"
+      - "test_ORCH_ARC_01_contract_and_tooling.py"
+      - "test_ORCH_ARC_01_isolation_and_fractal_limits.py"
