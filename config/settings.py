@@ -10,9 +10,8 @@ from typing import Any, List, Optional, Set, Tuple
 _TOI_RING_SLUG_RE = re.compile(r"^([a-z0-9_]+)_ring(\d+)_res6$")
 
 OVERTURE_SCHEMAS = [
-    "addresses_address", "base_bathymetry", "base_infrastructure", "base_land", "base_land_cover", "base_land_use",
-    "base_water", "buildings_building", "buildings_building_part", "divisions_division", "divisions_division_area",
-    "divisions_division_boundary", "places_place", "transportation_connector", "transportation_segment", "transit_stop", "transit_route",
+    "addresses_address", "base_bathymetry", "base_infrastructure", "base_land", "base_land_cover", "base_land_use", "base_water", "buildings_building", "buildings_building_part",
+    "divisions_division", "divisions_division_area", "divisions_division_boundary", "places_place", "transportation_connector", "transportation_segment", "transit_stop", "transit_route",
 ]
 
 
@@ -34,7 +33,7 @@ class StrictConfig(dict):
 def get_latest_override_file(override_dir: Optional[Path] = None, dag_prefix: Optional[str] = None) -> Optional[Path]:
     """[GLOBAL-ARC-35] & [GLOBAL-ARC-52] Returns the most recent override/<PREFIX>_*_override.ini file if any exists."""
     target = override_dir if override_dir is not None else (Path(__file__).parent.parent / "override")
-    if not target.exists() or not target.is_dir():
+    if not target.is_dir():
         return None
     pattern = f"{dag_prefix.strip()}_*_override.ini" if (dag_prefix is not None and dag_prefix.strip()) else "*_override.ini"
     files = sorted(target.glob(pattern), reverse=True)
@@ -43,14 +42,9 @@ def get_latest_override_file(override_dir: Optional[Path] = None, dag_prefix: Op
 
 def _ini_load_priority(path: Path) -> Tuple[int, str]:
     """[GLOBAL-CFG-1] Deterministic 4-level INI load priority: global(0) -> *_dag(1) -> common(2) -> stages(3)."""
-    name = path.name
-    if name.endswith("_dag.ini"):
-        return (1, name)
-    if name.startswith(("global_", "00_", "01_", "02_")) or name == "perimeters_toi.ini":
-        return (0, name)
-    if name.startswith("common_"):
-        return (2, name)
-    return (3, name)
+    n = path.name
+    p = 1 if n.endswith("_dag.ini") else (0 if (n.startswith(("global_", "00_", "01_", "02_")) or n == "perimeters_toi.ini") else (2 if n.startswith("common_") else 3))
+    return (p, n)
 
 
 def resolve_ini_file_path(ini_dir: Path, stage_id: str, dag_name: Optional[str] = None) -> Path:
@@ -60,21 +54,14 @@ def resolve_ini_file_path(ini_dir: Path, stage_id: str, dag_name: Optional[str] 
     sid = stage_id.strip()
     clean_dag = dag_name.strip().lower() if dag_name is not None and dag_name.strip() else None
     if clean_dag is not None:
-        prefixed_stage = sid.startswith(f"{clean_dag}_") or (clean_dag == "exports" and sid.startswith("exp_"))
-        raw_cands: List[Path] = (
-            [ini_dir / f"{sid}.ini", ini_dir / f"common_{sid}.ini"]
-            if prefixed_stage
-            else [ini_dir / f"{clean_dag}_{sid}.ini", ini_dir / f"common_{sid}.ini", ini_dir / f"{sid}.ini"]
-        )
+        prefixed = sid.startswith(f"{clean_dag}_") or (clean_dag == "exports" and sid.startswith("exp_"))
+        raw_cands: List[Path] = [ini_dir / f"{sid}.ini", ini_dir / f"common_{sid}.ini"] if prefixed else [ini_dir / f"{clean_dag}_{sid}.ini", ini_dir / f"common_{sid}.ini", ini_dir / f"{sid}.ini"]
     elif sid.startswith(("global_", "common_", "iso_", "infra_", "overture_", "exp_")) or sid.endswith("_dag"):
         raw_cands = [ini_dir / f"{sid}.ini"]
     else:
         raw_cands = [ini_dir / f"iso_{sid}.ini", ini_dir / f"common_{sid}.ini", ini_dir / f"{sid}.ini"]
     candidates = list(dict.fromkeys(raw_cands))
-    for cand in candidates:
-        if cand.is_file():
-            return cand
-    return candidates[0] if clean_dag is not None else (ini_dir / f"{sid}.ini")
+    return next((c for c in candidates if c.is_file()), candidates[0] if clean_dag is not None else (ini_dir / f"{sid}.ini"))
 
 
 def _resolve_ring_toi_bbox(cfg: StrictConfig, active_toi: str) -> Optional[List[float]]:
@@ -92,8 +79,7 @@ def _resolve_ring_toi_bbox(cfg: StrictConfig, active_toi: str) -> Optional[List[
     pattern = str(cfg["perimeters_toi.ring_suffix_pattern"]).strip().strip('"').strip("'")
     if pattern.format(base=base_slug, k=k_val) != clean_slug:
         raise ValueError(f"[GLOBAL-DEF-TOI] Ring TOI slug '{clean_slug}' does not match ring_suffix_pattern '{pattern}'.")
-    clip_to_profile = bool(cfg["perimeters_toi.ring_clip_to_profile"])
-    base_key = f"global.toi_{base_slug}"
+    clip_to_profile, base_key = bool(cfg["perimeters_toi.ring_clip_to_profile"]), f"global.toi_{base_slug}"
     if base_key not in cfg:
         return None
     base_bbox = cfg[base_key]
@@ -149,14 +135,13 @@ def _resolve_ring_toi_bbox(cfg: StrictConfig, active_toi: str) -> Optional[List[
         for res, step_deg in ((8, 0.0005), (9, 0.00015)):
             cells_res: Set[int] = set()
             for g in atomic:
-                if g.geom_type == "Polygon":
-                    if g.is_valid and g.area >= 1e-12 and len(g.exterior.coords) >= 4:
-                        cells_res.update(h3_int.polygon_to_cells(h3_int.geo_to_h3shape(sgeom.mapping(g)), res))
-                    cells_res.update(int(h3_int.latlng_to_cell(c[1], c[0], res)) for rg in (g.exterior, *g.interiors) for c in rg.segmentize(step_deg).coords)
-                elif g.geom_type in ("LineString", "LinearRing"):
-                    cells_res.update(int(h3_int.latlng_to_cell(c[1], c[0], res)) for c in g.segmentize(step_deg).coords)
-                elif g.geom_type == "Point":
+                if g.geom_type == "Point":
                     cells_res.add(int(h3_int.latlng_to_cell(g.y, g.x, res)))
+                elif g.geom_type in ("Polygon", "LineString", "LinearRing"):
+                    if g.geom_type == "Polygon" and g.is_valid and g.area >= 1e-12 and len(g.exterior.coords) >= 4:
+                        cells_res.update(h3_int.polygon_to_cells(h3_int.geo_to_h3shape(sgeom.mapping(g)), res))
+                    rings = (g.exterior, *g.interiors) if g.geom_type == "Polygon" else (g,)
+                    cells_res.update(int(h3_int.latlng_to_cell(c[1], c[0], res)) for rg in rings for c in rg.segmentize(step_deg).coords)
             if not cells_res and not root_geom.centroid.is_empty:
                 cells_res.add(int(h3_int.latlng_to_cell(root_geom.centroid.y, root_geom.centroid.x, res)))
             tiles_r6.update(int(h3_int.cell_to_parent(c, 6)) for c in cells_res)
@@ -177,44 +162,28 @@ def load_config(ini_dir_name: str = "ini", override_dir_name: Optional[str] = No
     ini_files = sorted(config_dir.glob("*.ini"), key=_ini_load_priority)
     if not ini_files:
         raise FileNotFoundError(f"[GLOBAL-ARC-25] No INI fragments found in: {config_dir}")
-
     parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
     parser.read([str(f) for f in ini_files], encoding="utf-8")
 
     dag_prefix: Optional[str] = None
     active_dag_name: Optional[str] = None
-    if dag_name is not None and str(dag_name).strip():
-        clean_dag = str(dag_name).strip()
-        if not (parser.has_section(f"dags.{clean_dag}") and parser.has_option(f"dags.{clean_dag}", "prefix")):
-            raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Unknown DAG '{clean_dag}' in [dags] registry.")
-        if parser.has_option("dags", "registry"):
-            reg_vals = ast.literal_eval(parser["dags"]["registry"].strip())
-            if not isinstance(reg_vals, list) or clean_dag not in [str(d).strip() for d in reg_vals]:
-                raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Unknown DAG '{clean_dag}' in [dags] registry.")
-        dag_prefix = parser[f"dags.{clean_dag}"]["prefix"].strip()
-        active_dag_name = clean_dag
-    elif parser.has_option("dags", "default_dag"):
-        eff_dag = parser["dags"]["default_dag"].strip()
+    is_explicit_dag = dag_name is not None and bool(str(dag_name).strip())
+    eff_dag = str(dag_name).strip() if is_explicit_dag else (parser["dags"]["default_dag"].strip() if parser.has_option("dags", "default_dag") else None)
+    if eff_dag is not None:
         if not (parser.has_section(f"dags.{eff_dag}") and parser.has_option(f"dags.{eff_dag}", "prefix")):
-            raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Default DAG '{eff_dag}' missing [dags.{eff_dag}].prefix.")
-        dag_prefix = parser[f"dags.{eff_dag}"]["prefix"].strip()
-        active_dag_name = eff_dag
+            msg = f"Unknown DAG '{eff_dag}' in [dags] registry." if is_explicit_dag else f"Default DAG '{eff_dag}' missing [dags.{eff_dag}].prefix."
+            raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] {msg}")
+        if is_explicit_dag and parser.has_option("dags", "registry"):
+            reg_vals = ast.literal_eval(parser["dags"]["registry"].strip())
+            if not isinstance(reg_vals, list) or eff_dag not in [str(d).strip() for d in reg_vals]:
+                raise KeyError(f"[GLOBAL-ARC-52] [GLOBAL-ARC-25] Unknown DAG '{eff_dag}' in [dags] registry.")
+        dag_prefix, active_dag_name = parser[f"dags.{eff_dag}"]["prefix"].strip(), eff_dag
 
     override_sets_active_profile = False
     if apply_override:
-        if override_dir_name is not None:
-            ov_dir = Path(override_dir_name)
-        elif ini_dir_name == "ini":
-            ov_dir = Path(__file__).parent.parent / "override"
-        else:
-            ov_dir = Path(ini_dir_name) / "override"
+        ov_dir = Path(override_dir_name) if override_dir_name is not None else (Path(__file__).parent.parent / "override" if ini_dir_name == "ini" else Path(ini_dir_name) / "override")
         latest_ov = get_latest_override_file(ov_dir, dag_prefix=dag_prefix)
-        if (
-            latest_ov is None
-            and dag_name is None
-            and override_dir_name is not None
-            and (ov_dir / "test_override.ini").is_file()
-        ):
+        if latest_ov is None and dag_name is None and override_dir_name is not None and (ov_dir / "test_override.ini").is_file():
             latest_ov = ov_dir / "test_override.ini"
         if latest_ov is not None:
             ov_parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
@@ -242,43 +211,30 @@ def load_config(ini_dir_name: str = "ini", override_dir_name: Optional[str] = No
     for csv_key in ("global.perimeters_toi_cfg_csv", "global.gtfs_profiles_cfg_csv", "global.gtfs_prune_polygons_cfg_csv"):
         if csv_key in cfg:
             raw_csv = str(cfg[csv_key]).strip().strip('"').strip("'")
-            if raw_csv and not Path(raw_csv).is_absolute():
-                cand = repo_root / raw_csv
-                if cand.is_file():
-                    cfg[csv_key] = cand.as_posix()
-
+            cand = (repo_root / raw_csv) if (raw_csv and not Path(raw_csv).is_absolute()) else None
+            if cand is not None and cand.is_file():
+                cfg[csv_key] = cand.as_posix()
     if "global.perimeters_toi_cfg_csv" in cfg:
         raw_p = str(cfg["global.perimeters_toi_cfg_csv"]).strip().strip('"').strip("'")
         p_csv = Path(raw_p) if Path(raw_p).is_absolute() else (repo_root / raw_p)
         if p_csv.is_file():
-            p_lines = [ln for ln in p_csv.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-            for r in csv.DictReader(p_lines):
+            for r in csv.DictReader(ln for ln in p_csv.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")):
                 slug = str(r["toi_slug"]).strip()
                 if slug and f"global.toi_{slug}" not in cfg:
                     cfg[f"global.toi_{slug}"] = [float(r["min_lon"]), float(r["min_lat"]), float(r["max_lon"]), float(r["max_lat"])]
-
     if "global.active_toi" in cfg:
         active_toi = str(cfg["global.active_toi"])
-        cfg["global.toi_name"] = active_toi
-        toi_key = f"global.toi_{active_toi}"
-        if toi_key not in cfg:
-            ring_bbox = _resolve_ring_toi_bbox(cfg, active_toi)
-            if ring_bbox is not None:
-                cfg[toi_key] = ring_bbox
+        cfg["global.toi_name"], toi_key = active_toi, f"global.toi_{active_toi}"
+        if toi_key not in cfg and (ring_bbox := _resolve_ring_toi_bbox(cfg, active_toi)) is not None:
+            cfg[toi_key] = ring_bbox
         if toi_key not in cfg:
             raise KeyError(f"[GLOBAL-ARC-25] Active TOI '{active_toi}' lacks key '{toi_key}'.")
         cfg["global.toi"] = cfg[toi_key]
-
-    prof_name: Optional[str] = None
     dag_prof_key = f"dags.{active_dag_name}.engine_profile" if active_dag_name is not None else None
-    if override_sets_active_profile and "engine.active_profile" in cfg:
-        prof_name = str(cfg["engine.active_profile"]).strip().lower()
-    elif dag_prof_key is not None and dag_prof_key in cfg and str(cfg[dag_prof_key]).strip():
-        prof_name = str(cfg[dag_prof_key]).strip().lower()
+    use_dag_prof = (not (override_sets_active_profile and "engine.active_profile" in cfg)) and dag_prof_key is not None and dag_prof_key in cfg and bool(str(cfg[dag_prof_key]).strip())
+    prof_name = str(cfg[dag_prof_key]).strip().lower() if (use_dag_prof and dag_prof_key is not None) else (str(cfg["engine.active_profile"]).strip().lower() if "engine.active_profile" in cfg else None)
+    if use_dag_prof and prof_name is not None:
         cfg["engine.active_profile"] = prof_name
-    elif "engine.active_profile" in cfg:
-        prof_name = str(cfg["engine.active_profile"]).strip().lower()
-
     if prof_name is not None:
         prof_key = f"engine.profiles.{prof_name}"
         if prof_key not in cfg:
@@ -286,11 +242,9 @@ def load_config(ini_dir_name: str = "ini", override_dir_name: Optional[str] = No
         prof = cfg[prof_key]
         for k in ("cpu_max_workers", "io_max_workers", "spatial_batch_size_cpu", "spatial_batch_size_io", "parquet_row_group_size"):
             cfg[f"global.{k}"] = prof[k]
-        cfg["engine.max_memory_per_thread"] = prof["max_memory_per_thread"]
-        cfg["engine.max_memory_global"] = prof["max_memory_global"]
+        cfg["engine.max_memory_per_thread"], cfg["engine.max_memory_global"] = prof["max_memory_per_thread"], prof["max_memory_global"]
         if "global.max_threads" not in cfg:
             cfg["global.max_threads"] = prof["cpu_max_workers"]
-
     return cfg
 
 

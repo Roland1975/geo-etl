@@ -8,14 +8,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import duckdb
 
 from core.engine import get_duckdb_connection
-from core.utils.logging.cli_log_formatters import (
-    COLOR_GREEN,
-    COLOR_RED,
-    COLOR_RESET,
-    COLOR_YELLOW,
-    ExecutionCompactFilter,
-    StripANSIFormatter,
-)
+from core.utils.logging.cli_log_formatters import COLOR_GREEN, COLOR_RED, COLOR_RESET, COLOR_YELLOW, ExecutionCompactFilter, StripANSIFormatter
 from core.utils.logging.parquet_telemetry_sink import ParquetRunEventHandler
 from core.utils.stats.stats_ascii_formatter import format_ascii_table
 
@@ -35,19 +28,14 @@ def setup_run_logger(run_dir: Path) -> None:
             root_logger.removeHandler(h)
             h.close()
     init_telemetry_db(run_dir)
-    fh = logging.FileHandler(
-        str(run_dir / f"execution_{run_dir.name}.txt"), mode="w", encoding="utf-8"
-    )
+    fh = logging.FileHandler(str(run_dir / f"execution_{run_dir.name}.txt"), mode="w", encoding="utf-8")
     fh.setFormatter(StripANSIFormatter())
     fh.addFilter(ExecutionCompactFilter())
     root_logger.addHandler(fh)
-    ev_handler = ParquetRunEventHandler(level=logging.INFO)
-    root_logger.addHandler(ev_handler)
+    root_logger.addHandler(ParquetRunEventHandler(level=logging.INFO))
 
 
-def format_dag_routing_lines(
-    config: Dict[str, Any], colorize: bool = False, dag_name: Optional[str] = None
-) -> List[str]:
+def format_dag_routing_lines(config: Dict[str, Any], colorize: bool = False, dag_name: Optional[str] = None) -> List[str]:
     from core.utils.dag.dag_registry import get_dag_spec
     from core.utils.dag.dag_run_paths import infer_run_dag, resolve_run_dir
     from core.utils.dag.dag_stage_paths import get_stage_run_dir
@@ -57,71 +45,56 @@ def format_dag_routing_lines(
     if not isinstance(exec_order, list):
         return lines
     for pos, entry in enumerate(exec_order):
-        idx, dag_id = (
-            (int(entry["idx"]), str(entry["id"])) if isinstance(entry, dict) else (pos, str(entry))
-        )
+        idx, dag_id = (int(entry["idx"]), str(entry["id"])) if isinstance(entry, dict) else (pos, str(entry))
         if f"{dag_id}.enabled" not in config:
             continue
         act = bool(config[f"{dag_id}.enabled"])
-        st = (
-            (f"{COLOR_GREEN}ACTIVE{COLOR_RESET}" if act else f"{COLOR_RED}INACTIVE{COLOR_RESET}")
-            if colorize
-            else ("ACTIVE" if act else "INACTIVE")
-        )
+        st = (f"{COLOR_GREEN}ACTIVE{COLOR_RESET}" if act else f"{COLOR_RED}INACTIVE{COLOR_RESET}") if colorize else ("ACTIVE" if act else "INACTIVE")
         lines.append(f"[{idx:02d}] [{dag_id.upper()}] {st}")
         if not act:
             continue
         for dep in config[f"{dag_id}.depends_on"]:
             if bool(config[f"{dag_id}.load_{dep}_current_run"]):
-                cur_lbl = f"{COLOR_GREEN}CURRENT RUN{COLOR_RESET}" if colorize else "CURRENT RUN"
-                lines.append(f"   -> {dep}: {cur_lbl}")
-            else:
-                r_id = f"{dag_id}.fallback_{dep}_run_id"
-                l_fb = f"{dag_id}.fallback_{dep}_dir"
-                u_fb = f"{dep}.fallback_dir"
-                if r_id in config and str(config[r_id]).strip():
-                    raw_id = str(config[r_id]).strip()
-                    if Path(raw_id).exists():
-                        fb_dir = raw_id
-                    else:
-                        base_r = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
-                        resolved_run = base_r / raw_id
-                        if "dags.registry" in config:
-                            try:
-                                resolved_run = resolve_run_dir(config, run_override=raw_id, runs_base_dir=base_r, dag_name=dag_name)
-                            except FileNotFoundError:
-                                fb_dag = infer_run_dag(config, raw_id)
-                                resolved_run = (base_r / fb_dag / Path(raw_id).name) if fb_dag else (base_r / raw_id)
-                        cand_p = get_stage_run_dir(config, resolved_run, dep, dag_name=dag_name)
-                        fb_dir = (cand_p if cand_p.exists() else (resolved_run / dep)).as_posix()
-                elif l_fb in config or u_fb in config:
-                    fb_p = Path(str(config[l_fb] if l_fb in config else config[u_fb]).strip().strip('"').strip("'"))
-                    if not fb_p.exists() and "dags.registry" in config:
-                        inferred_dag = infer_run_dag(config, fb_p.parent.name)
-                        if inferred_dag is not None:
-                            try:
-                                mig_run = resolve_run_dir(config, run_override=fb_p.parent.name, runs_base_dir=fb_p.parent.parent, dag_name=inferred_dag)
-                                if (mig_run / fb_p.name).exists():
-                                    fb_p = mig_run / fb_p.name
-                            except FileNotFoundError:
-                                pass
-                    fb_dir = fb_p.as_posix()
+                lines.append(f"   -> {dep}: {f'{COLOR_GREEN}CURRENT RUN{COLOR_RESET}' if colorize else 'CURRENT RUN'}")
+                continue
+            r_id, l_fb, u_fb = f"{dag_id}.fallback_{dep}_run_id", f"{dag_id}.fallback_{dep}_dir", f"{dep}.fallback_dir"
+            if r_id in config and str(config[r_id]).strip():
+                raw_id = str(config[r_id]).strip()
+                if Path(raw_id).exists():
+                    fb_dir = raw_id
                 else:
-                    raise KeyError(f"[REG-GEN-SRC-01] Missing fallback directory key: {l_fb} or {u_fb}")
-                ok = Path(fb_dir).exists() and Path(fb_dir).is_dir() and any(Path(fb_dir).iterdir())
-                d_st = (
-                    (f"{COLOR_GREEN}[✅ OK]{COLOR_RESET}" if ok else f"{COLOR_RED}[❌ MISSING/EMPTY]{COLOR_RESET}")
-                    if colorize
-                    else ("[✅ OK]" if ok else "[❌ MISSING/EMPTY]")
-                )
-                fb_lbl = f"{COLOR_YELLOW}FALLBACK{COLOR_RESET}" if colorize else "FALLBACK"
-                lines.append(f"   -> {dep}: {fb_lbl} ({fb_dir}) {d_st}")
+                    base_r = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
+                    resolved_run = base_r / raw_id
+                    if "dags.registry" in config:
+                        try:
+                            resolved_run = resolve_run_dir(config, run_override=raw_id, runs_base_dir=base_r, dag_name=dag_name)
+                        except FileNotFoundError:
+                            fb_dag = infer_run_dag(config, raw_id)
+                            resolved_run = (base_r / fb_dag / Path(raw_id).name) if fb_dag else (base_r / raw_id)
+                    cand_p = get_stage_run_dir(config, resolved_run, dep, dag_name=dag_name)
+                    fb_dir = (cand_p if cand_p.exists() else (resolved_run / dep)).as_posix()
+            elif l_fb in config or u_fb in config:
+                fb_p = Path(str(config[l_fb] if l_fb in config else config[u_fb]).strip().strip('"').strip("'"))
+                if not fb_p.exists() and "dags.registry" in config:
+                    inferred_dag = infer_run_dag(config, fb_p.parent.name)
+                    if inferred_dag is not None:
+                        try:
+                            mig_run = resolve_run_dir(config, run_override=fb_p.parent.name, runs_base_dir=fb_p.parent.parent, dag_name=inferred_dag)
+                            if (mig_run / fb_p.name).exists():
+                                fb_p = mig_run / fb_p.name
+                        except FileNotFoundError:
+                            pass
+                fb_dir = fb_p.as_posix()
+            else:
+                raise KeyError(f"[REG-GEN-SRC-01] Missing fallback directory key: {l_fb} or {u_fb}")
+            ok = Path(fb_dir).is_dir() and any(Path(fb_dir).iterdir())
+            d_st = (f"{COLOR_GREEN}[✅ OK]{COLOR_RESET}" if ok else f"{COLOR_RED}[❌ MISSING/EMPTY]{COLOR_RESET}") if colorize else ("[✅ OK]" if ok else "[❌ MISSING/EMPTY]")
+            fb_lbl = f"{COLOR_YELLOW}FALLBACK{COLOR_RESET}" if colorize else "FALLBACK"
+            lines.append(f"   -> {dep}: {fb_lbl} ({fb_dir}) {d_st}")
     return lines
 
 
-def _collect_execution_summary_data(
-    run_dir: Path, config: Dict[str, Any], dag_name: Optional[str] = None
-) -> Dict[str, Any]:
+def _collect_execution_summary_data(run_dir: Path, config: Dict[str, Any], dag_name: Optional[str] = None) -> Dict[str, Any]:
     """[GLOBAL-ARC-46] Collects per-stage 3-container RAM, spill, O(1) Parquet row counts, and warnings/errors."""
     from core.utils.dag.dag_registry import get_dag_spec
     from core.utils.dag.dag_stage_paths import get_stage_dir_name
@@ -147,25 +120,17 @@ def _collect_execution_summary_data(
                 "SELECT stage_id, ROUND(MAX(elapsed_s), 2), ROUND(MAX(COALESCE(etl_ram_mb, 0.0)), 1), "
                 "ROUND(MAX(COALESCE(valhalla1_ram_mb, 0.0)), 1), ROUND(MAX(COALESCE(valhalla2_ram_mb, 0.0)), 1), "
                 f"ROUND(MAX(COALESCE(temp_spill_mb, 0.0)), 2), {ddb_expr}, {app_expr}, BOOL_OR(sub_step = 'STAGE_END'), "
-                f"BOOL_OR(sub_step = 'STAGE_START') FROM read_parquet('{hb_sql}') "
-                "WHERE stage_id IS NOT NULL AND stage_id <> '' AND stage_id <> 'GLOBAL' GROUP BY stage_id"
+                f"BOOL_OR(sub_step = 'STAGE_START') FROM read_parquet('{hb_sql}') WHERE stage_id IS NOT NULL AND stage_id <> '' AND stage_id <> 'GLOBAL' GROUP BY stage_id"
             )
             for row in conn.execute(q_hb).fetchall():
                 tele_map[str(row[0])] = (float(row[1] or 0.0), float(row[2] or 0.0), float(row[3] or 0.0), float(row[4] or 0.0), float(row[5] or 0.0), float(row[6] or 0.0), float(row[7] or 0.0), bool(row[8]), bool(row[9]))
-            r_3c = conn.execute(
-                "SELECT COALESCE(MAX(COALESCE(etl_ram_mb, 0.0) + COALESCE(valhalla1_ram_mb, 0.0) "
-                f"+ COALESCE(valhalla2_ram_mb, 0.0)), 0.0) FROM read_parquet('{hb_sql}')"
-            ).fetchone()
+            r_3c = conn.execute(f"SELECT COALESCE(MAX(COALESCE(etl_ram_mb, 0.0) + COALESCE(valhalla1_ram_mb, 0.0) + COALESCE(valhalla2_ram_mb, 0.0)), 0.0) FROM read_parquet('{hb_sql}')").fetchone()
             peak_3c_mb = float(r_3c[0]) if r_3c and r_3c[0] is not None else 0.0
 
         ev_path = run_dir / "logs" / "telemetry_events.parquet"
         if ev_path.is_file():
             ev_sql = ev_path.as_posix().replace("'", "''")
-            q_ev = (
-                "SELECT COALESCE(level, 'INFO'), COALESCE(stage_id, 'GLOBAL'), COALESCE(logger_name, ''), "
-                f"COALESCE(message, '') FROM read_parquet('{ev_sql}') "
-                "WHERE level IN ('WARNING', 'ERROR', 'CRITICAL') ORDER BY id ASC"
-            )
+            q_ev = f"SELECT COALESCE(level, 'INFO'), COALESCE(stage_id, 'GLOBAL'), COALESCE(logger_name, ''), COALESCE(message, '') FROM read_parquet('{ev_sql}') WHERE level IN ('WARNING', 'ERROR', 'CRITICAL') ORDER BY id ASC"
             for lvl, sid, lname, raw_msg in conn.execute(q_ev).fetchall():
                 clean = _ANSI_RE.sub("", str(raw_msg))
                 warnings_errors.append((str(lvl), str(sid or "GLOBAL"), str(lname), " | ".join(p.strip() for p in clean.splitlines() if p.strip())))
@@ -189,9 +154,8 @@ def _collect_execution_summary_data(
                 out_rows = 0
                 if stg_dir is not None and stg_dir.is_dir():
                     for pq_f in sorted(stg_dir.glob("*.parquet")):
-                        pq_sql = pq_f.as_posix().replace("'", "''")
                         try:
-                            m_row = conn.execute(f"SELECT COALESCE(num_rows, 0) FROM parquet_file_metadata('{pq_sql}')").fetchone()
+                            m_row = conn.execute(f"SELECT COALESCE(num_rows, 0) FROM parquet_file_metadata('{pq_f.as_posix().replace(chr(39), chr(39) * 2)}')").fetchone()
                             out_rows += int(m_row[0]) if m_row and m_row[0] is not None else 0
                         except duckdb.Error:
                             out_rows += 0
@@ -203,23 +167,14 @@ def _collect_execution_summary_data(
         conn.close()
 
     return {
-        "dag_name": active_dag, "stage_rows": stage_rows_typed,
-        "peak_etl_mb": max((float(r["etl_mb"]) for r in stage_rows_typed), default=0.0),
-        "peak_v1_mb": max((float(r["v1_mb"]) for r in stage_rows_typed), default=0.0),
-        "peak_v2_mb": max((float(r["v2_mb"]) for r in stage_rows_typed), default=0.0),
-        "peak_3c_mb": peak_3c_mb,
-        "peak_spill_mb": max((float(r["spill_mb"]) for r in stage_rows_typed), default=0.0),
-        "peak_ddb_spill_mb": max((float(r["ddb_spill_mb"]) for r in stage_rows_typed), default=0.0),
-        "peak_app_chunks_mb": max((float(r["app_chunks_mb"]) for r in stage_rows_typed), default=0.0),
-        "total_rows": sum(int(r["rows"]) for r in stage_rows_typed),
-        "sum_stage_dur_s": sum(float(r["dur_s"]) for r in stage_rows_typed),
-        "warnings_errors": warnings_errors,
+        "dag_name": active_dag, "stage_rows": stage_rows_typed, "peak_3c_mb": peak_3c_mb, "warnings_errors": warnings_errors,
+        "total_rows": sum(int(r["rows"]) for r in stage_rows_typed), "sum_stage_dur_s": sum(float(r["dur_s"]) for r in stage_rows_typed),
+        **{f"peak_{k}": max((float(r[k]) for r in stage_rows_typed), default=0.0) for k in ("etl_mb", "v1_mb", "v2_mb", "spill_mb", "ddb_spill_mb", "app_chunks_mb")},
     }
 
 
 def write_execution_summary_txt(
-    run_dir: Path, config: Dict[str, Any], status: str, wall_duration_s: float,
-    dag_name: Optional[str] = None, error_reason: Optional[str] = None,
+    run_dir: Path, config: Dict[str, Any], status: str, wall_duration_s: float, dag_name: Optional[str] = None, error_reason: Optional[str] = None,
 ) -> Path:
     """[GLOBAL-ARC-46] Atomically rewrites execution_<run_id>.txt with 11-column 3-container ASCII table and final box."""
     data = _collect_execution_summary_data(run_dir, config, dag_name=dag_name)
@@ -234,51 +189,38 @@ def write_execution_summary_txt(
         st = str(r["status"])
         counts[st if st in counts else "NOT RUN"] += 1
         rows_fmt.append(
-            (f"{int(r['idx']):02d}", str(r["dag_id"]), st, "-", "-", "-", "-", "-", "-", "-", "-")
-            if st in ("SKIPPED", "NOT RUN")
+            (f"{int(r['idx']):02d}", str(r["dag_id"]), st, *("-" for _ in range(8))) if st in ("SKIPPED", "NOT RUN")
             else (f"{int(r['idx']):02d}", str(r["dag_id"]), st, f"{float(r['dur_s']):.2f}", f"{int(r['rows']):,}", f"{float(r['etl_mb']):.1f}", f"{float(r['v1_mb']):.1f}", f"{float(r['v2_mb']):.1f}", f"{float(r['spill_mb']):.2f}", f"{float(r['ddb_spill_mb']):.2f}", f"{float(r['app_chunks_mb']):.2f}")
         )
     rows_fmt.append(("--", "PEAK / TOTAL", status, f"{float(data['sum_stage_dur_s']):.2f}", f"{int(data['total_rows']):,}", f"{float(data['peak_etl_mb']):.1f}", f"{float(data['peak_v1_mb']):.1f}", f"{float(data['peak_v2_mb']):.1f}", f"{float(data['peak_spill_mb']):.2f}", f"{float(data['peak_ddb_spill_mb']):.2f}", f"{float(data['peak_app_chunks_mb']):.2f}"))
     tbl_lines = format_ascii_table(headers, rows_fmt).splitlines()
     tbl_lines.insert(-2, tbl_lines[0])
 
-    lines: List[str] = [
-        "=" * 80, "GEO ETL EXECUTION SUMMARY", "=" * 80,
-        f"RUN_ID              : {run_dir.name}", f"DAG                 : {data['dag_name']}",
-        f"STATUS              : {status}", f"TOTAL WALL DURATION : {wall_s:.2f} s ({hms})", "", *tbl_lines, "",
-    ]
+    lines: List[str] = ["=" * 80, "GEO ETL EXECUTION SUMMARY", "=" * 80, f"RUN_ID              : {run_dir.name}", f"DAG                 : {data['dag_name']}", f"STATUS              : {status}", f"TOTAL WALL DURATION : {wall_s:.2f} s ({hms})", "", *tbl_lines, ""]
     warn_errs: List[Tuple[str, str, str, str]] = list(data["warnings_errors"])
     if warn_errs or clean_err:
-        lines.extend(["WARNINGS & ERRORS", "-" * 80])
-        lines.extend(f"- [{lvl}] [{sid}] ({lname}) {msg}" for lvl, sid, lname, msg in warn_errs)
+        lines.extend(["WARNINGS & ERRORS", "-" * 80, *(f"- [{lvl}] [{sid}] ({lname}) {msg}" for lvl, sid, lname, msg in warn_errs)])
         if clean_err and not any(clean_err in msg for _, _, _, msg in warn_errs):
             lines.append(f"- [ERROR] [GLOBAL] (main) {clean_err}")
         lines.append("")
 
     box_border = "+" + "=" * 78 + "+"
     box_body = [
-        f"GLOBAL STATUS          : {status}",
-        f"TOTAL WALL DURATION    : {wall_s:.2f} s ({hms})",
+        f"GLOBAL STATUS          : {status}", f"TOTAL WALL DURATION    : {wall_s:.2f} s ({hms})",
         f"STAGES EXECUTED        : {counts['OK']} OK / {counts['FAILED']} FAILED / {counts['SKIPPED']} SKIPPED / {counts['NOT RUN']} NOT RUN",
-        f"TOTAL OUTPUT ROWS      : {int(data['total_rows']):,}",
-        f"PEAK RAM geo-etl       : {float(data['peak_etl_mb']):.1f} MB",
-        f"PEAK RAM valhalla      : {float(data['peak_v1_mb']):.1f} MB",
-        f"PEAK RAM valhalla-2    : {float(data['peak_v2_mb']):.1f} MB",
-        f"PEAK 3-CONTAINER RAM   : {float(data['peak_3c_mb']):.1f} MB",
-        f"PEAK TEMP SPILL        : {float(data['peak_spill_mb']):.2f} MB",
-        f"  - DuckDB Spill       : {float(data['peak_ddb_spill_mb']):.2f} MB",
-        f"  - App Chunks         : {float(data['peak_app_chunks_mb']):.2f} MB",
+        f"TOTAL OUTPUT ROWS      : {int(data['total_rows']):,}", f"PEAK RAM geo-etl       : {float(data['peak_etl_mb']):.1f} MB",
+        f"PEAK RAM valhalla      : {float(data['peak_v1_mb']):.1f} MB", f"PEAK RAM valhalla-2    : {float(data['peak_v2_mb']):.1f} MB",
+        f"PEAK 3-CONTAINER RAM   : {float(data['peak_3c_mb']):.1f} MB", f"PEAK TEMP SPILL        : {float(data['peak_spill_mb']):.2f} MB",
+        f"  - DuckDB Spill       : {float(data['peak_ddb_spill_mb']):.2f} MB", f"  - App Chunks         : {float(data['peak_app_chunks_mb']):.2f} MB",
     ] + ([f"ERROR REASON           : {clean_err}"] if clean_err else [])
     lines.extend([box_border, f"| {'FINAL EXECUTION SUMMARY':<76} |", box_border, *(f"| {e:<76} |" for e in box_body), box_border])
 
     out_path = run_dir / f"execution_{run_dir.name}.txt"
-    out_resolved = out_path.resolve()
-    root_logger = logging.getLogger()
+    out_resolved, root_logger = out_path.resolve(), logging.getLogger()
     for h in list(root_logger.handlers):
         if isinstance(h, logging.FileHandler) and Path(h.baseFilename).resolve() == out_resolved:
             root_logger.removeHandler(h)
             h.close()
-
     tmp_path = run_dir / f".execution_{run_dir.name}.txt.tmp.{os.getpid()}"
     try:
         tmp_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

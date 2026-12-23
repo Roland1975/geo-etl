@@ -9,13 +9,8 @@ import numpy as np
 import pyarrow as pa
 
 from core.utils.utils_execution import (
-    compute_effective_radial_delta_max,
-    export_tier_border_parquets,
-    finalize_tier_border_parquets,
-    list_h3_res6_partitions,
-    query_tier_border_window_deltas,
-    resolve_isochrones_res9_mask_info,
-    resolve_valhalla_v3_cache_paths,
+    compute_effective_radial_delta_max, export_tier_border_parquets, finalize_tier_border_parquets,
+    list_h3_res6_partitions, query_tier_border_window_deltas, resolve_isochrones_res9_mask_info, resolve_valhalla_v3_cache_paths,
 )
 
 logger = logging.getLogger(__name__)
@@ -27,27 +22,17 @@ _TIER_BATCH_RES_DIV: Dict[int, int] = {10: 1, 9: 1, 8: 6, 7: 10}
 
 
 class WideRes12RadialOffsetMixin:
-    """
-    [REG-WIDE-01], [REG-VAL-12], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-43], [GLOBAL-ARC-45],
-    [GLOBAL-ARC-49], [GLOBAL-ARC-50] & [GLOBAL-ARC-51] Multi-resolution Valhalla v3 pyramid (Res 10/9/8/7),
-    continuous bracket interpolation, and O(1) RAM windowed signed radial offset (-Delta_p . u_hat / v_eff).
-    """
-
+    """[REG-WIDE-01], [REG-VAL-12], [GLOBAL-ARC-10], [GLOBAL-ARC-14], [GLOBAL-ARC-43], [GLOBAL-ARC-45], [GLOBAL-ARC-49], [GLOBAL-ARC-50] & [GLOBAL-ARC-51] Multi-resolution v3 pyramid and O(1) RAM radial offset."""
     conn: duckdb.DuckDBPyConnection
     config: Dict[str, Any]
     metric_crs: str
     borders_dir: Optional[Path]
     _persist_borders_dir: Optional[Path]
 
-    def _resolve_pyramid_tiers_and_coords(
-        self: Any, iso_modes: Tuple[str, ...]
-    ) -> Tuple[Optional[str], Dict[str, Any], bool]:
+    def _resolve_pyramid_tiers_and_coords(self: Any, iso_modes: Tuple[str, ...]) -> Tuple[Optional[str], Dict[str, Any], bool]:
         """1. Detects h3_res6_v3 pyramid partitions (primary) vs legacy_v2 and materializes scalar EPSG:3035 coords."""
         v3_paths = resolve_valhalla_v3_cache_paths(self.config)
-        has_v3 = bool(
-            list_h3_res6_partitions(Path(v3_paths["shared_isochrones_dir"]))
-            or list_h3_res6_partitions(Path(v3_paths["transit_isochrones_dir"]))
-        )
+        has_v3 = bool(list_h3_res6_partitions(Path(v3_paths["shared_isochrones_dir"])) or list_h3_res6_partitions(Path(v3_paths["transit_isochrones_dir"])))
         if has_v3:
             iso_expr, tier_map = resolve_isochrones_res9_mask_info(
                 self.conn, self.config, iso_modes, "tmp_wide12_spine", "h3_res9", "h3_res8",
@@ -61,80 +46,57 @@ class WideRes12RadialOffsetMixin:
             mode_tiers: Dict[str, List[Tuple[int, int, List[int]]]] = {}
             for (m_name, o_res, t_res), c_set in sorted(grouped.items(), key=lambda kv: (kv[0][0], -kv[0][1], -kv[0][2])):
                 mode_tiers.setdefault(m_name, []).append((o_res, t_res, sorted(c_set)))
+            unions = " UNION ".join([*(f"SELECT DISTINCT h3_res{r}::BIGINT AS c FROM tmp_wide12_spine WHERE h3_res{r} > 0" for r in (10, 9, 8, 7)), "SELECT DISTINCT target_h3::BIGINT FROM tmp_wide12_tgt_single_agg WHERE target_h3 > 0", "SELECT DISTINCT target_h3::BIGINT FROM tmp_wide12_tgt_multi_ent WHERE target_h3 > 0"])
             self.conn.execute(
-                "CREATE OR REPLACE TEMP TABLE tmp_wide12_cell_coords AS WITH all_cells AS ("
-                "SELECT DISTINCT h3_res10::BIGINT AS c FROM tmp_wide12_spine WHERE h3_res10 > 0 "
-                "UNION SELECT DISTINCT h3_res9::BIGINT FROM tmp_wide12_spine WHERE h3_res9 > 0 "
-                "UNION SELECT DISTINCT h3_res8::BIGINT FROM tmp_wide12_spine WHERE h3_res8 > 0 "
-                "UNION SELECT DISTINCT h3_res7::BIGINT FROM tmp_wide12_spine WHERE h3_res7 > 0 "
-                "UNION SELECT DISTINCT target_h3::BIGINT FROM tmp_wide12_tgt_single_agg WHERE target_h3 > 0 "
-                "UNION SELECT DISTINCT target_h3::BIGINT FROM tmp_wide12_tgt_multi_ent WHERE target_h3 > 0), "
-                "pts AS (SELECT c AS h3_cell, ST_Transform(ST_Point(h3_cell_to_lng_udf(c), h3_cell_to_lat_udf(c)), "
-                f"'OGC:CRS84', '{self.metric_crs}', true) AS pt FROM all_cells) "
+                f"CREATE OR REPLACE TEMP TABLE tmp_wide12_cell_coords AS WITH all_cells AS ({unions}), "
+                f"pts AS (SELECT c AS h3_cell, ST_Transform(ST_Point(h3_cell_to_lng_udf(c), h3_cell_to_lat_udf(c)), 'OGC:CRS84', '{self.metric_crs}', true) AS pt FROM all_cells) "
                 "SELECT h3_cell::BIGINT AS h3_cell, ST_X(pt)::DOUBLE AS cx, ST_Y(pt)::DOUBLE AS cy FROM pts"
             )
             return iso_expr, {"tier_map": tier_map, "mode_tiers": mode_tiers}, True
-
-        iso_expr, mode_res_map = resolve_isochrones_res9_mask_info(
-            self.conn, self.config, iso_modes, "tmp_wide12_spine", "h3_res9", "h3_res8"
-        )
+        iso_expr, mode_res_map = resolve_isochrones_res9_mask_info(self.conn, self.config, iso_modes, "tmp_wide12_spine", "h3_res9", "h3_res8")
         self.conn.execute("CREATE OR REPLACE TEMP TABLE tmp_wide12_cell_coords AS SELECT 0::BIGINT AS h3_cell, 0.0::DOUBLE AS cx, 0.0::DOUBLE AS cy WHERE 1=0")
         return iso_expr, {"mode_res_map": mode_res_map}, False
 
     def _prepare_tier_core_and_borders(
         self: Any, iso_expr: str, pyramid_ctx: Dict[str, Any], num_slugs: int,
         slug_meta_list: List[Dict[str, Any]], active_modes: List[str],
-    ) -> Tuple[
-        Dict[Tuple[str, int], Tuple[np.ndarray, int]],
-        Dict[int, np.ndarray],
-        Dict[Tuple[str, int], np.ndarray],
-        Dict[Tuple[str, int, int], Dict[str, Any]],
-    ]:
+    ) -> Tuple[Dict[Tuple[str, int], Tuple[np.ndarray, int]], Dict[int, np.ndarray], Dict[Tuple[str, int], np.ndarray], Dict[Tuple[str, int, int], Dict[str, Any]]]:
         """1. Assigns contours to finest pyramid tiers, computes certain cores, and streams sorted ZSTD border Parquets."""
         tier_map: Dict[Tuple[str, int], Tuple[int, int]] = pyramid_ctx["tier_map"]
         mode_tiers: Dict[str, List[Tuple[int, int, List[int]]]] = pyramid_ctx["mode_tiers"]
-        u_by_res: Dict[int, np.ndarray] = {
-            res: self.conn.execute(f"SELECT DISTINCT h3_res{res}::BIGINT AS c FROM tmp_wide12_spine ORDER BY 1 ASC").fetchnumpy()["c"]
-            for res in (10, 9, 8, 7)
-        }
+        u_by_res: Dict[int, np.ndarray] = {res: self.conn.execute(f"SELECT DISTINCT h3_res{res}::BIGINT AS c FROM tmp_wide12_spine ORDER BY 1 ASC").fetchnumpy()["c"] for res in (10, 9, 8, 7)}
         walk_mps, bike_mps, auto_mps = float(self.config["backprop_tt_edges_res12.offset_walk_speed_mps"]), float(self.config["backprop_tt_edges_res12.offset_bike_speed_mps"]), float(self.config["backprop_tt_edges_res12.offset_auto_speed_mps"])
         ow_factor, min_o_res, max_d_sec = float(self.config["backprop_tt_edges_res12.oneway_detour_factor"]), int(self.config["build_wide_feature_table_res12.radial_offset_min_origin_res"]), float(self.config["build_wide_feature_table_res12.radial_offset_max_delta_sec"])
         tier_batch_size, rg_size = int(self.config["build_wide_feature_table_res12.tier_origin_batch_size"]), int(self.config["global.parquet_row_group_size"])
         if tier_batch_size < 1:
             logger.error(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid tier_origin_batch_size={tier_batch_size} (must be >= 1).")
             raise ValueError(f"[REG-WIDE-01] [GLOBAL-ARC-25] Invalid tier_origin_batch_size={tier_batch_size} (must be >= 1).")
-        v_eff_map: Dict[str, float] = {
-            "pedestrian": walk_mps / _MODE_CIRCUITY["pedestrian"], "bicycle": bike_mps / _MODE_CIRCUITY["bicycle"],
-            "transit": walk_mps / _MODE_CIRCUITY["transit"], "auto": auto_mps / _MODE_CIRCUITY["auto"],
-        }
+        v_eff_map: Dict[str, float] = {"pedestrian": walk_mps / _MODE_CIRCUITY["pedestrian"], "bicycle": bike_mps / _MODE_CIRCUITY["bicycle"], "transit": walk_mps / _MODE_CIRCUITY["transit"], "auto": auto_mps / _MODE_CIRCUITY["auto"]}
         if self._persist_borders_dir is not None:
-            borders_dir = self._persist_borders_dir; borders_dir.mkdir(parents=True, exist_ok=True)
+            borders_dir = self._persist_borders_dir
+            borders_dir.mkdir(parents=True, exist_ok=True)
         else:
             _, borders_dir = self.create_temp_workspace("wide12_borders")
         self.borders_dir, iso_tpl = borders_dir, _WIDE12_ISO_SQL.read_text(encoding="utf-8")
-        iso_mats: Dict[Tuple[str, int], Tuple[np.ndarray, int]] = {}; uncov_by_tier: Dict[Tuple[str, int], np.ndarray] = {}
-        border_tier_meta: Dict[Tuple[str, int, int], Dict[str, Any]] = {}; tier_counter = 0
+        iso_mats: Dict[Tuple[str, int], Tuple[np.ndarray, int]] = {}
+        uncov_by_tier: Dict[Tuple[str, int], np.ndarray] = {}
+        border_tier_meta: Dict[Tuple[str, int, int], Dict[str, Any]] = {}
+        tier_counter = 0
 
         for m_name in active_modes:
             if m_name not in mode_tiers:
                 continue
-            col_key = _MODE_COL_KEY[m_name]
-            req_c_mins = sorted({c_min for meta in slug_meta_list if meta["emit_individual_iso_cols"] for c_min, _ in self._parse_contour_pairs(meta[col_key])})
+            req_c_mins = sorted({c_min for meta in slug_meta_list if meta["emit_individual_iso_cols"] for c_min, _ in self._parse_contour_pairs(meta[_MODE_COL_KEY[m_name]])})
             if not req_c_mins:
                 continue
             tiers_list = mode_tiers[m_name]
             tier_grid: Dict[Tuple[int, int], List[int]] = {(o_r, t_r): gc for o_r, t_r, gc in tiers_list}
             tier_req: Dict[Tuple[int, int], List[int]] = {}
             for c_min in req_c_mins:
-                if (m_name, c_min) in tier_map:
-                    t_key = tier_map[(m_name, c_min)]
-                else:
-                    chosen = next(((o_r, t_r) for o_r, t_r, gc in tiers_list if gc and max(gc) >= c_min), None)
-                    t_key = chosen if chosen is not None else (tiers_list[-1][0], tiers_list[-1][1])
+                t_key = tier_map[(m_name, c_min)] if (m_name, c_min) in tier_map else next(((o_r, t_r) for o_r, t_r, gc in tiers_list if gc and max(gc) >= c_min), (tiers_list[-1][0], tiers_list[-1][1]))
                 tier_req.setdefault(t_key, []).append(c_min)
 
-            v_eff = v_eff_map[m_name]
-            ow_delta = max(0.0, ow_factor - 1.0) if m_name == "auto" else 0.0
+            v_eff, ow_delta = v_eff_map[m_name], (max(0.0, ow_factor - 1.0) if m_name == "auto" else 0.0)
             for (o_res, t_res), c_mins in tier_req.items():
                 grid_c, r_res_m = tier_grid[(o_res, t_res)], _H3_CIRCUMRADIUS_M[o_res]
                 delta_max = compute_effective_radial_delta_max(o_res, r_res_m, v_eff, m_name, ow_factor, min_o_res, max_d_sec)
@@ -153,8 +115,7 @@ class WideRes12RadialOffsetMixin:
                     f"SELECT o.o_idx::INTEGER AS o_idx, o.origin_h3::BIGINT AS target_h3 FROM tmp_wide12_iso_origins o ANTI JOIN {cov_sub} ON o.origin_h3 = i.origin_h3 WHERE o.origin_h3 > 0"
                     if o_res == t_res else (
                         f"SELECT DISTINCT o.o_idx::INTEGER AS o_idx, s.h3_res{t_res}::BIGINT AS target_h3 FROM tmp_wide12_iso_origins o JOIN tmp_wide12_spine s ON o.origin_h3 = s.h3_res{o_res} ANTI JOIN {cov_sub} ON o.origin_h3 = i.origin_h3 WHERE s.h3_res{t_res} > 0"
-                        if o_res < t_res else
-                        f"SELECT o.o_idx::INTEGER AS o_idx, h3_to_parent_macro(o.origin_h3, {t_res})::BIGINT AS target_h3 FROM tmp_wide12_iso_origins o ANTI JOIN {cov_sub} ON o.origin_h3 = i.origin_h3 WHERE o.origin_h3 > 0"
+                        if o_res < t_res else f"SELECT o.o_idx::INTEGER AS o_idx, h3_to_parent_macro(o.origin_h3, {t_res})::BIGINT AS target_h3 FROM tmp_wide12_iso_origins o ANTI JOIN {cov_sub} ON o.origin_h3 = i.origin_h3 WHERE o.origin_h3 > 0"
                     )
                 )
                 self.conn.execute(f"CREATE OR REPLACE TEMP TABLE tmp_wide12_iso_uncovered_origins AS {uncov_sql}")
@@ -176,11 +137,10 @@ class WideRes12RadialOffsetMixin:
                 try:
                     for b_start in range(0, num_orig, eff_batch):
                         b_end = min(num_orig, b_start + eff_batch)
-                        o_lo, o_hi = int(u_orig[b_start]), int(u_orig[b_end - 1])
                         q_iso = self.render_sql(
                             iso_tpl, iso_res9_expr=iso_expr, iso_target_col="i.target_h3", iso_target_res_filter=f"AND i.target_res = {t_res}",
                             m_name=m_name, origin_res=o_res, target_res=t_res, max_c_min=max_fetch_c, r_res_m=r_res_m,
-                            o_lo=o_lo, o_hi=o_hi, o_idx_lo=b_start, o_idx_hi=b_end - 1,
+                            o_lo=int(u_orig[b_start]), o_hi=int(u_orig[b_end - 1]), o_idx_lo=b_start, o_idx_hi=b_end - 1,
                             prev_c_case_sql=prev_c_sql, single_cnt_proj=single_proj, multi_cnt_proj=multi_proj, sum_cnt_proj=sum_proj,
                         )
                         try:
@@ -191,10 +151,7 @@ class WideRes12RadialOffsetMixin:
                                     tier_mats[c_min][o_idx_arr, s_idx_arr] = iso_res[f"c_{c_min}"]
                             del iso_res
                             if delta_max > 0.0:
-                                export_tier_border_parquets(
-                                    self.conn, borders_dir, tier_counter, t_res, c_mins, delta_max, rg_size,
-                                    stream_state=border_state, tgt_single_table=f"tmp_wide12_tgt_single_r{t_res}",
-                                )
+                                export_tier_border_parquets(self.conn, borders_dir, tier_counter, t_res, c_mins, delta_max, rg_size, stream_state=border_state, tgt_single_table=f"tmp_wide12_tgt_single_r{t_res}")
                         finally:
                             self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_tier_edges;")
                         n_batches += 1
@@ -202,22 +159,14 @@ class WideRes12RadialOffsetMixin:
                     b_meta = finalize_tier_border_parquets(border_state)
                 for c_min in c_mins:
                     iso_mats[(m_name, c_min)] = (tier_mats[c_min], o_res)
-                border_tier_meta[(m_name, o_res, t_res)] = {
-                    **b_meta, "tier_idx": tier_counter, "c_mins": list(c_mins), "v_eff_mps": v_eff,
-                    "ow_delta": ow_delta, "r_res_m": r_res_m, "delta_max_s": delta_max,
-                }
-                logger.info(
-                    f"[REG-WIDE-01] Tier {m_name} R{o_res}->R{t_res}: origins={num_orig}, "
-                    f"eff_batch={eff_batch}, batches={n_batches}, border_s={b_meta['has_border_single']}, border_m={b_meta['has_border_multi']}."
-                )
+                border_tier_meta[(m_name, o_res, t_res)] = {**b_meta, "tier_idx": tier_counter, "c_mins": list(c_mins), "v_eff_mps": v_eff, "ow_delta": ow_delta, "r_res_m": r_res_m, "delta_max_s": delta_max}
+                logger.info(f"[REG-WIDE-01] Tier {m_name} R{o_res}->R{t_res}: origins={num_orig}, eff_batch={eff_batch}, batches={n_batches}, border_s={b_meta['has_border_single']}, border_m={b_meta['has_border_multi']}.")
                 tier_counter += 1
-
         return iso_mats, u_by_res, uncov_by_tier, border_tier_meta
 
     def _apply_radial_offset_window_deltas(
         self: Any, start_idx: int, end_idx: int, num_slugs: int,
-        border_tier_meta: Dict[Tuple[str, int, int], Dict[str, Any]],
-        orig_vecs_by_res: Optional[Dict[int, np.ndarray]] = None,
+        border_tier_meta: Dict[Tuple[str, int, int], Dict[str, Any]], orig_vecs_by_res: Optional[Dict[int, np.ndarray]] = None,
     ) -> Dict[Tuple[str, int], np.ndarray]:
         """1. Streams signed radial offset border deltas in O(1) RAM Z-Order windows with per-o_res tmp_wide12_win_sc reuse."""
         chunk_len = max(0, end_idx - start_idx + 1)
@@ -240,11 +189,7 @@ class WideRes12RadialOffsetMixin:
                 if len(pos) == 0:
                     continue
                 o_lo, o_hi = int(pos.min()), int(pos.max())
-                if not any(
-                    (bool(m["has_border_single"]) and m["single_path"] is not None and o_hi >= int(m["single_min_o"]) and o_lo <= int(m["single_max_o"]))
-                    or (bool(m["has_border_multi"]) and m["multi_path"] is not None and o_hi >= int(m["multi_min_o"]) and o_lo <= int(m["multi_max_o"]))
-                    for _, _, m in tiers
-                ):
+                if not any((bool(m[f"has_border_{k}"]) and m[f"{k}_path"] is not None and o_hi >= int(m[f"{k}_min_o"]) and o_lo <= int(m[f"{k}_max_o"])) for _, _, m in tiers for k in ("single", "multi")):
                     continue
             r_res = _H3_CIRCUMRADIUS_M[o_res]
             sc_sql = f"(CASE WHEN dp_n > {r_res} AND dp_n <= {1.5 * r_res} THEN {r_res} / dp_n WHEN dp_n > {1.5 * r_res} THEN 0.0 ELSE 1.0 END)"
@@ -256,8 +201,7 @@ class WideRes12RadialOffsetMixin:
             )
             try:
                 for m_name, t_res, meta in tiers:
-                    t_deltas = query_tier_border_window_deltas(self.conn, start_idx, end_idx, win_size, o_res, t_res, meta, num_slugs, orig_vec=o_vec, precomputed_win_table="tmp_wide12_win_sc", tgt_single_table=f"tmp_wide12_tgt_single_r{t_res}")
-                    for c_min, d_mat in t_deltas.items():
+                    for c_min, d_mat in query_tier_border_window_deltas(self.conn, start_idx, end_idx, win_size, o_res, t_res, meta, num_slugs, orig_vec=o_vec, precomputed_win_table="tmp_wide12_win_sc", tgt_single_table=f"tmp_wide12_tgt_single_r{t_res}").items():
                         deltas[(m_name, c_min)] = d_mat
             finally:
                 self.conn.execute("DROP TABLE IF EXISTS tmp_wide12_win_sc;")
@@ -265,11 +209,8 @@ class WideRes12RadialOffsetMixin:
 
     @staticmethod
     def _compute_continuous_bracket_time_scalar(
-        prev_c_min: int, min_c_min: int, r_m: float, r_prev_m: float, r_curr_m: float,
-        dx_tgt: float, dy_tgt: float, dpx: float, dpy: float,
-        mode: str, origin_res: int, v_eff_mps: float,
-        oneway_detour_factor: float, min_origin_res: int, max_delta_sec: Optional[float],
-        is_oneway: bool = False,
+        prev_c_min: int, min_c_min: int, r_m: float, r_prev_m: float, r_curr_m: float, dx_tgt: float, dy_tgt: float, dpx: float, dpy: float,
+        mode: str, origin_res: int, v_eff_mps: float, oneway_detour_factor: float, min_origin_res: int, max_delta_sec: Optional[float], is_oneway: bool = False,
     ) -> float:
         """1. Pure analytical formula matching SQL bracket interpolation + bounded symmetric radial projection + auto-only oneway detour."""
         r_res = _H3_CIRCUMRADIUS_M[origin_res]
