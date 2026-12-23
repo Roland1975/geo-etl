@@ -20,7 +20,7 @@ steps:
         description: "Identifiant de capsule ISO parente, chemin absolu/relatif ou alias épinglé pin:{release|latest}/{dag} ; défaut canonique pin:latest/iso (0 Run ID horodaté figé dans config/ini/*.ini, aligné sur make exp-activate et make exp-docs)."
       - key: "exp_build_canonical_packs.catalog_version"
         tag: "[REG-EXP-01]"
-        description: "Version sémantique du catalogue commercial (défaut v1.02 ; ex. v1.0/v1.01 via override runtime) inscrite dans release_<version>/ et Parquet KV_METADATA."
+        description: "Version sémantique du catalogue commercial (défaut v1.03 ; ex. v1.0/v1.01/v1.02 via override runtime) inscrite dans release_<version>/ et Parquet KV_METADATA."
       - key: "exp_build_canonical_packs.release_mode"
         tag: "[REG-EXP-01]"
         description: "Mode de gouvernance COMMERCIAL (impose baseline benelux_fr_de) ou TEST_ONLY (emprises réduites sans promotion portail)."
