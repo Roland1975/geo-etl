@@ -85,6 +85,11 @@ class TestToolDevex07AgyDockerAndOmTargetCli(BaseGeoETLTest):
             assert batch_main(["plan", "--ids", "050", "--lot", "403", "--no-start", "--target", "isfyou-builder"]) == 0
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Unknown workspace target"):
                 batch_main(["heal", "--batch-dir", b_mod.as_posix(), "--seq", "01", "--slug", "mod_demo", "--phase", "qa", "--mode", "WRITE_COMMIT", "--exit-code", "1", "--target", "unknown-target"])
+            with patch.object(BatchSchedulerTool, "run_self_heal_recovery", return_value=0) as m_heal:
+                assert batch_main(["heal", "--batch-dir", b_mod.as_posix(), "--seq", "01", "--slug", "mod_demo", "--phase", "qa", "--mode", "WRITE_COMMIT", "--exit-code", "1", "--target", "isfyou-builder"]) == 0
+                assert m_heal.call_args.kwargs["target"] == "isfyou-builder"
+                assert batch_main(["heal", "--batch-dir", b_mod.as_posix(), "--seq", "01", "--slug", "mod_demo", "--phase", "qa", "--mode", "WRITE_COMMIT", "--exit-code", "1"]) == 0
+                assert m_heal.call_args.kwargs["target"] is None
 
         (mod_root / "app_mod.py").write_text("# app_mod.py\nX = 1\n", encoding="utf-8")
         with patch.dict(os.environ, iso_env, clear=False):
@@ -159,6 +164,25 @@ class TestToolDevex07AgyDockerAndOmTargetCli(BaseGeoETLTest):
                     docker_container="isfyou-builder-box", qa_cmd="make module-check-q", max_startup_retries=1,
                 )
             assert "valide make module-check-q" in run_log.read_text(encoding="utf-8") and m_clean_c.call_count == 2
+            assert f"L={step_rel}/run_thinking.log" in run_log.read_text(encoding="utf-8") and f"P={step_rel}/prompt_initio.txt" in run_log.read_text(encoding="utf-8")
+
+            # Verify partial module docs/prompts fallback (inv_write.txt only) + local pre-container absolute capsule paths
+            (mod_root / "docs/prompts").mkdir(parents=True, exist_ok=True)
+            (mod_root / "docs/prompts/inv_write.txt").write_text("MOD_INV_W|L={LOG_FILE}|P={PROMPT_FILE}|R={REPORT_FILE}", encoding="utf-8")
+            with patch.object(agy_run_mod, "_is_mission_deliverable_ready", return_value=True):
+                loc_run = agy_run_mod.run_pty_session(
+                    "run", "mod_demo", root_dir=mod_root, orchestrator_root=sim_root,
+                    prompt_file=Path(f"{step_rel}/prompt_initio.txt"), log_file=Path(f"{step_rel}/run_thinking.log"), raw_log_file=Path(f"{step_rel}/run_raw.log"),
+                    docker_container=None, max_startup_retries=1,
+                )
+                loc_inv = agy_run_mod.run_pty_session(
+                    "inv", "mod_demo", draft_file=Path(f"{step_rel}/draft.md"), root_dir=mod_root, orchestrator_root=sim_root,
+                    prompt_file=Path(f"{step_rel}/prompt_initio.txt"), log_file=Path(f"{step_rel}/inv_thinking.log"), raw_log_file=Path(f"{step_rel}/inv_raw.log"),
+                    docker_container=None, max_startup_retries=1,
+                )
+            loc_run_txt, loc_inv_txt = loc_run.read_text(encoding="utf-8"), loc_inv.read_text(encoding="utf-8")
+            assert "RUN_WRITE|" in loc_run_txt and f"P={(step_dir / 'prompt_initio.txt').as_posix()}" in loc_run_txt and f"L={(step_dir / 'run_thinking.log').as_posix()}" in loc_run_txt
+            assert "MOD_INV_W|" in loc_inv_txt and f"P={(step_dir / 'prompt_initio.txt').as_posix()}" in loc_inv_txt and f"L={(step_dir / 'inv_thinking.log').as_posix()}" in loc_inv_txt
 
             # Verify cleanup_container_agy_process on TimeoutError AND SIGTERM
             with patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=TimeoutError("[TOOL-DEVEX-04] sim timeout")):

@@ -105,9 +105,8 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     if orchestrator_root is not None and not Path(orchestrator_root).is_dir(): raise FileNotFoundError(f"[TOOL-DEVEX-04] [GLOBAL-ARC-27] Orchestrator root directory does not exist: '{orchestrator_root}'.")
     if prompt_file is None: raise ValueError("[TOOL-DEVEX-04] --prompt-file is required; standalone tmp/agy_logs/ fallback is removed.")
     if log_file is None or raw_log_file is None: raise ValueError("[TOOL-DEVEX-04] --log-file and --raw-log-file are required; standalone tmp/agy_logs/ fallback is removed.")
-    orch_root, eff_idle, eff_max = (Path(orchestrator_root) if orchestrator_root is not None else root_dir), resolve_idle_timeout(idle_timeout), resolve_max_timeout(max_timeout)
+    orch_root, eff_idle, eff_max = (Path(orchestrator_root) if orchestrator_root is not None else root_dir), resolve_idle_timeout(idle_timeout), resolve_max_timeout(max_timeout); contract_path: Optional[Path] = None
     c_inv_m, c_inv_e, c_run_m, c_run_e = resolve_phase_models(model=model, inv_model=inv_model, run_model=run_model, effort=effort); resolved_model, resolved_effort = (c_inv_m, c_inv_e) if mode == "inv" else (c_run_m, c_run_e)
-    contract_path: Optional[Path] = None
     if ssot_dir is not None:
         ssot_base = Path(ssot_dir)
         if not ssot_base.is_dir(): raise FileNotFoundError(f"[TOOL-DEVEX-04] [GLOBAL-ARC-27] Explicit ssot_dir does not exist: '{ssot_base}'.")
@@ -120,9 +119,11 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
             if orch_root == root_dir: raise FileNotFoundError(f"[TOOL-DEVEX-04] {ver_err}") from ver_err
             version = detect_latest_version(orch_root / "docs")
         ssot_rel = "docs/ssot" if version == "ssot" else f"docs/v{version}"; tpl_prompt = (root_dir / f"{ssot_rel}/prompt_initio.txt") if (root_dir / f"{ssot_rel}/prompt_initio.txt").is_file() else (orch_root / f"{ssot_rel}/prompt_initio.txt")
-        prompts_dir, contract_path = ((root_dir / "docs/prompts") if (root_dir / "docs/prompts").is_dir() else (orch_root / "docs/prompts")), ((orch_root / "config/agent_harness_contract.yaml") if (orch_root != root_dir and (orch_root / "config/agent_harness_contract.yaml").is_file()) else None)
+        prompts_dir, contract_path = (orch_root / "docs/prompts"), ((orch_root / "config/agent_harness_contract.yaml") if (orch_root != root_dir and (orch_root / "config/agent_harness_contract.yaml").is_file()) else None)
     eff_draft = (draft_file if draft_file.is_absolute() else next((c for c in (orch_root / draft_file, root_dir / draft_file, draft_file) if c.is_file()), orch_root / draft_file)) if draft_file is not None else None; prompt_path, log_path, raw_log_path = [p if p.is_absolute() else orch_root / p for p in (prompt_file, log_file, raw_log_file)]
     report_path = (report_file if report_file.is_absolute() else orch_root / report_file) if report_file is not None else (prompt_path.parent / "final_report.md"); orch_abs, root_abs, log_abs, raw_abs, prompt_abs, report_abs = [Path(os.path.abspath(p)) for p in (orch_root, root_dir, log_path, raw_log_path, prompt_path, report_path)]; tmp_roots = ((orch_abs / "tmp").resolve(), (root_abs / "tmp").resolve())
+    if ssot_dir is None and (mod_pdir := root_dir / "docs/prompts").is_dir() and orch_abs != root_abs:
+        d_c = eff_draft if (eff_draft is not None and eff_draft.is_file()) else (prompt_path.parent / "draft.md"); m_sfx = next((sfx for txt in (d_c.read_text(encoding="utf-8", errors="replace") if d_c.is_file() else "", prompt_path.read_text(encoding="utf-8", errors="replace") if (mode == "run" and prompt_path.is_file()) else "") for rx, sfx in ((_MODE_WRITE_RE, "write"), (_MODE_RO_PLAN_RE, "plan"), (_MODE_RO_PURE_RE, "read")) if rx.search(txt)), "write"); prompts_dir = mod_pdir if ((mod_pdir / f"{mode}_{m_sfx}.txt").is_file() or (mod_pdir / f"{mode}.txt").is_file()) else prompts_dir
     for art_p in (prompt_abs, log_abs, raw_abs, report_abs):
         if any(art_p.resolve().is_relative_to(tr) for tr in tmp_roots): raise ValueError(f"[TOOL-DEVEX-04] Refusing to write AGY session artifact under tmp/: '{art_p.as_posix()}'; use a batch capsule directory.")
     if mode == "inv": prepare_isolated_prompt_initio(tpl_prompt, prompt_path)
@@ -131,11 +132,11 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     if eff_container is not None: AgyDockerExecMixin.assert_container_running(eff_container)
     session_start_epoch = time.time(); sync_repo_tree(root_dir=root_dir, version=version)
     for p_out in (log_path, raw_log_path): p_out.parent.mkdir(parents=True, exist_ok=True); p_out.write_text("", encoding="utf-8")
-    log_rel, raw_rel, prompt_rel, report_rel = [ap.relative_to(orch_abs).as_posix() if ap.is_relative_to(orch_abs) else rp.as_posix() for ap, rp in ((log_abs, log_path), (raw_abs, raw_log_path), (prompt_abs, prompt_path), (report_abs, report_path))]
-    build_id = resolve_current_build_id(orch_root, batch_dir=prompt_abs.parent.parent if (prompt_abs.parent.parent / "batch_plan.yaml").is_file() else None)
-    prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=eff_draft, prompts_dir=prompts_dir, prompt_file_rel=prompt_rel, report_file_rel=report_rel, build_id=build_id, root_dir=orch_root, contract_path=contract_path)
-    safe_prompt, start_wall, aborted_by_sigterm = BatchPtyHealingMixin.sanitize_pty_prompt_payload(prompt_text), time.monotonic(), False
-    has_sfx, usage_agy_bin = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS, (resolve_agy_bin() if agy_cmd is None else None)
+    rel_paths, use_abs = [ap.relative_to(orch_abs).as_posix() if ap.is_relative_to(orch_abs) else rp.as_posix() for ap, rp in ((log_abs, log_path), (raw_abs, raw_log_path), (prompt_abs, prompt_path), (report_abs, report_path))], (eff_container is None and root_abs != orch_abs)
+    log_rel, raw_rel, prompt_rel, report_rel = [ap.as_posix() for ap in (log_abs, raw_abs, prompt_abs, report_abs)] if use_abs else rel_paths; p_arg, r_arg = (rel_paths[2], rel_paths[3]) if (use_abs and any(p.lstrip("./").startswith("tmp/") for p in (prompt_rel, report_rel))) else (prompt_rel, report_rel)
+    build_id = resolve_current_build_id(orch_root, batch_dir=prompt_abs.parent.parent if (prompt_abs.parent.parent / "batch_plan.yaml").is_file() else None); prompt_text = build_consolidated_prompt(mode, version, clean_slug, log_rel, draft_file=eff_draft, prompts_dir=prompts_dir, prompt_file_rel=p_arg, report_file_rel=r_arg, build_id=build_id, root_dir=orch_root, contract_path=contract_path)
+    for old_p, new_p in (((p_arg, prompt_rel), (r_arg, report_rel)) if (p_arg, r_arg) != (prompt_rel, report_rel) else ()): prompt_text = re.sub(rf"(?<![/A-Za-z0-9_.-]){re.escape(old_p)}", new_p.replace("\\", "\\\\"), prompt_text)
+    safe_prompt, start_wall, aborted_by_sigterm = BatchPtyHealingMixin.sanitize_pty_prompt_payload(prompt_text), time.monotonic(), False; has_sfx, usage_agy_bin = resolved_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS, (resolve_agy_bin() if agy_cmd is None else None)
     base_cmd: List[str] = list(agy_cmd) if agy_cmd is not None else [("agy" if eff_container else str(usage_agy_bin)), "--dangerously-skip-permissions", "--model", resolved_model, *(["--effort", resolved_effort] if resolved_effort and not has_sfx else [])]
     def _run_single_attempt(_attempt: int, _max_attempts: int, rem_max: float) -> Path:
         b_root = Path(env_b) if (env_b := os.environ.get(AGY_BRAIN_DIR_ENV, "").strip()) else (Path.home() / ".gemini/antigravity-cli/brain")

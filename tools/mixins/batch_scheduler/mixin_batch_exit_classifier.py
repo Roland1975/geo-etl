@@ -115,12 +115,14 @@ class BatchExitClassifierMixin:
     def apply_tier1_deterministic_heal(self: Any, phase: str, mode: str, batch_dir: Path, seq: str, target_path: Optional[Path] = None, stderr_text: str = "", error_report_text: str = "", target_spec: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         t0, phase_norm, mode_norm = time.monotonic(), (phase or "").strip().lower(), (mode or "").strip().upper()
         bdir = batch_dir if batch_dir.is_absolute() else (self.root_dir / batch_dir)
-        t_root = Path(target_spec["root_dir"]) if target_spec is not None else self.root_dir
+        t_root, t_name = (Path(target_spec["root_dir"]) if target_spec is not None else self.root_dir), (str(target_spec["name"]).strip() if target_spec is not None else "geo-etl")
         if target_spec is None and (plan_p := bdir / "batch_plan.yaml").is_file():
             try: p_doc = yaml.safe_load(plan_p.read_text(encoding="utf-8", errors="replace"))
             except (OSError, yaml.YAMLError): p_doc = None
-            if isinstance(p_doc, dict) and (p_tgt := str(p_doc.get("target") or "").strip()) and p_tgt != "geo-etl" and hasattr(self, "resolve_target_spec"):
-                t_root = Path(self.resolve_target_spec(self.root_dir, target_ref=p_tgt)["root_dir"])
+            if isinstance(p_doc, dict) and (p_tgt := str(p_doc.get("target") or "").strip()):
+                t_name = p_tgt
+                if p_tgt != "geo-etl" and hasattr(self, "resolve_target_spec"):
+                    t_root = Path(self.resolve_target_spec(self.root_dir, target_ref=p_tgt)["root_dir"])
         cls_info = self.classify_premature_exit(phase=phase_norm, mode=mode_norm, exit_code=1, stderr_text=stderr_text, error_report_text=error_report_text)
         changes: List[str] = []; healed, action = False, "noop"
         if phase_norm in ("spawn", "om_lint"):
@@ -132,7 +134,7 @@ class BatchExitClassifierMixin:
                 if changes and sanitized != raw_text:
                     is_valid = False
                     if AUTO_PLAN_START_MARKER in sanitized:
-                        try: is_valid = BatchAutoSpawnMixin.extract_auto_plan_manifest(sanitized, root_dir=self.root_dir) is not None
+                        try: is_valid = BatchAutoSpawnMixin.extract_auto_plan_manifest(sanitized, root_dir=self.root_dir, default_target=t_name) is not None
                         except (ValueError, RuntimeError): is_valid = False
                     else:
                         tgt_res, t_root_res = tgt.resolve(), t_root.resolve()

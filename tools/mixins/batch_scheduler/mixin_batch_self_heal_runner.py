@@ -33,7 +33,7 @@ class BatchSelfHealRunnerMixin:
         matched = sorted(d for d in bdir.glob(f"{seq}__*") if d.is_dir()) if bdir.is_dir() else []
         step_dir = matched[0] if matched else (bdir / f"{seq}__{slug}")
         s_res, r_res = step_dir.resolve(), root_dir.resolve()
-        step_rel = s_res.relative_to(r_res).as_posix() if s_res.is_relative_to(r_res) else step_dir.as_posix()
+        step_rel = s_res.as_posix() if (not t_is_def and target_spec is not None and not str(target_spec["docker_container"] or "").strip()) else (s_res.relative_to(r_res).as_posix() if s_res.is_relative_to(r_res) else step_dir.as_posix())
         raw_err, raw_rep = (stderr_text or "").strip(), (error_report_text or "").strip()
         if not raw_rep and phase_norm == "qa":
             qa_rep = next((p for p in (t_root / "tmp/last_error_report.txt", root_dir / "tmp/last_error_report.txt") if p.is_file()), None)
@@ -78,7 +78,7 @@ class BatchSelfHealRunnerMixin:
         return f"🔧 [SELF-HEAL] {lot_lbl}: T1={t1_ok}/{len(t1_evs)} T2={t2_ok}/{len(t2_evs)}{ar_seg} ({verdict})"
 
     def run_self_heal_recovery(self: Any, batch_dir: Path, seq: str, slug: str, phase: str, mode: str, exit_code: int, stderr_text: str = "", error_report_text: str = "", target_path: Optional[Path] = None, max_attempts: Optional[int] = None, heal_timeout: Optional[float] = None, run_model: Optional[str] = None, effort: Optional[str] = None, tier2_runner: Optional[Callable[..., int]] = None, target: Optional[str] = None) -> int:
-        from tools.agy_run import build_isolated_agy_env
+        from tools.agy_run import build_isolated_agy_env, redact_aws_secrets
         start_wall, phase_norm, mode_norm = time.monotonic(), (phase or "").strip().lower(), (mode or "").strip().upper()
         if phase_norm not in _VALID_HEAL_PHASES: raise ValueError(f"[TOOL-DEVEX-16] Unsupported self-heal phase '{phase}'; expected {_VALID_HEAL_PHASES}.")
         if mode_norm not in _VALID_HEAL_MODES: raise ValueError(f"[TOOL-DEVEX-16] Unsupported self-heal mode '{mode}'; expected {_VALID_HEAL_MODES}.")
@@ -160,14 +160,14 @@ class BatchSelfHealRunnerMixin:
             if tier2_runner is not None: t2_rc = int(tier2_runner(prompt=prompt_txt, log_path=heal_log, timeout_sec=rem_to, env=heal_env, attempt=attempt, max_attempts=eff_max))
             elif t_container:
                 cmd = ["agy", "--dangerously-skip-permissions", "--model", c_run_m, *(["--effort", c_run_e] if c_run_e and not has_sfx else []), "--print", "--disable-slash-commands", "--print-timeout", f"{max(1, int(rem_to))}s", prompt_txt]
-                try: t2_p = AgyDockerExecMixin.run_container_command(t_container, cmd, workdir="/app", extra_env={SELF_HEAL_ACTIVE_ENV: "1"}, timeout_s=rem_to); t2_rc = int(t2_p.returncode); heal_log.write_text((t2_p.stdout or "") + ("\n" + t2_p.stderr if t2_p.stderr else ""), encoding="utf-8")
-                except TimeoutError as exc: t2_rc = 124; heal_log.write_text(f"{exc}\n[TOOL-DEVEX-16] Tier-2 self-heal attempt {attempt} timed out after {rem_to:.1f}s.\n", encoding="utf-8")
+                try: t2_p = AgyDockerExecMixin.run_container_command(t_container, cmd, workdir="/app", extra_env={SELF_HEAL_ACTIVE_ENV: "1"}, timeout_s=rem_to); t2_rc = int(t2_p.returncode); heal_log.write_text(redact_aws_secrets((t2_p.stdout or "") + ("\n" + t2_p.stderr if t2_p.stderr else "")), encoding="utf-8")
+                except TimeoutError as exc: t2_rc = 124; heal_log.write_text(redact_aws_secrets(f"{exc}\n[TOOL-DEVEX-16] Tier-2 self-heal attempt {attempt} timed out after {rem_to:.1f}s.\n"), encoding="utf-8")
             else:
                 cmd = [AgySettingsMixin._resolve_agy_binary(), "--dangerously-skip-permissions", "--model", c_run_m, *(["--effort", c_run_e] if c_run_e and not has_sfx else []), "--print", "--disable-slash-commands", "--print-timeout", f"{max(1, int(rem_to))}s", prompt_txt]
-                try: t2_p = subprocess.run(cmd, cwd=str(t_root), env=heal_env, capture_output=True, text=True, timeout=rem_to, check=False); t2_rc = int(t2_p.returncode); heal_log.write_text((t2_p.stdout or "") + ("\n" + t2_p.stderr if t2_p.stderr else ""), encoding="utf-8")
+                try: t2_p = subprocess.run(cmd, cwd=str(t_root), env=heal_env, capture_output=True, text=True, timeout=rem_to, check=False); t2_rc = int(t2_p.returncode); heal_log.write_text(redact_aws_secrets((t2_p.stdout or "") + ("\n" + t2_p.stderr if t2_p.stderr else "")), encoding="utf-8")
                 except subprocess.TimeoutExpired as exc:
                     t2_rc, o_p, e_p = 124, (exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")), (exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or ""))
-                    heal_log.write_text(f"{o_p}\n{e_p}\n[TOOL-DEVEX-16] Tier-2 self-heal attempt {attempt} timed out after {rem_to:.1f}s.\n", encoding="utf-8")
+                    heal_log.write_text(redact_aws_secrets(f"{o_p}\n{e_p}\n[TOOL-DEVEX-16] Tier-2 self-heal attempt {attempt} timed out after {rem_to:.1f}s.\n"), encoding="utf-8")
             if mode_norm in ("READ_ONLY", "READ_ONLY_PLAN") and (g_post := subprocess.run(["git", "status", "--porcelain"], cwd=str(self.root_dir), capture_output=True, text=True, check=False)).returncode == 0 and g_post.stdout.strip():
                 self._append_self_heal_event(bdir, {"seq": seq, "phase": phase_norm, "mode": mode_norm, "tier": 2, "category": "fatal", "reason": "read_only_plan_confinement_breach", "action": "abort_confinement_breach", "attempt": attempt, "max_attempts": eff_max, "duration_s": time.monotonic() - t_att, "verdict": "FATAL", "changes": [ln.strip() for ln in g_post.stdout.splitlines() if ln.strip()][:10]})
                 print(f"❌ [AUTO-HEAL FATAL] phase={phase_norm} seq={seq} reason=read_only_plan_confinement_breach"); return 1

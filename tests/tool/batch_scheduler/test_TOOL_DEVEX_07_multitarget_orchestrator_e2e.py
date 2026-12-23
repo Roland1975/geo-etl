@@ -1,19 +1,17 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_multitarget_orchestrator_e2e.py
 """[TOOL-DEVEX-07] [TOOL-DEVEX-16] [TOOL-DEVEX-17] Hermetic E2E test suite for multi-target batch orchestrator & SSOT ceilings."""
 
-import os
+import os, subprocess
 from pathlib import Path
-import subprocess
 from types import SimpleNamespace
 from typing import Any, Dict
 from unittest.mock import patch
-import pyarrow.parquet as pq
-import pytest
-import yaml
+import pyarrow.parquet as pq, pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, init_batch_sandbox_repo, read_self_heal_events, render_canonical_om
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool, main as batch_main
+from tools.export_codebase import sync_repo_tree
 from tools.mixins.batch_scheduler.mixin_agy_docker_exec import AgyDockerExecMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, BatchAutoSpawnMixin
@@ -30,22 +28,11 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
 
     def test_TOOL_DEVEX_07_multitarget_orchestrator_e2e(self) -> None:
         repo_root = Path(__file__).resolve().parents[3]
-        copy_rels = (
-            "config/agent_harness_contract.yaml", "meta_prompt.yaml",
-            "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt",
-            "docs/prompts/inv_read.txt", "docs/prompts/run_read.txt",
-            "docs/prompts/inv_plan.txt", "docs/prompts/run_plan.txt",
-            "docs/prompts/inv_write.txt", "docs/prompts/run_write.txt",
-        )
+        copy_rels = ("config/agent_harness_contract.yaml", "meta_prompt.yaml", "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt", "docs/prompts/inv_read.txt", "docs/prompts/run_read.txt", "docs/prompts/inv_plan.txt", "docs/prompts/run_plan.txt", "docs/prompts/inv_write.txt", "docs/prompts/run_write.txt")
         sim_root = init_batch_sandbox_repo(
             self.tmp_path / "mt_e2e_sandbox",
-            subdirs=(
-                "config", "docs/missions", "docs/prompts", "docs/ssot", "tmp",
-                "modules/isfyou-builder/docs/missions", "modules/isfyou-builder/docs/prompts", "modules/isfyou-builder/tmp",
-            ),
-            copy_from_repo=(repo_root, copy_rels),
-            write_prompt_initio=True,
-            init_git=True,
+            subdirs=("config", "docs/missions", "docs/prompts", "docs/ssot", "tmp", "modules/isfyou-builder/docs/missions", "modules/isfyou-builder/docs/prompts", "modules/isfyou-builder/tmp"),
+            copy_from_repo=(repo_root, copy_rels), write_prompt_initio=True, init_git=True,
         )
         mod_root = sim_root / "modules/isfyou-builder"
         (mod_root / "docs/missions/050_mod_jit.md").write_text(render_canonical_om("docs/missions/050_mod_jit.md", "050", mode="WRITE_COMMIT", title="Module JIT Demo"), encoding="utf-8")
@@ -149,11 +136,7 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
             f"```\n{AUTO_PLAN_END_MARKER}\n"
         )
         (b_parent / "01__020_plan_high_cross/final_report.md").write_text(cross_manifest, encoding="utf-8")
-        with (
-            patch.object(sched, "get_active_worker_pid", return_value=os.getpid()),
-            patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_all_headers"),
-            patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_repo_tree"),
-        ):
+        with patch.object(sched, "get_active_worker_pid", return_value=os.getpid()), patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_all_headers"), patch("tools.mixins.batch_scheduler.mixin_batch_auto_spawn.sync_repo_tree"):
             sp_res = sched.spawn_plan_from_report(b_parent, "01", auto_start=False)
         assert sp_res is not None and sp_res["mission_ids"] == ["061", "051", "062"]
         m51_txt = (mod_root / "docs/missions/051_mod_mid.md").read_text(encoding="utf-8")
@@ -161,17 +144,9 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
         q_all = sched.read_queue_rows()
         p_idx = next(i for i, r in enumerate(q_all) if str(r["batch_id"]) == b_parent.name)
         df_children = q_all[p_idx + 1 : p_idx + 4]
-        assert [(int(r["lot"]), int(r["lot_minor"]), str(r["mission_ids"])) for r in df_children] == [
-            (500, 1, "061"), (500, 2, "051"), (500, 3, "062"),
-        ]
-        assert 'target="isfyou-builder"' not in str(df_children[0]["launch_command"])
-        assert 'target="isfyou-builder"' in str(df_children[1]["launch_command"])
-        assert 'target="isfyou-builder"' not in str(df_children[2]["launch_command"])
-        committed = sorted(
-            ln.strip()
-            for ln in subprocess.run(["git", "show", "--name-only", "--pretty=", "HEAD"], cwd=str(sim_root), capture_output=True, text=True, check=True).stdout.splitlines()
-            if ln.strip()
-        )
+        assert [(int(r["lot"]), int(r["lot_minor"]), str(r["mission_ids"])) for r in df_children] == [(500, 1, "061"), (500, 2, "051"), (500, 3, "062")]
+        assert 'target="isfyou-builder"' not in str(df_children[0]["launch_command"]) and 'target="isfyou-builder"' in str(df_children[1]["launch_command"]) and 'target="isfyou-builder"' not in str(df_children[2]["launch_command"])
+        committed = sorted(ln.strip() for ln in subprocess.run(["git", "show", "--name-only", "--pretty=", "HEAD"], cwd=str(sim_root), capture_output=True, text=True, check=True).stdout.splitlines() if ln.strip())
         assert committed == ["docs/missions/061_geo_first.md", "modules/isfyou-builder/docs/missions/051_mod_mid.md"]
 
         # 5. BatchSsotPublishMixin deterministic skip reason='module_target'
@@ -181,13 +156,27 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
             assert f"⏭️ [SSOT AUTO-PUBLISH] Skipped for {b_mod.name} (module_target)." in (b_mod / "batch_master.log").read_text(encoding="utf-8")
             m_pub.assert_not_called()
 
-        # 6. Self-heal QA/Tier-2 routing (docker_container: null vs active), confinement breach & resume_context.md
+        # 6. Pre-container bootstrap, Tier-1 spawn default_target, build_self_heal_prompt abs/rel, AWS redaction & resume_context.md
+        for tree_v in (None, "ssot"):
+            t_out = sync_repo_tree(mod_root, version=tree_v)
+            assert t_out == mod_root / "tmp/repo_tree.txt" and t_out.is_file() and t_out.stat().st_size > 0
+        b_t1 = sim_root / "data/batches/ISO_20261223_020000_lot504.0"
+        s_t1 = b_t1 / "01__050_mod_plan"
+        s_t1.mkdir(parents=True, exist_ok=True)
+        (b_t1 / "batch_plan.yaml").write_text("batch_id: ISO_20261223_020000_lot504.0\ntarget: isfyou-builder\n", encoding="utf-8")
+        t1_rep = s_t1 / "final_report.md"
+        t1_rep.write_text(f"{AUTO_PLAN_START_MARKER}\n```yaml\nmode: WRITE_COMMIT\nmissions:\n  - slug: mod_t1\n    title: T1 <slug>\n    context_source: S\n    objectives: [O1]\n    target_files: [modules/isfyou-builder/core/app.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: make check-q\n```\n{AUTO_PLAN_END_MARKER}\n", encoding="utf-8")
+        t1_res = sched.apply_tier1_deterministic_heal("spawn", "READ_ONLY_PLAN", b_t1, "01", target_path=t1_rep, stderr_text="Unresolved angle placeholder")
+        assert t1_res["healed"] is True and t1_res["event"]["action"] == "sanitize_and_rewrite_atomic" and "{slug}" in t1_rep.read_text(encoding="utf-8")
+
+        loc_sh_prompt = sched.build_self_heal_prompt("run", "WRITE_COMMIT", "01", "mod_jit", b_mod, 1, root_dir=sim_root, target_spec=mod_spec)
+        dk_sh_prompt = sched.build_self_heal_prompt("run", "WRITE_COMMIT", "01", "mod_jit", b_mod, 1, root_dir=sim_root, target_spec=dk_spec)
+        assert f"step_dir={step_mod.resolve().as_posix()}" in loc_sh_prompt and f"step_dir={step_mod.relative_to(sim_root).as_posix()}" in dk_sh_prompt
+
+        aws_tok, aws_sec = "AKIA" + "0123456789ABCDEF", "aws_secret_access_key=SyntheticSecretToken99"
         orig_sub_run = subprocess.run
-        local_sub_fx: Any = lambda *a, **kw: orig_sub_run(*a, **kw) if (a and a[0] and a[0][0] == "git") else SimpleNamespace(returncode=0, stdout="fixed\n", stderr="")
-        with (
-            patch.object(AgySettingsMixin, "_resolve_agy_binary", return_value="agy"),
-            patch("tools.mixins.batch_scheduler.mixin_batch_self_heal_runner.subprocess.run", side_effect=local_sub_fx) as m_sub,
-        ):
+        local_sub_fx: Any = lambda *a, **kw: orig_sub_run(*a, **kw) if (a and a[0] and a[0][0] == "git") else SimpleNamespace(returncode=0, stdout=f"fixed {aws_tok}\n", stderr=aws_sec)
+        with patch.object(AgySettingsMixin, "_resolve_agy_binary", return_value="agy"), patch("tools.mixins.batch_scheduler.mixin_batch_self_heal_runner.subprocess.run", side_effect=local_sub_fx) as m_sub:
             rc_local = sched.run_self_heal_recovery(b_mod, "01", "mod_jit", "qa", "WRITE_COMMIT", 1, stderr_text="AssertionError: local qa fail", target="isfyou-builder", max_attempts=1)
         non_git_calls = [c for c in m_sub.call_args_list if c.args[0][0] != "git"]
         assert rc_local == 0 and len(non_git_calls) == 2
@@ -197,7 +186,9 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
         assert c0_kw["cwd"] == str(mod_root.resolve()) and c1_kw["cwd"] == str(mod_root.resolve())
         assert c0_kw["env"]["AWS_SHARED_CREDENTIALS_FILE"] == "/dev/null"
         assert c0_kw["env"]["PYTHONPATH"] == str(mod_root.resolve()) and c0_kw["env"]["BATCH_SELF_HEAL_ACTIVE"] == "1"
-        assert (step_mod / "heal_attempt1.log").is_file() and (step_mod / "run_thinking.log").read_text(encoding="utf-8") == ""
+        heal_log_txt = (step_mod / "heal_attempt1.log").read_text(encoding="utf-8")
+        assert aws_tok not in heal_log_txt and "SyntheticSecretToken99" not in heal_log_txt and "[REDACTED_AWS_ACCESS_KEY_ID]" in heal_log_txt and "[REDACTED_AWS_SECRET]" in heal_log_txt
+        assert (step_mod / "run_thinking.log").read_text(encoding="utf-8") == ""
         assert read_self_heal_events(b_mod)[-1]["verdict"] == "RECOVERED"
 
         c_p = sim_root / "config/agent_harness_contract.yaml"
@@ -207,9 +198,11 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
         c_p.write_text("# config/agent_harness_contract.yaml\n" + yaml.safe_dump(c_doc, sort_keys=False), encoding="utf-8")
         for gcmd in (["git", "add", "config/agent_harness_contract.yaml"], ["git", "commit", "-q", "-m", "enable docker target"]):
             subprocess.run(gcmd, cwd=str(sim_root), check=True)
-        with patch.object(AgyDockerExecMixin, "run_container_command", return_value=SimpleNamespace(returncode=0, stdout="ok", stderr="")) as m_dk:
+        with patch.object(AgyDockerExecMixin, "run_container_command", return_value=SimpleNamespace(returncode=0, stdout=f"ok {aws_tok}", stderr=aws_sec)) as m_dk:
             rc_dk = sched.run_self_heal_recovery(b_mod, "01", "mod_jit", "qa", "WRITE_COMMIT", 1, stderr_text="AssertionError: dk fail", target="isfyou-builder", max_attempts=1)
         assert rc_dk == 0 and m_dk.call_count == 2
+        dk_heal_txt = (step_mod / "heal_attempt1.log").read_text(encoding="utf-8")
+        assert aws_tok not in dk_heal_txt and "SyntheticSecretToken99" not in dk_heal_txt and "[REDACTED_AWS_ACCESS_KEY_ID]" in dk_heal_txt and "[REDACTED_AWS_SECRET]" in dk_heal_txt
         dk0_args, dk0_kw = m_dk.call_args_list[0].args, m_dk.call_args_list[0].kwargs
         dk1_args, dk1_kw = m_dk.call_args_list[1].args, m_dk.call_args_list[1].kwargs
         assert dk0_args[0] == "isfyou-builder-box" and dk0_args[1][0] == "agy" and "--print" in dk0_args[1]
