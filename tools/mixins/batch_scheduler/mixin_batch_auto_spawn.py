@@ -93,7 +93,7 @@ class BatchAutoSpawnMixin:
             raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key 'docker_compose_scope' requires '{_DOCKER_COMPOSE_FILE}' in target_files.")
         has_cmd = lambda tok: bool(re.search(rf"(?<![a-z0-9_-]){re.escape(tok)}(?![a-z0-9_-])", vcmd))
         if rep_flag is False:
-            is_release_closure = non_devex == [_RELEASE_CLOSURE_INI] and has_cmd("make pin") and has_cmd("make datalake-clean")
+            is_release_closure = non_devex == [_RELEASE_CLOSURE_INI] and has_cmd("make pin")
             dc_scope_norm = dc_scope.strip() if isinstance(dc_scope, str) else ""
             is_compose_module = non_devex == [_DOCKER_COMPOSE_FILE] and dc_scope_norm == _DOCKER_COMPOSE_MODULE_SCOPE and has_cmd("docker compose config")
             if non_devex and not (is_release_closure or is_compose_module): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} cannot set requires_etl_replay: false with pipeline/non-DevEx target_files {non_devex[:5]}.")

@@ -24,11 +24,15 @@ auto_spawn_read_only_contract:
   iso_replay_rule: "requires_etl_replay: true strict [TOOL-DEVEX-07] ; 4 jetons validation_cmd (make iso-activate, make etl, make capsule-inspect, compare=) ; 0 directive RO."
   placeholder_hygiene_rule: "0 chevrons <...> dans title/context_source/validation_cmd/objectives ({stage}, {slug} ; Fail-Fast [TOOL-DEVEX-07])."
   release_closure_pin_clean_policy:
-    default_ordinary_lots: "make pin et make datalake-clean apply=1 interdits par défaut dans les lots de code ordinaires et en phase parent READ_ONLY_PLAN."
-    authorized_scope: "Autorisés et requis uniquement dans le sous-lot enfant WRITE_COMMIT Phase 4 issu de docs/missions/025_plan_high_quasi_e2e_cold_release_cycle.md sur verdict GO (make pin -> bump mineur 5 fichiers + make check-q -> make datalake-clean dry-run + apply=1 prune_metrics=1 sans keep_runs/keep_infra_revs)."
+    default_ordinary_lots: "make pin, make common-export et make datalake-clean apply=1 interdits par défaut dans les lots de code ordinaires et en phase parent READ_ONLY_PLAN."
+    authorized_scope: "Autorisés et requis uniquement sur verdict GO issu de docs/missions/025_plan_high_quasi_e2e_cold_release_cycle.md en 2 sous-lots enfants WRITE_COMMIT ordonnés : Phase 4a (make pin + bump mineur 5 fichiers + make check-q + commit final {b_rel}) puis Phase 4b (DEVEX_ONLY, COMMIT_SHA=NO_CHANGES : make common-export sur arbre Git propre + make datalake-clean dry-run et apply=1 prune_metrics=1 sans keep_runs/keep_infra_revs + make pins && make cockpit)."
     bounded_no_replay_exemption:
       allowed_non_devex_files: ["config/ini/exp_build_canonical_packs.ini"]
-      required_validation_tokens: ["make pin", "make datalake-clean", "make check-q"]
+      required_validation_tokens: ["make pin", "make check-q"]
+      phase_4a_required_validation_tokens: ["make pin", "make check-q"]
+      phase_4a_optional_compat_tokens: ["make datalake-clean"]
+      phase_4b_scope: "DEVEX_ONLY"
+      phase_4b_required_validation_tokens: ["make common-export", "make datalake-clean", "make check-q"]
   docker_compose_module_exemption:
     allowed_non_devex_files: ["docker-compose.yml"]
     required_manifest_flag: "docker_compose_scope: module_service_only"

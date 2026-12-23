@@ -235,8 +235,18 @@ class TestToolDevex07AutoSpawnReadOnly(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*excluded nano-sentinel"):
                 tool.extract_auto_plan_manifest(mk_one(sl=f"nano_{nano}", tf="[core/logic_x.py]", rep="true", vc=f"make iso-activate toi={nano} && make etl && make capsule-inspect compare=ISO_ref"))
         rc_tf = "[config/ini/exp_build_canonical_packs.ini, docs/ssot/yaml/pipeline/exp_build_canonical_packs.yaml, tests/tool/devex_cli/test_TOOL_DEVEX_15_exports_stage40_cli_and_meta.py]"
-        assert auto_c["release_closure_pin_clean_policy"]["bounded_no_replay_exemption"]["allowed_non_devex_files"] == ["config/ini/exp_build_canonical_packs.ini"]
-        assert tool.extract_auto_plan_manifest(mk_one(sl="rc_go_ok", tf=rc_tf, rep="false", vc="make pin release=v1.03 && make check-q && make datalake-clean apply=1 prune_metrics=1")) is not None
-        for rc_sl, rc_files, rc_vc, rc_err in (("rc_no_pin", rc_tf, "make pins && make check-q && make datalake-clean apply=1", r"requires_etl_replay: false"), ("rc_no_clean", rc_tf, "make pin release=v1.03 && make check-q", r"requires_etl_replay: false"), ("rc_no_q", rc_tf, "make pin release=v1.03 && make datalake-clean apply=1", r"make check-q"), ("rc_extra_ini", "[config/ini/exp_build_canonical_packs.ini, config/ini/global_dags.ini]", "make pin release=v1.03 && make check-q && make datalake-clean apply=1", r"requires_etl_replay: false")):
+        rc_ex = auto_c["release_closure_pin_clean_policy"]["bounded_no_replay_exemption"]
+        assert rc_ex["allowed_non_devex_files"] == ["config/ini/exp_build_canonical_packs.ini"] and rc_ex["required_validation_tokens"] == ["make pin", "make check-q"]
+        assert rc_ex["phase_4a_required_validation_tokens"] == ["make pin", "make check-q"] and rc_ex["phase_4b_scope"] == "DEVEX_ONLY" and rc_ex["phase_4b_required_validation_tokens"] == ["make common-export", "make datalake-clean", "make check-q"]
+        for rc_ok_sl, rc_ok_tf, rc_ok_vc in (("rc_4a_ok", rc_tf, "make pin release=v1.03 && make check-q"), ("rc_4a_compat_ok", rc_tf, "make pin release=v1.03 && make check-q && make datalake-clean apply=1 prune_metrics=1"), ("rc_4b_ok", "[tools/export_common_release.py, tools/clean_datalake.py]", "make common-export release=v1.03 && make datalake-clean apply=1 prune_metrics=1 && make pins && make cockpit && make check-q")):
+            assert tool.extract_auto_plan_manifest(mk_one(sl=rc_ok_sl, tf=rc_ok_tf, rep="false", vc=rc_ok_vc)) is not None
+        for rc_sl, rc_files, rc_vc, rc_err in (
+            ("rc_no_pin", rc_tf, "make pins && make check-q && make datalake-clean apply=1", r"requires_etl_replay: false"),
+            ("rc_4b_with_ini", rc_tf, "make common-export release=v1.03 && make datalake-clean apply=1 && make check-q", r"requires_etl_replay: false"),
+            ("rc_4a_no_q", rc_tf, "make pin release=v1.03", r"make check-q"),
+            ("rc_4b_no_q", "[tools/export_common_release.py]", "make common-export release=v1.03 && make datalake-clean apply=1", r"make check-q"),
+            ("rc_extra_ini", "[config/ini/exp_build_canonical_packs.ini, config/ini/global_dags.ini]", "make pin release=v1.03 && make check-q", r"requires_etl_replay: false"),
+            ("rc_wrong_ini", "[config/ini/global_dags.ini]", "make pin release=v1.03 && make check-q", r"requires_etl_replay: false"),
+        ):
             with pytest.raises(ValueError, match=rf"\[TOOL-DEVEX-07\].*{rc_err}"):
                 tool.extract_auto_plan_manifest(mk_one(sl=rc_sl, tf=rc_files, rep="false", vc=rc_vc))
