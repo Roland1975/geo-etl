@@ -25,11 +25,14 @@ class PortalBuilderProcessor(
                 f"[BUILDER-BUILD-03] Invalid build target '{target}' (expected: public, all)."
             )
         upstream_ctx = self.load_upstream_context()
+        release_id = str(self.config["sources.release_id"]).strip()
         summary: Dict[str, Any] = {
             "target": clean_target,
-            "catalog_version": str(self.config["sources.catalog_version"]),
+            "release_id": release_id,
+            "catalog_version": release_id,
             "ssot_build_id": str(upstream_ctx["ssot"]["build_id"]),
             "ssot_available": bool(upstream_ctx["ssot"]["available"]),
+            "gtfs_operators_count": int(upstream_ctx["gtfs_operators_count"]),
         }
         if clean_target in ("public", "all"):
             summary["public"] = self.build_public_site(upstream_ctx)

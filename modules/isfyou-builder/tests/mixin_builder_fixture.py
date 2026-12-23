@@ -1,17 +1,96 @@
 # tests/mixin_builder_fixture.py
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+_RELEASE_ID = "v1.03"
+_BUILD_ID = "b747-lot320.5"
+_CANONICAL_COMMON_FILES: Tuple[str, ...] = (
+    "catalog/commercial_columns_cfg.csv",
+    "catalog/commercial_portal_routing_cfg.csv",
+    "catalog/commercial_territories_cfg.csv",
+    "catalog/gtfs_sources_cfg.csv",
+    "exports_meta/DATA_DICTIONARY.csv",
+    "exports_meta/MASTER_CATALOG_AND_PRICING_MATRIX.md",
+    "exports_meta/PORTAL_OFFERS_AND_PRICING_MATRIX.md",
+    "exports_meta/PUBLISH_PLAYBOOK_DATARADE.md",
+    "exports_meta/release_manifest.json",
+    "exports_meta/s3_upload_manifest.json",
+    "exports_meta/territory_boundaries.geojson",
+    "legal/ATTRIBUTION_AND_LICENSES.txt",
+    "legal/DIRECT_B2B_EULA_TEMPLATE.md",
+    "legal/PRIVACY_GDPR_STATEMENT.md",
+)
 
 
 class BuilderFixtureMixin:
     """[BUILDER-ARCH-01] [BUILDER-BUILD-03] Hermetic fixture factory for isfyou-builder unit tests."""
 
     @staticmethod
-    def create_hermetic_workspace(tmp_path: Path, with_ssot: bool = False) -> Path:
-        """Builds an isolated workspace under tmp_path with zero external disk or upstream runtime dependencies."""
+    def seal_common_bundle(ws: Path, gtfs_count: int = 13, ssot_sha: str = "") -> str:
+        """Computes canonical file digests and seals common_manifest.json and release.json."""
+        common_dir = ws / f"data/common/{_RELEASE_ID}_{_BUILD_ID}"
+        pin_path = ws / f"data/pins/{_RELEASE_ID}/release.json"
+        pin_doc = json.loads(pin_path.read_text(encoding="utf-8"))
+        active_ssot_sha = ssot_sha or str(pin_doc["ssot_bundle_sha256"])
+
+        files_entries: List[Dict[str, Any]] = []
+        total_bytes = 0
+        for rel in sorted(_CANONICAL_COMMON_FILES):
+            fpath = common_dir / rel
+            raw = fpath.read_bytes()
+            sha = hashlib.sha256(raw).hexdigest()
+            files_entries.append({"path": rel, "sha256": sha, "size_bytes": len(raw)})
+            total_bytes += len(raw)
+
+        agg_payload = "\n".join(f"{e['path']}:{e['sha256']}" for e in files_entries)
+        bundle_sha = hashlib.sha256(agg_payload.encode("utf-8")).hexdigest()
+
+        common_manifest: Dict[str, Any] = {
+            "schema_version": "common_release_v1",
+            "release_id": _RELEASE_ID,
+            "build_id": _BUILD_ID,
+            "bundle_sha256": bundle_sha,
+            "crs": "OGC:CRS84",
+            "file_count": len(files_entries),
+            "total_bytes": total_bytes,
+            "files": files_entries,
+            "catalog_summary": {"gtfs_operators_count": gtfs_count},
+            "certification": {
+                "baseline_toi": "benelux_fr_de",
+                "exit_code": 0,
+                "global_status": "PASS",
+                "release_mode": "CERTIFIED_COMMERCIAL",
+                "spec_id": "REG-EXP-04",
+                "status": "PASS",
+            },
+            "pins_ref": {
+                "pin_dir_rel": f"pins/{_RELEASE_ID}",
+                "release_id": _RELEASE_ID,
+                "release_manifest_rel": f"pins/{_RELEASE_ID}/release.json",
+            },
+            "ssot_ref": {
+                "build_id": _BUILD_ID,
+                "bundle_sha256": active_ssot_sha,
+                "file_count": 1,
+                "snapshot_rel": f"ssot/{_BUILD_ID}",
+                "status": "published",
+            },
+        }
+        (common_dir / "common_manifest.json").write_text(
+            json.dumps(common_manifest, indent=2, sort_keys=True), encoding="utf-8"
+        )
+        pin_doc["common_bundle_sha256"] = bundle_sha
+        pin_doc["ssot_bundle_sha256"] = active_ssot_sha
+        pin_path.write_text(json.dumps(pin_doc, indent=2, sort_keys=True), encoding="utf-8")
+        return bundle_sha
+
+    @staticmethod
+    def create_hermetic_workspace(tmp_path: Path, with_ssot: bool = True) -> Path:
+        """Builds an isolated workspace under tmp_path with the sealed (v1.03, b747-lot320.5) triangle."""
         repo_root = Path(__file__).resolve().parent.parent
         ws = tmp_path / "ws_builder"
         ws.mkdir(parents=True, exist_ok=True)
@@ -29,7 +108,8 @@ class BuilderFixtureMixin:
             logo_dst.parent.mkdir(parents=True, exist_ok=True)
             logo_dst.write_bytes(b"\xff\xd8\xff\xe0MOCKJPEG")
 
-        datarade = ws / "data/pins/exports/commercial_v1_01/release_v1.01/datarade"
+        pin_dir = ws / f"data/pins/{_RELEASE_ID}"
+        datarade = pin_dir / f"exports/release_{_RELEASE_ID}/datarade"
         for sub in ("manifests", "legal", "assets", "docs/portal/assets"):
             (datarade / sub).mkdir(parents=True, exist_ok=True)
 
@@ -45,69 +125,47 @@ class BuilderFixtureMixin:
             features.append({
                 "type": "Feature",
                 "properties": {
-                    "territory_slug": slug,
-                    "display_name": name,
-                    "res12_cells": r12,
-                    "res9_cells": r9,
-                    "res6_tiles": 42,
-                    "total_zstd_mb": mb,
+                    "territory_slug": slug, "display_name": name, "res12_cells": r12,
+                    "res9_cells": r9, "res6_tiles": 42, "total_zstd_mb": mb,
                     "bounds_caveat_note": "OGC:CRS84 boundary notice.",
                 },
                 "geometry": None,
             })
-        (datarade / "manifests/territory_boundaries.geojson").write_text(
-            json.dumps({"type": "FeatureCollection", "crs_name": "OGC:CRS84", "features": features}),
-            encoding="utf-8",
-        )
-        (datarade / "manifests/release_manifest.json").write_text(
-            json.dumps({"catalog_version": "v1.01", "drop_date": "2026-12-09", "crs": "OGC:CRS84"}),
-            encoding="utf-8",
-        )
+        gj_text = json.dumps({"type": "FeatureCollection", "crs_name": "OGC:CRS84", "features": features})
+        rm_text = json.dumps({"catalog_version": _RELEASE_ID, "drop_date": "2026-12-23", "crs": "OGC:CRS84"})
+        (datarade / "manifests/territory_boundaries.geojson").write_text(gj_text, encoding="utf-8")
+        (datarade / "manifests/release_manifest.json").write_text(rm_text, encoding="utf-8")
 
-        (datarade / "legal/ATTRIBUTION_AND_LICENSES.txt").write_text(
-            "Overture CDLA-2.0 | OSM ODbL-1.0 | GTFS\n", encoding="utf-8"
-        )
-        (datarade / "legal/DIRECT_B2B_EULA_TEMPLATE.md").write_text(
-            "# Direct B2B EULA\nInternal analytics allowed.\n", encoding="utf-8"
-        )
-        (datarade / "legal/PRIVACY_GDPR_STATEMENT.md").write_text(
-            "# Privacy\n0 PII. GDPR-safe.\n", encoding="utf-8"
-        )
+        legal_docs = {
+            "ATTRIBUTION_AND_LICENSES.txt": "Overture CDLA-2.0 | OSM ODbL-1.0 | GTFS\n",
+            "DIRECT_B2B_EULA_TEMPLATE.md": "# Direct B2B EULA\nInternal analytics allowed.\n",
+            "PRIVACY_GDPR_STATEMENT.md": "# Privacy\n0 PII. GDPR-safe.\n",
+        }
+        for fname, txt in legal_docs.items():
+            (datarade / "legal" / fname).write_text(txt, encoding="utf-8")
 
         for svg_name in (
-            "05_map_benelux_fr_de_corridor.svg",
-            "05_map_be_national.svg",
-            "05_map_lu_crossborder_basin.svg",
-            "05_map_samples.svg",
+            "05_map_benelux_fr_de_corridor.svg", "05_map_be_national.svg",
+            "05_map_lu_crossborder_basin.svg", "05_map_samples.svg",
         ):
             (datarade / "assets" / svg_name).write_text(
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"></svg>\n',
-                encoding="utf-8",
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"></svg>\n', encoding="utf-8"
             )
+        (datarade / "docs/portal/style.css").write_text("body{background:#0B1120;color:#F8FAFC;}\n", encoding="utf-8")
+        (datarade / "docs/portal/interactive_map.js").write_text("(function(){'use strict';})();\n", encoding="utf-8")
 
-        (datarade / "docs/portal/style.css").write_text(
-            "body{background:#0B1120;color:#F8FAFC;}\n", encoding="utf-8"
-        )
-        (datarade / "docs/portal/interactive_map.js").write_text(
-            "(function(){'use strict';})();\n", encoding="utf-8"
-        )
-
-        sample_specs: List[Tuple[str, str]] = [
+        for t_slug, route_id in (
             ("sample_brussels_uccle", "dr_sample_brussels_free"),
-            ("sample_arlon_lux_border", "dr_sample_arlon_lux_free"),
-        ]
-        for t_slug, route_id in sample_specs:
+            ("sample_arlon_lux_border", "dr_sample_arlon_lux_border"),
+        ):
             s_dir = datarade / "docs/portal" / t_slug / "free_sample" / "FREE_SAMPLE"
             s_dir.mkdir(parents=True, exist_ok=True)
             d_dir = datarade / "data/free_sample" / t_slug / "FREE_SAMPLE"
             d_dir.mkdir(parents=True, exist_ok=True)
-            (d_dir / "sample_01_address_grid_res12.txt").write_text(
-                "QA AUDIT PASS (OGC:CRS84)\n", encoding="utf-8"
-            )
+            (d_dir / "sample_01_address_grid_res12.txt").write_text("QA AUDIT PASS (OGC:CRS84)\n", encoding="utf-8")
             (d_dir / "sample_01_address_grid_res12.parquet").write_bytes(b"PAR1MOCK")
             (datarade / "docs/portal/assets" / f"{route_id}_sample_m1.svg").write_text(
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560"></svg>\n',
-                encoding="utf-8",
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560"></svg>\n', encoding="utf-8"
             )
             (s_dir / "index.html").write_text(
                 f'<!DOCTYPE html><html lang="en"><head><link rel="stylesheet" href="../../../style.css"></head><body>'
@@ -127,11 +185,70 @@ class BuilderFixtureMixin:
                 encoding="utf-8",
             )
 
+        common_dir = ws / f"data/common/{_RELEASE_ID}_{_BUILD_ID}"
+        for sub in ("catalog", "exports_meta", "legal"):
+            (common_dir / sub).mkdir(parents=True, exist_ok=True)
+
+        routing_csv = "\n".join([
+            "# commercial_portal_routing_cfg.csv",
+            "# Header comment ignored by parser",
+            "route_id,territory_slug,sku_id,target_portal,exposure_mode,enabled",
+            "dr_corridor_public,benelux_fr_de_corridor,PRO_FULL,datarade,PUBLIC_LISTING,true",
+            "dr_be_public,be_national,PRO_FULL,datarade,PUBLIC_LISTING,true",
+            "dr_lu_cb_public,lu_crossborder_basin,PRO_FULL,datarade,PUBLIC_LISTING,true",
+            "dr_be_v1_proptech,be_national,V1_PROPTECH_RESIDENTIAL,datarade,PRIVATE_OFFER,true",
+            "dr_sample_brussels_free,sample_brussels_uccle,FREE_SAMPLE,datarade,FREE_SAMPLE,true",
+            "dr_sample_arlon_lux_border,sample_arlon_lux_border,FREE_SAMPLE,datarade,FREE_SAMPLE,true",
+            "sf_corridor_pro_full,benelux_fr_de_corridor,PRO_FULL,snowflake,PUBLIC_LISTING,false",
+        ]) + "\n"
+        gtfs_ops = [
+            "STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU", "SNCF_OpenData",
+            "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles", "OVapi_NL", "DELFI_DE",
+        ]
+        gtfs_csv = "\n".join(
+            ["# gtfs_sources_cfg.csv", "operator_name,country_iso2,enabled"]
+            + [f"{op},BE,true" for op in gtfs_ops]
+        ) + "\n"
+
+        common_payloads: Dict[str, str] = {
+            "catalog/commercial_columns_cfg.csv": "column_name,dtype\nh3_res12,INT64\n",
+            "catalog/commercial_portal_routing_cfg.csv": routing_csv,
+            "catalog/commercial_territories_cfg.csv": "territory_slug,enabled\nbenelux_fr_de_corridor,true\n",
+            "catalog/gtfs_sources_cfg.csv": gtfs_csv,
+            "exports_meta/DATA_DICTIONARY.csv": "column,description\nh3_res12,H3 cell\n",
+            "exports_meta/MASTER_CATALOG_AND_PRICING_MATRIX.md": "# Master Catalog\n",
+            "exports_meta/PORTAL_OFFERS_AND_PRICING_MATRIX.md": "# Portal Offers\n",
+            "exports_meta/PUBLISH_PLAYBOOK_DATARADE.md": "# Datarade Playbook\n",
+            "exports_meta/release_manifest.json": rm_text,
+            "exports_meta/s3_upload_manifest.json": json.dumps({"release_id": _RELEASE_ID, "files": []}),
+            "exports_meta/territory_boundaries.geojson": gj_text,
+            "legal/ATTRIBUTION_AND_LICENSES.txt": legal_docs["ATTRIBUTION_AND_LICENSES.txt"],
+            "legal/DIRECT_B2B_EULA_TEMPLATE.md": legal_docs["DIRECT_B2B_EULA_TEMPLATE.md"],
+            "legal/PRIVACY_GDPR_STATEMENT.md": legal_docs["PRIVACY_GDPR_STATEMENT.md"],
+        }
+        for rel, content in common_payloads.items():
+            (common_dir / rel).write_text(content, encoding="utf-8")
+
+        ssot_sha = hashlib.sha256(f"AGENTS.md:{_BUILD_ID}".encode("utf-8")).hexdigest()
+        pin_doc: Dict[str, Any] = {
+            "schema_version": "release_pin_v1",
+            "release_id": _RELEASE_ID,
+            "status": "RELEASE",
+            "ssot_build_id": _BUILD_ID,
+            "common_export_rel": f"common/{_RELEASE_ID}_{_BUILD_ID}",
+            "common_bundle_sha256": "",
+            "ssot_snapshot_rel": f"ssot/{_BUILD_ID}",
+            "ssot_bundle_sha256": ssot_sha,
+            "exports": {"symlink": "exports", "target_rel": f"runs/exports/EXP_{_RELEASE_ID}"},
+        }
+        (pin_dir / "release.json").write_text(json.dumps(pin_doc, indent=2, sort_keys=True), encoding="utf-8")
+        BuilderFixtureMixin.seal_common_bundle(ws, gtfs_count=len(gtfs_ops), ssot_sha=ssot_sha)
+
         if with_ssot:
-            ssot_dir = ws / "data/ssot/b671-lot295.1"
+            ssot_dir = ws / f"data/ssot/{_BUILD_ID}"
             ssot_dir.mkdir(parents=True, exist_ok=True)
             (ssot_dir / "ssot_manifest.json").write_text(
-                json.dumps({"build_id": "b671-lot295.1", "scope": "portable"}),
+                json.dumps({"build_id": _BUILD_ID, "bundle_sha256": ssot_sha, "file_count": 1, "scope": "portable"}),
                 encoding="utf-8",
             )
 

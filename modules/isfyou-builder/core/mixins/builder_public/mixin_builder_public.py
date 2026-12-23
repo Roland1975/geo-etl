@@ -134,7 +134,7 @@ class BuilderPublicMixin:
             for k in ("domain", "base_url", "brand_name", "brand_short", "contact_email", "linkedin_url", "location_label", "copyright_year")
         }
         release_ctx = {
-            "catalog_version": str(self.config["sources.catalog_version"]),
+            "catalog_version": str(self.config["sources.release_id"]),
             "drop_date": str(ctx["release_manifest"].get("drop_date", "UNKNOWN")),
         }
         catalog, metrics = ctx["catalog"], ctx["territory_metrics"]
@@ -162,7 +162,7 @@ class BuilderPublicMixin:
             "kpis": {
                 "res12_display": self.format_compact_count(int(corr_m["res12_cells"])),
                 "res9_display": self.format_compact_count(int(corr_m["res9_cells"])),
-                "gtfs_operators_display": "13 GTFS",
+                "gtfs_operators_display": f"{int(ctx['gtfs_operators_count'])} GTFS",
             },
             "public_datasets": datasets_view, "public_samples": samples_view,
             "legal_documents": assets_info["legal_entries"], "samples_map_img_rel": assets_info["samples_map_rel"],

@@ -11,7 +11,7 @@ site_meta:
 
 public_datasets:
   - slug: "benelux-fr-de"
-    route_id: "dr_benelux_corridor_pro_full"
+    route_id: "dr_corridor_public"
     territory_slug: "benelux_fr_de_corridor"
     sku_id: "PRO_FULL"
     title: "Benelux & Border Regions"
@@ -36,7 +36,7 @@ public_datasets:
       - "Direct joins on h3_res12 and h3_res9 for DuckDB, Snowflake, Databricks, and QGIS"
 
   - slug: "belgium-national"
-    route_id: "dr_be_national_pro_full"
+    route_id: "dr_be_public"
     territory_slug: "be_national"
     sku_id: "PRO_FULL"
     title: "Belgium National"
@@ -61,7 +61,7 @@ public_datasets:
       - "Ready for PropTech AVM, retail site selection, insurance ESG, and mobility analytics"
 
   - slug: "luxembourg-greater-region"
-    route_id: "dr_lu_crossborder_basin_pro_full"
+    route_id: "dr_lu_cb_public"
     territory_slug: "lu_crossborder_basin"
     sku_id: "PRO_FULL"
     title: "Luxembourg & Greater Region"
@@ -97,7 +97,7 @@ public_samples:
     badge: "Free Sample · Urban"
 
   - slug: "arlon-lux-border"
-    route_id: "dr_sample_arlon_lux_free"
+    route_id: "dr_sample_arlon_lux_border"
     territory_slug: "sample_arlon_lux_border"
     sku_id: "FREE_SAMPLE"
     title: "Arlon & Luxembourg Border (Cross-Border Sample)"
