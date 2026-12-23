@@ -154,34 +154,39 @@ class BuilderFixtureMixin:
         (datarade / "docs/portal/style.css").write_text("body{background:#0B1120;color:#F8FAFC;}\n", encoding="utf-8")
         (datarade / "docs/portal/interactive_map.js").write_text("(function(){'use strict';})();\n", encoding="utf-8")
 
-        for t_slug, route_id in (
-            ("sample_brussels_uccle", "dr_sample_brussels_free"),
-            ("sample_arlon_lux_border", "dr_sample_arlon_lux_border"),
-        ):
-            s_dir = datarade / "docs/portal" / t_slug / "free_sample" / "FREE_SAMPLE"
-            s_dir.mkdir(parents=True, exist_ok=True)
-            d_dir = datarade / "data/free_sample" / t_slug / "FREE_SAMPLE"
+        mini_portals: Tuple[Tuple[str, str, str, str, str, str], ...] = (
+            ("sample_brussels_uccle", "free_sample", "FREE_SAMPLE", "dr_sample_brussels_free", "sample_01_address_grid_res12", ""),
+            ("sample_arlon_lux_border", "free_sample", "FREE_SAMPLE", "dr_sample_arlon_lux_border", "sample_01_address_grid_res12", ""),
+            ("benelux_fr_de_corridor", "public", "PRO_FULL", "dr_corridor_public", "pro_full_04_urban_poles_ref", "sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html#sql-sample_m6"),
+            ("be_national", "public", "PRO_FULL", "dr_be_public", "pro_full_04_urban_poles_ref", "sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html#sql-sample_m6"),
+            ("lu_crossborder_basin", "public", "PRO_FULL", "dr_lu_cb_public", "pro_full_04_urban_poles_ref", "sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html#sql-sample_m6"),
+        )
+        for t_slug, kind, sku, route_id, tbl, cross_ref in mini_portals:
+            p_dir = datarade / "docs/portal" / t_slug / kind / sku
+            p_dir.mkdir(parents=True, exist_ok=True)
+            d_dir = datarade / "data" / kind / t_slug / sku
             d_dir.mkdir(parents=True, exist_ok=True)
-            (d_dir / "sample_01_address_grid_res12.txt").write_text("QA AUDIT PASS (OGC:CRS84)\n", encoding="utf-8")
-            (d_dir / "sample_01_address_grid_res12.parquet").write_bytes(b"PAR1MOCK")
-            (datarade / "docs/portal/assets" / f"{route_id}_sample_m1.svg").write_text(
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560"></svg>\n', encoding="utf-8"
-            )
-            (s_dir / "index.html").write_text(
+            (d_dir / f"{tbl}.txt").write_text("QA AUDIT PASS (OGC:CRS84)\n", encoding="utf-8")
+            (d_dir / f"{tbl}.parquet").write_bytes(b"PAR1MOCK")
+            for suffix in ("m1", "m1_alt"):
+                (datarade / "docs/portal/assets" / f"{route_id}_{suffix}.svg").write_text(
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560"></svg>\n', encoding="utf-8"
+                )
+            crumb = '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../../index.html">Catalog</a>/<a href="../../index.html">Territory</a>/<a href="../index.html">Section</a></nav>'
+            qa_href = f"../../../../../data/{kind}/{t_slug}/{sku}/{tbl}.txt"
+            cross_html = f'<a class="tbl-link" href="../../../{cross_ref}">M6</a>' if cross_ref else ""
+            (p_dir / "index.html").write_text(
                 f'<!DOCTYPE html><html lang="en"><head><link rel="stylesheet" href="../../../style.css"></head><body>'
-                f'<nav class="breadcrumb"><a href="../../../index.html">Catalog</a></nav>'
-                f'<a href="../../../../legal/DIRECT_B2B_EULA_TEMPLATE.md">EULA</a>'
-                f'<a href="sample_01_address_grid_res12.html">Table 01</a>'
-                f'<a href="../../../../data/free_sample/{t_slug}/FREE_SAMPLE/sample_01_address_grid_res12.txt">QA</a>'
-                f'<img src="../../../assets/{route_id}_sample_m1.svg" alt="Preview">'
+                f'{crumb}<a href="../../../../../legal/DIRECT_B2B_EULA_TEMPLATE.md">EULA</a>'
+                f'<a href="{tbl}.html">Table</a><a href="{qa_href}">QA</a>'
+                f'<a href="../../../index.html">Root</a><a href="../../index.html">Catalog</a><a href="../index.html">Parent</a>'
+                f'<img src="../../../assets/{route_id}_m1.svg" alt="M1"><img src="../../../assets/{route_id}_m1_alt.svg" alt="M1Alt">'
                 f'<script src="../../../interactive_map.js" defer></script></body></html>\n',
                 encoding="utf-8",
             )
-            (s_dir / "sample_01_address_grid_res12.html").write_text(
+            (p_dir / f"{tbl}.html").write_text(
                 f'<!DOCTYPE html><html lang="en"><head><link rel="stylesheet" href="../../../style.css"></head><body>'
-                f'<nav class="breadcrumb"><a href="../../../index.html">Catalog</a></nav>'
-                f'<a href="../../../../data/free_sample/{t_slug}/FREE_SAMPLE/sample_01_address_grid_res12.txt">QA</a>'
-                f'<a href="index.html">Back</a></body></html>\n',
+                f'{crumb}<a href="{qa_href}">QA</a>{cross_html}<a href="index.html">Back</a></body></html>\n',
                 encoding="utf-8",
             )
 

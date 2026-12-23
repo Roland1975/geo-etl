@@ -6,6 +6,7 @@
   <p class="lead">{{ dataset.short_summary }}</p>
   <div class="cta-row">
     <a class="btn btn-primary" href="mailto:{{ site.contact_email }}?subject={{ dataset.title | urlencode }}%20Dataset%20Inquiry">Request Commercial Quote</a>
+    <a class="btn btn-secondary" href="{{ root_prefix }}{{ dataset.portal_entry_rel }}">Open Interactive Mini-Portal</a>
     <a class="btn btn-secondary" href="{{ root_prefix }}samples/index.html">Test Free Samples</a>
   </div>
 </div>

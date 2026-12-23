@@ -22,6 +22,8 @@ public_datasets:
     cadence: "Quarterly updates"
     coverage_label: "Regional Cross-Border (BE / LU / FR / NL / DE)"
     boundary_note: "Includes full Belgium and Luxembourg plus cross-border fringes in northern France, southern Netherlands, and western Germany (49.30N-51.80N, 1.80E-6.95E; GTFS east limit 6.75E). No full NL or DE national pack."
+    portal_entry_rel: "datasets/benelux-fr-de/portal/index.html"
+    source_portal_subpath: "docs/portal/benelux_fr_de_corridor/public/PRO_FULL"
     map_svg_source: "assets/05_map_benelux_fr_de_corridor.svg"
     map_png_source: "assets/05_map_benelux_fr_de_corridor.png"
     formats:
@@ -47,6 +49,8 @@ public_datasets:
     cadence: "Quarterly updates"
     coverage_label: "Full National (BE)"
     boundary_note: "Full Belgian territory with cross-border transit and urban pole reach preserved along FR, LU, NL, and DE borders."
+    portal_entry_rel: "datasets/belgium-national/portal/index.html"
+    source_portal_subpath: "docs/portal/be_national/public/PRO_FULL"
     map_svg_source: "assets/05_map_be_national.svg"
     map_png_source: "assets/05_map_be_national.png"
     formats:
@@ -72,6 +76,8 @@ public_datasets:
     cadence: "Quarterly updates"
     coverage_label: "Regional Cross-Border Basin (LU / BE / FR / DE)"
     boundary_note: "Full Grand Duchy of Luxembourg plus surrounding Belgian, French, and German commuter corridors inside the active corridor envelope (49.30N south / 6.95E east; GTFS east limit 6.75E)."
+    portal_entry_rel: "datasets/luxembourg-greater-region/portal/index.html"
+    source_portal_subpath: "docs/portal/lu_crossborder_basin/public/PRO_FULL"
     map_svg_source: "assets/05_map_lu_crossborder_basin.svg"
     map_png_source: "assets/05_map_lu_crossborder_basin.png"
     formats:
