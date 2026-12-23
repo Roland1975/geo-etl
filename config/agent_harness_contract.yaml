@@ -29,6 +29,11 @@ auto_spawn_read_only_contract:
     bounded_no_replay_exemption:
       allowed_non_devex_files: ["config/ini/exp_build_canonical_packs.ini"]
       required_validation_tokens: ["make pin", "make datalake-clean", "make check-q"]
+  docker_compose_module_exemption:
+    allowed_non_devex_files: ["docker-compose.yml"]
+    required_manifest_flag: "docker_compose_scope: module_service_only"
+    required_validation_tokens: ["docker compose config", "make check-q"]
+    forbidden_services: ["valhalla", "valhalla-2"]
   manifest_markers:
     start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
     end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
@@ -77,7 +82,7 @@ dag_replay_matrix:
       requires_etl_replay: false
       cross_dag_replay: false
       path_prefixes: ["tools/", "tests/", "docs/", "makefiles/"]
-      exact_files: ["meta_prompt.yaml", "AGENTS.md", "config/agent_harness_contract.yaml", "config/audit_rules.yaml"]
+      exact_files: ["meta_prompt.yaml", "AGENTS.md", "config/agent_harness_contract.yaml", "config/audit_rules.yaml", ".gitignore", "mypy.ini"]
       forbid_pipeline_paths: ["main.py", "core/", "executors/", "config/ini/", "config/csv/", "config/contracts/", "config/templates/", "docker-compose.yml"]
       required_validation_tokens: ["make check-q"]
     EXPORTS_ONLY:

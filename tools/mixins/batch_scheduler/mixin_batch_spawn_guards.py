@@ -25,6 +25,9 @@ class BatchSpawnGuardsMixin:
         files_md = "\n".join(f"- `{fp.strip()}`" for fp in spec["target_files"])
         specs_md = ", ".join(f"`{s.strip()}`" for s in spec["ssot_specs"])
         replay_flag = "true" if spec["requires_etl_replay"] else "false"
+        raw_dc_scope = spec["docker_compose_scope"] if "docker_compose_scope" in spec and spec["docker_compose_scope"] is not None else ""
+        dc_scope = str(raw_dc_scope).strip()
+        dc_scope_line = f"\n- **Docker Compose Scope** : `{dc_scope}` (0 modification sur services `valhalla`/`valhalla-2`)" if dc_scope else ""
         rep_clean = str(parent_report_rel or "").strip()
         rep_md = f"- `{rep_clean}`" if rep_clean else "- N/A"
         return (
@@ -32,7 +35,7 @@ class BatchSpawnGuardsMixin:
             "<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n"
             "<!-- OM_TEMPLATE: om_write -->\n\n"
             f"## Contexte\n- **Parent Batch** : `{parent_batch_id}` (depth `{MAX_SPAWN_DEPTH}`)\n"
-            f"- **Spécifications SSOT** : {specs_md}\n- **Requires ETL Replay** : `{replay_flag}`\n\n"
+            f"- **Spécifications SSOT** : {specs_md}\n- **Requires ETL Replay** : `{replay_flag}`{dc_scope_line}\n\n"
             f"## Faits & Mesures\n- **Source** : {str(spec['context_source']).strip()}\n\n"
             f"## Rapports Sources\n{rep_md}\n\n"
             f"## Objectif & Invariants\n{objectives_md}\n\n"
