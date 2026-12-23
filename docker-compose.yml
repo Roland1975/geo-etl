@@ -148,3 +148,31 @@ services:
       - SPARK_JARS_DIR=/opt/spark-jars
       - SPARK_CONF_DIR=/opt/spark-conf
 
+  isfyou-builder:
+    # [GLOBAL-ARC-31] [TOOL-DEVEX-07] Permanent isolated builder container for modules/isfyou-builder (0 AWS credentials, 0 Docker socket)
+    build:
+      context: ./modules/isfyou-builder
+      dockerfile: Dockerfile
+    container_name: isfyou-builder
+    user: "1000:1000"
+    tty: true
+    stdin_open: true
+    volumes:
+      - ./modules/isfyou-builder:/app
+      - ./data:/app/data:ro
+      - ./data/isfyou-builder:/app/data/isfyou-builder:rw
+      - ./data/batches:/app/data/batches:rw
+      - ../isfyou-site:/site_out:rw
+      - ~/.ssh:/home/ubuntu/.ssh:ro
+      - ~/.gemini:/home/ubuntu/.gemini
+    environment:
+      - PYTHONUNBUFFERED=1
+      - PYTHONPATH=/app
+      - HOME=/home/ubuntu
+      - TZ=Europe/Brussels
+      # [TOOL-DEVEX-07] Antigravity CLI headless hygiene guards (0 LaTeX corruption, 0 PII banner, 0 unpinned auto-update)
+      - AGY_CLI_DISABLE_LATEX=1
+      - AGY_CLI_HIDE_ACCOUNT_INFO=1
+      - AGY_CLI_DISABLE_AUTO_UPDATE=1
+    # Keeps the container alive in the background for interactive or docker exec runs
+    command: tail -f /dev/null
