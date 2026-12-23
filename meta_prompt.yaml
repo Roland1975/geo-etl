@@ -1,45 +1,45 @@
 # meta_prompt.yaml
 document:
   title: AI Collaboration Contract & Meta-Prompt
-  description: "agy CLI tuxedo2 : inv=gemini-4-neon-high, run=gemini-4-neon-medium, in-place /app."
+  description: "agy CLI tuxedo2 : inv=high, run=medium, in-place /app."
 
 ai_directives:
   absolute_rules:
-    - {id: DIRECT_DISK_EDIT_ZERO_PLACEHOLDER, rule: "In-place /app (0 placeholder) ; tollgate 'python tools/sync_headers.py && make tree && make budget && make check-q' (4/4 OK), puis iso-activate/etl si pipeline impacté."}
-    - {id: SINGLE_MODEL_SESSION_LOCK, rule: "Mono-modèle/phase (inv=high, run=medium) ; 0 changement (KV-Cache)."}
-    - {id: ORGANIC_IN_PLACE_GROWTH_NO_MERGE, rule: "0 fusion hors scope ; in-place <= plafonds (PROD<=350L, SQL<=120L, TOOL<=250L, TEST<=300L)."}
+    - {id: DIRECT_DISK_EDIT_ZERO_PLACEHOLDER, rule: "In-place /app (0 placeholder) ; tollgate sync_headers+tree+budget+check-q (4/4 OK), puis etl si pipeline."}
+    - {id: SINGLE_MODEL_SESSION_LOCK, rule: "Mono-modèle/phase (inv=high, run=medium) ; 0 swap (KV-Cache)."}
+    - {id: ORGANIC_IN_PLACE_GROWTH_NO_MERGE, rule: "0 fusion hors scope ; in-place (PROD<=350L, SQL<=120L, TOOL<=250L, TEST<=300L)."}
     - {id: PRIMARY_KEY_ID_NOMENCLATURE, rule: "0 'idx'/'alias_XX__* '/'step_X' ; clé primaire 'id'."}
-    - {id: SSOT_YAML_AND_CSV_COMPLIANCE, rule: "Conformité contracts/*.yaml, csv/*_cfg.csv, docs/ssot/yaml/ : 0 colonne/catégorie inventée."}
-    - {id: TAG_DRIVEN_TRACEABILITY, rule: "Tags [GLOBAL-ARC-X]/[REG-X]/[GLOBAL-CFG-X]/[TOOL-X] ; exceptions prod taguées."}
+    - {id: SSOT_YAML_AND_CSV_COMPLIANCE, rule: "Strict contracts/*.yaml, csv/*_cfg.csv, docs/ssot/yaml/ (0 invention)."}
+    - {id: TAG_DRIVEN_TRACEABILITY, rule: "Tags [GLOBAL-ARC-X]/[REG-X]/[GLOBAL-CFG-X]/[TOOL-X] ; exceptions taguées."}
     - {id: FAIL_FAST_STRICT_CONFIG, rule: "config['clé'] strict (0 config.get()) ; 0 raise nu."}
     - {id: STRICT_BILINGUALISM, rule: "Code/HTML/SQL/CSV/docstrings EN ; chat/YAML FR."}
 
   methodology_and_memory_limits:
-    - {id: SURGICAL_DIRECT_DISK_WORKFLOW, rule: "1 sonde composite (START_TS+Git+budget+impact), 0 cascade grep (rg absent), check-fast (<5s), tollgate."}
-    - {id: AUTONOMOUS_QA_TOLLGATE_LOOP, rule: "[META-QA-BEFORE-ETL] (WRITE_COMMIT ; RO : 0 Git/ETL) check-fast puis tollgate 4/4 OK avant make etl ; 0 relance post final_report.md."}
-    - {id: FRACTAL_ARCHITECTURE, rule: "PROD<=350L, SQL<=120L, TOOL<=250L, TEST<=300L, INI<=140L, YAML_SPEC<=45L, conftest<=60L. Mixins 1..4 def ; core/utils façades 0 def."}
-    - {id: META_TELEMETRY_FIRST, rule: "[META-TELEMETRY-FIRST] capsule-inspect d'abord (telemetry_*.parquet) ; execution_*.txt ensuite."}
-    - {id: META_BUDGET_PREFLIGHT, rule: "[META-BUDGET-PREFLIGHT] Vérifie [NL/MAXL | def=N/MAX] & make budget (0 OVER ; NEAR>=85% informatif)."}
-    - {id: META_DRY_BENCHMARK, rule: "[META-DRY-BENCHMARK] Modif SQL/UDF/Valhalla -> make sql-probe stage=<id> sample_blocks=5 (<=4GB)."}
-    - {id: META_NO_SAMPLES_TXT_SCAN, rule: "[META-NO-SAMPLES-TXT-SCAN] 0 scan */audit_samples_*.txt ; scanner dag_routing_audit/reports/audit_schema_*.txt."}
-    - {id: META_PARQUET_METADATA_ONLY, rule: "[META-PARQUET-METADATA-ONLY] 0 SELECT */SUMMARIZE sur GeoParquet prod : parquet_metadata()."}
-    - {id: OPS_TIMEOUT_GUARD, rule: "[OPS-TIMEOUT-GUARD] make metrics-forecast (+35% QA) <= 60% batch.max_timeout_sec (43200s -> 25920s/7.2h) ; sinon scinder."}
-    - {id: OPS_VALHALLA_MEM, rule: "[OPS-VALHALLA-MEM] Dual-Valhalla (2x20g) : 1) make valhalla-restart pré-INFRA ; 2) make valhalla-stop pré-OVERTURE/ISO (offline=1, quiet_errors=True) ; 3) make valhalla-start pré-INFRA."}
+    - {id: SURGICAL_DIRECT_DISK_WORKFLOW, rule: "1 sonde composite (START_TS+Git+budget+impact), 0 grep cascade (rg absent), check-fast, tollgate."}
+    - {id: AUTONOMOUS_QA_TOLLGATE_LOOP, rule: "[META-QA-BEFORE-ETL] (WRITE_COMMIT ; RO: 0 Git/ETL) check-fast+4/4 OK pré-etl ; 0 relance post final_report.md."}
+    - {id: FRACTAL_ARCHITECTURE, rule: "PROD<=350L, SQL<=120L, TOOL<=250L, TEST<=300L, INI<=140L, YAML_SPEC<=45L, conftest<=60L ; mixins 1..4 def, façades 0 def."}
+    - {id: META_TELEMETRY_FIRST, rule: "[META-TELEMETRY-FIRST] capsule-inspect (telemetry_*.parquet) avant execution_*.txt."}
+    - {id: META_BUDGET_PREFLIGHT, rule: "[META-BUDGET-PREFLIGHT] [NL/MAXL | def=N/MAX] & make budget (0 OVER ; NEAR>=85%)."}
+    - {id: META_DRY_BENCHMARK, rule: "[META-DRY-BENCHMARK] SQL/UDF/Valhalla -> make sql-probe stage=<id> sample_blocks=5 (<=4GB)."}
+    - {id: META_NO_SAMPLES_TXT_SCAN, rule: "[META-NO-SAMPLES-TXT-SCAN] 0 scan */audit_samples_*.txt ; lire dag_routing_audit/reports/audit_schema_*.txt."}
+    - {id: META_PARQUET_METADATA_ONLY, rule: "[META-PARQUET-METADATA-ONLY] 0 SELECT */SUMMARIZE sur Parquet prod : parquet_metadata()."}
+    - {id: OPS_TIMEOUT_GUARD, rule: "[OPS-TIMEOUT-GUARD] make metrics-forecast (+35% QA) <= 60% batch.max_timeout_sec (43200s -> 25920s) ; sinon scinder."}
+    - {id: OPS_VALHALLA_MEM, rule: "[OPS-VALHALLA-MEM] Dual-Valhalla (2x20g) : make valhalla-restart pré-INFRA ; make valhalla-stop pré-OVERTURE/ISO (offline=1, quiet_errors=True) ; make valhalla-start pré-INFRA."}
     - {id: OPS_CONCURRENCY_GUARD, rule: "[OPS-CONCURRENCY-GUARD] Dual-Valhalla 2x14 (VALHALLA_CONCURRENCY=14, OPENBLAS_NUM_THREADS=1, OMP_NUM_THREADS=1) ; DuckDB mono-instance + DROP TABLE IF EXISTS ; pillars_memory_limit_gb=44."}
-    - {id: OPS_E2E_REPRODUCE_HARNESS, rule: "[TOOL-DEVEX-13] E2E : ${STEP_DIR}/reproduce_e2e_forward.sh via make reproduce-script, bash -n/--dry-run, --execute."}
-    - {id: OPS_SENTINEL_ISO_DRYRUN, rule: "[OPS-SENTINEL-ISO] Matrice DAG ([TOOL-DEVEX-17], config/agent_harness_contract.yaml) : DevEx->0 ETL (make check-q) ; EXPORTS->EXPORTS seul ; OVERTURE/INFRA/ISO->double sentinelle (brussels_ring2_res6 82t + westhoek_rural_ring1_res6 60t, 142t, 0 cross-DAG, 0 nano-sentinelle) ; benelux_fr_de (2682t) réservé benchmarks/[GLOBAL-ARC-50]/scale-up/releases."}
+    - {id: OPS_E2E_REPRODUCE_HARNESS, rule: "[TOOL-DEVEX-13] ${STEP_DIR}/reproduce_e2e_forward.sh via make reproduce-script, --dry-run, --execute."}
+    - {id: OPS_SENTINEL_ISO_DRYRUN, rule: "[OPS-SENTINEL-ISO] Matrice DAG ([TOOL-DEVEX-17]) : DevEx->0 ETL ; EXPORTS seul ; OVERTURE/INFRA/ISO->brussels_ring2_res6+westhoek_rural_ring1_res6 (0 cross-DAG) ; benelux_fr_de [GLOBAL-ARC-50]/releases."}
 
 telemetry_parquet_contracts:
   contract_file: config/contracts/contract_telemetry.yaml
   sink_module: core/utils/logging/parquet_telemetry_sink.py
   tables:
-    telemetry_heartbeats: {path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_heartbeats.parquet", compression: ZSTD, ordering: "ORDER BY id ASC", role: "CPU/RAM/PIDs cgroup v2, spill DuckDB vs app_chunks (33c ; contract_telemetry.yaml)."}
-    telemetry_events: {path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_events.parquet", compression: ZSTD, ordering: "ORDER BY id ASC", role: "Événements DAG, WARNING/ERROR (7c ; contract_telemetry.yaml)."}
+    telemetry_heartbeats: {path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_heartbeats.parquet", compression: ZSTD, ordering: "ORDER BY id ASC", role: "CPU/RAM/PIDs cgroup v2, spill (33c)."}
+    telemetry_events: {path_pattern: "data/runs/<dag_id>/<PREFIX>_*/logs/telemetry_events.parquet", compression: ZSTD, ordering: "ORDER BY id ASC", role: "Events DAG, WARN/ERR (7c)."}
 
 run_audit_protocol:
   forbid_monolithic_bundles: ["tmp/validation_ISO_*.txt", "tmp/export_geo-etl_full_*.txt", "data/runs/<dag_id>/<PREFIX>_*/**/audit_samples_*.txt"]
   mandatory_deliverable: data/batches/<BATCH_ID>/<seq>__<id>_<slug>/final_report.md
-  rule: "0 bundle monolithique : META_TELEMETRY_FIRST, META_NO_SAMPLES_TXT_SCAN & META_PARQUET_METADATA_ONLY."
+  rule: "0 bundle monolithique : META_TELEMETRY_FIRST, META_NO_SAMPLES_TXT_SCAN, META_PARQUET_METADATA_ONLY."
 
 ast_symbol_tree_guide:
   path: tmp/repo_tree.txt
@@ -51,37 +51,37 @@ ast_symbol_tree_guide:
 spec_routing_index:
   add_or_update_dag_stage:
     specs: [GLOBAL-CFG-2, GLOBAL-ARC-10, GLOBAL-ARC-20, GLOBAL-ARC-30, GLOBAL-ARC-43, GLOBAL-ARC-49, GLOBAL-ARC-50, GLOBAL-ARC-51, GLOBAL-ARC-52, REG-DL-03, REG-VAL-11, REG-WIDE-02]
-    transverse_files: [config/ini/global_dags.ini, "config/ini/*_<stage_id>.ini", "docs/ssot/yaml/pipeline/<stage_id>.yaml", "core/utils/dag/*_guard.py", tools/mixins/audit_workspace/mixin_stray_scanner.py]
+    transverse_files: [config/ini/global_dags.ini, "config/ini/*_<stage_id>.ini", "docs/ssot/yaml/pipeline/<stage_id>.yaml", "core/utils/dag/*_guard.py"]
   add_or_update_parquet_contract:
     specs: [GLOBAL-ARC-36, GLOBAL-ARC-43, GLOBAL-ARC-45, GLOBAL-ARC-50, REG-H3-SCH-01, REG-H3-SCH-03, REG-VAL-12, REG-WIDE-02]
-    transverse_files: ["config/contracts/contract_*.yaml", core/parquet_contracts.py, "core/audit/utils_*contract*.py", tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py]
+    transverse_files: ["config/contracts/contract_*.yaml", core/parquet_contracts.py, "core/audit/utils_*contract*.py"]
   add_or_update_sql_or_udf:
     specs: [GLOBAL-ARC-10, GLOBAL-ARC-20, GLOBAL-ARC-31, GLOBAL-ARC-45, GLOBAL-ARC-49, GLOBAL-ARC-51, REG-H3-RES-01, REG-VAL-09, REG-VAL-10]
-    transverse_files: ["core/sql/<stage_id>/*.sql", "core/udfs/*.py", tools/sql_probe.py, docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_49.yaml, docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_51.yaml]
+    transverse_files: ["core/sql/<stage_id>/*.sql", "core/udfs/*.py", tools/sql_probe.py]
   add_or_update_mixin_or_util:
     specs: [GLOBAL-ARC-24, GLOBAL-ARC-30, GLOBAL-ARC-31, GLOBAL-ARC-32, GLOBAL-ARC-52]
-    transverse_files: [core/utils/config/ssot_footprint_resolver.py, "tools/mixins/audit_workspace/mixin_*.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_*.py"]
+    transverse_files: ["tools/mixins/audit_workspace/mixin_*.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_*.py"]
   add_or_update_cli_tool_or_test:
     specs: [GLOBAL-ARC-25, GLOBAL-ARC-28, GLOBAL-ARC-30, GLOBAL-ARC-31, GLOBAL-ARC-32, REG-EXP-04, TOOL-DEVEX-04, TOOL-DEVEX-07, TOOL-DEVEX-09, TOOL-DEVEX-10, TOOL-DEVEX-12, TOOL-DEVEX-13, TOOL-DEVEX-14, TOOL-DEVEX-15, TOOL-DEVEX-16, TOOL-DEVEX-17]
-    transverse_files: ["docs/ssot/yaml/specs/tool/TOOL_DEVEX_*.yaml", "docs/prompts/*.txt", docs/ssot/prompt_initio.txt, config/agent_harness_contract.yaml, docs/guides/qa_and_exports/geo_sandbox_test_guide.md, tools/om_manager.py, tools/datalake_cockpit.py, "tools/*.py", "tools/mixins/batch_scheduler/*.py", "makefiles/*.mk", tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py, tests/tool/devex_cli/test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py]
+    transverse_files: ["docs/ssot/yaml/specs/tool/TOOL_DEVEX_*.yaml", "docs/prompts/*.txt", docs/ssot/prompt_initio.txt, config/agent_harness_contract.yaml, tools/om_manager.py, tools/datalake_cockpit.py, "tools/mixins/batch_scheduler/*.py", "makefiles/*.mk", tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py, tests/tool/devex_cli/test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py]
   add_or_update_csv_ssot:
     specs: [GLOBAL-ARC-25, GLOBAL-ARC-30, GLOBAL-ARC-31, GLOBAL-ARC-32, REG-VAL-08, REG-EXP-01, REG-EXP-02, REG-EXP-03]
-    transverse_files: ["config/csv/*_cfg.csv", "config/templates/exports/*.yaml", core/utils/config/ssot_footprint_resolver.py, core/utils/config/exports_catalog_loader.py, tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py]
+    transverse_files: ["config/csv/*_cfg.csv", "config/templates/exports/*.yaml", core/utils/config/exports_catalog_loader.py]
 
 known_pitfalls:
   - {id: Z_ORDER_PARQUET_SORTING, tags: [GLOBAL-ARC-50], file: core/audit/utils_contract_validator.py, rule: "Z-Order 16 étapes ; super_magnet_index WKB 3035+'geo' ; restore insertion_order."}
-  - {id: ANTI_BLIND_MOCKS_GIVEN_TABLE, tags: [GLOBAL-ARC-28, GLOBAL-ARC-30], file: tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py, rule: "0 CREATE TABLE/COPY en tests : given_table/given_parquet/ContractMockBuilder. 1 def test_*/fichier."}
+  - {id: ANTI_BLIND_MOCKS_GIVEN_TABLE, tags: [GLOBAL-ARC-28, GLOBAL-ARC-30], file: tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_28_anti_blind_mocks.py, rule: "0 CREATE TABLE/COPY en tests : given_table/given_parquet/ContractMockBuilder ; 1 def test_*."}
   - {id: GEOMETRY_ALWAYS_XY_AND_ZERO_UNNEST, tags: [GLOBAL-ARC-10, GLOBAL-ARC-45], file: tests/global_arc/geometry/test_GLOBAL_ARC_10_epsg4326_and_always_xy_ban.py, rule: "0 EPSG:4326/3812, UNNEST ; always_xy=true sur ST_Transform(...,'OGC:CRS84',...,true)."}
   - {id: FAIL_FAST_INI_AND_HIDDEN_DEFAULTS_GUARDS, tags: [GLOBAL-ARC-24, GLOBAL-ARC-25, GLOBAL-ARC-27], file: tests/global_arc/config/test_GLOBAL_ARC_25_no_permissive_get.py, rule: "config[...] strict (0 except pass) ; FORBIDDEN_DEFAULT_SIGNATURES ; 0 [mypy-pytest.*]."}
-  - {id: CSV_SOVEREIGNTY_SENTINELS_AND_FK_TRACEABILITY, tags: [GLOBAL-ARC-30, GLOBAL-ARC-25], file: tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py, rule: "building_3d_rules_cfg '*' ; _FK_TRACEABILITY_COLS ; Fail-Fast exec_valhalla_manifest_refs."}
-  - {id: MYPY_EMPTY_LIST_AND_TEST_FIXTURES, tags: [GLOBAL-ARC-24, GLOBAL-ARC-28], file: tests/base_test.py, rule: "Annoter listes vides (mypy) ; self.memory_db ; get_stage_dir_name()."}
+  - {id: CSV_SOVEREIGNTY_SENTINELS_AND_FK_TRACEABILITY, tags: [GLOBAL-ARC-30, GLOBAL-ARC-25], file: tools/mixins/audit_workspace/mixin_csv_sovereignty_auditor.py, rule: "building_3d_rules_cfg '*' ; _FK_TRACEABILITY_COLS ; Fail-Fast manifest refs."}
+  - {id: MYPY_EMPTY_LIST_AND_TEST_FIXTURES, tags: [GLOBAL-ARC-24, GLOBAL-ARC-28], file: tests/base_test.py, rule: "Annoter listes vides ; self.memory_db ; get_stage_dir_name()."}
   - {id: VALHALLA_DUAL_COLD_WARM_TUNING, tags: [GLOBAL-ARC-42, REG-VAL-09, REG-VAL-10], file: docker-compose.yml, rule: "Dual-Valhalla 2x14+wave=64+tile=10 ; valhalla-restart (sample_valhalla_cgroup_rss) ; [OPS-VALHALLA-MEM]."}
-  - {id: INFRA_RENEWAL_4_CONFIG_SYNC_AND_ROLLBACK_SCOPE, tags: [GLOBAL-ARC-32, REG-GTFS-01, TOOL-DEVEX-10], file: core/utils/config/infra_prepared_resolver.py, rule: "infra-prepare sync 4 configs ; infra-rollback->data/infra/ ; ignorer ETags S3."}
-  - {id: AGY_BATCH_STALL_DIAGNOSIS_AND_RECOVERY, tags: [TOOL-DEVEX-04, TOOL-DEVEX-07], file: docs/guides/devex_batch/agy_batch_debugging_and_recovery.md, rule: "Triage /proc/<PID>/{fd,io,wchan}+ss+docker stats ; batch-stop->batch-resume (resume=1)."}
+  - {id: INFRA_RENEWAL_4_CONFIG_SYNC_AND_ROLLBACK_SCOPE, tags: [GLOBAL-ARC-32, REG-GTFS-01, TOOL-DEVEX-10], file: core/utils/config/infra_prepared_resolver.py, rule: "infra-prepare sync 4 configs ; infra-rollback->data/infra/ ; 0 ETag S3."}
+  - {id: AGY_BATCH_STALL_DIAGNOSIS_AND_RECOVERY, tags: [TOOL-DEVEX-04, TOOL-DEVEX-07], file: docs/guides/devex_batch/agy_batch_debugging_and_recovery.md, rule: "Triage /proc/<PID>/{fd,io,wchan}+ss+docker stats ; batch-stop->batch-resume."}
   - {id: OVERTURE_PROMOTE_NO_SYNC_INI_AND_DIFF_ORDER, tags: [GLOBAL-ARC-14, GLOBAL-ARC-52], file: tools/mixins/overture_admin/mixin_overture_lifecycle.py, rule: "overture-diff AVANT promote ; overture_v3_guard : derived/*+SHA256+WKB."}
-  - {id: WKB_DOUBLE_GUARD_AND_BRANDS_NON_COMMERCIAL_FILTER, tags: [GLOBAL-ARC-43, TOOL-DEVEX-11, TOOL-DEVEX-15], file: tools/audit_parquet_meta.py, rule: "WKB O(1) (--dag) : 8 QGIS_WKB_REQUIRED vs 38 SCALAR_WKB_FORBIDDEN ; [NON_COMMERCIAL_NETWORK]."}
+  - {id: WKB_DOUBLE_GUARD_AND_BRANDS_NON_COMMERCIAL_FILTER, tags: [GLOBAL-ARC-43, TOOL-DEVEX-11, TOOL-DEVEX-15], file: tools/audit_parquet_meta.py, rule: "WKB O(1) : 8 QGIS_WKB_REQUIRED vs 38 SCALAR_WKB_FORBIDDEN ; [NON_COMMERCIAL_NETWORK]."}
   - {id: BATCH_HARNESS_TWO_TIER_SELF_HEALING, tags: [TOOL-DEVEX-16, TOOL-DEVEX-07], file: tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py, rule: "T1->T2 (max=2, 900s, heal_attempt<k>.log, 0 git dirty) + Couche 3 (max_auto_resume=1, resume_context.md, make batch-resume)."}
-  - {id: MONOREPO_MODULES_ISOLATION, tags: [GLOBAL-ARC-31, TOOL-DEVEX-04, TOOL-DEVEX-07], file: tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py, rule: "0 import geo-etl<->modules/* (homonymes locaux OK) ; outils racine excluent modules/ ; 0 --profile module."}
+  - {id: MONOREPO_MODULES_ISOLATION, tags: [GLOBAL-ARC-31, TOOL-DEVEX-04, TOOL-DEVEX-07], file: tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py, rule: "0 import geo-etl<->modules/* ; outils racine excluent modules/ ; 0 --profile module."}
 
 agent_harness_contract:
   contract_file: config/agent_harness_contract.yaml
@@ -95,28 +95,28 @@ batch_capsule_anatomy:
   context_discovery_file: <BATCH_DIR>/LOT_CONTEXT.md
   step_dir_pattern: <BATCH_DIR>/<seq>__<id>_<slug>/
   step_files: [draft.md, prompt_initio.txt, final_report.md, inv_thinking.log, run_thinking.log]
-  hierarchy_rule: "lot<N>.0 (depth=0) -> enfants WRITE_COMMIT lot<N>.1..K (depth=1)."
+  hierarchy_rule: "lot<N>.0 (depth=0) -> WRITE_COMMIT lot<N>.1..K (depth=1)."
 
 cli_investigation_routing:
-  rule: "CLI lecture seule avant grep ou python3 -c (rg absent)."
-  ast_and_impact: "make tree ; make impact target=<path|symbol|TAG|mk_target> (<=4096 B)"
-  quality_and_budgets: "make budget ; make check-fast [files=...] [k=...] (<5s) ; make check-q (4/4 OK)"
-  capsule_forensics: "make capsule-inspect [run=...] [compare=...] ; make capsule-audit [run=...]"
-  schema_and_sql: "make schema-probe stage=<id> ; make sql-probe stage=<id> [sample_blocks=5]"
-  metrics_and_scaling: "make metrics-summary ; make metrics-forecast [toi=...|tiles=N] ; make metrics-matrix"
+  rule: "CLI RO avant grep/python3 -c (rg absent)."
+  ast_and_impact: "make tree ; make impact target=<sym|TAG|path> (<=4096 B)"
+  quality_and_budgets: "make budget ; make check-fast [files=...][k=...] ; make check-q"
+  capsule_forensics: "make capsule-inspect [run=...][compare=...] ; make capsule-audit"
+  schema_and_sql: "make schema-probe stage=<id> ; make sql-probe stage=<id> sample_blocks=5"
+  metrics_and_scaling: "make metrics-summary ; make metrics-forecast ; make metrics-matrix"
   upstream_sources: "make sources-discover ; make overture-schema-check ; make infra-status ; make infra-check offline=1 ; make overture-status"
-  v3_diagnostics: "make audit-dead-refs ; make audit-parquet-meta [dag=...] ; make diff-brands-stratum"
+  v3_diagnostics: "make audit-dead-refs ; make audit-parquet-meta ; make diff-brands-stratum"
   activation_and_runs: "make iso-activate/infra-activate/overture-activate/exp-activate ; make valhalla-restart/valhalla-stop/valhalla-start"
-  commercial_exports_and_sandbox: "make exports ; make exp-docs ; make sandbox-build ; make sandbox-validate run=<EXP_*|pin:alias>"
-  om_scaffolding_and_lint: "make om-read/om-plan/om-write ; make om-lint ; make batch-resume ; make batch-agy-clean"
-  datalake_cockpit: "make cockpit [out=data/cockpit] [run=...] ([TOOL-DEVEX-12])"
-  datalake_clean: "make datalake-clean [apply=1] [include_archives=1] ([TOOL-DEVEX-03])"
-  reproduce_script: "make reproduce-script [run=...|toi=...] [out=...] ([TOOL-DEVEX-13])"
-  pins_management: "make pin/unpin/pins ([TOOL-DEVEX-14])"
-  live_status: "make status [lot=...|run=...] [compact=1] [json=1] ([TOOL-DEVEX-09])"
+  commercial_exports_and_sandbox: "make exports ; make exp-docs ; make sandbox-build ; make sandbox-validate"
+  om_scaffolding_and_lint: "make om-read/om-plan/om-write/om-lint ; make batch-resume ; make batch-agy-clean"
+  datalake_cockpit: "make cockpit [out=data/cockpit] [run=...]"
+  datalake_clean: "make datalake-clean [apply=1]"
+  reproduce_script: "make reproduce-script [run=...|toi=...]"
+  pins_management: "make pin/unpin/pins"
+  live_status: "make status [lot=...|run=...] [compact=1] [json=1]"
 
 git_forensics_routing:
-  rule: "Sondes Git lecture seule (0 mutation en READ_ONLY/READ_ONLY_PLAN)."
+  rule: "Git RO (0 mutation en READ_ONLY/READ_ONLY_PLAN)."
   status_and_log: "git status -sb ; git log --oneline -n 20 ; git log --grep='lot<N>' --oneline"
   diff_stat: "git diff --stat ; git show --stat <sha>"
   file_diff: "git diff -- <path> ; git log -p -n 3 -- <path>"

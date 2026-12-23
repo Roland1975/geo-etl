@@ -17,7 +17,7 @@ from core.utils.utils_logging_cli import (
 )
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
-from tools.base_tool import BaseCLITool
+from tools.base_tool import BaseCLITool, resolve_current_build_id as resolve_tools_build_id
 from tools.generate_docs import generate_capsule_docs, main as generate_docs_main
 
 
@@ -60,17 +60,18 @@ class TestGlobalArc04StandaloneDocs(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert not (cli_run_dir / "html").exists()
         assert list(cli_run_dir.rglob("*.html")) == []
 
-        # 4. Accepted version formats (None, "ssot", build_id, legacy vX.XX) & build_id injection
-        for idx, accepted_ver in enumerate((None, "ssot", "b211-lot144.1", "v1.62")):
+        # 4. Accepted version formats (None, "ssot", build_id legacy/extended, legacy vX.XX) & build_id injection
+        ext_bid = "b0766-lot325.0__geo-etl__20261223T153409"
+        for idx, accepted_ver in enumerate((None, "ssot", "b211-lot144.1", ext_bid, "v1.62")):
             acc_dir = self.tmp_path / f"ISO_ACC_{idx}"
             generate_capsule_docs(acc_dir, accepted_ver, refresh_yaml=True)
             acc_pipe = yaml.safe_load((acc_dir / "yaml" / "pipeline.yaml").read_text(encoding="utf-8"))
-            assert re.match(r"^b\d+-lot\d+\.\d+$", str(acc_pipe["document"]["build_id"]))
-            if accepted_ver == "b211-lot144.1":
-                assert acc_pipe["document"]["build_id"] == "b211-lot144.1"
+            assert re.match(r"^b\d{1,5}-lot\d+\.\d+(?:__[a-z0-9_-]+__\d{8}T\d{6})?$", str(acc_pipe["document"]["build_id"]))
+            if accepted_ver in ("b211-lot144.1", ext_bid):
+                assert acc_pipe["document"]["build_id"] == accepted_ver
 
         # 5. Fail-Fast negative guards (anti-tautology)
-        for bad_ver in ("1.62", "", "vfoo", "b-lot0"):
+        for bad_ver in ("1.62", "", "vfoo", "b-lot0", "b123456-lot1.0", "b0766-lot325.0__BAD__20261223T153409", "b0766-lot325.0__geo-etl__20261223"):
             with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-4\]"):
                 generate_capsule_docs(run_dir, bad_ver, refresh_yaml=False)
 
@@ -134,6 +135,19 @@ class TestGlobalArc04StandaloneDocs(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert tool.resolve_ssot_dir() == iso_root / "docs" / "ssot"
         with patch.dict(os.environ, {"GEO_ETL_BUILD_ID": "b211-lot144.1"}):
             assert tool.get_current_build_id() == "b211-lot144.1"
+        with patch.dict(os.environ, clean_env, clear=True):
+            for subj, exp_bid in (
+                ("b747-lot320.5: legacy\n", "b747-lot320.5"),
+                ("[b42-lot12.3] feat(core): test\n", "b42-lot12.3"),
+                (f"{ext_bid}: ext\n", ext_bid),
+                (f"[geo-etl] {ext_bid}: pfx\n", ext_bid),
+                ("b0766-lot325.0__isfyou-builder__20261223T153409 [isfyou-builder]: sfx\n", "b0766-lot325.0__isfyou-builder__20261223T153409"),
+            ):
+                with patch("tools.base_tool.subprocess.run", return_value=subprocess.CompletedProcess(args=["git"], returncode=0, stdout=subj, stderr="")):
+                    assert resolve_tools_build_id(bid_root) == exp_bid
+            for bad_msg in ("chore: untagged\n", "b42-lot12.3x: bad\n", "b123456-lot1.0: over\n", "b0766-lot325.0__BAD__20261223T153409: upper\n", "b0766-lot325.0__geo-etl__20261223: short\n"):
+                with patch("tools.base_tool.subprocess.run", return_value=subprocess.CompletedProcess(args=["git"], returncode=0, stdout=bad_msg, stderr="")):
+                    assert resolve_tools_build_id(bid_root) == "b0-lot0.0"
 
         # 8. Static guard: zero jinja2 imports and zero obsolete HTML templates
         assert "jinja2" not in Path("tools/generate_docs.py").read_text(encoding="utf-8").lower()

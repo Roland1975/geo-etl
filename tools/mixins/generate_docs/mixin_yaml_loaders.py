@@ -10,8 +10,8 @@ import yaml
 logger = logging.getLogger(__name__)
 
 _LEGACY_DOC_VER_RE = re.compile(r"^v\d+\.\d+$")
-_BUILD_ID_RE = re.compile(r"^b\d+-lot\d+\.\d+$")
-_VALID_DOC_VERSION_RE = re.compile(r"^(?:ssot|v\d+\.\d+|b\d+-lot\d+\.\d+)$")
+_BUILD_ID_RE = re.compile(r"^b\d{1,5}-lot\d+\.\d+(?:__[a-z0-9_-]+__\d{8}T\d{6})?$")
+_VALID_DOC_VERSION_RE = re.compile(r"^(?:ssot|v\d+\.\d+|b\d{1,5}-lot\d+\.\d+(?:__[a-z0-9_-]+__\d{8}T\d{6})?)$")
 
 
 class YamlLoadersMixin:

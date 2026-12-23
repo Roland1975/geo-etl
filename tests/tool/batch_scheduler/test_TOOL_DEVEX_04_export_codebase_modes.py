@@ -121,15 +121,17 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         flt_txt = flt_out.read_text(encoding="utf-8")
         assert "core/sql/" in flt_txt and "config/csv/" in flt_txt and "core/engine.py" not in flt_txt
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"): export_codebase(ver, inc_str="nonexistent_dir_xyz/*", tree_only=True, out_path=str(flt_out))
-        bid_out, ssot_out = self.tmp_path / "export_build_id.txt", self.tmp_path / "export_ssot.txt"
+        bid_out, ssot_out, ext_bid = self.tmp_path / "export_build_id.txt", self.tmp_path / "export_ssot.txt", "b0766-lot325.0__geo-etl__20261223T153409"
         export_codebase("b212-lot144.2", inc_str="core/engine.py", out_path=str(bid_out))
+        export_codebase(ext_bid, inc_str="core/engine.py", out_path=str(self.tmp_path / "export_ext_bid.txt"))
         export_codebase("ssot", inc_str="core/engine.py", out_path=str(ssot_out))
-        assert "# core/engine.py\n" in bid_out.read_text(encoding="utf-8") and "# core/engine.py\n" in ssot_out.read_text(encoding="utf-8")
-        t_b1, t_b2 = self.tmp_path / "tree_b1.txt", self.tmp_path / "tree_b2.txt"
+        assert "# core/engine.py\n" in bid_out.read_text(encoding="utf-8") and "# core/engine.py\n" in (self.tmp_path / "export_ext_bid.txt").read_text(encoding="utf-8") and "# core/engine.py\n" in ssot_out.read_text(encoding="utf-8")
+        t_b1, t_b2, t_bext = self.tmp_path / "tree_b1.txt", self.tmp_path / "tree_b2.txt", self.tmp_path / "tree_bext.txt"
         export_codebase("b212-lot144.2", inc_str="core/engine.py", tree_only=True, out_path=str(t_b1))
         export_codebase("b999-lot999.9", inc_str="core/engine.py", tree_only=True, out_path=str(t_b2))
-        assert t_b1.read_bytes() == t_b2.read_bytes() and "b212-lot144.2" not in t_b1.read_text(encoding="utf-8") and "b999-lot999.9" not in t_b2.read_text(encoding="utf-8")
-        for bad_ver in ("1.62", "bad_ver"):
+        export_codebase(ext_bid, inc_str="core/engine.py", tree_only=True, out_path=str(t_bext))
+        assert t_b1.read_bytes() == t_b2.read_bytes() == t_bext.read_bytes() and "b212-lot144.2" not in t_b1.read_text(encoding="utf-8") and "b999-lot999.9" not in t_b2.read_text(encoding="utf-8") and ext_bid not in t_bext.read_text(encoding="utf-8")
+        for bad_ver in ("1.62", "bad_ver", "b42-lot12.3x", "b123456-lot1.0", "b0766-lot325.0__BAD__20261223T153409", "b0766-lot325.0__geo-etl__20261223"):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-04\]"): export_codebase(bad_ver, inc_str="core/engine.py", out_path=str(bid_out))
         (self.tmp_path / "docs/ssot/yaml/specs/tool").mkdir(parents=True, exist_ok=True); (self.tmp_path / "docs/ssot/yaml/pipeline").mkdir(parents=True, exist_ok=True)
         (self.tmp_path / "docs/ssot/yaml/specs/tool/MOCK_SPEC.yaml").write_text("# docs/ssot/yaml/specs/tool/MOCK_SPEC.yaml\nspecifications:\n  - id: \"TOOL-MOCK-01\"\n    perimeters: [\"DEVEX\"]\n    test_binding: \"test_mock.py\"\n", encoding="utf-8")
@@ -163,6 +165,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
             api_tree_path = export_codebase(include_all=True, tree_only=True, root_dir=ext_repo)
             assert api_tree_path == ext_repo / "tmp/repo_tree.txt" and (ext_repo / "tools/sample_tool.py").read_text(encoding="utf-8").startswith("# tools/sample_tool.py\n")
             api_full_path = export_codebase(include_yaml=True, include_all=True, root_dir=ext_repo)
+            ext_named_full = export_codebase(ext_bid, inc_str="tools/sample_tool.py", root_dir=ext_repo)
+            assert ext_named_full.name == f"export_geo-etl_full_{ext_bid}.txt" and ext_named_full.is_file()
             full_ext_txt = api_full_path.read_text(encoding="utf-8")
             assert api_full_path.parent == ext_repo / "tmp" and all(t in full_ext_txt for t in ("External Portable Repo", "TOOL-MOCK-01", "def run_demo()", "External prompt body."))
             cli_out_root, cli_out_cwd, script_p = ext_cwd / "tree_root_dir.txt", ext_cwd / "tree_cwd.txt", (repo_root / "tools/export_codebase.py").as_posix()

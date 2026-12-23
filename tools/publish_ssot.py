@@ -15,8 +15,8 @@ INVALID_PROVENANCE_TOKENS: FrozenSet[str] = frozenset({"unknown", "external_raw"
 VALID_SCOPES: FrozenSet[str] = frozenset({"full", "portable"})
 PORTABLE_SCOPE_CLASSES: FrozenSet[str] = frozenset({"portable_contract", "harness_template_mixed"})
 PORTABLE_PROMPT_FILES: FrozenSet[str] = frozenset({"docs/prompts/om_write.txt", "docs/prompts/run_plan.txt", "docs/prompts/run_read.txt"})
-_GIT_BUILD_ID_RE = re.compile(r"^(?:\[)?(b\d+-lot\d+\.\d+)(?:\])?(?::|\s|$)")
-_LOT_FROM_BUILD_RE = re.compile(r"^b\d+-(lot\d+\.\d+)$")
+_GIT_BUILD_ID_RE = re.compile(r"^(?:\[[a-z0-9_-]+\]\s+)?(?:\[)?(b\d{1,5}-lot\d+\.\d+(?:__[a-z0-9_-]+__\d{8}T\d{6})?)(?:\])?(?:\s+\[[a-z0-9_-]+\])?(?::|\s|$)")
+_LOT_FROM_BUILD_RE = re.compile(r"^b\d{1,5}-(lot\d+\.\d+)(?:__[a-z0-9_-]+__\d{8}T\d{6})?$")
 
 
 class PublishSsotTool(SsotIndexAndVerifyMixin, BaseCLITool):

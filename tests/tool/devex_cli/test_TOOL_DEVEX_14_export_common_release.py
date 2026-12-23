@@ -3,6 +3,7 @@
 import ast, hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 from typing import Any, Dict, Tuple
+from unittest.mock import patch
 import pytest
 import yaml
 
@@ -16,6 +17,7 @@ from tools.mixins.export_common_release import (
     COMMON_CATALOG_CSVS, COMMON_EXPORTS_META_FILES, COMMON_LEGAL_FILES,
     COMMON_MANIFEST_FILENAME, COMMON_SCHEMA_VERSION, RELEASE_SEAL_KEYS,
 )
+from tools.publish_ssot import PublishSsotTool
 
 
 class TestToolDevex14ExportCommonRelease(BaseGeoETLTest):
@@ -146,6 +148,13 @@ class TestToolDevex14ExportCommonRelease(BaseGeoETLTest):
         assert dry_res["status"] == "dry_run" and dry_res["ssot_status"] == "dry_run" and dry_res["seal_status"] == "dry_run"
         assert not (data_d / "ssot").exists() and not (data_d / "common").exists()
         assert not any(k in json.loads((pin_d / RELEASE_MANIFEST_FILENAME).read_text(encoding="utf-8")) for k in RELEASE_SEAL_KEYS)
+        with patch.dict(os.environ, {"GEO_ETL_BUILD_ID": ""}, clear=False):
+            for subj, exp_bid in (("b747-lot320.5: legacy", "b747-lot320.5"), ("[b42-lot12.3] bracket", "b42-lot12.3"), ("b0766-lot325.0__geo-etl__20261223T153409: ext", "b0766-lot325.0__geo-etl__20261223T153409"), ("[geo-etl] b0766-lot325.0__geo-etl__20261223T153409: pfx", "b0766-lot325.0__geo-etl__20261223T153409"), ("b0766-lot325.0__isfyou-builder__20261223T153409 [isfyou-builder]: sfx", "b0766-lot325.0__isfyou-builder__20261223T153409")):
+                with patch.object(PublishSsotTool, "_run_git", side_effect=lambda _r, a, _s=subj: "" if a[0] == "status" else ("b" * 40 if a == ["rev-parse", "HEAD"] else ("main" if a[0] == "rev-parse" else _s))):
+                    assert tool.resolve_git_and_build_state(None, dry_run=True, allow_dirty=False)["build_id"] == exp_bid
+            for bad_subj in ("chore: untagged", "b42-lot12.3x: bad", "b123456-lot1.0: over", "b0766-lot325.0__BAD__20261223T153409: upper", "b0766-lot325.0__geo-etl__20261223: short"):
+                with patch.object(PublishSsotTool, "_run_git", side_effect=lambda _r, a, _s=bad_subj: "" if a[0] == "status" else ("b" * 40 if a == ["rev-parse", "HEAD"] else ("main" if a[0] == "rev-parse" else _s))), pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+                    tool.resolve_git_and_build_state(None, dry_run=True, allow_dirty=False)
 
         # 6) Fail-Fast rejections (dirty tree, BETA, TEST_ONLY, missing release.json, broken/missing symlink, Stage 40 FAIL/BLOCKED_TEST_ONLY, inter-DAG, missing Option A, seal/bundle divergence)
         with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-14\].*dirty"): ExportCommonReleaseTool(root_dir=repo_d).export_release(release_id="v1.03", data_dir=data_d)

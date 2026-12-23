@@ -9,8 +9,8 @@ from tools.base_tool import resolve_current_build_id, resolve_ssot_dir
 from tools.sync_headers import sync_all_headers, validate_file_header
 
 _LEGACY_DOC_VER_RE = re.compile(r"^v\d+\.\d+$")
-_BUILD_ID_RE = re.compile(r"^b\d+-lot\d+\.\d+$")
-_VALID_EXPORT_VER_RE = re.compile(r"^(?:ssot|v\d+\.\d+|b\d+-lot\d+\.\d+)$")
+_BUILD_ID_RE = re.compile(r"^b\d{1,5}-lot\d+\.\d+(?:__[a-z0-9_-]+__\d{8}T\d{6})?$")
+_VALID_EXPORT_VER_RE = re.compile(r"^(?:ssot|v\d+\.\d+|b\d{1,5}-lot\d+\.\d+(?:__[a-z0-9_-]+__\d{8}T\d{6})?)$")
 _DEFAULT_FRACTAL_CEILINGS: Dict[str, int] = {
     "PROD": 350, "SQL": 120, "TOOL": 250, "TEST": 300, "INI": 140, "CONFTEST": 60, "YAML_SPEC": 45,
 }

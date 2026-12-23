@@ -1,28 +1,17 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_17_publish_ssot.py
 """[TOOL-DEVEX-17] Validates tools/publish_ssot.py, SsotIndexAndVerifyMixin, INDEX.md, verify, .ssot-pin.json, contract YAML, and make ssot-publish."""
 
-import ast
-import hashlib
-import json
-import os
+import ast, hashlib, json, os, subprocess, sys, tempfile
 from pathlib import Path
-import subprocess
-import sys
-import tempfile
 from unittest.mock import patch
-import pytest
-import yaml
+import pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
 from tools.base_tool import BaseCLITool
 from tools.make_help import MakeHelpTool
 from tools.mixins.publish_ssot import (
-    CONSUMER_PIN_SCHEMA_VERSION,
-    REQUIRED_CONSUMER_PIN_KEYS,
-    REQUIRED_MANIFEST_KEYS,
-    SSOT_INDEX_FILENAME,
-    SSOT_MANIFEST_FILENAME,
-    SsotIndexAndVerifyMixin,
+    CONSUMER_PIN_SCHEMA_VERSION, REQUIRED_CONSUMER_PIN_KEYS, REQUIRED_MANIFEST_KEYS,
+    SSOT_INDEX_FILENAME, SSOT_MANIFEST_FILENAME, SsotIndexAndVerifyMixin,
 )
 from tools.publish_ssot import PublishSsotTool, main as publish_ssot_main
 
@@ -137,8 +126,18 @@ class TestToolDevex17PublishSsot(BaseGeoETLTest):
                 assert r_cli["manifest"]["build_id"] == "b701-lot301.3" and r_cli["manifest"]["lot_id"] == "lot301.3" and r_cli["manifest"]["batch_id"] is None
                 r_man = tool.publish(build_id="release-manual-v1", output_dir=out_prec, dry_run=True)
                 assert r_man["manifest"]["build_id"] == "release-manual-v1" and r_man["manifest"]["lot_id"] == "release-manual-v1"
+                r_ext = tool.publish(build_id="b0766-lot325.0__geo-etl__20261223T153409", output_dir=out_prec, dry_run=True)
+                assert r_ext["manifest"]["build_id"] == "b0766-lot325.0__geo-etl__20261223T153409" and r_ext["manifest"]["lot_id"] == "lot325.0"
             with patch.dict(os.environ, {"GEO_ETL_BUILD_ID": "b661-lot292.1", "GEO_ETL_BATCH_ID": "ISO_MATCH_BATCH"}, clear=False):
                 assert tool.publish(output_dir=out_prec, dry_run=True)["manifest"]["batch_id"] == "ISO_MATCH_BATCH"
+            with patch.dict(os.environ, {"GEO_ETL_BUILD_ID": "", "GEO_ETL_BATCH_ID": ""}, clear=False):
+                for subj, exp_bid, exp_lot in (("b747-lot320.5: legacy", "b747-lot320.5", "lot320.5"), ("[b42-lot12.3] bracket", "b42-lot12.3", "lot12.3"), ("b0766-lot325.0__geo-etl__20261223T153409: ext", "b0766-lot325.0__geo-etl__20261223T153409", "lot325.0"), ("[geo-etl] b0766-lot325.0__geo-etl__20261223T153409: pfx", "b0766-lot325.0__geo-etl__20261223T153409", "lot325.0"), ("b0766-lot325.0__isfyou-builder__20261223T153409 [isfyou-builder]: sfx", "b0766-lot325.0__isfyou-builder__20261223T153409", "lot325.0")):
+                    with patch.object(PublishSsotTool, "_run_git", side_effect=lambda _r, a, _s=subj: "" if a[0] == "status" else ("a" * 40 if a == ["rev-parse", "HEAD"] else ("main" if a[0] == "rev-parse" else _s))):
+                        pv = tool.resolve_git_provenance()
+                    assert pv["build_id"] == exp_bid and pv["lot_id"] == exp_lot
+                for bad_subj in ("chore: untagged", "b42-lot12.3x: bad", "b123456-lot1.0: over", "b0766-lot325.0__BAD__20261223T153409: upper", "b0766-lot325.0__geo-etl__20261223: short"):
+                    with patch.object(PublishSsotTool, "_run_git", side_effect=lambda _r, a, _s=bad_subj: "" if a[0] == "status" else ("a" * 40 if a == ["rev-parse", "HEAD"] else ("main" if a[0] == "rev-parse" else _s))), pytest.raises(ValueError, match=r"\[TOOL-DEVEX-17\]"):
+                        tool.resolve_git_provenance()
 
             # 4. Strict idempotence (mtime_ns unchanged + INDEX.md backfill) vs Fail-Fast divergence/corruption
             mtime_before = mf_path.stat().st_mtime_ns

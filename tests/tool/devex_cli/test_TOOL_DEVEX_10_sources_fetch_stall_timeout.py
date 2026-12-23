@@ -7,9 +7,10 @@ import logging
 import os
 from pathlib import Path
 import socket
+import time
 from types import SimpleNamespace
 from typing import Any, Dict, Iterator, List, Tuple
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 
@@ -108,6 +109,7 @@ class TestToolDevex10SourcesFetchStallTimeout(BaseGeoETLTest):
         assert sidecar_timeouts == [(15.0, 45.0), (15.0, 45.0), (15.0, 45.0), (15.0, 45.0)]
 
         # 3. Mid-stream stall (socket.timeout + TimeoutError) -> purge .tmp.<pid> -> exponential backoff -> success
+        orig_monotonic, orig_sleep = time.monotonic, time.sleep
         stall_target = self.tmp_path / "stall_retry.osm.pbf"
         stall_tmp = stall_target.parent / f".{stall_target.name}.tmp.{os.getpid()}"
         attempt_idx = {"n": 0}
@@ -133,7 +135,8 @@ class TestToolDevex10SourcesFetchStallTimeout(BaseGeoETLTest):
             cur = attempt_idx["n"]
             return SimpleNamespace(status_code=200, iter_content=lambda chunk_size=1: _stall_chunks(cur), close=lambda: None)
 
-        with patch("time.sleep") as mock_sleep:
+        mock_sleep = Mock()
+        with patch.object(fetch_mod, "time", SimpleNamespace(monotonic=orig_monotonic, sleep=mock_sleep)):
             tx_retry = tool._transfer_source_atomic(manifest_payload["osm_sources"][0], stall_target, None, "DOWNLOADED", timeout_sec=(10.0, 30.0), user_agent="ua", http_get=_stall_http_get)
         assert attempt_idx["n"] == 3 and tmp_seen_on_1["v"] and tmp_clean_before_2["v"] and tmp_clean_before_3["v"]
         assert stall_target.read_bytes() == pbf_bytes and tx_retry["md5"] == pbf_md5
@@ -149,7 +152,9 @@ class TestToolDevex10SourcesFetchStallTimeout(BaseGeoETLTest):
             clock_att["n"] += 1
             return SimpleNamespace(status_code=200, iter_content=lambda chunk_size=1: [pbf_bytes[:40], pbf_bytes[40:]], close=lambda: None)
 
-        with patch("time.monotonic", side_effect=lambda: next(mono_vals)), patch("time.sleep") as clock_sleep:
+        clock_sleep = Mock()
+        with patch.object(fetch_mod, "time", SimpleNamespace(monotonic=lambda: next(mono_vals), sleep=clock_sleep)):
+            assert time.monotonic is orig_monotonic and time.sleep is orig_sleep and fetch_mod.time is not time and isinstance(time.monotonic(), float)
             tx_clock = tool._transfer_source_atomic(manifest_payload["osm_sources"][0], clock_target, None, "DOWNLOADED", timeout_sec=(10.0, 30.0), user_agent="ua", http_get=_clock_get)
         assert clock_att["n"] == 2 and clock_sleep.call_args_list == [call(0.5)] and tx_clock["md5"] == pbf_md5
         assert not list(clock_target.parent.glob(f".{clock_target.name}.tmp.*"))
@@ -165,7 +170,8 @@ class TestToolDevex10SourcesFetchStallTimeout(BaseGeoETLTest):
                 raise socket.timeout("permanent stall")
             return SimpleNamespace(status_code=200, iter_content=lambda chunk_size=1: _gen(), close=lambda: None)
 
-        with patch("time.sleep") as fail_sleep, pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-10\]"):
+        fail_sleep = Mock()
+        with patch.object(fetch_mod, "time", SimpleNamespace(monotonic=orig_monotonic, sleep=fail_sleep)), pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-10\]"):
             tool._transfer_source_atomic(manifest_payload["osm_sources"][0], fail_target, None, "DOWNLOADED", timeout_sec=(10.0, 30.0), user_agent="ua", http_get=_always_stall)
         assert fail_att["n"] == 3 and fail_sleep.call_args_list == [call(0.5), call(1.0)]
         assert not fail_target.exists() and not list(fail_target.parent.glob(f".{fail_target.name}.tmp.*"))
@@ -175,7 +181,7 @@ class TestToolDevex10SourcesFetchStallTimeout(BaseGeoETLTest):
         prog_target_v = self.tmp_path / "prog_vol.osm.pbf"
         mono_prog = iter([0.0, 21.0, 22.0, 0.0, 1.0, 2.0])
         buf = io.StringIO()
-        with caplog.at_level(logging.INFO, logger=fetch_mod.__name__), contextlib.redirect_stdout(buf), patch("time.monotonic", side_effect=lambda: next(mono_prog)):
+        with caplog.at_level(logging.INFO, logger=fetch_mod.__name__), contextlib.redirect_stdout(buf), patch.object(fetch_mod, "time", SimpleNamespace(monotonic=lambda: next(mono_prog), sleep=orig_sleep)):
             tool._transfer_source_atomic(manifest_payload["osm_sources"][0], prog_target_t, None, "DOWNLOADED", timeout_sec=(10.0, 30.0), user_agent="ua", http_get=lambda _u, _t: SimpleNamespace(status_code=200, iter_content=lambda chunk_size=1: [pbf_bytes[:80], pbf_bytes[80:]], close=lambda: None))
             with patch.object(fetch_mod, "_PROGRESS_LOG_BYTES", 50):
                 tool._transfer_source_atomic(manifest_payload["osm_sources"][0], prog_target_v, None, "DOWNLOADED", timeout_sec=(10.0, 30.0), user_agent="ua", http_get=lambda _u, _t: SimpleNamespace(status_code=200, iter_content=lambda chunk_size=1: [pbf_bytes[:80], pbf_bytes[80:]], close=lambda: None))

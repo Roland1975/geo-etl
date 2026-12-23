@@ -8,7 +8,7 @@ from tools.mixins.export_common_release import COMMON_MANIFEST_FILENAME, COMMON_
 from tools.mixins.publish_ssot import SSOT_MANIFEST_FILENAME
 from tools.publish_ssot import PublishSsotTool
 
-_GIT_BUILD_ID_RE = re.compile(r"^(?:\[)?(b\d+-lot\d+\.\d+)(?:\])?(?::|\s|$)")
+_GIT_BUILD_ID_RE = re.compile(r"^(?:\[[a-z0-9_-]+\]\s+)?(?:\[)?(b\d{1,5}-lot\d+\.\d+(?:__[a-z0-9_-]+__\d{8}T\d{6})?)(?:\])?(?:\s+\[[a-z0-9_-]+\])?(?::|\s|$)")
 
 
 class CommonReleaseWriterMixin:
