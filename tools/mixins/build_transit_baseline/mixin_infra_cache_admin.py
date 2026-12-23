@@ -1,12 +1,9 @@
 # tools/mixins/build_transit_baseline/mixin_infra_cache_admin.py
 
-import json
-import logging
+import json, logging, re
 from pathlib import Path
-import re
 from typing import Any, Dict, List, Optional, Tuple
-import pyarrow as pa
-import pyarrow.parquet as pq
+import pyarrow as pa, pyarrow.parquet as pq
 
 from core.utils.dag.infra_pillars_guard import compute_infra_routing_cfg_hash
 from core.utils.execution.exec_overture_locks import resolve_active_overture_release
@@ -37,32 +34,16 @@ class InfraCacheAdminMixin:
         if not ov_rel and (ov_man_p.is_file() or (ov_base / "active").is_symlink()):
             try: ov_rel = resolve_active_overture_release(config)
             except (FileNotFoundError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unavailable active Overture release: %s", exc)
-        if ov_rel:
-            if not (ov_base / ov_rel / ov_ds).is_dir() and (ov_base / ov_rel / eff_toi).is_dir(): ov_ds = eff_toi
-            if ov_man_p.is_file():
-                try:
-                    om_doc = json.loads(ov_man_p.read_text(encoding="utf-8"))
-                    if isinstance(om_doc, dict) and str(om_doc.get("active_release") or "").strip() == ov_rel and isinstance(om_doc.get("datasets"), dict):
-                        om_ent = om_doc["datasets"].get(ov_ds)
-                        if isinstance(om_ent, dict):
-                            orig_h = str(om_ent.get("overture_origins_hash") or "").strip().lower()
-                            tgt_h = str(om_ent.get("overture_targets_hash") or "").strip().lower()
-                except (OSError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unreadable overture_manifest.json %s: %s", ov_man_p.as_posix(), exc)
-            ov_ds_man = ov_base / ov_rel / ov_ds / "dataset_manifest.json"
-            if (not orig_h or not tgt_h) and ov_ds_man.is_file():
-                try:
-                    ov_doc = json.loads(ov_ds_man.read_text(encoding="utf-8"))
-                    if isinstance(ov_doc, dict):
-                        if not orig_h: orig_h = str(ov_doc.get("overture_origins_hash") or "").strip().lower()
-                        if not tgt_h: tgt_h = str(ov_doc.get("overture_targets_hash") or "").strip().lower()
-                except (OSError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unreadable dataset_manifest.json %s: %s", ov_ds_man.as_posix(), exc)
-        if (not orig_h or not tgt_h) and im_p.is_file():
+        if ov_rel and not (ov_base / ov_rel / ov_ds).is_dir() and (ov_base / ov_rel / eff_toi).is_dir(): ov_ds = eff_toi
+        for lbl, mp, nested in (("overture_manifest.json", ov_man_p if ov_rel else None, True), ("dataset_manifest.json", (ov_base / ov_rel / ov_ds / "dataset_manifest.json") if ov_rel else None, False), ("infra_manifest.json", im_p, False)):
+            if (orig_h and tgt_h) or mp is None or not mp.is_file(): continue
             try:
-                im_doc = json.loads(im_p.read_text(encoding="utf-8"))
-                if isinstance(im_doc, dict):
-                    if not orig_h: orig_h = str(im_doc.get("overture_origins_hash") or "").strip().lower()
-                    if not tgt_h: tgt_h = str(im_doc.get("overture_targets_hash") or "").strip().lower()
-            except (OSError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unreadable infra_manifest.json %s: %s", im_p.as_posix(), exc)
+                doc = json.loads(mp.read_text(encoding="utf-8"))
+                ent = doc["datasets"].get(ov_ds) if (nested and isinstance(doc, dict) and str(doc.get("active_release") or "").strip() == ov_rel and isinstance(doc.get("datasets"), dict)) else (doc if not nested and isinstance(doc, dict) else None)
+                if isinstance(ent, dict):
+                    if not orig_h: orig_h = str(ent.get("overture_origins_hash") or "").strip().lower()
+                    if not tgt_h: tgt_h = str(ent.get("overture_targets_hash") or "").strip().lower()
+            except (OSError, ValueError) as exc: logger.warning("[REG-VAL-11] Ignoring unreadable %s %s: %s", lbl, mp.as_posix(), exc)
         if not orig_h: orig_h = str(cm_doc.get("overture_origins_hash") or pm_doc.get("overture_origins_hash") or "")
         if not tgt_h: tgt_h = str(cm_doc.get("overture_targets_hash") or pm_doc.get("overture_targets_hash") or "")
         return {"overture_origins_hash": orig_h.strip().lower(), "overture_targets_hash": tgt_h.strip().lower(), "routing_cfg_hash": rcfg_h.strip().lower()}
@@ -155,31 +136,27 @@ class InfraCacheAdminMixin:
         profs_root = Path(cache_dir) / "profiles"
         v2_cand = profs_root / f"{profile_id}__{expected_bundle_hash}" if expected_bundle_hash else next((d for d in sorted(profs_root.glob(f"{profile_id}__*")) if d.is_dir() and re.search(r"__[0-9a-f]{8,}$", d.name)), None)
         prof_dir = v2_cand if (v2_cand is not None and v2_cand.is_dir()) else (profs_root / profile_id)
-        pm_p = prof_dir / "profile_cache_manifest.json"
-        if not pm_p.is_file(): logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {pm_p}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {pm_p}")
+        if not (pm_p := prof_dir / "profile_cache_manifest.json").is_file(): logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {pm_p}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: {pm_p}")
         try: pm_doc = json.loads(pm_p.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc: logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}: {exc}"); raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}: {exc}") from exc
         if not isinstance(pm_doc, dict) or pm_doc.get("profile_id") != profile_id or (expected_tiles_hash is not None and pm_doc.get("tiles_hash") != expected_tiles_hash) or (expected_bundle_hash is not None and pm_doc.get("gtfs_bundle_hash") != expected_bundle_hash):
             logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}"); raise ValueError(f"[REG-VAL-11] [GLOBAL-ARC-52] Invalid profile_cache_manifest.json ({pm_p}) for {profile_id}")
-        iso_dir, iso_mono = prof_dir / "valhalla_isochrones_res9", prof_dir / "valhalla_isochrones_res9.parquet"
-        tr_dir, v2_parts = prof_dir / "transit_isochrones", list_h3_res6_partitions(iso_dir)
-        tr_parts = list_h3_res6_partitions(tr_dir)
+        iso_dir, iso_mono, tr_dir = prof_dir / "valhalla_isochrones_res9", prof_dir / "valhalla_isochrones_res9.parquet", prof_dir / "transit_isochrones"
+        v2_parts, tr_parts = list_h3_res6_partitions(iso_dir), list_h3_res6_partitions(tr_dir)
         is_v3 = (pm_doc.get("cache_layout") == "h3_res6_v3") or (bool(tr_parts) and not v2_parts and not iso_mono.is_file())
         sh_parts: Dict[str, Path] = {}; check_items: List[Tuple[Optional[str], Path, Dict[str, Any]]] = []
         if is_v3:
             if not tr_parts: logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6_v3 partitions in {tr_dir}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6_v3 partitions in {tr_dir}")
-            layout = "h3_res6_v3"; sh_parts = list_h3_res6_partitions(Path(cache_dir) / "shared_isochrones")
+            layout, sh_parts = "h3_res6_v3", list_h3_res6_partitions(Path(cache_dir) / "shared_isochrones")
             raw_tr = pm_doc["tables"].get("transit_isochrones") if isinstance(pm_doc.get("tables"), dict) else None
             tr_tm: Dict[str, Any] = raw_tr["tiles"] if isinstance(raw_tr, dict) and isinstance(raw_tr.get("tiles"), dict) else {}
-            cm_p = Path(cache_dir) / "cache_manifest.json"
-            cm_doc = json.loads(cm_p.read_text(encoding="utf-8")) if cm_p.is_file() else {}
+            cm_doc = json.loads(cm_p.read_text(encoding="utf-8")) if (cm_p := Path(cache_dir) / "cache_manifest.json").is_file() else {}
             raw_sh = cm_doc["tables"].get("shared_isochrones") if isinstance(cm_doc, dict) and isinstance(cm_doc.get("tables"), dict) else None
             sh_tm: Dict[str, Any] = raw_sh["tiles"] if isinstance(raw_sh, dict) and isinstance(raw_sh.get("tiles"), dict) else {}
             check_items = [(t, p, tr_tm) for t, p in tr_parts.items()] + [(t, p, sh_tm) for t, p in sh_parts.items()]
         else:
             layout = ("h3_res6_v2" if any(not p.name.startswith("h3_res6=") for p in v2_parts.values()) else "h3_res6_v1") if v2_parts else ("monolithic" if iso_mono.is_file() else "")
-            items: List[Tuple[Optional[str], Path]] = list(v2_parts.items()) if v2_parts else ([(None, iso_mono)] if iso_mono.is_file() else [])
-            if not items: logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}")
+            if not (items := list(v2_parts.items()) if v2_parts else ([(None, iso_mono)] if iso_mono.is_file() else [])): logger.error(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}"); raise FileNotFoundError(f"[REG-VAL-11] [GLOBAL-ARC-52] Missing target artifact: no h3_res6 partitions in {iso_dir} and missing {iso_mono}")
             raw_iso = pm_doc["tables"].get("valhalla_isochrones_res9") if isinstance(pm_doc.get("tables"), dict) else None
             tiles_meta: Dict[str, Any] = raw_iso["tiles"] if isinstance(raw_iso, dict) and isinstance(raw_iso.get("tiles"), dict) else {}
             check_items = [(t, p, tiles_meta) for t, p in items]
@@ -202,8 +179,7 @@ class InfraCacheAdminMixin:
         results: List[Dict[str, Any]] = []
         for rp in (sorted(revs_dir.glob("REV_*.json"), reverse=True)[:max(1, int(limit))] if revs_dir.is_dir() else []):
             try:
-                doc = json.loads(rp.read_text(encoding="utf-8"))
-                if not isinstance(doc, dict): raise ValueError("[REG-VAL-11] [GLOBAL-ARC-52] Revision manifest JSON root is not a dict")
+                if not isinstance(doc := json.loads(rp.read_text(encoding="utf-8")), dict): raise ValueError("[REG-VAL-11] [GLOBAL-ARC-52] Revision manifest JSON root is not a dict")
                 results.append({"revision_id": str(doc.get("revision_id") or rp.stem), "active_gtfs_profile": str(doc.get("active_gtfs_profile") or ""), "tiles_hash": str(doc.get("tiles_hash") or ""), "gtfs_bundle_hash": str(doc.get("gtfs_bundle_hash") or ""), "cache_layout": str(doc.get("cache_layout") or "monolithic"), "updated_at_utc": str(doc.get("updated_at_utc") or ""), "isochrones_covered_h3_res6_count": int(doc.get("isochrones_covered_h3_res6_count") or 0), "isochrones_complete_h3_res6_count": int(doc.get("isochrones_complete_h3_res6_count") or 0)})
             except (OSError, ValueError) as exc:
                 logger.warning(f"[REG-VAL-11] [GLOBAL-ARC-52] Corrupted revision manifest {rp}: {exc}")

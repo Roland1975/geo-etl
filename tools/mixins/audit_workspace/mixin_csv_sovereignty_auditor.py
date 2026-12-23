@@ -22,8 +22,7 @@ class CsvSovereigntyAuditorMixin:
         use_default_cache = False
         if rules_path is not None:
             if not (target := Path(rules_path)).is_file(): raise FileNotFoundError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Audit rules file not found: {target}")
-        elif (local_rp := (Path(root_dir) / "config/audit_rules.yaml") if root_dir is not None else None) is not None and local_rp.is_file():
-            target = local_rp
+        elif (local_rp := (Path(root_dir) / "config/audit_rules.yaml") if root_dir is not None else None) is not None and local_rp.is_file(): target = local_rp
         else:
             if _DEFAULT_CSV_RULES_CACHE is not None: return _DEFAULT_CSV_RULES_CACHE
             if not (target := Path(__file__).resolve().parents[3] / "config/audit_rules.yaml").is_file(): raise FileNotFoundError(f"[GLOBAL-ARC-30] [GLOBAL-ARC-27] Default audit rules file not found: {target}")
@@ -50,8 +49,7 @@ class CsvSovereigntyAuditorMixin:
         issues: List[str] = []
         if (root_dir / "config/contracts").is_dir() and "daas_variables_cfg.csv" in csv_rows:
             from core.parquet_contracts import ParquetContractValidator
-            daas_vars, daas_cols = {r["var_name"].strip() for r in csv_rows["daas_variables_cfg.csv"]}, set(ParquetContractValidator.get_super_magnet_index_contract().keys())
-            if not daas_vars.issubset(daas_cols): issues.append(f"daas_variables_cfg.csv not subset of super_magnet_index: {sorted(daas_vars - daas_cols)}")
+            if not (daas_vars := {r["var_name"].strip() for r in csv_rows["daas_variables_cfg.csv"]}).issubset(daas_cols := set(ParquetContractValidator.get_super_magnet_index_contract().keys())): issues.append(f"daas_variables_cfg.csv not subset of super_magnet_index: {sorted(daas_vars - daas_cols)}")
             if "wide_daas_kpis_cfg.csv" in csv_rows and [(r["kpi_col_name"].strip(), r["output_dtype"].strip().upper()) for r in csv_rows["wide_daas_kpis_cfg.csv"]] != [(k, v.upper()) for k, v in ParquetContractValidator.get_tt_matrix_res12_contract().items()]: issues.append("wide_daas_kpis_cfg.csv (kpi_col_name, output_dtype) != res12_tt_matrix contract")
         if "routing_tuples_cfg.csv" in csv_rows and "wide_isochrone_tuples_cfg.csv" in csv_rows:
             sh = ("entity_role", "primary_cat", "secondary_cat", "routing_stratum", "quota_group_slug")
@@ -62,14 +60,9 @@ class CsvSovereigntyAuditorMixin:
             flt_sk = {r["schema_key"].strip(): r for r in csv_rows["filter_entity_store_cfg.csv"]}
             if "brands_affluence_cfg.csv" in csv_rows and "places_place" in flt_sk and csv_rows["brands_affluence_cfg.csv"] and "fallback_basic_category" in csv_rows["brands_affluence_cfg.csv"][0]:
                 alw_p = {c.strip() for c in flt_sk["places_place"]["allowed_dim1_pipe"].split("|") if c.strip()}
-                bad_b = sorted({(r["fallback_basic_category"].strip(), r["fallback_category"].strip() if "fallback_category" in r else "NONE") for r in csv_rows["brands_affluence_cfg.csv"] if not (r["fallback_basic_category"].strip() == "NONE" and (r["fallback_category"].strip() if "fallback_category" in r else "NONE") == "NONE") and r["fallback_basic_category"].strip() not in alw_p and ("fallback_category" not in r or r["fallback_category"].strip() not in alw_p)})
-                if bad_b: issues.append(f"FK violation brands_affluence_cfg.fallback_basic_category -> filter_entity_store_cfg: {bad_b}")
-            if "road_magnets_cfg.csv" in csv_rows and "transportation_segment" in flt_sk:
-                bad_r = {r["road_class"].strip() for r in csv_rows["road_magnets_cfg.csv"]} - ({c.strip() for c in flt_sk["transportation_segment"]["allowed_dim1_pipe"].split("|") if c.strip()} | {"motorway_link", "trunk_link"})
-                if bad_r: issues.append(f"FK violation road_magnets_cfg.road_class -> filter_entity_store_cfg: {sorted(bad_r)}")
-            if "poi_to_building_cat_cfg.csv" in csv_rows and "buildings_building" in flt_sk:
-                bad_p = {r["building_primary_cat"].strip() for r in csv_rows["poi_to_building_cat_cfg.csv"]} - {c.strip() for c in flt_sk["buildings_building"]["allowed_dim1_pipe"].split("|") if c.strip()}
-                if bad_p: issues.append(f"FK violation poi_to_building_cat_cfg.building_primary_cat -> filter_entity_store_cfg: {sorted(bad_p)}")
+                if bad_b := sorted({(r["fallback_basic_category"].strip(), r["fallback_category"].strip() if "fallback_category" in r else "NONE") for r in csv_rows["brands_affluence_cfg.csv"] if not (r["fallback_basic_category"].strip() == "NONE" and (r["fallback_category"].strip() if "fallback_category" in r else "NONE") == "NONE") and r["fallback_basic_category"].strip() not in alw_p and ("fallback_category" not in r or r["fallback_category"].strip() not in alw_p)}): issues.append(f"FK violation brands_affluence_cfg.fallback_basic_category -> filter_entity_store_cfg: {bad_b}")
+            if "road_magnets_cfg.csv" in csv_rows and "transportation_segment" in flt_sk and (bad_r := {r["road_class"].strip() for r in csv_rows["road_magnets_cfg.csv"]} - ({c.strip() for c in flt_sk["transportation_segment"]["allowed_dim1_pipe"].split("|") if c.strip()} | {"motorway_link", "trunk_link"})): issues.append(f"FK violation road_magnets_cfg.road_class -> filter_entity_store_cfg: {sorted(bad_r)}")
+            if "poi_to_building_cat_cfg.csv" in csv_rows and "buildings_building" in flt_sk and (bad_p := {r["building_primary_cat"].strip() for r in csv_rows["poi_to_building_cat_cfg.csv"]} - {c.strip() for c in flt_sk["buildings_building"]["allowed_dim1_pipe"].split("|") if c.strip()}): issues.append(f"FK violation poi_to_building_cat_cfg.building_primary_cat -> filter_entity_store_cfg: {sorted(bad_p)}")
         if "routing_tuples_cfg.csv" in csv_rows:
             rt_by = {r["tuple_slug"].strip(): r for r in csv_rows["routing_tuples_cfg.csv"]}
             rt_slugs, rt_strata, rt_qg = set(rt_by), {r["routing_stratum"].strip() for r in rt_by.values()}, {r["quota_group_slug"].strip() for r in rt_by.values()}
@@ -78,8 +71,7 @@ class CsvSovereigntyAuditorMixin:
             if "road_magnets_cfg.csv" in csv_rows and (not {r["highway_target_slug"].strip() for r in csv_rows["road_magnets_cfg.csv"] if r["highway_target_slug"].strip() != "NONE"}.issubset(rt_slugs) or not {r["routing_stratum"].strip() for r in csv_rows["road_magnets_cfg.csv"]}.issubset(rt_strata)): issues.append("FK violation road_magnets_cfg -> routing_tuples_cfg")
             if "brands_affluence_cfg.csv" in csv_rows and csv_rows["brands_affluence_cfg.csv"] and {"fallback_basic_category", "fallback_category"}.issubset(csv_rows["brands_affluence_cfg.csv"][0]) and rt_by and {"entity_role", "primary_cat", "secondary_cat"}.issubset(next(iter(rt_by.values()))):
                 rt_poi = {(r["primary_cat"].strip(), r["secondary_cat"].strip()) for r in rt_by.values() if r["entity_role"].strip() == "POI" and r["routing_stratum"].strip() != "STRATUM_0_NON_ROUTED"}
-                bad_rt_b = sorted({(r["fallback_basic_category"].strip(), r["fallback_category"].strip()) for r in csv_rows["brands_affluence_cfg.csv"] if (r["fallback_basic_category"].strip(), r["fallback_category"].strip()) != ("NONE", "NONE")} - rt_poi)
-                if bad_rt_b: issues.append(f"FK violation brands_affluence_cfg -> routing_tuples_cfg: {bad_rt_b}")
+                if bad_rt_b := sorted({(r["fallback_basic_category"].strip(), r["fallback_category"].strip()) for r in csv_rows["brands_affluence_cfg.csv"] if (r["fallback_basic_category"].strip(), r["fallback_category"].strip()) != ("NONE", "NONE")} - rt_poi): issues.append(f"FK violation brands_affluence_cfg -> routing_tuples_cfg: {bad_rt_b}")
             if "pyramid_strata_nms_cfg.csv" in csv_rows:
                 ps_qg = {q.strip() for r in csv_rows["pyramid_strata_nms_cfg.csv"] for q in r["input_quota_groups_pipe"].split("|") if q.strip() not in ("", "*")}
                 if not {r["routing_stratum"].strip() for r in csv_rows["pyramid_strata_nms_cfg.csv"]}.issubset(rt_strata) or not ps_qg.issubset(rt_qg): issues.append("FK violation pyramid_strata_nms_cfg -> routing_tuples_cfg")
@@ -90,21 +82,17 @@ class CsvSovereigntyAuditorMixin:
                 nuis_c = {r["dist_col_name"].strip() for r in csv_rows.get("local_nuisances_cfg.csv", [])} | {"NONE", "euclid_dist_m"}
                 bad_t, bad_n = {r["target_group_or_slug"].strip() for r in csv_rows["wide_daas_kpis_cfg.csv"]} - v_tgts, {r["nuisance_or_perim_col"].strip() for r in csv_rows["wide_daas_kpis_cfg.csv"]} - nuis_c
                 if bad_t or bad_n: issues.append(f"FK violation wide_daas_kpis_cfg (targets={sorted(bad_t)}, nuis={sorted(bad_n)})")
-            pivot_sql = root_dir / "core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql"
-            if pivot_sql.is_file():
+            if (pivot_sql := root_dir / "core/sql/compute_tt_matrix_res12/03_tt_matrix_pivot.sql").is_file():
                 ptxt = pivot_sql.read_text(encoding="utf-8", errors="replace")
                 sql_ck = set(re.findall(r"\bcat_key\s*=\s*'([^']+)'", ptxt)) | {m for grp in re.findall(r"\bcat_key\s+IN\s*\(([^)]+)\)", ptxt, re.IGNORECASE) for m in re.findall(r"'([^']+)'", grp)}
                 valid_ck = rt_qg | {r["canonical_cat_key"].strip() for r in rt_by.values() if "canonical_cat_key" in r} | {r["target_group_or_slug"].strip() for r in csv_rows.get("wide_daas_kpis_cfg.csv", [])}
-                bad_ck = sorted(sql_ck - valid_ck)
-                if bad_ck: issues.append(f"03_tt_matrix_pivot.sql: unknown cat_key literals {bad_ck}")
+                if bad_ck := sorted(sql_ck - valid_ck): issues.append(f"03_tt_matrix_pivot.sql: unknown cat_key literals {bad_ck}")
         if "division_levels_cfg.csv" in csv_rows:
             d_rows, lvls = csv_rows["division_levels_cfg.csv"], {int(r["hierarchy_level"].strip()) for r in csv_rows["division_levels_cfg.csv"]}
             if [r["rule_id"].strip() for r in d_rows if not (0 <= int(r["fallback_to_level"].strip()) < int(r["hierarchy_level"].strip()) and int(r["fallback_to_level"].strip()) in (lvls | {0}))]: issues.append("FK violation division_levels_cfg.fallback_to_level")
             if d_rows and ("country_iso2" not in d_rows[0] or "is_extra_provincial_fallback" not in d_rows[0] or any(r["is_extra_provincial_fallback"].strip().lower() not in ("true", "false") for r in d_rows)): issues.append("division_levels_cfg.csv: missing country_iso2 or invalid is_extra_provincial_fallback boolean")
             if any(r["region_scope"].strip().upper() == "ALL" or "ANY" in [t.strip().upper() for t in r["parent_subtypes_pipe"].split("|")] for r in d_rows): issues.append("division_levels_cfg.csv: forbidden ALL/ANY sentinel (use '*')")
-        if "valhalla_routing_profiles_cfg.csv" in csv_rows:
-            bad_m = [r["mode"].strip() for r in csv_rows["valhalla_routing_profiles_cfg.csv"] if (r["is_matrix_routable"].strip() == "true") != (r["valhalla_costing"].strip() != "multimodal")]
-            if bad_m: issues.append(f"valhalla_routing_profiles_cfg.csv matrix/multimodal mismatch: {bad_m}")
+        if "valhalla_routing_profiles_cfg.csv" in csv_rows and (bad_m := [r["mode"].strip() for r in csv_rows["valhalla_routing_profiles_cfg.csv"] if (r["is_matrix_routable"].strip() == "true") != (r["valhalla_costing"].strip() != "multimodal")]): issues.append(f"valhalla_routing_profiles_cfg.csv matrix/multimodal mismatch: {bad_m}")
         if "gtfs_prune_polygons_cfg.csv" in csv_rows and any(not r["polygon_wkt"].strip().upper().startswith("POLYGON((") for r in csv_rows["gtfs_prune_polygons_cfg.csv"]): issues.append("gtfs_prune_polygons_cfg.csv: invalid polygon_wkt prefix (expected POLYGON(()")
         from tools.mixins.audit_workspace.mixin_csv_footprint_auditor import CsvFootprintAuditorMixin
         issues.extend(CsvFootprintAuditorMixin.collect_active_footprint_issues(csv_rows))
@@ -112,14 +100,10 @@ class CsvSovereigntyAuditorMixin:
             if not rows: continue
             pk_col = next(iter(rows[0].keys()))
             if len([r[pk_col].strip() for r in rows]) != len({r[pk_col].strip() for r in rows}): issues.append(f"{cname}: duplicate primary key in col 0 '{pk_col}'")
-            if "country_iso2" in rows[0]:
-                bad_c = sorted({r["country_iso2"].strip() for r in rows if not re.fullmatch(r"\*|[A-Z]{2}", r["country_iso2"].strip())})
-                if bad_c: issues.append(f"{cname}: invalid country_iso2 values {bad_c}")
+            if "country_iso2" in rows[0] and (bad_c := sorted({r["country_iso2"].strip() for r in rows if not re.fullmatch(r"\*|[A-Z]{2}", r["country_iso2"].strip())})): issues.append(f"{cname}: invalid country_iso2 values {bad_c}")
             if "enabled" not in rows[0] or any(r["enabled"].strip().lower() not in ("true", "false") for r in rows): issues.append(f"{cname}: invalid enabled boolean")
         for cname, col, allowed, to_upper, msg in enum_rules:
-            if cname in csv_rows:
-                bad_e = sorted({(r[col].strip().upper() if to_upper else r[col].strip()) for r in csv_rows[cname]} - allowed)
-                if bad_e: issues.append(f"{cname}: {msg} {bad_e}")
+            if cname in csv_rows and (bad_e := sorted({(r[col].strip().upper() if to_upper else r[col].strip()) for r in csv_rows[cname]} - allowed)): issues.append(f"{cname}: {msg} {bad_e}")
         if "poi_to_building_cat_cfg.csv" in csv_rows and (any(r["poi_primary_cat_pattern"].strip() == "<DEFAULT>" for r in csv_rows["poi_to_building_cat_cfg.csv"]) or not any(r["match_mode"].strip().upper() == "DEFAULT" and r["poi_primary_cat_pattern"].strip() == "*" and r["enabled"].strip().lower() == "true" for r in csv_rows["poi_to_building_cat_cfg.csv"])): issues.append("poi_to_building_cat_cfg.csv: missing enabled DEFAULT '*' rule or forbidden <DEFAULT>")
         if "brands_affluence_cfg.csv" in csv_rows and (any(r["brand_pattern"].strip() == "<DEFAULT_NEUTRAL>" for r in csv_rows["brands_affluence_cfg.csv"]) or not any(r["brand_pattern"].strip() == "*" and r["enabled"].strip().lower() == "true" for r in csv_rows["brands_affluence_cfg.csv"])): issues.append("brands_affluence_cfg.csv: forbidden <DEFAULT_NEUTRAL> or missing enabled '*' neutral row")
         if "brands_affluence_cfg.csv" in csv_rows and any("fallback_basic_category" in r and "fallback_category" in r and (r["fallback_basic_category"].strip() == "NONE") != (r["fallback_category"].strip() == "NONE") for r in csv_rows["brands_affluence_cfg.csv"]): issues.append("brands_affluence_cfg.csv: asymmetric NONE fallback_basic_category/fallback_category")
@@ -153,7 +137,7 @@ class CsvSovereigntyAuditorMixin:
                 scoped.update(p for p in (root_dir / f"core/logic_{sid}.py", root_dir / f"executors/exec_{sid}.py") if p.is_file())
                 for sub_dir, pat in ((root_dir / f"core/mixins/{sid}", "*.py"), (root_dir / f"core/sql/{sid}", "*.sql")):
                     if sub_dir.is_dir(): scoped.update(sub_dir.glob(pat))
-            exact_keys, sql_chunks = set(), []
+            exact_keys: Set[str] = set(); sql_chunks: List[str] = []
             for sf in sorted(scoped):
                 if "tools/mixins/audit_workspace" in sf.as_posix(): continue
                 raw = sf.read_text(encoding="utf-8", errors="replace")
@@ -167,8 +151,7 @@ class CsvSovereigntyAuditorMixin:
                             if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", sv): exact_keys.add(sv)
                             elif _SQL_STR_HINT_RE.search(sv): sql_chunks.append(sv)
             sql_blob = "\n".join(sql_chunks)
-            dead = [c for c in cols if c not in _UNIVERSAL_CSV_COLS and c not in (fk_trace[cname] if cname in fk_trace else set()) and c not in exact_keys and not re.search(rf"\b{re.escape(c)}\b", sql_blob)]
-            if dead: issues.append(f"{cname}: dead CSV columns {dead} (scoped stages={sorted(stages)})")
+            if dead := [c for c in cols if c not in _UNIVERSAL_CSV_COLS and c not in (fk_trace[cname] if cname in fk_trace else set()) and c not in exact_keys and not re.search(rf"\b{re.escape(c)}\b", sql_blob)]: issues.append(f"{cname}: dead CSV columns {dead} (scoped stages={sorted(stages)})")
         return issues + cls._collect_csv_fk_issues(root_dir, csv_rows, rules_path=rules_path)
 
     @staticmethod
@@ -176,17 +159,14 @@ class CsvSovereigntyAuditorMixin:
         issues: List[str] = []
         for base in ("core", "executors", "tools"):
             for pf in sorted((root_dir / base).rglob("*.py")) if (root_dir / base).is_dir() else []:
-                rel = pf.relative_to(root_dir).as_posix()
-                if "tools/mixins/audit_workspace" in rel: continue
-                tree = ast.parse(pf.read_text(encoding="utf-8", errors="replace"), filename=rel)
-                csv_vars: Set[str] = set(_CSV_DICT_VARS)
+                if "tools/mixins/audit_workspace" in (rel := pf.relative_to(root_dir).as_posix()): continue
+                tree, csv_vars = ast.parse(pf.read_text(encoding="utf-8", errors="replace"), filename=rel), set(_CSV_DICT_VARS)
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
                         fn = node.value.func.attr if isinstance(node.value.func, ast.Attribute) else (node.value.func.id if isinstance(node.value.func, ast.Name) else "")
                         if fn in _CSV_LOADERS or (fn.startswith("get_") and fn.endswith("_cfg")): csv_vars.update(t.id for t in node.targets if isinstance(t, ast.Name))
                     elif isinstance(node, (ast.For, ast.comprehension)) and ((isinstance(node.iter, ast.Call) and isinstance(node.iter.func, ast.Attribute) and node.iter.func.attr in ("items", "values") and isinstance(node.iter.func.value, ast.Name) and node.iter.func.value.id in csv_vars) or (isinstance(node.iter, ast.Name) and node.iter.id in csv_vars)):
-                        elts = node.target.elts if isinstance(node.target, ast.Tuple) else [node.target]
-                        csv_vars.update(e.id for e in elts if isinstance(e, ast.Name) and e.id not in ("_", "idx", "k", "key", "pk", "col_name"))
+                        csv_vars.update(e.id for e in (node.target.elts if isinstance(node.target, ast.Tuple) else [node.target]) if isinstance(e, ast.Name) and e.id not in ("_", "idx", "k", "key", "pk", "col_name"))
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("get", "setdefault"):
                         r_name = node.func.value.id if isinstance(node.func.value, ast.Name) else (node.func.value.value.id if (isinstance(node.func.value, ast.Subscript) and isinstance(node.func.value.value, ast.Name)) else "")
@@ -198,10 +178,8 @@ class CsvSovereigntyAuditorMixin:
                         sub = lhs.func.value if (isinstance(lhs, ast.Call) and isinstance(lhs.func, ast.Attribute) and lhs.func.attr == "strip" and isinstance(lhs.func.value, ast.Subscript)) else (lhs if isinstance(lhs, ast.Subscript) else None)
                         if sub is not None and isinstance(sub.value, ast.Name) and sub.value.id in csv_vars: issues.append(f"{rel}:{node.lineno}: forbidden silent fallback '{sub.value.id}[...] or ...'")
         for sf in sorted((root_dir / "core/sql").rglob("*.sql")) if (root_dir / "core/sql").is_dir() else []:
-            rel = sf.relative_to(root_dir).as_posix()
-            clean = "\n".join(re.sub(r"--.*$", "", ln) for ln in sf.read_text(encoding="utf-8", errors="replace").splitlines())
-            aliases = sorted({a for a in re.findall(r"\b(?:FROM|JOIN)\s+tmp_cfg_[a-zA-Z0-9_]+(?:\s+AS)?\s+([a-zA-Z_][a-zA-Z0-9_]*)\b", clean, re.IGNORECASE) if a.upper() not in _SQL_KW})
-            for al in aliases:
+            rel, clean = sf.relative_to(root_dir).as_posix(), "\n".join(re.sub(r"--.*$", "", ln) for ln in sf.read_text(encoding="utf-8", errors="replace").splitlines())
+            for al in sorted({a for a in re.findall(r"\b(?:FROM|JOIN)\s+tmp_cfg_[a-zA-Z0-9_]+(?:\s+AS)?\s+([a-zA-Z_][a-zA-Z0-9_]*)\b", clean, re.IGNORECASE) if a.upper() not in _SQL_KW}):
                 if re.search(rf"\bTRY_CAST\s*\([^)]*\b{re.escape(al)}\.[a-zA-Z0-9_]+", clean, re.IGNORECASE): issues.append(f"{rel}: forbidden TRY_CAST on CSV alias '{al}'")
                 if re.search(rf"\b(?:COALESCE|IFNULL)\s*\(\s*(?:(?:NULLIF|TRIM|LOWER|UPPER)\s*\(\s*)*\b{re.escape(al)}\.[a-zA-Z0-9_]+\s*(?:\)\s*,\s*'[^']*'\s*|\)\s*)*,", clean, re.IGNORECASE): issues.append(f"{rel}: forbidden COALESCE/IFNULL on CSV alias '{al}'")
                 if re.search(rf"\bCASE\s+WHEN\s+NULLIF\s*\(\s*TRIM\s*\(\s*{re.escape(al)}\.[a-zA-Z0-9_]+\s*\)\s*,\s*''\s*\)\s+IS\s+NULL\b", clean, re.IGNORECASE): issues.append(f"{rel}: forbidden CASE WHEN NULLIF(TRIM(...)) IS NULL on CSV alias '{al}'")
