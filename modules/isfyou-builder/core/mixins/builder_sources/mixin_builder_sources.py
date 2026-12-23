@@ -5,10 +5,12 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 _LATEST_RE = re.compile(r"(?:^|[/\\._-])latest(?:$|[/\\._-])", re.IGNORECASE)
+_RELEASE_ID_RE = re.compile(r"^v\d+\.\d{1,2}(?:\.\d{2})?$")
+_ADDITIVE_PIN_FIELDS: Tuple[str, ...] = ("origin_dag", "change_reason", "promotion_mode")
 
 
 class BuilderSourcesMixin:
@@ -25,6 +27,8 @@ class BuilderSourcesMixin:
                 raise ValueError(f"[BUILDER-ARCH-01] Invalid or forbidden 'latest' alias in 'sources.{key}': '{val}'.")
 
         release_id, build_id = cfg_vals["release_id"], cfg_vals["build_id"]
+        if not _RELEASE_ID_RE.fullmatch(release_id):
+            raise ValueError(f"[BUILDER-ARCH-01] Invalid release_id format '{release_id}' (expected vX.XX or vX.XX.YY).")
         pins_root = self.resolve_path(cfg_vals["pins_root_dir"])
         common_root = self.resolve_path(cfg_vals["common_root_dir"])
         ssot_root = self.resolve_path(cfg_vals["ssot_root_dir"])
@@ -99,6 +103,8 @@ class BuilderSourcesMixin:
                 raise ValueError(f"[BUILDER-ARCH-01] Invalid or forbidden 'latest' alias in 'sources.{key}': '{val}'.")
 
         release_id, build_id = cfg_vals["release_id"], cfg_vals["build_id"]
+        if not _RELEASE_ID_RE.fullmatch(release_id):
+            raise ValueError(f"[BUILDER-ARCH-01] Invalid release_id format '{release_id}' (expected vX.XX or vX.XX.YY).")
         release_pin_path = self.resolve_path(cfg_vals["pins_root_dir"]) / release_id / "release.json"
         if not release_pin_path.is_file():
             raise FileNotFoundError(f"[BUILDER-ARCH-01] Missing release pin manifest: '{release_pin_path.as_posix()}'.")
@@ -134,6 +140,21 @@ class BuilderSourcesMixin:
         pins_ref = common_mf.get("pins_ref")
         if not isinstance(pins_ref, dict) or str(pins_ref.get("release_id", "")).strip() != release_id:
             raise ValueError("[BUILDER-ARCH-01] Common manifest pins_ref.release_id mismatch.")
+
+        additive_meta: Dict[str, Optional[str]] = {}
+        for field in _ADDITIVE_PIN_FIELDS:
+            pin_val, common_val = pin_doc.get(field), common_mf.get(field)
+            if pin_val is None and common_val is None:
+                additive_meta[field] = None
+                continue
+            if not isinstance(pin_val, str) or not isinstance(common_val, str):
+                raise ValueError(f"[BUILDER-ARCH-01] Additive metadata '{field}' must be a non-empty string in both release.json and common_manifest.json.")
+            pin_clean, common_clean = pin_val.strip(), common_val.strip()
+            if not pin_clean or not common_clean:
+                raise ValueError(f"[BUILDER-ARCH-01] Additive metadata '{field}' must be non-empty in both release.json and common_manifest.json.")
+            if pin_clean != common_clean:
+                raise ValueError(f"[BUILDER-ARCH-01] Additive metadata '{field}' parity mismatch: pin='{pin_clean}', common='{common_clean}'.")
+            additive_meta[field] = pin_clean
 
         cert = common_mf.get("certification")
         exit_code = cert.get("exit_code") if isinstance(cert, dict) else None
@@ -194,6 +215,7 @@ class BuilderSourcesMixin:
                 "snapshot_dir": snapshot_dir.as_posix(), "manifest": {}, "release_pin": pin_doc,
                 "common_manifest": common_mf, "common_files_verified": len(digest_pairs),
                 "common_bundle_sha256": common_bundle_sha, "ssot_bundle_sha256": pin_ssot_sha,
+                **additive_meta,
             }
         try:
             ssot_mf = json.loads(ssot_mf_path.read_text(encoding="utf-8"))
@@ -212,6 +234,7 @@ class BuilderSourcesMixin:
             "snapshot_dir": snapshot_dir.as_posix(), "manifest": ssot_mf, "release_pin": pin_doc,
             "common_manifest": common_mf, "common_files_verified": len(digest_pairs),
             "common_bundle_sha256": common_bundle_sha, "ssot_bundle_sha256": ssot_bundle_sha,
+            **additive_meta,
         }
 
     def load_territory_metrics(self: Any, datarade_dir: Path) -> Dict[str, Dict[str, Any]]:

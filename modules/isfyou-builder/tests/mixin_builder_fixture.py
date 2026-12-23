@@ -6,8 +6,8 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-_RELEASE_ID = "v1.03"
-_BUILD_ID = "b747-lot320.5"
+_RELEASE_ID = "v1.03.01"
+_BUILD_ID = "b775-lot327.2"
 _CANONICAL_COMMON_FILES: Tuple[str, ...] = (
     "catalog/commercial_columns_cfg.csv",
     "catalog/commercial_portal_routing_cfg.csv",
@@ -80,6 +80,9 @@ class BuilderFixtureMixin:
                 "status": "published",
             },
         }
+        for add_key in ("origin_dag", "change_reason", "promotion_mode"):
+            if add_key in pin_doc:
+                common_manifest[add_key] = pin_doc[add_key]
         (common_dir / "common_manifest.json").write_text(
             json.dumps(common_manifest, indent=2, sort_keys=True), encoding="utf-8"
         )
@@ -90,7 +93,7 @@ class BuilderFixtureMixin:
 
     @staticmethod
     def create_hermetic_workspace(tmp_path: Path, with_ssot: bool = True) -> Path:
-        """Builds an isolated workspace under tmp_path with the sealed (v1.03, b747-lot320.5) triangle."""
+        """Builds an isolated workspace under tmp_path with the sealed (v1.03.01, b775-lot327.2) triangle."""
         repo_root = Path(__file__).resolve().parent.parent
         ws = tmp_path / "ws_builder"
         ws.mkdir(parents=True, exist_ok=True)
@@ -242,6 +245,9 @@ class BuilderFixtureMixin:
             "release_id": _RELEASE_ID,
             "status": "RELEASE",
             "ssot_build_id": _BUILD_ID,
+            "origin_dag": "exports",
+            "promotion_mode": "PATCH_EXPORTS",
+            "change_reason": "Fix SVG basemap topo-parks and topo-roads resolution on OVERTURE Time Capsule",
             "common_export_rel": f"common/{_RELEASE_ID}_{_BUILD_ID}",
             "common_bundle_sha256": "",
             "ssot_snapshot_rel": f"ssot/{_BUILD_ID}",

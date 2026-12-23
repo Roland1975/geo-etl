@@ -135,7 +135,7 @@ def test_BUILDER_BUILD_03_datarade_kit_artifacts_and_manifest(builder_workspace:
     dr = res["datarade"]
     kit_dir = Path(dr["datarade_dist_dir"])
 
-    assert kit_dir.name == "v1.03_b747-lot320.5"
+    assert kit_dir.name == "v1.03.01_b775-lot327.2"
     assert list(kit_dir.parent.glob("*.tmp.*")) == [] and list(kit_dir.parent.glob("*.bak.*")) == []
     assert dr["listings_count"] == 3 and dr["catalog_files_count"] == 3
     assert dr["sample_pages_count"] == 4 and dr["legal_files_count"] == 3 and dr["guards_status"] == "PASS"

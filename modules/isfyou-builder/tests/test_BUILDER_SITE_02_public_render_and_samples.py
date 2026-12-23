@@ -15,8 +15,8 @@ def test_BUILDER_SITE_02_public_jinja_render_samples_and_legal(builder_workspace
     proc = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg)
     result = proc.run_build(target="public")
 
-    assert result["release_id"] == "v1.03"
-    assert result["catalog_version"] == "v1.03"
+    assert result["release_id"] == "v1.03.01"
+    assert result["catalog_version"] == "v1.03.01"
     assert result["gtfs_operators_count"] == 13
 
     expected_pub_dir = (builder_workspace / "data/isfyou-builder/dist/public").resolve()
@@ -44,7 +44,7 @@ def test_BUILDER_SITE_02_public_jinja_render_samples_and_legal(builder_workspace
         assert expected_url in sitemap
 
     index_html = (pub_dir / "index.html").read_text(encoding="utf-8")
-    assert "v1.03" in index_html
+    assert "v1.03.01" in index_html
     assert "13 GTFS" in index_html
     datasets_idx = (pub_dir / "datasets/index.html").read_text(encoding="utf-8")
     for slug in ("benelux-fr-de", "belgium-national", "luxembourg-greater-region"):
@@ -126,9 +126,9 @@ def test_BUILDER_SITE_02_public_jinja_render_samples_and_legal(builder_workspace
 
 
 def test_BUILDER_SITE_02_dynamic_gtfs_operator_count_render(tmp_path: Path) -> None:
-    """[BUILDER-SITE-02] Verifies index.html dynamically renders active GTFS operator count and v1.03 release."""
+    """[BUILDER-SITE-02] Verifies index.html dynamically renders active GTFS operator count and v1.03.01 release."""
     ws = BuilderFixtureMixin.create_hermetic_workspace(tmp_path, with_ssot=True)
-    gtfs_csv = ws / "data/common/v1.03_b747-lot320.5/catalog/gtfs_sources_cfg.csv"
+    gtfs_csv = ws / "data/common/v1.03.01_b775-lot327.2/catalog/gtfs_sources_cfg.csv"
     gtfs_csv.write_text(gtfs_csv.read_text(encoding="utf-8") + "EXTRA_GTFS_OP,NL,true\n", encoding="utf-8")
     BuilderFixtureMixin.seal_common_bundle(ws, gtfs_count=14)
 
@@ -139,7 +139,7 @@ def test_BUILDER_SITE_02_dynamic_gtfs_operator_count_render(tmp_path: Path) -> N
     index_html = (Path(result["public"]["public_dist_dir"]) / "index.html").read_text(encoding="utf-8")
     assert "14 GTFS" in index_html
     assert "13 GTFS" not in index_html
-    assert "v1.03" in index_html
+    assert "v1.03.01" in index_html
 
 
 def test_BUILDER_SITE_02_rejects_disallowed_public_territory(builder_workspace: Path) -> None:

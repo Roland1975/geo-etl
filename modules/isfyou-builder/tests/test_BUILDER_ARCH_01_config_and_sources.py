@@ -16,8 +16,8 @@ def test_BUILDER_ARCH_01_strict_config_and_canonical_paths(tmp_path: Path) -> No
     ws = BuilderFixtureMixin.create_hermetic_workspace(tmp_path, with_ssot=True)
     cfg = load_config(ws)
 
-    assert cfg["sources.release_id"] == "v1.03"
-    assert cfg["sources.build_id"] == "b747-lot320.5"
+    assert cfg["sources.release_id"] == "v1.03.01"
+    assert cfg["sources.build_id"] == "b775-lot327.2"
     assert cfg["sources.pins_root_dir"] == "data/pins"
     assert cfg["sources.common_root_dir"] == "data/common"
     assert cfg["sources.ssot_root_dir"] == "data/ssot"
@@ -46,10 +46,13 @@ def test_BUILDER_ARCH_01_triangle_happy_path_and_latest_guards(tmp_path: Path) -
     proc = PortalBuilderProcessor(root_dir=ws, config=cfg)
 
     ctx = proc.load_upstream_context()
-    assert ctx["release_id"] == "v1.03"
-    assert ctx["build_id"] == "b747-lot320.5"
+    assert ctx["release_id"] == "v1.03.01"
+    assert ctx["build_id"] == "b775-lot327.2"
     assert ctx["ssot"]["available"] is True
     assert ctx["ssot"]["common_files_verified"] == 14
+    assert ctx["ssot"]["origin_dag"] == "exports"
+    assert ctx["ssot"]["promotion_mode"] == "PATCH_EXPORTS"
+    assert ctx["ssot"]["change_reason"] == "Fix SVG basemap topo-parks and topo-roads resolution on OVERTURE Time Capsule"
     assert ctx["gtfs_operators_count"] == 13
     assert set(ctx["routing_index"].keys()) == {
         "dr_corridor_public",
@@ -75,7 +78,7 @@ def test_BUILDER_ARCH_01_triangle_happy_path_and_latest_guards(tmp_path: Path) -
         with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*latest"):
             bad_proc.validate_ssot_snapshot()
 
-    pin_path = ws / "data/pins/v1.03/release.json"
+    pin_path = ws / "data/pins/v1.03.01/release.json"
     orig_pin = pin_path.read_text(encoding="utf-8")
 
     pin_latest_rel = json.loads(orig_pin)
@@ -100,7 +103,7 @@ def test_BUILDER_ARCH_01_certification_sha256_and_ssot_parity(tmp_path: Path) ->
     cfg = load_config(ws)
     proc = PortalBuilderProcessor(root_dir=ws, config=cfg)
 
-    common_mf_path = ws / "data/common/v1.03_b747-lot320.5/common_manifest.json"
+    common_mf_path = ws / "data/common/v1.03.01_b775-lot327.2/common_manifest.json"
     orig_common_mf = common_mf_path.read_text(encoding="utf-8")
 
     cert_mutations: tuple[tuple[str, Any], ...] = (
@@ -127,7 +130,7 @@ def test_BUILDER_ARCH_01_certification_sha256_and_ssot_parity(tmp_path: Path) ->
     common_mf_path.write_text(orig_common_mf, encoding="utf-8")
 
     # 2. Tamper one of the 14 common files (same length to exercise SHA-256 check, then different size)
-    target_file = ws / "data/common/v1.03_b747-lot320.5/exports_meta/MASTER_CATALOG_AND_PRICING_MATRIX.md"
+    target_file = ws / "data/common/v1.03.01_b775-lot327.2/exports_meta/MASTER_CATALOG_AND_PRICING_MATRIX.md"
     orig_target = target_file.read_text(encoding="utf-8")
     target_file.write_text("# Tamper Catalog\n"[: len(orig_target)], encoding="utf-8")
     with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*SHA-256 mismatch"):
@@ -138,7 +141,7 @@ def test_BUILDER_ARCH_01_certification_sha256_and_ssot_parity(tmp_path: Path) ->
     target_file.write_text(orig_target, encoding="utf-8")
 
     # 3. SSOT bundle_sha256 and build_id parity checks
-    ssot_mf_path = ws / "data/ssot/b747-lot320.5/ssot_manifest.json"
+    ssot_mf_path = ws / "data/ssot/b775-lot327.2/ssot_manifest.json"
     orig_ssot = ssot_mf_path.read_text(encoding="utf-8")
     bad_ssot_sha = json.loads(orig_ssot)
     bad_ssot_sha["bundle_sha256"] = "f" * 64
@@ -161,6 +164,9 @@ def test_BUILDER_ARCH_01_certification_sha256_and_ssot_parity(tmp_path: Path) ->
     ssot_opt = proc.validate_ssot_snapshot()
     assert ssot_opt["available"] is False
     assert ssot_opt["common_files_verified"] == 14
+    assert ssot_opt["origin_dag"] == "exports"
+    assert ssot_opt["promotion_mode"] == "PATCH_EXPORTS"
+    assert ssot_opt["change_reason"] == "Fix SVG basemap topo-parks and topo-roads resolution on OVERTURE Time Capsule"
 
 
 def test_BUILDER_ARCH_01_routing_and_gtfs_cross_checks(tmp_path: Path) -> None:
@@ -196,8 +202,82 @@ def test_BUILDER_ARCH_01_routing_and_gtfs_cross_checks(tmp_path: Path) -> None:
     cat_path.write_text(orig_cat, encoding="utf-8")
 
     # 4. GTFS count mismatch between CSV (14 active) and common_manifest.json (13) rejected
-    gtfs_path = ws / "data/common/v1.03_b747-lot320.5/catalog/gtfs_sources_cfg.csv"
+    gtfs_path = ws / "data/common/v1.03.01_b775-lot327.2/catalog/gtfs_sources_cfg.csv"
     gtfs_path.write_text(gtfs_path.read_text(encoding="utf-8") + "EXTRA_OP,LU,true\n", encoding="utf-8")
     BuilderFixtureMixin.seal_common_bundle(ws, gtfs_count=13)
     with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*GTFS active operators count mismatch"):
         proc.load_upstream_context()
+
+
+def test_BUILDER_ARCH_01_release_id_format_and_additive_metadata_parity(tmp_path: Path) -> None:
+    """[BUILDER-ARCH-01] Verifies vX.XX(.YY) release_id regex, additive metadata parity, and legacy compatibility."""
+    ws = BuilderFixtureMixin.create_hermetic_workspace(tmp_path, with_ssot=True)
+    proc = PortalBuilderProcessor(root_dir=ws, config=load_config(ws))
+
+    # 1. Malformed release_id values rejected Fail-Fast in both resolver methods
+    for bad_rel in ("1.03.01", "v1", "v1.03.1", "v1.03.001", "v1.03-rc1"):
+        bad_cfg = load_config(ws)
+        bad_cfg["sources.release_id"] = bad_rel
+        bad_proc = PortalBuilderProcessor(root_dir=ws, config=bad_cfg)
+        with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*Invalid release_id format"):
+            bad_proc.resolve_exports_release_dir()
+        with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*Invalid release_id format"):
+            bad_proc.validate_ssot_snapshot()
+
+    pin_path = ws / "data/pins/v1.03.01/release.json"
+    common_mf_path = ws / "data/common/v1.03.01_b775-lot327.2/common_manifest.json"
+    orig_pin = pin_path.read_text(encoding="utf-8")
+    orig_common = common_mf_path.read_text(encoding="utf-8")
+
+    # 2. Value mismatch on each additive field rejected
+    for field in ("origin_dag", "promotion_mode", "change_reason"):
+        doc = json.loads(orig_common)
+        doc[field] = "MISMATCHED_VALUE"
+        common_mf_path.write_text(json.dumps(doc), encoding="utf-8")
+        with pytest.raises(ValueError, match=rf"\[BUILDER-ARCH-01\].*{field}.*parity mismatch"):
+            proc.validate_ssot_snapshot()
+    common_mf_path.write_text(orig_common, encoding="utf-8")
+
+    # 3. Asymmetric presence (pin-only and common-only) rejected
+    common_drop = json.loads(orig_common)
+    common_drop.pop("origin_dag")
+    common_mf_path.write_text(json.dumps(common_drop), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*origin_dag"):
+        proc.validate_ssot_snapshot()
+    common_mf_path.write_text(orig_common, encoding="utf-8")
+
+    pin_drop = json.loads(orig_pin)
+    pin_drop.pop("promotion_mode")
+    pin_path.write_text(json.dumps(pin_drop), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*promotion_mode"):
+        proc.validate_ssot_snapshot()
+    pin_path.write_text(orig_pin, encoding="utf-8")
+
+    # 4. Empty, whitespace, and non-string additive values rejected
+    for bad_val in ("", "   ", 123):
+        p_doc, c_doc = json.loads(orig_pin), json.loads(orig_common)
+        p_doc["change_reason"] = bad_val
+        c_doc["change_reason"] = bad_val
+        pin_path.write_text(json.dumps(p_doc), encoding="utf-8")
+        common_mf_path.write_text(json.dumps(c_doc), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*change_reason"):
+            proc.validate_ssot_snapshot()
+
+    # 5. Backward compatibility: v1.03 profile (promotion_mode only) and legacy absence of all 3 fields
+    p_v103 = json.loads(orig_pin)
+    p_v103.pop("origin_dag")
+    p_v103.pop("change_reason")
+    p_v103["promotion_mode"] = "QUASI_E2E_COLD"
+    pin_path.write_text(json.dumps(p_v103), encoding="utf-8")
+    BuilderFixtureMixin.seal_common_bundle(ws)
+    res_v103 = proc.validate_ssot_snapshot()
+    assert res_v103["promotion_mode"] == "QUASI_E2E_COLD"
+    assert res_v103["origin_dag"] is None and res_v103["change_reason"] is None
+
+    p_legacy = json.loads(orig_pin)
+    for field in ("origin_dag", "change_reason", "promotion_mode"):
+        p_legacy.pop(field, None)
+    pin_path.write_text(json.dumps(p_legacy), encoding="utf-8")
+    BuilderFixtureMixin.seal_common_bundle(ws)
+    res_legacy = proc.validate_ssot_snapshot()
+    assert res_legacy["origin_dag"] is None and res_legacy["change_reason"] is None and res_legacy["promotion_mode"] is None
