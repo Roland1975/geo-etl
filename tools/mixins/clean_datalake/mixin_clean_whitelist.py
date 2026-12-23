@@ -116,6 +116,12 @@ class CleanWhitelistMixin:
             "drops": keep_drops | pin_wl["drops"],
             "runs": eff_runs | pin_wl["runs"],
             "kept_betas": eff_keep_betas,
-            "static_protected": {paths["maps_dir"].as_posix(), paths["metrics_dir"].as_posix()} | pin_static,
+            "static_protected": {
+                paths["maps_dir"].as_posix(),
+                paths["metrics_dir"].as_posix(),
+                (paths["data_dir"] / "ssot").as_posix(),
+                (paths["data_dir"] / "common").as_posix(),
+                (paths["data_dir"] / "isfyou-builder").as_posix(),
+            } | pin_static,
         }
         return wl, pinned_protected, broken_pins, beta_purgeable

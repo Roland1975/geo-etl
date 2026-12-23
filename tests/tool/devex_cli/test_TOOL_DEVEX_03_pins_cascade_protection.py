@@ -60,6 +60,7 @@ class TestToolDevex03PinsCascadeProtection(BaseGeoETLTest):
             data_dir / "runs/iso/_archive/ISO_ARCH_OBS",
             data_dir / "runs/exports/EXP_PIN/40_exp_validate_sandbox_and_publish/reports",
             data_dir / "runs/exports/EXP_BETA1", data_dir / "metrics",
+            data_dir / "ssot/b736-lot318.4", data_dir / "common/v1.03_b731-lot317.3", data_dir / "isfyou-builder/site_build",
         ):
             d.mkdir(parents=True, exist_ok=True)
             (d / "stub.bin").write_bytes(b"p" * 512)
@@ -163,7 +164,9 @@ class TestToolDevex03PinsCascadeProtection(BaseGeoETLTest):
             dry = clean_tool.execute(apply=False, strict_active_only=True, include_archives=True, purge_old_drops=True, keep_runs=["ISO_ACT"], keep_betas=["v1.04_beta002"])
         assert any("WARN [BROKEN_PIN]" in r.message for r in caplog.records)
         prot = dry["protected"]
-        assert (data_dir / "pins").as_posix() in prot["static_protected"]
+        static_dirs = tuple((data_dir / d).as_posix() for d in ("ssot", "common", "isfyou-builder"))
+        assert {(data_dir / d).as_posix() for d in ("pins", "ssot", "common", "isfyou-builder")}.issubset(set(prot["static_protected"]))
+        assert not any(c["path"] == sd or c["path"].startswith(f"{sd}/") for c in dry["candidates"] for sd in static_dirs)
         assert "v1.04_beta002" in prot["kept_betas"] and "v1.04_beta001" not in prot["kept_betas"]
         assert dry["beta_pins_count"] == 1 and dry["pins_index_refreshed"] is False
         assert [b["release_id"] for b in dry["beta_purgeable"]] == ["v1.04_beta001"]
@@ -199,6 +202,8 @@ class TestToolDevex03PinsCascadeProtection(BaseGeoETLTest):
             data_dir / "infra/valhalla_cache/benelux_fr_de__osm__pin_osm_22222222",
             data_dir / "infra/gtfs_patched/pin_gtfs_3333333", data_dir / "infra/transit_baseline/pin_gtfs_3333333",
             data_dir / "in/drops/2026-11-26", data_dir / "infra/prepared/2026-11-26",
+            data_dir / "ssot/b736-lot318.4/stub.bin", data_dir / "common/v1.03_b731-lot317.3/stub.bin",
+            data_dir / "isfyou-builder/site_build/stub.bin",
         ):
             assert kept.exists() or kept.is_symlink(), f"[TOOL-DEVEX-03] Protected artifact missing: {kept}"
         for gone in (
@@ -239,3 +244,5 @@ class TestToolDevex03PinsCascadeProtection(BaseGeoETLTest):
         act_res = clean_tool.execute(apply=True, strict_active_only=True, include_archives=True, purge_old_drops=True)
         assert "EXP_ACTIVE" not in act_res["protected"]["runs"] and "ISO_EXP_PARENT" not in act_res["protected"]["runs"]
         assert not exp_act.exists() and not iso_exp_p.exists() and not (data_dir / "runs/iso/ISO_PIN").exists()
+        assert set(static_dirs).issubset(set(act_res["protected"]["static_protected"]))
+        assert all((data_dir / rel).is_file() for rel in ("ssot/b736-lot318.4/stub.bin", "common/v1.03_b731-lot317.3/stub.bin", "isfyou-builder/site_build/stub.bin"))

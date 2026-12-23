@@ -25,7 +25,7 @@ specifications:
       make datalake-clean : défaut sûr --dry-run, --apply sous verrous exclusifs overture_swap_lock + infra_swap_lock,
       confinement Fail-Fast sous data_dir, liste blanche V3-first excluant le cache legacy v2, protection en cascade
       5 DAGs (overture_raw/overture/infra/iso/exports) prioritaire via collect_pinned_cascade_whitelist() [TOOL-DEVEX-14]
-      incluant data/pins/ dans static_protected (RELEASE + keep_betas + sentinels/, 0 bloc legacy data/pins/exports/ ni
+      incluant data/pins/, data/ssot/, data/common/ et data/isfyou-builder/ dans static_protected (RELEASE + keep_betas + sentinels/, 0 bloc legacy data/pins/exports/ ni
       data/exports/active, exclusion BETA dans beta_purgeable, cascade exports -> iso -> overture/overture_raw/infra/cache/
       tiles/gtfs/drops/REV_*.json/producer_run_id même sous --strict-active-only), catégories beta_pins (purge des
       *_betaNNN non verrouillés + rafraîchissement atomique de data/pins/INDEX.md sur --apply) et

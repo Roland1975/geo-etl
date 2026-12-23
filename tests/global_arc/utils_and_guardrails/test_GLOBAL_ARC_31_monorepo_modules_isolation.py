@@ -2,6 +2,8 @@
 """[GLOBAL-ARC-31] Bidirectional AST isolation test between geo-etl and modules/* plus root-tool non-descent checks."""
 
 import ast
+import configparser
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
@@ -48,14 +50,10 @@ def _collect_exported_symbols(py_path: Path, cache: Dict[Path, Set[str]]) -> Set
             elif isinstance(st, ast.Assign):
                 names = [n.id for t in st.targets for n in ast.walk(t) if isinstance(n, ast.Name)]
                 syms.update(names)
-                if "__all__" in names:
-                    syms.update(c.value for c in ast.walk(st.value) if isinstance(c, ast.Constant) and isinstance(c.value, str))
-            elif isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name):
-                syms.add(st.target.id)
-                if st.target.id == "__all__" and st.value is not None:
-                    syms.update(c.value for c in ast.walk(st.value) if isinstance(c, ast.Constant) and isinstance(c.value, str))
-            elif isinstance(st, ast.AugAssign) and isinstance(st.target, ast.Name) and st.target.id == "__all__":
-                syms.update(c.value for c in ast.walk(st.value) if isinstance(c, ast.Constant) and isinstance(c.value, str))
+                if "__all__" in names: syms.update(c.value for c in ast.walk(st.value) if isinstance(c, ast.Constant) and isinstance(c.value, str))
+            elif isinstance(st, (ast.AnnAssign, ast.AugAssign)) and isinstance(st.target, ast.Name):
+                if isinstance(st, ast.AnnAssign): syms.add(st.target.id)
+                if st.target.id == "__all__" and st.value is not None: syms.update(c.value for c in ast.walk(st.value) if isinstance(c, ast.Constant) and isinstance(c.value, str))
             elif isinstance(st, ast.Import): syms.update(al.asname or al.name.split(".", 1)[0] for al in st.names)
             elif isinstance(st, ast.ImportFrom): syms.update(al.asname or al.name for al in st.names if al.name != "*")
             elif isinstance(st, ast.If): _visit(st.body); _visit(st.orelse)
@@ -83,11 +81,7 @@ def _parent_hops(expr: ast.AST) -> Optional[int]:
 
 
 def _check_sys_path_escape(call: ast.Call, py_file: Path, mod_dir: Path, rel_mod: Path, rel_repo: str) -> Optional[str]:
-    if not (
-        isinstance(call.func, ast.Attribute) and call.func.attr in _SYS_PATH_MUTATORS
-        and isinstance(call.func.value, ast.Attribute) and call.func.value.attr == "path"
-        and isinstance(call.func.value.value, ast.Name) and call.func.value.value.id == "sys"
-    ):
+    if not (isinstance(call.func, ast.Attribute) and call.func.attr in _SYS_PATH_MUTATORS and isinstance(call.func.value, ast.Attribute) and call.func.value.attr == "path" and isinstance(call.func.value.value, ast.Name) and call.func.value.value.id == "sys"):
         return None
     file_depth, dir_depth, mod_resolved, up_hops = len(rel_mod.parts), len(rel_mod.parts) - 1, mod_dir.resolve(), 0
     for arg in list(call.args) + [kw.value for kw in call.keywords]:
@@ -130,32 +124,23 @@ def _scan_monorepo_isolation(root_dir: Path) -> List[str]:
                 if isinstance(node, ast.Import):
                     for al in node.names:
                         root_pkg = al.name.split(".", 1)[0]
-                        if root_pkg in _BANNED_MOD_ROOTS:
-                            violations.append(f"{rel_repo}:{node.lineno}: banned geo-etl import '{al.name}'")
-                        elif root_pkg in _HOMONYM_ROOTS and _resolve_local_module(mod_dir, al.name) is None:
-                            violations.append(f"{rel_repo}:{node.lineno}: cross-perimeter import '{al.name}' absent from {mod_dir.name}")
+                        if root_pkg in _BANNED_MOD_ROOTS: violations.append(f"{rel_repo}:{node.lineno}: banned geo-etl import '{al.name}'")
+                        elif root_pkg in _HOMONYM_ROOTS and _resolve_local_module(mod_dir, al.name) is None: violations.append(f"{rel_repo}:{node.lineno}: cross-perimeter import '{al.name}' absent from {mod_dir.name}")
                 elif isinstance(node, ast.ImportFrom):
                     if node.level > 0:
-                        if node.level > len(rel_pkg_parts):
-                            violations.append(f"{rel_repo}:{node.lineno}: relative import level={node.level} escapes {mod_dir.name}")
+                        if node.level > len(rel_pkg_parts): violations.append(f"{rel_repo}:{node.lineno}: relative import level={node.level} escapes {mod_dir.name}")
                         continue
                     if not node.module: continue
                     root_pkg = node.module.split(".", 1)[0]
-                    if root_pkg in _BANNED_MOD_ROOTS:
-                        violations.append(f"{rel_repo}:{node.lineno}: banned geo-etl import from '{node.module}'")
+                    if root_pkg in _BANNED_MOD_ROOTS: violations.append(f"{rel_repo}:{node.lineno}: banned geo-etl import from '{node.module}'")
                     elif root_pkg in _HOMONYM_ROOTS:
                         resolved = _resolve_local_module(mod_dir, node.module)
-                        if resolved is None:
-                            violations.append(f"{rel_repo}:{node.lineno}: cross-perimeter import from '{node.module}' absent from {mod_dir.name}")
-                            continue
+                        if resolved is None: violations.append(f"{rel_repo}:{node.lineno}: cross-perimeter import from '{node.module}' absent from {mod_dir.name}"); continue
                         tgt_path, is_pkg = resolved
                         exported = _collect_exported_symbols(tgt_path, sym_cache)
                         for al in node.names:
-                            if al.name != "*" and not (is_pkg and _resolve_local_module(mod_dir, f"{node.module}.{al.name}") is not None) and al.name not in exported:
-                                violations.append(f"{rel_repo}:{node.lineno}: symbol leak '{al.name}' not in local '{node.module}'")
-                elif isinstance(node, ast.Call):
-                    if (esc := _check_sys_path_escape(node, pf, mod_dir, rel_mod, rel_repo)) is not None:
-                        violations.append(esc)
+                            if al.name != "*" and not (is_pkg and _resolve_local_module(mod_dir, f"{node.module}.{al.name}") is not None) and al.name not in exported: violations.append(f"{rel_repo}:{node.lineno}: symbol leak '{al.name}' not in local '{node.module}'")
+                elif isinstance(node, ast.Call) and (esc := _check_sys_path_escape(node, pf, mod_dir, rel_mod, rel_repo)) is not None: violations.append(esc)
     return violations
 
 
@@ -250,3 +235,14 @@ class TestGlobalArc31MonorepoModulesIsolation(BaseGeoETLTest):
             assert CheckQaTool(root_dir=sim_root)._run_fast_loop(None, "modules/synth_mod/config/settings.py,config/settings.py", None) == 0 and CheckQaTool(root_dir=sim_root)._run_fast_loop(None, "modules/synth_mod/config/settings.py", None) == 0
         mypy_cmds = [list(c.args[0]) for c in mock_run.call_args_list if "mypy" in c.args[0]]
         assert len(mypy_cmds) == 1 and "config/settings.py" in mypy_cmds[0] and not any("modules" in a for a in mypy_cmds[0])
+
+        # 5. Gitignore & mypy.ini monorepo isolation rules
+        gi_rules: Set[str] = {ln.strip() for ln in (repo_root / ".gitignore").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.strip().startswith("#")}
+        exp_gi: Tuple[str, ...] = ("modules/*/data", "modules/*/tmp/", "modules/*/override/*.ini", "modules/*/docs/missions/_archive/", "modules/*/docs/missions/0[5-9][0-9]_*", "modules/*/docs/missions/[1-9][0-9][0-9]_*")
+        assert set(exp_gi).issubset(gi_rules), f"[GLOBAL-ARC-31] Missing .gitignore rules: {set(exp_gi) - gi_rules}"
+        cp = configparser.ConfigParser(); cp.read(repo_root / "mypy.ini", encoding="utf-8")
+        mypy_excl = cp["mypy"]["exclude"]
+        assert "|^modules" in mypy_excl and all(tok in mypy_excl for tok in ("^data", "^qgis_profile", "^tmp"))
+        excl_re = re.compile(mypy_excl)
+        assert all(excl_re.search(p) is not None for p in ("modules/isfyou-builder/app.py", "data/x.py", "qgis_profile/x.py", "tmp/x.py"))
+        assert all(excl_re.search(p) is None for p in ("core/engine.py", "tools/audit_workspace.py", "tests/base_test.py", "main.py"))

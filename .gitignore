@@ -69,3 +69,11 @@ docs/*/*
 docs/missions/_archive/
 docs/missions/0[5-9][0-9]_*
 docs/missions/[1-9][0-9][0-9]_*
+
+# 11. Isolation monorepo des modules autonomes (modules/*) [GLOBAL-ARC-31]
+modules/*/data
+modules/*/tmp/
+modules/*/override/*.ini
+modules/*/docs/missions/_archive/
+modules/*/docs/missions/0[5-9][0-9]_*
+modules/*/docs/missions/[1-9][0-9][0-9]_*
