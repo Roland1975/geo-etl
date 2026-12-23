@@ -1,7 +1,7 @@
 [TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde lecture seule (`make help`, inspection locale) pour l'audit monophase (`MODE: READ_ONLY`, `target: isfyou-builder`).
 
 Mode lecture seule monophase (`MODE: READ_ONLY | MUTATIONS: FORBIDDEN`) : `0` mutation de code ou config, `0` édition de `docs/ssot/prompt_initio.txt`/`PROMPT_FILE`, `0` exécution QA mutante, `0` manifeste requis (`COMMIT_SHA=READ_ONLY`).
-Étanchéité stricte `[GLOBAL-ARC-31]` / `[TOOL-DEVEX-07]` : `0` commande `git` dans le conteneur (versioning orchestré côté hôte), `0` outil du dépôt parent, `0` accès AWS (`0` `aws-cli`, `0` `~/.aws`), lecture `:ro` exclusive du couple scellé `(v1.03, b747-lot320.5)`.
+Étanchéité stricte `[GLOBAL-ARC-31]` / `[TOOL-DEVEX-07]` : `0` commande `git` dans le conteneur (versioning orchestré côté hôte), `0` outil du dépôt parent, `0` accès AWS (`0` `aws-cli`, `0` `~/.aws`), lecture `:ro` exclusive du couple actif `({release_id}, {build_id})` (`config/ini/portal_build.ini`, `meta_prompt.yaml`).
 Contrat Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire ou rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
 1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml` et `AGENTS.md`.
 2. Lis `/app/tmp/repo_tree.txt` **en 1 tour par tranches parallèles de 200 lignes jusqu'à EOF** afin de cartographier le module et ses cotes sans scan aveugle.

@@ -27,6 +27,7 @@ EXPLICIT_COUPLE_RE = re.compile(r"\(v\d+\.\d+(?:\.\d+)?,\s*b\d+-lot\d+(?:\.\d+)?
 PLACEHOLDER_RE = re.compile(r"<\s*[àa]\s+compl[ée]ter", re.IGNORECASE)
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 ANGLE_PLACEHOLDER_RE = re.compile(r"<[A-Za-zÀ-ÿ0-9_][A-Za-zÀ-ÿ0-9_.|/\s-]*>")
+HARDCODED_VERSION_OR_BUILD_RE = re.compile(r"(?<![A-Za-z0-9])(?:v\d+\.\d+(?:\.\d+)?|b\d+-lot\d+(?:\.\d+)?)(?![0-9])")
 
 
 def _active_upstream_couple() -> str:
@@ -211,6 +212,18 @@ def test_BUILDER_DEVEX_01_prompt_templates_and_kv_cache() -> None:
         full_suffix = "\n- BUILD=" + dynamic_suffix
         for ph in required_ph:
             assert ph in full_suffix
+
+    prompt_files = [MODULE_ROOT / "docs/ssot/prompt_initio.txt", *sorted((MODULE_ROOT / "docs/prompts").glob("*.txt"))]
+    assert len(prompt_files) == 10, f"Expected 10 prompt files, found {len(prompt_files)}"
+    for p_path in prompt_files:
+        txt = p_path.read_text(encoding="utf-8")
+        hits = HARDCODED_VERSION_OR_BUILD_RE.findall(txt)
+        assert hits == [], f"Hardcoded version/build token(s) in {p_path.name}: {hits}"
+        assert "<release_id>" not in txt and "<build_id>" not in txt, f"Forbidden angle couple in {p_path.name}"
+
+    for bad_ver in ("v1.03", "v1.03.01", "v1.03_b747-lot320.5", "b775-lot327.2"):
+        assert HARDCODED_VERSION_OR_BUILD_RE.findall(bad_ver), f"Regex failed to catch '{bad_ver}'"
+    assert HARDCODED_VERSION_OR_BUILD_RE.findall("({release_id}, {build_id})") == []
 
 
 def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_005() -> None:

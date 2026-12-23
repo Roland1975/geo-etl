@@ -8,7 +8,7 @@
 - **Question directrice** : <à compléter>
 
 ## Faits & Mesures
-- <à compléter : constats vérifiés sur disque, lecture `/app/tmp/repo_tree.txt`, couple amont `:ro` `(v1.03, b747-lot320.5)`>
+- <à compléter : constats vérifiés sur disque, lecture `/app/tmp/repo_tree.txt`, couple amont `:ro` actif `({release_id}, {build_id})` (`config/ini/portal_build.ini`, `meta_prompt.yaml`)>
 
 ## Rapports Sources
 - N/A
