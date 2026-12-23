@@ -8,7 +8,7 @@
 - **Enjeu d'architecture** : orchestrer une montée de version contrôlée vers un nouveau couple amont officiel verrouillé `(release_id, build_id)` produit par `geo-etl`, en vérifiant les manifestes et empreintes SHA-256 croisés sans jamais recourir à un pointeur dynamique `latest` (interdiction absolue de `latest`).
 
 ## Faits & Mesures
-- Couple amont scellé de référence (`:ro`) : `data/pins/<release_id>/release.json`, `data/common/<release_id>_<build_id>/common_manifest.json`, `data/ssot/<build_id>/ssot_manifest.json` (actuellement `(v1.03.01, b775-lot327.2)`).
+- Couple amont scellé de référence (`:ro`) : `data/pins/{release_id}/release.json`, `data/common/{release_id}_{build_id}/common_manifest.json`, `data/ssot/{build_id}/ssot_manifest.json` (actuellement `(v1.03.01, b775-lot327.2)`).
 - Règle `HANDS_OFF_INI` : toute mise à jour de `config/ini/portal_build.ini` exige une dérogation explicite et bornée de l'opérateur ; `0` commande `git`, `0` accès AWS, `0` écriture dans `/app/data/{common,pins,ssot}/`.
 
 ## Rapports Sources

@@ -25,6 +25,8 @@ OBSOLETE_RELEASE_RE = re.compile(r"\bv1\.03(?![.\d])")
 OBSOLETE_BUILD_RE = re.compile(r"\bb747-lot320\.5\b")
 EXPLICIT_COUPLE_RE = re.compile(r"\(v\d+\.\d+(?:\.\d+)?,\s*b\d+-lot\d+(?:\.\d+)?\)")
 PLACEHOLDER_RE = re.compile(r"<\s*[àa]\s+compl[ée]ter", re.IGNORECASE)
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+ANGLE_PLACEHOLDER_RE = re.compile(r"<[A-Za-zÀ-ÿ0-9_][A-Za-zÀ-ÿ0-9_.|/\s-]*>")
 
 
 def _active_upstream_couple() -> str:
@@ -262,3 +264,16 @@ def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_005() -> None:
         if om_id == "005":
             assert "docs/ssot/prompt_initio.txt" in txt and "docs/prompts/*" in txt
             assert re.search(r"(?:`?0`?|aucune)\s+alt[ée]ration[^\n]*prompt_initio\.txt", txt, re.IGNORECASE)
+
+    # Dynamic anti-chevron guard across all generic OMs (000..049) excluding HTML comments
+    generic_om_paths = sorted((MODULE_ROOT / "docs/missions").glob("0[0-4][0-9]_*.md"))
+    assert generic_om_paths, "No generic OM files matched docs/missions/0[0-4][0-9]_*.md"
+    for om_path in generic_om_paths:
+        stripped = HTML_COMMENT_RE.sub("", om_path.read_text(encoding="utf-8"))
+        angle_hits = ANGLE_PLACEHOLDER_RE.findall(stripped)
+        assert angle_hits == [], f"Unresolved angle-bracket placeholder(s) in {om_path.name}: {angle_hits}"
+
+    for bad_sample in ("<release_id>", "<build_id>", "<à compléter>"):
+        assert ANGLE_PLACEHOLDER_RE.findall(bad_sample) == [bad_sample]
+    safe_sample = HTML_COMMENT_RE.sub("", "<!-- MODE: READ_ONLY --> <-> <= 12 >= 85 % {release_id}_{build_id}")
+    assert ANGLE_PLACEHOLDER_RE.findall(safe_sample) == []
