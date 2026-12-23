@@ -11,7 +11,7 @@ from tools.base_tool import ANSI_BOLD_CYAN, ANSI_BOLD_GREEN, BaseCLITool, colori
 
 
 class BuildPortalTool(BaseCLITool):
-    """[BUILDER-BUILD-03] CLI wrapper for public Jinja2 portal generation."""
+    """[BUILDER-BUILD-03] CLI wrapper for public Jinja2 portal and Datarade editorial kit generation."""
 
     def execute(self, target: str = "public", emit_json: bool = False) -> Dict[str, Any]:
         processor = PortalBuilderProcessor(root_dir=self.root_dir, config=self.config)
@@ -23,12 +23,15 @@ class BuildPortalTool(BaseCLITool):
             if "public" in result:
                 pub = result["public"]
                 print(colorize(f"  [PUBLIC OK] {pub['public_dist_dir']} ({pub['rendered_pages_count']} Jinja pages, {pub['sample_pages_count']} sample pages, {pub['total_files_count']} total files)", ANSI_BOLD_GREEN))
+            if "datarade" in result:
+                dr = result["datarade"]
+                print(colorize(f"  [DATARADE OK] {dr['datarade_dist_dir']} ({dr['listings_count']} listings, {dr['sample_pages_count']} sample pages, {dr['total_files_count']} total files, guards={dr['guards_status']})", ANSI_BOLD_GREEN))
         return result
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="[BUILDER-BUILD-03] Build isfyou.com public portal artifacts.")
-    parser.add_argument("--target", choices=("public", "all"), default="public")
+    parser = argparse.ArgumentParser(description="[BUILDER-BUILD-03] Build isfyou.com public portal and Datarade editorial kit artifacts.")
+    parser.add_argument("--target", choices=("public", "datarade", "all"), default="public")
     parser.add_argument("--root-dir", default=".")
     parser.add_argument("--json", action="store_true", dest="emit_json")
     args = parser.parse_args(argv)

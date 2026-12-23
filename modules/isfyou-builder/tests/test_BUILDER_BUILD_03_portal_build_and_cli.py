@@ -41,31 +41,27 @@ def test_BUILDER_BUILD_03_processor_targets_and_cli(
     assert res_all["public"]["rendered_pages_count"] == 10
     assert res_all["public"]["sample_pages_count"] == 4
     assert res_all["public"]["dataset_portal_pages_count"] == 6
+    assert res_all["datarade"]["listings_count"] == 3
+    assert res_all["datarade"]["guards_status"] == "PASS"
 
     with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*Invalid build target"):
         proc.run_build(target="private")
 
     cli_tool = BuildPortalTool(root_dir=builder_workspace, config=cfg)
-    cli_tool.execute(target="public", emit_json=True)
-    json_payload = json.loads(capsys.readouterr().out)
-    assert json_payload["target"] == "public"
-    assert "private" not in json_payload
-    assert json_payload["public"]["rendered_pages_count"] == 10
-    assert json_payload["public"]["sample_pages_count"] == 4
-    assert json_payload["public"]["dataset_portal_pages_count"] == 6
+    cli_tool.execute(target="datarade", emit_json=True)
+    dr_json = json.loads(capsys.readouterr().out)
+    assert dr_json["target"] == "datarade" and "public" not in dr_json and "private" not in dr_json
+    assert dr_json["datarade"]["listings_count"] == 3 and dr_json["datarade"]["guards_status"] == "PASS"
 
-    cli_tool.execute(target="public", emit_json=False)
+    cli_tool.execute(target="all", emit_json=False)
     ansi_out = capsys.readouterr().out
-    assert "\033[" in ansi_out
-    assert "[BUILD-PORTAL]" in ansi_out
-    assert "[PUBLIC OK]" in ansi_out
+    assert "\033[" in ansi_out and "[BUILD-PORTAL]" in ansi_out
+    assert "[PUBLIC OK]" in ansi_out and "[DATARADE OK]" in ansi_out
 
-    rc = build_portal_main(["--root-dir", builder_workspace.as_posix(), "--target", "public", "--json"])
+    rc = build_portal_main(["--root-dir", builder_workspace.as_posix(), "--target", "datarade", "--json"])
     assert rc == 0
     main_payload = json.loads(capsys.readouterr().out)
-    assert main_payload["target"] == "public"
-    assert main_payload["public"]["sample_pages_count"] == 4
-    assert main_payload["public"]["dataset_portal_pages_count"] == 6
+    assert main_payload["target"] == "datarade" and main_payload["datarade"]["sample_pages_count"] == 4
 
     with pytest.raises(SystemExit) as exc_info:
         build_portal_main(["--root-dir", builder_workspace.as_posix(), "--target", "private"])
@@ -129,3 +125,84 @@ def test_BUILDER_BUILD_03_mini_portal_fail_fast_guards(builder_workspace: Path) 
         proc._copy_and_rewrite_mini_portal(
             datarade_dir, {**base_entry, "source_portal_subpath": "docs/portal/missing/public/PRO_FULL"}, out_dir, "public", {}
         )
+
+
+def test_BUILDER_BUILD_03_datarade_kit_artifacts_and_manifest(builder_workspace: Path) -> None:
+    """[BUILDER-BUILD-03] Verifies build-datarade editorial kit layout, IP filtering, sample links, and SHA-256 seal."""
+    cfg = load_config(builder_workspace)
+    proc = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg)
+    res = proc.run_build(target="datarade")
+    dr = res["datarade"]
+    kit_dir = Path(dr["datarade_dist_dir"])
+
+    assert kit_dir.name == "v1.03_b747-lot320.5"
+    assert list(kit_dir.parent.glob("*.tmp.*")) == [] and list(kit_dir.parent.glob("*.bak.*")) == []
+    assert dr["listings_count"] == 3 and dr["catalog_files_count"] == 3
+    assert dr["sample_pages_count"] == 4 and dr["legal_files_count"] == 3 and dr["guards_status"] == "PASS"
+
+    for slug in ("benelux-fr-de", "belgium-national", "luxembourg-greater-region"):
+        md_txt = (kit_dir / f"listings/{slug}.md").read_text(encoding="utf-8")
+        js_doc = json.loads((kit_dir / f"listings/{slug}.json").read_text(encoding="utf-8"))
+        assert js_doc["exposure_mode"] == "PUBLIC_LISTING" and js_doc["sku_id"] == "PRO_FULL"
+        assert js_doc["gtfs_operators_count"] == 13 and js_doc["crs"] == "OGC:CRS84"
+        assert js_doc["pricing_hint"].startswith("Starts at EUR ")
+        assert "0 PII" in md_txt and "PUBLIC_LISTING" in md_txt
+    assert (kit_dir / "listings/README.md").is_file()
+
+    dd_txt = (kit_dir / "catalog/DATA_DICTIONARY.csv").read_text(encoding="utf-8")
+    assert "verticals_pipe" not in dd_txt and "V1_PROPTECH" not in dd_txt and "col_name" in dd_txt
+    matrix_txt = (kit_dir / "catalog/PUBLIC_OFFERS_AND_COVERAGE_MATRIX.md").read_text(encoding="utf-8")
+    assert "PUBLIC_LISTING" in matrix_txt and "FREE_SAMPLE" in matrix_txt and "PRIVATE_OFFER" not in matrix_txt
+    gj_doc = json.loads((kit_dir / "catalog/territory_boundaries_public.geojson").read_text(encoding="utf-8"))
+    gj_slugs = {f["properties"]["territory_slug"] for f in gj_doc["features"]}
+    assert len(gj_doc["features"]) == 5 and "scheldt_brabant_crossborder" not in gj_slugs
+
+    assert (kit_dir / "assets/01_layers_res12.png").is_file() and (kit_dir / "assets/06_build_vs_buy.svg").is_file()
+    assert not (kit_dir / "assets/05_map_scheldt_brabant_crossborder.svg").exists()
+    assert (kit_dir / "assets/portal_previews/dr_corridor_public_m1.png").is_file()
+    assert not (kit_dir / "assets/portal_previews/dr_be_v1_proptech_m1.png").exists()
+
+    assert list(kit_dir.rglob("*.parquet")) == []
+    for sm_slug, rid in (("brussels-uccle", "dr_sample_brussels_free"), ("arlon-lux-border", "dr_sample_arlon_lux_border")):
+        idx_html = (kit_dir / f"samples/{sm_slug}/index.html").read_text(encoding="utf-8")
+        assert "../../../../" not in idx_html and "../../legal/DIRECT_B2B_EULA_TEMPLATE.md" in idx_html
+        assert "../../listings/README.md" in idx_html and 'href="qa/sample_01_address_grid_res12.txt"' in idx_html
+        assert (kit_dir / f"samples/{sm_slug}/assets/{rid}_m1.svg").is_file()
+        assert (kit_dir / f"samples/{sm_slug}/qa/sample_01_address_grid_res12.txt").is_file()
+    for l_name in ("ATTRIBUTION_AND_LICENSES.txt", "DIRECT_B2B_EULA_TEMPLATE.md", "PRIVACY_GDPR_STATEMENT.md"):
+        assert (kit_dir / "legal" / l_name).is_file()
+
+    mf = json.loads(Path(dr["manifest_path"]).read_text(encoding="utf-8"))
+    assert mf["schema_version"] == "datarade_editorial_kit_v1" and mf["guards"]["status"] == "PASS"
+    assert mf["file_count"] == len(mf["files"]) and dr["total_files_count"] == mf["file_count"] + 1
+    for entry in mf["files"]:
+        assert proc.sha256_file(kit_dir / entry["path"]) == entry["sha256"]
+    expected_bundle = hashlib.sha256("\n".join(f"{e['path']}:{e['sha256']}" for e in mf["files"]).encode("utf-8")).hexdigest()
+    assert mf["bundle_sha256"] == expected_bundle == dr["bundle_sha256"]
+
+
+def test_BUILDER_BUILD_03_datarade_audit_fail_fast_guards(builder_workspace: Path) -> None:
+    """[BUILDER-BUILD-03] Verifies _audit_and_seal_datarade_kit rejects Parquet, PRIVATE_OFFER, S3 CLI, and secrets."""
+    cfg = load_config(builder_workspace)
+    proc = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg)
+    ctx = proc.load_upstream_context()
+    counts = {"listings_count": 1, "catalog_files_count": 1, "assets_count": 0, "sample_pages_count": 0, "legal_files_count": 0}
+    cases = (
+        ("leak.parquet", b"PAR1", r"Forbidden Parquet"),
+        ("s3_upload_manifest.json", b"{}", r"s3_upload_manifest"),
+        ("private/hidden.md", b"# Secret\n", r"Forbidden private path"),
+        ("listings/bad1.md", b"Offer mode: PRIVATE_OFFER\n", r"PRIVATE_OFFER"),
+        ("listings/bad2.md", b"SKU: V1_PROPTECH_RESIDENTIAL\n", r"vertical SKU"),
+        ("listings/bad3.md", ("Run: " + "aws" + " s3 sync data/ s3://bucket\n").encode("utf-8"), r"S3 CLI"),
+        ("listings/bad4.md", b"Legacy region: eu-west-1\n", r"eu-west-1"),
+        ("listings/bad5.md", b"Key: AKIAIOSFODNN7EXAMPLE\n", r"AWS key prefix"),
+    )
+    for rel, payload, err_pat in cases:
+        stage = builder_workspace / "stage_guard_check" / Path(rel).stem
+        stage.mkdir(parents=True, exist_ok=True)
+        (stage / "ok.md").write_text("# Clean OGC:CRS84\n", encoding="utf-8")
+        target = stage / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(payload)
+        with pytest.raises(ValueError, match=rf"\[BUILDER-BUILD-03\].*{err_pat}"):
+            proc._audit_and_seal_datarade_kit(ctx, stage, counts)

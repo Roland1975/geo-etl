@@ -138,21 +138,23 @@ class BuilderFixtureMixin:
 
         legal_docs = {
             "ATTRIBUTION_AND_LICENSES.txt": "Overture CDLA-2.0 | OSM ODbL-1.0 | GTFS\n",
-            "DIRECT_B2B_EULA_TEMPLATE.md": "# Direct B2B EULA\nInternal analytics allowed.\n",
+            "DIRECT_B2B_EULA_TEMPLATE.md": "# Direct B2B EULA\nPre-signed AWS S3 (s3://isfyou-geo-etl-commercial-eu-central-1, eu-central-1). Internal analytics allowed.\n",
             "PRIVACY_GDPR_STATEMENT.md": "# Privacy\n0 PII. GDPR-safe.\n",
         }
         for fname, txt in legal_docs.items():
             (datarade / "legal" / fname).write_text(txt, encoding="utf-8")
 
+        svg_stub = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"></svg>\n'
         for svg_name in (
-            "05_map_benelux_fr_de_corridor.svg", "05_map_be_national.svg",
-            "05_map_lu_crossborder_basin.svg", "05_map_samples.svg",
+            "01_layers_res12.svg", "06_build_vs_buy.svg", "05_map_benelux_fr_de_corridor.svg",
+            "05_map_be_national.svg", "05_map_lu_crossborder_basin.svg",
+            "05_map_samples.svg", "05_map_scheldt_brabant_crossborder.svg",
         ):
-            (datarade / "assets" / svg_name).write_text(
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"></svg>\n', encoding="utf-8"
-            )
+            (datarade / "assets" / svg_name).write_text(svg_stub, encoding="utf-8")
+        (datarade / "assets/01_layers_res12.png").write_bytes(b"\x89PNG\r\n\x1a\nMOCKPNG")
         (datarade / "docs/portal/style.css").write_text("body{background:#0B1120;color:#F8FAFC;}\n", encoding="utf-8")
         (datarade / "docs/portal/interactive_map.js").write_text("(function(){'use strict';})();\n", encoding="utf-8")
+        (datarade / "docs/portal/assets/dr_be_v1_proptech_m1.png").write_bytes(b"\x89PNG\r\n\x1a\nPRIVPNG")
 
         mini_portals: Tuple[Tuple[str, str, str, str, str, str], ...] = (
             ("sample_brussels_uccle", "free_sample", "FREE_SAMPLE", "dr_sample_brussels_free", "sample_01_address_grid_res12", ""),
@@ -172,6 +174,7 @@ class BuilderFixtureMixin:
                 (datarade / "docs/portal/assets" / f"{route_id}_{suffix}.svg").write_text(
                     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560"></svg>\n', encoding="utf-8"
                 )
+            (datarade / "docs/portal/assets" / f"{route_id}_m1.png").write_bytes(b"\x89PNG\r\n\x1a\nMOCKPNG")
             crumb = '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../../index.html">Catalog</a>/<a href="../../index.html">Territory</a>/<a href="../index.html">Section</a></nav>'
             qa_href = f"../../../../../data/{kind}/{t_slug}/{sku}/{tbl}.txt"
             cross_html = f'<a class="tbl-link" href="../../../{cross_ref}">M6</a>' if cross_ref else ""
@@ -196,37 +199,36 @@ class BuilderFixtureMixin:
 
         routing_csv = "\n".join([
             "# commercial_portal_routing_cfg.csv",
-            "# Header comment ignored by parser",
-            "route_id,territory_slug,sku_id,target_portal,exposure_mode,enabled",
-            "dr_corridor_public,benelux_fr_de_corridor,PRO_FULL,datarade,PUBLIC_LISTING,true",
-            "dr_be_public,be_national,PRO_FULL,datarade,PUBLIC_LISTING,true",
-            "dr_lu_cb_public,lu_crossborder_basin,PRO_FULL,datarade,PUBLIC_LISTING,true",
-            "dr_be_v1_proptech,be_national,V1_PROPTECH_RESIDENTIAL,datarade,PRIVATE_OFFER,true",
-            "dr_sample_brussels_free,sample_brussels_uccle,FREE_SAMPLE,datarade,FREE_SAMPLE,true",
-            "dr_sample_arlon_lux_border,sample_arlon_lux_border,FREE_SAMPLE,datarade,FREE_SAMPLE,true",
-            "sf_corridor_pro_full,benelux_fr_de_corridor,PRO_FULL,snowflake,PUBLIC_LISTING,false",
+            "route_id,territory_slug,sku_id,target_portal,exposure_mode,portal_title_template,portal_pricing_hint,sample_territory_slug,enabled",
+            "dr_corridor_public,benelux_fr_de_corridor,PRO_FULL,datarade,PUBLIC_LISTING,Benelux & Border Regions (H3),Starts at EUR 19500 / yr,sample_arlon_lux_border,true",
+            "dr_be_public,be_national,PRO_FULL,datarade,PUBLIC_LISTING,Belgium National (H3),Starts at EUR 13900 / yr,sample_brussels_uccle,true",
+            "dr_lu_cb_public,lu_crossborder_basin,PRO_FULL,datarade,PUBLIC_LISTING,Luxembourg & Greater Region (H3),Starts at EUR 9900 / yr,sample_arlon_lux_border,true",
+            "dr_be_v1_proptech,be_national,V1_PROPTECH_RESIDENTIAL,datarade,PRIVATE_OFFER,Belgium PropTech,On request,sample_brussels_uccle,true",
+            "dr_sample_brussels_free,sample_brussels_uccle,FREE_SAMPLE,datarade,FREE_SAMPLE,Free Sample Brussels,EUR 0 / yr,sample_brussels_uccle,true",
+            "dr_sample_arlon_lux_border,sample_arlon_lux_border,FREE_SAMPLE,datarade,FREE_SAMPLE,Free Sample Arlon-Lux,EUR 0 / yr,sample_arlon_lux_border,true",
+            "sf_corridor_pro_full,benelux_fr_de_corridor,PRO_FULL,snowflake,PUBLIC_LISTING,Snowflake Corridor,On request,sample_arlon_lux_border,false",
         ]) + "\n"
         gtfs_ops = [
             "STIB", "TEC", "De Lijn", "SNCB", "Mobiliteit_LU", "SNCF_OpenData",
             "Grand_Est", "Ilevia", "DKBUS", "STIBUS", "Transvilles", "OVapi_NL", "DELFI_DE",
         ]
-        gtfs_csv = "\n".join(
-            ["# gtfs_sources_cfg.csv", "operator_name,country_iso2,enabled"]
-            + [f"{op},BE,true" for op in gtfs_ops]
-        ) + "\n"
-
+        gtfs_csv = "\n".join(["# gtfs_sources_cfg.csv", "operator_name,country_iso2,enabled"] + [f"{op},BE,true" for op in gtfs_ops]) + "\n"
+        common_gj = json.dumps({
+            "type": "FeatureCollection", "crs_name": "OGC:CRS84",
+            "features": [*features, {"type": "Feature", "properties": {"territory_slug": "scheldt_brabant_crossborder", "display_name": "Scheldt Brabant"}, "geometry": None}],
+        })
         common_payloads: Dict[str, str] = {
             "catalog/commercial_columns_cfg.csv": "column_name,dtype\nh3_res12,INT64\n",
             "catalog/commercial_portal_routing_cfg.csv": routing_csv,
             "catalog/commercial_territories_cfg.csv": "territory_slug,enabled\nbenelux_fr_de_corridor,true\n",
             "catalog/gtfs_sources_cfg.csv": gtfs_csv,
-            "exports_meta/DATA_DICTIONARY.csv": "column,description\nh3_res12,H3 cell\n",
+            "exports_meta/DATA_DICTIONARY.csv": "col_name,block_id,pack_sku,tier_min,public_dtype,rollup_agg_rule,license_tag,qa_policy,unit,description,verticals_pipe\nh3_res12,B01,PRO_FULL,PRO_FULL,BIGINT,NONE,PUBLIC,STRICT,id,H3 cell,V1_PROPTECH_RESIDENTIAL\n",
             "exports_meta/MASTER_CATALOG_AND_PRICING_MATRIX.md": "# Master Catalog\n",
             "exports_meta/PORTAL_OFFERS_AND_PRICING_MATRIX.md": "# Portal Offers\n",
             "exports_meta/PUBLISH_PLAYBOOK_DATARADE.md": "# Datarade Playbook\n",
             "exports_meta/release_manifest.json": rm_text,
             "exports_meta/s3_upload_manifest.json": json.dumps({"release_id": _RELEASE_ID, "files": []}),
-            "exports_meta/territory_boundaries.geojson": gj_text,
+            "exports_meta/territory_boundaries.geojson": common_gj,
             "legal/ATTRIBUTION_AND_LICENSES.txt": legal_docs["ATTRIBUTION_AND_LICENSES.txt"],
             "legal/DIRECT_B2B_EULA_TEMPLATE.md": legal_docs["DIRECT_B2B_EULA_TEMPLATE.md"],
             "legal/PRIVACY_GDPR_STATEMENT.md": legal_docs["PRIVACY_GDPR_STATEMENT.md"],
