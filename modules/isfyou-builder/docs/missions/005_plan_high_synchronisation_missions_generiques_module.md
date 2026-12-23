@@ -8,18 +8,18 @@
 - **Enjeu d'architecture** : auditer et aligner le catalogue pérenne d'OM génériques `docs/missions/001..005_*.md` vis-à-vis des gabarits `docs/prompts/om_{read,plan,write}.txt`, du contrat `config/agent_harness_contract.yaml` (`[BUILDER-DEVEX-01]` / `[TOOL-DEVEX-07]`) et des évolutions récentes du module.
 
 ## Faits & Mesures
-- Catalogue générique suivi : `docs/missions/001..005_*.md` (`001`, `002`, `003`, `005` en `om_plan` / `READ_ONLY_PLAN` ; `004` en `om_read` / `READ_ONLY`), vérifié par `tests/test_BUILDER_DEVEX_01_harness_and_om_contracts.py`.
-- Contraintes : `0` commande `git`, `0` accès AWS, `0` outil `geo-etl`, lecture `/app/tmp/repo_tree.txt`.
+- Catalogue générique suivi : `docs/missions/001..005_*.md` (`001`, `002`, `003`, `005` en `om_plan` / `READ_ONLY_PLAN` ; `004` en `om_read` / `READ_ONLY`), vérifié par `tests/test_BUILDER_DEVEX_01_harness_and_om_contracts.py` ; couple amont actif en lecture seule (`:ro`) : `(v1.03.01, b775-lot327.2)`.
+- Contraintes : `0` commande `git`, `0` accès AWS, `0` outil parent `geo-etl`, lecture `/app/tmp/repo_tree.txt`.
 
 ## Rapports Sources
 - N/A
 
 ## Objectif & Invariants
 - Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant la synchronisation du catalogue générique `001..005` en sous-lots `WRITE_COMMIT` atomiques (`target: isfyou-builder`, `<= 12` fichiers hors `docs/`, `0 OVER`, `requires_etl_replay: false`, `validation_cmd: make check-q`, 1 axe technique par sous-lot).
-- Invariants de cadrage : en-tête canonique 4 lignes conforme à `om_plan`/`om_read`, `6` sections exactes dans l'ordre (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`), `0` commande `git`, `0` accès AWS, `0` altération des gabarits immuables `docs/ssot/prompt_initio.txt` et `docs/prompts/*`.
+- Invariants de cadrage : contrôle de parité du couple amont actif `(v1.03.01, b775-lot327.2)` contre `config/ini/portal_build.ini`, `AGENTS.md` et `meta_prompt.yaml` (`0` couple obsolète), `0` outil parent `geo-etl`, cohérence des `10` cibles Makefile autonomes (dont `make audit-public`), en-tête canonique 4 lignes conforme à `om_plan`/`om_read`, `6` sections exactes dans l'ordre (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`), `0` commande `git`, `0` accès AWS, et `0` altération des gabarits immuables `docs/ssot/prompt_initio.txt` et `docs/prompts/*`.
 
 ## Pistes d'Exploration
-- Fichiers candidats : `docs/missions/001..005_*.md`, `docs/prompts/om_{read,plan,write}.txt`, `config/agent_harness_contract.yaml`, `tests/test_BUILDER_DEVEX_01_harness_and_om_contracts.py`.
+- Fichiers candidats : `docs/missions/001..005_*.md`, `docs/prompts/om_{read,plan,write}.txt`, `config/agent_harness_contract.yaml`, `AGENTS.md`, `meta_prompt.yaml`, `config/ini/portal_build.ini` (`:ro`), `docs/ssot/yaml/specs/BUILDER_DEVEX_01.yaml`, `tests/test_BUILDER_DEVEX_01_harness_and_om_contracts.py`.
 - Commandes lecture seule : `make help`, `make check-q`, lecture `/app/tmp/repo_tree.txt`.
 
 ## Validation

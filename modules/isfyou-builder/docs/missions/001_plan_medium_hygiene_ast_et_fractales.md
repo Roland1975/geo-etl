@@ -8,15 +8,15 @@
 - **Enjeu d'architecture** : maintenir la conformité AST et fractale `[BUILDER-ARCH-01]` (`PROD<=350L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `conftest<=60L`, mixins `1..4 def`, `0 config.get()`, `0 raise` nu, exceptions taguées `[BUILDER-*]`, en-têtes 1 ligne) et l'étanchéité monorepo `[GLOBAL-ARC-31]`.
 
 ## Faits & Mesures
-- Source de vérité structurelle : `/app/tmp/repo_tree.txt`, `meta_prompt.yaml`, `AGENTS.md`, `config/agent_harness_contract.yaml` et `tests/test_BUILDER_ARCH_01_isolation_and_ast_guards.py`.
-- Sécurité & isolation : `0` commande `git`, `0` accès AWS (`0` `aws-cli`, `0` `~/.aws`), lecture `:ro` exclusive du couple amont `(v1.03, b747-lot320.5)`.
+- Source de vérité structurelle : `/app/tmp/repo_tree.txt` (incluant la vigilance sur les fichiers `!NEAR` au seuil `>= 85 %` du plafond fractal), `meta_prompt.yaml`, `AGENTS.md`, `config/agent_harness_contract.yaml` et `tests/test_BUILDER_ARCH_01_isolation_and_ast_guards.py`.
+- Sécurité & isolation : `0` commande `git`, `0` accès AWS (`0` `aws-cli`, `0` `~/.aws`), lecture `:ro` exclusive du couple amont `(v1.03.01, b775-lot327.2)`.
 
 ## Rapports Sources
 - N/A
 
 ## Objectif & Invariants
 - Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant les remédiations d'hygiène AST/fractales en sous-lots `WRITE_COMMIT` atomiques (`target: isfyou-builder`, `<= 12` fichiers hors `docs/`, `0 OVER`, `requires_etl_replay: false`, `validation_cmd: make check-q`, 1 axe technique par sous-lot).
-- Invariants de cadrage : respect absolu de `HANDS_OFF_INI` (`config/ini/portal_build.ini`), bilinguisme strict (`100 % EN` pour code/configs/Makefiles/tests), `0` import cross-périmètre (`executors`, `geo_etl`, `modules.*`, `boto3`, `pyarrow`, `duckdb`), `0` mutation `sys.path`.
+- Invariants de cadrage : respect absolu de `HANDS_OFF_INI` (`config/ini/portal_build.ini`), bilinguisme strict (`100 % EN` pour code/configs/Makefiles/tests), `0` import cross-périmètre ou interdit (`executors`, `geo_etl`, `modules.*`, `boto3`, `botocore`, `awscli`, `pyarrow`, `fastparquet`, `duckdb`, `git`, `gitpython`), `0` mutation `sys.path`, `0` fichier `.parquet`/`.geoparquet` hors `data/`, `0` cible/sortie legacy hors périmètre, et vigilance explicite sur les fichiers `!NEAR` (`>= 85 %` du plafond fractal dans `/app/tmp/repo_tree.txt`).
 
 ## Pistes d'Exploration
 - Fichiers candidats : `config/**/*.py`, `core/**/*.py`, `tools/**/*.py`, `tests/**/*.py`, `Makefile`, `makefiles/*.mk`, `docs/ssot/yaml/specs/*.yaml`.

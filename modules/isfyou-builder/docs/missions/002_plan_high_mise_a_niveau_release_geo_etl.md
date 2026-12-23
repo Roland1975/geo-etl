@@ -8,7 +8,7 @@
 - **Enjeu d'architecture** : orchestrer une montée de version contrôlée vers un nouveau couple amont officiel verrouillé `(release_id, build_id)` produit par `geo-etl`, en vérifiant les manifestes et empreintes SHA-256 croisés sans jamais recourir à un pointeur dynamique `latest` (interdiction absolue de `latest`).
 
 ## Faits & Mesures
-- Couple amont scellé de référence (`:ro`) : `data/pins/<release_id>/release.json`, `data/common/<release_id>_<build_id>/common_manifest.json`, `data/ssot/<build_id>/ssot_manifest.json` (actuellement `(v1.03, b747-lot320.5)`).
+- Couple amont scellé de référence (`:ro`) : `data/pins/<release_id>/release.json`, `data/common/<release_id>_<build_id>/common_manifest.json`, `data/ssot/<build_id>/ssot_manifest.json` (actuellement `(v1.03.01, b775-lot327.2)`).
 - Règle `HANDS_OFF_INI` : toute mise à jour de `config/ini/portal_build.ini` exige une dérogation explicite et bornée de l'opérateur ; `0` commande `git`, `0` accès AWS, `0` écriture dans `/app/data/{common,pins,ssot}/`.
 
 ## Rapports Sources
@@ -16,11 +16,11 @@
 
 ## Objectif & Invariants
 - Émettre un manifeste `AUTO_PLAN_MANIFEST` découpant la mise à niveau du couple `(release_id, build_id)` en sous-lots `WRITE_COMMIT` atomiques (`target: isfyou-builder`, `<= 12` fichiers hors `docs/`, `0 OVER`, `requires_etl_replay: false`, `validation_cmd: make check-q`, 1 axe technique par sous-lot).
-- Invariants de cadrage : vérification Fail-Fast des `bundle_sha256` croisés entre `release.json`, `common_manifest.json` et `ssot_manifest.json`, interdiction stricte de tout alias `latest` (jamais `latest`), alignement documentaire `AGENTS.md`/`meta_prompt.yaml`/`docs/ssot/yaml/specs/`, et préservation des sorties exclusives `build-public` et `build-datarade`.
+- Invariants de cadrage : validation Fail-Fast 3-voies `release.json` (`release_pin_v1`, `status=RELEASE`, format `release_id` `vX.XX`/`vX.XX.YY`) <-> `common_manifest.json` (`common_release_v1`) <-> `ssot_manifest.json` (`bundle_sha256` croisés), parité Fail-Fast des métadonnées additives (`origin_dag`, `change_reason`, `promotion_mode`), certification Stage 40 (`PASS`/`CERTIFIED_COMMERCIAL`/`exit_code=0`), intégrité des `14` fichiers, résolution des `5` `route_id` (`commercial_portal_routing_cfg.csv`), calcul dynamique `gtfs_operators_count`, interdiction absolue de tout alias `latest` (jamais `latest`), alignement documentaire (`AGENTS.md`, `meta_prompt.yaml`, `docs/ssot/yaml/specs/`, `docs/missions/001..005_*.md`), préservation des sorties exclusives `build-public` et `build-datarade`, contrôle `make audit-public` et dry-run strict `make publish-public apply=0`.
 
 ## Pistes d'Exploration
-- Fichiers candidats : `config/ini/portal_build.ini` (sous dérogation bornée `HANDS_OFF_INI`), `core/mixins/builder_sources/mixin_builder_sources.py`, `AGENTS.md`, `meta_prompt.yaml`, `docs/ssot/yaml/specs/*.yaml`, `tests/test_BUILDER_ARCH_01_config_and_sources.py`.
-- Commandes lecture seule : `make help`, lecture `/app/tmp/repo_tree.txt`, lecture `:ro` de `data/pins/`, `data/common/` et `data/ssot/`.
+- Fichiers candidats : `config/ini/portal_build.ini` (sous dérogation bornée `HANDS_OFF_INI`), `core/mixins/builder_sources/mixin_builder_sources.py`, `AGENTS.md`, `meta_prompt.yaml`, `docs/ssot/yaml/specs/*.yaml`, `docs/missions/001..005_*.md`, `tests/test_BUILDER_ARCH_01_config_and_sources.py`, `tests/test_BUILDER_DEVEX_01_harness_and_om_contracts.py`, `tests/mixin_builder_fixture.py`.
+- Commandes lecture seule : `make help`, `make audit-public`, lecture `/app/tmp/repo_tree.txt`, lecture `:ro` de `data/pins/`, `data/common/` et `data/ssot/`.
 
 ## Validation
-- `make help`, contrôle d'intégrité croisée des manifestes `:ro`, vérification de la cible `make check-q` et validation structurelle de `AUTO_PLAN_MANIFEST` (`0` mutation disque hors `final_report.md`).
+- `make help`, contrôle d'intégrité croisée des manifestes `:ro`, vérification des cibles `make check-q` et `make audit-public`, et validation structurelle de `AUTO_PLAN_MANIFEST` (`0` mutation disque hors `final_report.md`).
