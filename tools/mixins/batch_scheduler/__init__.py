@@ -1,5 +1,10 @@
 # tools/mixins/batch_scheduler/__init__.py
 
+from tools.mixins.batch_scheduler.mixin_agy_docker_exec import (
+    AGY_DOCKER_SESSION_ENV,
+    DOCKER_EXEC_BASE_ENV,
+    AgyDockerExecMixin,
+)
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
     DEFAULT_AGY_EFFORT,
     DEFAULT_AGY_INV_MODEL,
@@ -75,6 +80,11 @@ from tools.mixins.batch_scheduler.mixin_batch_ssot_publish import (
     SSOT_CONTRACT_REL_PATH,
     BatchSsotPublishMixin,
 )
+from tools.mixins.batch_scheduler.mixin_batch_target_scope import (
+    DEFAULT_TARGET_NAME,
+    HARNESS_CONTRACT_REL_PATH,
+    BatchTargetScopeMixin,
+)
 from tools.mixins.batch_scheduler.mixin_batch_telemetry import BatchTelemetryMixin
 from tools.mixins.batch_scheduler.mixin_batch_worker import BatchWorkerMixin
 
@@ -95,6 +105,10 @@ __all__ = [
     "SELF_HEAL_EVENTS_FILENAME",
     "BATCH_AUTO_PUBLISH_SSOT_ENV",
     "SSOT_CONTRACT_REL_PATH",
+    "DEFAULT_TARGET_NAME",
+    "HARNESS_CONTRACT_REL_PATH",
+    "AGY_DOCKER_SESSION_ENV",
+    "DOCKER_EXEC_BASE_ENV",
     "AUTO_RESUME_ACTIVE_ENV",
     "MAX_AUTO_RESUME_ENV",
     "RESUME_CONTEXT_FILENAME",
@@ -134,8 +148,10 @@ __all__ = [
     "BatchRunsMixin",
     "BatchSelfHealRunnerMixin",
     "BatchSsotPublishMixin",
+    "BatchTargetScopeMixin",
     "BatchTelemetryMixin",
     "BatchWorkerMixin",
+    "AgyDockerExecMixin",
     "AgyPromptContractMixin",
     "AgyPtyFilterMixin",
     "AgySettingsMixin",

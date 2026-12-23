@@ -236,10 +236,10 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
         assert sentinels["westhoek_rural_ring1_res6"]["tiles_res6"] == 60 and sentinels["westhoek_rural_ring1_res6"]["dataset"] == "benelux_border_corridor"
         assert excluded_nanos == ["uccle_churchill", "uccle_commune", "colfontaine_commune"] and set(excluded_nanos).isdisjoint(sentinels.keys())
         assert drm["corridor_full"]["toi"] == "benelux_fr_de" and drm["corridor_full"]["tiles_res6"] == 2682
-        assert set(scopes.keys()) == {"DEVEX_ONLY", "EXPORTS_ONLY", "INFRA_ONLY", "ISO_ONLY", "OVERTURE_ONLY", "CORRIDOR_FULL"}
-        assert scopes["DEVEX_ONLY"]["requires_etl_replay"] is False and scopes["CORRIDOR_FULL"]["explicit_operator_request_required"] is True
+        assert set(scopes.keys()) == {"DEVEX_ONLY", "MODULE_ONLY", "EXPORTS_ONLY", "INFRA_ONLY", "ISO_ONLY", "OVERTURE_ONLY", "CORRIDOR_FULL"}
+        assert scopes["DEVEX_ONLY"]["requires_etl_replay"] is False and scopes["MODULE_ONLY"]["requires_etl_replay"] is False and scopes["CORRIDOR_FULL"]["explicit_operator_request_required"] is True
         assert all(scopes[s]["requires_etl_replay"] is True for s in ("EXPORTS_ONLY", "INFRA_ONLY", "ISO_ONLY", "OVERTURE_ONLY", "CORRIDOR_FULL"))
-        assert all(scopes[s]["cross_dag_replay"] is False for s in ("DEVEX_ONLY", "EXPORTS_ONLY", "INFRA_ONLY", "ISO_ONLY", "OVERTURE_ONLY"))
+        assert all(scopes[s]["cross_dag_replay"] is False for s in ("DEVEX_ONLY", "MODULE_ONLY", "EXPORTS_ONLY", "INFRA_ONLY", "ISO_ONLY", "OVERTURE_ONLY"))
         spec_b, spec_w = resolve_toi_ring_spec(CONFIG, "brussels_ring2_res6"), resolve_toi_ring_spec(CONFIG, "westhoek_rural_ring1_res6")
         assert spec_b is not None and spec_w is not None and spec_b["ring_overture_dataset"] == spec_w["ring_overture_dataset"] == "benelux_border_corridor"
         tiles_b, tiles_w = set(spec_b["h3_res6_tiles"]), set(spec_w["h3_res6_tiles"])

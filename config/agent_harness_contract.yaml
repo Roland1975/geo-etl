@@ -47,6 +47,7 @@ auto_spawn_read_only_contract:
     # run_model: "gemini-4-neon-medium"  # opt
     missions:
       - slug: "<lot_slug_snake_case>"
+        # target: "geo-etl"  # opt
         title: "<Titre concis 1 axe>"
         context_source: "<Audit source>"
         objectives: ["<Objectif 1>"]
@@ -89,6 +90,12 @@ dag_replay_matrix:
       exact_files: ["meta_prompt.yaml", "AGENTS.md", "config/agent_harness_contract.yaml", "config/audit_rules.yaml", ".gitignore", "mypy.ini"]
       forbid_pipeline_paths: ["main.py", "core/", "executors/", "config/ini/", "config/csv/", "config/contracts/", "config/templates/", "docker-compose.yml"]
       required_validation_tokens: ["make check-q"]
+    MODULE_ONLY:
+      requires_etl_replay: false
+      cross_dag_replay: false
+      path_prefixes: ["modules/"]
+      forbid_pipeline_paths: ["main.py", "core/", "executors/", "config/ini/", "config/csv/", "config/contracts/", "config/templates/"]
+      required_validation_tokens: ["make check-q"]
     EXPORTS_ONLY:
       requires_etl_replay: true
       dag: exports
@@ -122,6 +129,33 @@ dag_replay_matrix:
       toi: benelux_fr_de
       explicit_operator_request_required: true
       required_validation_tokens: ["make iso-activate", "make etl", "make capsule-inspect", "compare="]
+
+workspace_targets:
+  spec_id: TOOL-DEVEX-07
+  default_target: geo-etl
+  targets:
+    geo-etl:
+      root_rel: "."
+      missions_rel: "docs/missions"
+      allowed_git_prefixes: []
+      forbidden_git_prefixes: ["modules/"]
+      docker_container: null
+      supports_etl_replay: true
+      qa_command: "make check-q"
+      smoke_command: null
+      tree_command: "make tree"
+      pythonpath_rel: "."
+    isfyou-builder:
+      root_rel: "modules/isfyou-builder"
+      missions_rel: "modules/isfyou-builder/docs/missions"
+      allowed_git_prefixes: ["modules/isfyou-builder/"]
+      forbidden_git_prefixes: []
+      docker_container: null
+      supports_etl_replay: false
+      qa_command: "make check-q"
+      smoke_command: null
+      tree_command: "make tree"
+      pythonpath_rel: "modules/isfyou-builder"
 
 ssot_publication_contract:
   spec_id: TOOL-DEVEX-17
