@@ -8,13 +8,19 @@ specifications:
     description: >-
       Spécifie la couche déclarative et visuelle du portail public statique d'isfyou-builder :
       1) config/ini/portal_build.ini (HANDS_OFF_INI, 0 commentaire inline, <= 140 L) verrouille
-      les sources amont, les sorties canoniques data/isfyou-builder/dist/{public,datarade} et
-      /site_out, ainsi que les listes blanches de territoires publics et samples.
-      2) config/site_public_catalog.yaml déclare en 100 % EN les 3 fiches publiques, les 2
-      mini-portails samples et le mapping 1:1 des 3 dossiers légaux Datarade préservés intacts
-      sous data/{attribution,eula,privacy}/ avec miroirs HTML sous legal/{attribution,eula,privacy}/.
-      3) 11 gabarits Jinja2 100 % EN sous config/templates/site/ et assets statiques sous
-      config/static/ (thème sombre #0B1120/#22D3EE, 0 violet, 0 CRS legacy, assets/img/logo.jpeg).
+      le couple amont (v1.03, b747-lot320.5, require_ssot_snapshot=True), les sorties canoniques
+      data/isfyou-builder/dist/{public,datarade} et /site_out, et les listes blanches publiques.
+      2) config/site_public_catalog.yaml déclare en 100 % EN les 5 route_id alignés
+      (dr_corridor_public, dr_be_public, dr_lu_cb_public, dr_sample_brussels_free,
+      dr_sample_arlon_lux_border), les 3 fiches publiques PRO_FULL, les 2 samples FREE_SAMPLE,
+      le KPI GTFS dynamique (gtfs_operators_count) et le mapping 1:1 des 3 dossiers légaux
+      Datarade préservés sous data/{attribution,eula,privacy}/ avec miroirs HTML sous legal/.
+      3) Intégration des 3 mini-portails publics PRO_FULL (datasets/<slug>/portal/index.html,
+      6 SVG/PRO_FULL) reliés dans dataset_detail.html, datasets_index.html et sitemap.xml, et
+      des 2 samples FREE_SAMPLE (12 SVG/FREE_SAMPLE), avec réécriture relative 5 niveaux
+      (../../../../../).
+      4) 11 gabarits Jinja2 100 % EN sous config/templates/site/ et assets sous config/static/
+      (thème sombre #0B1120/#22D3EE, 0 violet, 0 CRS legacy, assets/img/logo.jpeg).
     implementation: "config/ini/portal_build.ini, config/site_public_catalog.yaml, config/static/*, config/templates/site/**/*, core/mixins/builder_public/mixin_builder_public.py"
     test_binding:
       - "test_BUILDER_SITE_02_public_render_and_samples.py"

@@ -64,6 +64,10 @@ FORBIDDEN_CONTENT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ),
     ("forbidden_aws_key_content", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z_]{4,}\b")),
     ("forbidden_legacy_s3_content", re.compile(r"s3://geo-etl-commercial-eu-west-1|\beu-west-1\b", re.IGNORECASE)),
+    (
+        "forbidden_aws_cli_content",
+        re.compile(r"\baws\s+(?:s3\s+(?:sync|cp|mv|rm|ls|mb|rb|presign|website)|s3api|sts|iam|configure)\b", re.IGNORECASE),
+    ),
 )
 _LINK_RE = re.compile(r'(?:href|src)="([^"]+)"', re.IGNORECASE)
 

@@ -107,6 +107,10 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
     assert meta_doc["ast_symbol_tree_guide"]["path"] == "/app/tmp/repo_tree.txt"
     assert meta_doc["ssot_governance"]["internal_specs_dir"] == "docs/ssot/yaml/specs/"
     assert "/app/tmp/repo_tree.txt" in meta_txt
+    routing_cfg = meta_doc["cli_investigation_routing"]
+    avail_targets = str(routing_cfg["available_targets"])
+    assert "make build-datarade" in avail_targets and "make audit-public" in avail_targets
+    assert "planned_portal_targets" not in routing_cfg
 
     contract_txt = (MODULE_ROOT / "config/agent_harness_contract.yaml").read_text(encoding="utf-8")
     assert "[BUILDER-DEVEX-01]" in contract_txt

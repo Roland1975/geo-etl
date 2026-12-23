@@ -19,8 +19,7 @@ ast_symbol_tree_guide:
 
 cli_investigation_routing:
   rule: "Utiliser uniquement les cibles autonomes du Makefile local ([BUILDER-DEVEX-01]) avant toute recherche brute ; 0 outil geo-etl, 0 commande git."
-  available_targets: "make help ; make build-public ; make build-all ; make publish-public [apply=0|1] ; make mypy ; make test [k=expr] ; make check-q ; make clean"
-  planned_portal_targets: "make build-datarade ; make audit-public"
+  available_targets: "make help ; make build-public [json=0|1] ; make build-datarade [json=0|1] ; make build-all [json=0|1] ; make audit-public [src=dir] ; make publish-public [apply=0|1] ; make mypy ; make test [k=expr] ; make check-q ; make clean"
 
 ssot_governance:
   internal_ssot_dir: docs/ssot/

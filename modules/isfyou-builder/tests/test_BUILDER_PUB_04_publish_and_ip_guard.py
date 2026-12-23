@@ -202,7 +202,10 @@ def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(build
     assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
 
     benign_prose = pub_dir / "prose_check.txt"
-    benign_prose.write_text("Public regional note covering Asia and Asian trade corridors.\n", encoding="utf-8")
+    benign_prose.write_text(
+        "Public regional note covering Asia and Asian trade corridors. Pre-signed AWS S3 delivery via HTTPS.\n",
+        encoding="utf-8",
+    )
     try:
         assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
     finally:
@@ -223,6 +226,9 @@ def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(build
         ("scan_asia.xml", f"<token>{syn_asia}</token>", "forbidden_aws_key_content"),
         ("scan_s3_uri.md", "Mirror: s3://geo-etl-commercial-eu-west-1/drop/\n", "forbidden_legacy_s3_content"),
         ("scan_region.css", "/* eu-west-1 endpoint */\n", "forbidden_legacy_s3_content"),
+        ("scan_aws_cli_sync.md", "Run: aws s3 sync ./out s3://drop-bucket/\n", "forbidden_aws_cli_content"),
+        ("scan_aws_cli_cp.txt", "Command: AWS S3 cp payload.bin s3://drop-bucket/\n", "forbidden_aws_cli_content"),
+        ("scan_aws_cli_sts.js", "// aws sts get-caller-identity\n", "forbidden_aws_cli_content"),
     )
     for fname, payload, expected_code in cases:
         probe = pub_dir / fname
