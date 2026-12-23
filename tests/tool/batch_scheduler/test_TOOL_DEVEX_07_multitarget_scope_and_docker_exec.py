@@ -67,25 +67,30 @@ class TestToolDevex07MultitargetScopeAndDockerExec(BaseGeoETLTest):
         assert "core/" in mod_scope["forbid_pipeline_paths"] and "config/ini/" in mod_scope["forbid_pipeline_paths"]
         wt = contract_doc["workspace_targets"]
         assert wt["spec_id"] == "TOOL-DEVEX-07" and wt["default_target"] == DEFAULT_TARGET_NAME == "geo-etl"
-        assert set(wt["targets"].keys()) >= {"geo-etl", "isfyou-builder"}
+        assert {"geo-etl", "isfyou-builder", "orchestrator"} <= set(wt["targets"])
         assert (repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml").stat().st_size <= 24_576
 
         # 3. BatchTargetScopeMixin positive/negative matrix (load, fallback, resolve, path validation, real git init confinement)
         loaded_live = BatchTargetScopeMixin.load_workspace_targets(repo_root)
-        assert loaded_live["default_target"] == "geo-etl" and "isfyou-builder" in loaded_live["targets"]
+        assert loaded_live["default_target"] == "geo-etl" and {"isfyou-builder", "orchestrator"} <= set(loaded_live["targets"])
         geo_spec = BatchTargetScopeMixin.resolve_target_spec(repo_root)
         mod_spec = BatchTargetScopeMixin.resolve_target_spec(repo_root, "isfyou-builder")
+        orch_spec = BatchTargetScopeMixin.resolve_target_spec(repo_root, "orchestrator")
         req_13 = {
             "name", "is_default", "root_rel", "root_dir", "missions_rel", "allowed_git_prefixes",
             "forbidden_git_prefixes", "docker_container", "supports_etl_replay", "qa_command",
             "smoke_command", "tree_command", "pythonpath_rel",
         }
-        assert set(geo_spec.keys()) == req_13 and set(mod_spec.keys()) == req_13
-        assert geo_spec["is_default"] is True and geo_spec["root_dir"] == repo_root.resolve() and geo_spec["supports_etl_replay"] is True
+        assert set(geo_spec.keys()) == req_13 and set(mod_spec.keys()) == req_13 and set(orch_spec.keys()) == req_13
+        assert geo_spec["is_default"] is True and geo_spec["root_dir"] == repo_root.resolve() and geo_spec["supports_etl_replay"] is True and geo_spec["forbidden_git_prefixes"] == ["modules/", "orchestrator/"]
         assert mod_spec["is_default"] is False and mod_spec["root_rel"] == "modules/isfyou-builder"
         assert mod_spec["root_dir"] == (repo_root / "modules/isfyou-builder").resolve()
         assert mod_spec["docker_container"] == "isfyou-builder" and mod_spec["supports_etl_replay"] is False
         assert mod_spec["allowed_git_prefixes"] == ["modules/isfyou-builder/"] and mod_spec["forbidden_git_prefixes"] == []
+        assert orch_spec["is_default"] is False and orch_spec["root_rel"] == "orchestrator" and orch_spec["root_dir"] == (repo_root / "orchestrator").resolve()
+        assert orch_spec["missions_rel"] == "orchestrator/docs/missions" and orch_spec["allowed_git_prefixes"] == ["orchestrator/"] and orch_spec["forbidden_git_prefixes"] == []
+        assert orch_spec["docker_container"] is None and orch_spec["supports_etl_replay"] is False and orch_spec["qa_command"] == "make check-q"
+        assert orch_spec["smoke_command"] is None and orch_spec["tree_command"] == "make tree" and orch_spec["pythonpath_rel"] == "orchestrator"
         ib_svc = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["isfyou-builder"]
         assert ib_svc["container_name"] == mod_spec["docker_container"] == "isfyou-builder"
         assert "profiles" not in ib_svc and "depends_on" not in ib_svc and ib_svc["user"] == "1000:1000"
@@ -95,9 +100,10 @@ class TestToolDevex07MultitargetScopeAndDockerExec(BaseGeoETLTest):
         empty_sb = self.tmp_path / "empty_sandbox"
         empty_sb.mkdir(parents=True)
         fb_spec = BatchTargetScopeMixin.resolve_target_spec(empty_sb, "")
-        assert fb_spec["name"] == "geo-etl" and fb_spec["is_default"] is True and fb_spec["forbidden_git_prefixes"] == ["modules/"]
-        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Unknown workspace target"):
-            BatchTargetScopeMixin.resolve_target_spec(empty_sb, "isfyou-builder")
+        assert fb_spec["name"] == "geo-etl" and fb_spec["is_default"] is True and fb_spec["forbidden_git_prefixes"] == ["modules/", "orchestrator/"]
+        for missing_t in ("isfyou-builder", "orchestrator"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*Unknown workspace target"):
+                BatchTargetScopeMixin.resolve_target_spec(empty_sb, missing_t)
         min_c = empty_sb / HARNESS_CONTRACT_REL_PATH
         min_c.parent.mkdir(parents=True)
         min_c.write_text("auto_spawn_read_only_contract:\n  max_spawn_depth: 1\n", encoding="utf-8")
@@ -119,25 +125,30 @@ class TestToolDevex07MultitargetScopeAndDockerExec(BaseGeoETLTest):
         # validate_target_file_paths positive/negative
         assert BatchTargetScopeMixin.validate_target_file_paths(geo_spec, ["./tools/a.py", r"docs\b.md"]) == ["tools/a.py", "docs/b.md"]
         assert BatchTargetScopeMixin.validate_target_file_paths(mod_spec, ["./modules/isfyou-builder/app.py"]) == ["modules/isfyou-builder/app.py"]
-        for bad_geo in ("", " ", "a\x00b", "/etc/passwd", "~/secret", "../escape.py", "tools/../escape.py", "modules/isfyou-builder/app.py", "modules"):
+        assert BatchTargetScopeMixin.validate_target_file_paths(orch_spec, ["./orchestrator/tools/batch_scheduler.py"]) == ["orchestrator/tools/batch_scheduler.py"]
+        for bad_geo in ("", " ", "a\x00b", "/etc/passwd", "~/secret", "../escape.py", "tools/../escape.py", "modules/isfyou-builder/app.py", "modules", "orchestrator/tools/batch_scheduler.py", "orchestrator"):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
                 BatchTargetScopeMixin.validate_target_file_paths(geo_spec, [bad_geo])
         for bad_mod in ("tools/a.py", "modules/other/app.py", "modules/isfyou-builder-2/app.py", "modules/isfyou-builder/../../etc/passwd"):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
                 BatchTargetScopeMixin.validate_target_file_paths(mod_spec, [bad_mod])
+        for bad_orch in ("tools/a.py", "modules/isfyou-builder/app.py", "orchestrator-2/app.py", "orchestrator/../escape.py"):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                BatchTargetScopeMixin.validate_target_file_paths(orch_spec, [bad_orch])
 
         # Real git init repository confinement (clean, modified, untracked -uall, intra-target & cross-target git mv, quoted space path)
         git_repo = self.tmp_path / "git_scope_repo"
         (git_repo / "tools").mkdir(parents=True)
         (git_repo / "modules/isfyou-builder").mkdir(parents=True)
+        (git_repo / "orchestrator").mkdir(parents=True)
         (git_repo / "tools/a.py").write_text("x = 1\n", encoding="utf-8")
         (git_repo / "modules/isfyou-builder/m1.py").write_text("y = 1\n", encoding="utf-8")
         (git_repo / "modules/isfyou-builder/space file.py").write_text("z = 1\n", encoding="utf-8")
+        (git_repo / "orchestrator/o1.py").write_text("o = 1\n", encoding="utf-8")
         git_env = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "t@e.st", "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "t@e.st"}
         for gcmd in (["git", "init", "-q"], ["git", "add", "."], ["git", "commit", "-q", "-m", "init"]):
             assert subprocess.run(gcmd, cwd=str(git_repo), env=git_env, check=False).returncode == 0
-        assert BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, geo_spec) == []
-        assert BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, mod_spec) == []
+        assert BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, geo_spec) == [] and BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, mod_spec) == [] and BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, orch_spec) == []
 
         (git_repo / "modules/isfyou-builder/m1.py").write_text("y = 2\n", encoding="utf-8")
         (git_repo / "modules/isfyou-builder/new_untracked.py").write_text("u = 1\n", encoding="utf-8")
@@ -158,6 +169,16 @@ class TestToolDevex07MultitargetScopeAndDockerExec(BaseGeoETLTest):
             BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, geo_spec)
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
             BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, mod_spec)
+        assert subprocess.run(["git", "reset", "-q", "--hard", "HEAD"], cwd=str(git_repo), env=git_env, check=False).returncode == 0
+        (git_repo / "orchestrator/o1.py").write_text("o = 2\n", encoding="utf-8")
+        assert BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, orch_spec) == ["orchestrator/o1.py"]
+        for rej_spec in (geo_spec, mod_spec):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, rej_spec)
+        assert subprocess.run(["git", "checkout", "-q", "--", "."], cwd=str(git_repo), env=git_env, check=False).returncode == 0
+        (git_repo / "tools/a.py").write_text("x = 2\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+            BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, orch_spec)
         assert BatchTargetScopeMixin.assert_git_scope_confinement(git_repo, geo_spec, dirty_paths=["tools/b.py", "tools/a.py"]) == ["tools/a.py", "tools/b.py"]
         with pytest.raises(RuntimeError, match=r"\[TOOL-DEVEX-07\].*git status failed"):
             BatchTargetScopeMixin.assert_git_scope_confinement(empty_sb, geo_spec)

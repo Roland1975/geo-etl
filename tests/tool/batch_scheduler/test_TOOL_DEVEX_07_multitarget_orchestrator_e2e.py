@@ -31,7 +31,7 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
         copy_rels = ("config/agent_harness_contract.yaml", "meta_prompt.yaml", "docs/prompts/om_read.txt", "docs/prompts/om_plan.txt", "docs/prompts/om_write.txt", "docs/prompts/inv_read.txt", "docs/prompts/run_read.txt", "docs/prompts/inv_plan.txt", "docs/prompts/run_plan.txt", "docs/prompts/inv_write.txt", "docs/prompts/run_write.txt")
         sim_root = init_batch_sandbox_repo(
             self.tmp_path / "mt_e2e_sandbox",
-            subdirs=("config", "docs/missions", "docs/prompts", "docs/ssot", "tmp", "modules/isfyou-builder/docs/missions", "modules/isfyou-builder/docs/prompts", "modules/isfyou-builder/tmp"),
+            subdirs=("config", "docs/missions", "docs/prompts", "docs/ssot", "tmp", "modules/isfyou-builder/docs/missions", "modules/isfyou-builder/docs/prompts", "modules/isfyou-builder/tmp", "orchestrator/docs/missions"),
             copy_from_repo=(repo_root, copy_rels), write_prompt_initio=True, init_git=True,
         )
         c_p = sim_root / "config/agent_harness_contract.yaml"
@@ -96,7 +96,8 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
         assert "docker inspect -f '{{.State.Running}}' \"${TARGET_DOCKER_CONTAINER}\"" in mod_sh
         assert "TARGET_DOCKER_CONTAINER=isfyou-builder-box" in dk_sh and "AgyDockerExecMixin.run_container_command" in dk_sh
 
-        mod_spec, geo_spec = sched.resolve_target_spec(sim_root, "isfyou-builder"), sched.resolve_target_spec(sim_root, "geo-etl")
+        mod_spec, geo_spec, orch_spec = sched.resolve_target_spec(sim_root, "isfyou-builder"), sched.resolve_target_spec(sim_root, "geo-etl"), sched.resolve_target_spec(sim_root, "orchestrator")
+        assert orch_spec["root_rel"] == "orchestrator" and orch_spec["docker_container"] is None and orch_spec["supports_etl_replay"] is False
         (mod_root / "in_scope.py").write_text("X = 1\n", encoding="utf-8")
         with patch.dict(os.environ, _isolated_batch_env(sim_root), clear=False):
             assert batch_main(["check-scope", "--target", "isfyou-builder"]) == 0
@@ -104,6 +105,13 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
                 batch_main(["check-scope", "--target", "geo-etl"])
         (mod_root / "in_scope.py").unlink()
+        (sim_root / "orchestrator/orch_only.py").write_text("O = 1\n", encoding="utf-8")
+        with patch.dict(os.environ, _isolated_batch_env(sim_root), clear=False):
+            assert batch_main(["check-scope", "--target", "orchestrator"]) == 0 and sched.assert_git_scope_confinement(sim_root, orch_spec) == ["orchestrator/orch_only.py"]
+            for bad_t in ("geo-etl", "isfyou-builder"):
+                with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
+                    batch_main(["check-scope", "--target", bad_t])
+        (sim_root / "orchestrator/orch_only.py").unlink()
         (sim_root / "tracked.py").write_text("# root leak\n", encoding="utf-8")
         with patch.dict(os.environ, _isolated_batch_env(sim_root), clear=False):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\]"):
@@ -112,10 +120,17 @@ class TestToolDevex07MultitargetOrchestratorE2e(BaseGeoETLTest):
         subprocess.run(["git", "checkout", "-q", "--", "tracked.py"], cwd=str(sim_root), check=True)
 
         # 4. Cross-target sequential spawn geo-etl -> isfyou-builder -> geo-etl + Fail-Fast rejections + .gitignore
+        orch_ok_rep = f"{AUTO_PLAN_START_MARKER}\n```yaml\nmode: WRITE_COMMIT\nmissions:\n  - slug: orch_ok\n    target: orchestrator\n    title: Orch\n    context_source: S\n    objectives: [O]\n    target_files: [orchestrator/tools/batch_scheduler.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: make check-q\n```\n{AUTO_PLAN_END_MARKER}\n"
+        orch_ok_m = BatchAutoSpawnMixin.extract_auto_plan_manifest(orch_ok_rep, root_dir=sim_root)
+        assert orch_ok_m is not None and orch_ok_m["missions"][0]["target"] == "orchestrator"
         bad_manifests = [
             "mode: WRITE_COMMIT\nmissions:\n  - slug: mix\n    target: geo-etl\n    title: Mix\n    context_source: S\n    objectives: [O]\n    target_files: [tools/a.py, modules/isfyou-builder/b.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: make check-q\n",
             "mode: WRITE_COMMIT\nmissions:\n  - slug: m_etl\n    target: isfyou-builder\n    title: Etl\n    context_source: S\n    objectives: [O]\n    target_files: [modules/isfyou-builder/a.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n",
             "mode: WRITE_COMMIT\nmissions:\n  - slug: m_noqa\n    target: isfyou-builder\n    title: NoQa\n    context_source: S\n    objectives: [O]\n    target_files: [modules/isfyou-builder/a.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: pytest -q\n",
+            "mode: WRITE_COMMIT\nmissions:\n  - slug: g_orch\n    target: geo-etl\n    title: GeoOrch\n    context_source: S\n    objectives: [O]\n    target_files: [orchestrator/tools/batch_scheduler.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: make check-q\n",
+            "mode: WRITE_COMMIT\nmissions:\n  - slug: o_etl\n    target: orchestrator\n    title: OrchEtl\n    context_source: S\n    objectives: [O]\n    target_files: [orchestrator/tools/batch_scheduler.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: true\n    validation_cmd: make check-q\n",
+            "mode: WRITE_COMMIT\nmissions:\n  - slug: o_leak\n    target: orchestrator\n    title: OrchLeak\n    context_source: S\n    objectives: [O]\n    target_files: [tools/a.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: make check-q\n",
+            "mode: WRITE_COMMIT\nmissions:\n  - slug: o_noqa\n    target: orchestrator\n    title: OrchNoQa\n    context_source: S\n    objectives: [O]\n    target_files: [orchestrator/tools/batch_scheduler.py]\n    ssot_specs: [TOOL-DEVEX-07]\n    requires_etl_replay: false\n    validation_cmd: pytest -q\n",
         ]
         for bad_yml in bad_manifests:
             rep_bad = f"{AUTO_PLAN_START_MARKER}\n```yaml\n{bad_yml}```\n{AUTO_PLAN_END_MARKER}\n"

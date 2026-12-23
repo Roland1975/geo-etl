@@ -4,10 +4,8 @@ import ast, contextlib, io, json, os, subprocess, sys, tempfile, time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
-import pyarrow as pa
-import pyarrow.parquet as pq
-import pytest
-import yaml
+import pyarrow as pa, pyarrow.parquet as pq
+import pytest, yaml
 
 from config.settings import CONFIG, StrictConfig
 from tests.base_test import BaseGeoETLTest
@@ -16,7 +14,7 @@ from tools.live_status import LiveStatusTool
 from tools.make_help import MakeHelpTool
 from tools.mixins.audit_workspace import EXPECTED_MIXIN_SUBDIRS
 from tools.mixins.batch_scheduler.mixin_batch_queue import BATCH_QUEUE_SCHEMA
-from tools.batch_scheduler import BATCH_STATE_SCHEMA
+from tools.batch_scheduler import BATCH_STATE_SCHEMA, BatchSchedulerTool
 from tools.mixins.live_status import (
     AsciiRendererMixin, CommandResolverMixin, DEFAULT_SHM_STATS_PATH, EtaAndRendererMixin,
     EtlTelemetryProbeMixin, MAX_ASCII_BYTES, MAX_ASCII_LINES, MAX_COMPACT_BYTES, MAX_COMPACT_LINES, ProcAndBatchProbeMixin,
@@ -33,7 +31,9 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
         for rel in ("tools/live_status.py", "tools/mixins/live_status/__init__.py", "tools/mixins/live_status/mixin_proc_and_batch_probe.py", "tools/mixins/live_status/mixin_etl_telemetry_probe.py", "tools/mixins/live_status/mixin_command_resolver.py", "tools/mixins/live_status/mixin_eta_and_renderer.py", "tools/mixins/live_status/mixin_ascii_renderer.py"):
             tree = ast.parse(Path(rel).read_text(encoding="utf-8"), filename=rel)
             imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+            full_imp = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {f"{n.module or ''}.{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
             assert not ({"psutil", "sqlite3", "duckdb"} & imported), f"Forbidden import in {rel}: {imported}"
+            assert not any("batch_scheduler" in m for m in full_imp), f"Forbidden batch_scheduler import in {rel}: {full_imp}"
 
         with pytest.raises(KeyError):
             ProcAndBatchProbeMixin.detect_live_deviations({"found": False}, {}, StrictConfig({}))
@@ -51,7 +51,9 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
             (b_root / "batch_active.pid").write_text("1001\n", encoding="utf-8")
             (bdir / "batch.pid").write_text("1002\n", encoding="utf-8")
             (bdir / "batch_plan.yaml").write_text("build_id: b655-lot288.2\nmode: WRITE_COMMIT\nom_type: om-write\n", encoding="utf-8")
+            (sdir / "inv_thinking.log").write_text("● Ran ignored_pre\n=================================\n● Ran probe\n--- [USAGE FIN] ---\n● Ran ignored_post\n", encoding="utf-8")
             (sdir / "run_thinking.log").write_text("header\n=================================\n● Ran check-fast\n● Ran budget\n", encoding="utf-8")
+            (sdir / "heal_attempt1.log").write_text("h\n=================================\n○ Ran retry\n○ Ran retry\n", encoding="utf-8")
 
             q_base: Dict[str, Any] = {"missions_count": 1, "inv_model": "m1", "run_model": "m2", "exit_code": 0, "error_reason": "", "launch_command": "make batch-plan om=om-write", "spawn_depth": 1, "fail_fast_lot": True, "parent_batch_id": "", "enqueued_paths": "", "enqueued_sha256": "", "materialized": True, "parent_report": "", "parent_seq": ""}
             q_rows: List[Dict[str, Any]] = [
@@ -93,8 +95,8 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
             assert all(blk in out_txt for blk in ("LOT    :", "GLOBAL :", "PLAN   :", "ACTIVE :"))
             assert len(out_txt.splitlines()) <= MAX_COMPACT_LINES and len(out_txt.encode("utf-8")) <= MAX_COMPACT_BYTES
             assert "INV:OK" in out_txt and "RUN:RUN" in out_txt and "QA:PEND" in out_txt
-            payload_js = json.loads(buf_js.getvalue())
-            assert payload_js["batch"]["duration_s"] > 0.0 and payload_js["batch"]["passes"] == "2" and payload_js["batch"]["est_tok"].startswith("~")
+            payload_js, exp_tel = json.loads(buf_js.getvalue()), BatchSchedulerTool(root_dir=root).summarize_batch_telemetry(bdir, step_row=st_rows[0])
+            assert payload_js["batch"]["duration_s"] > 0.0 and (payload_js["batch"]["passes"], payload_js["batch"]["est_tok"]) == exp_tel == ("4", exp_tel[1]) and payload_js["batch"]["est_tok"].startswith("~")
 
             # 3) E2E multi-DAG via reproduce_e2e_forward.sh + ProgressTracker INFRA 40/45 + fresh /dev/shm (<5s)
             (sdir / "reproduce_e2e_forward.sh").write_text(

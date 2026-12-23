@@ -138,7 +138,7 @@ workspace_targets:
       root_rel: "."
       missions_rel: "docs/missions"
       allowed_git_prefixes: []
-      forbidden_git_prefixes: ["modules/"]
+      forbidden_git_prefixes: ["modules/", "orchestrator/"]
       docker_container: null
       supports_etl_replay: true
       qa_command: "make check-q"
@@ -156,6 +156,17 @@ workspace_targets:
       smoke_command: null
       tree_command: "make tree"
       pythonpath_rel: "modules/isfyou-builder"
+    orchestrator:
+      root_rel: "orchestrator"
+      missions_rel: "orchestrator/docs/missions"
+      allowed_git_prefixes: ["orchestrator/"]
+      forbidden_git_prefixes: []
+      docker_container: null
+      supports_etl_replay: false
+      qa_command: "make check-q"
+      smoke_command: null
+      tree_command: "make tree"
+      pythonpath_rel: "orchestrator"
 
 ssot_publication_contract:
   spec_id: TOOL-DEVEX-17

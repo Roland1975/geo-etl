@@ -4,14 +4,12 @@
 import json, os, re, statistics, time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
-import pyarrow as pa
-import pyarrow.parquet as pq
-import yaml
-
-from tools.mixins.batch_scheduler.mixin_batch_telemetry import BatchTelemetryMixin
+import pyarrow as pa, pyarrow.parquet as pq, yaml
 
 _LOT_SUFFIX_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 _BASH_DEFAULT_RE = re.compile(r'^\s*([A-Z0-9_]+)="\$\{\1:-([^}]*)\}"', re.MULTILINE)
+_RAN_BULLET_RE = re.compile(r"^\s*[●○•]\s+(Ran\b.*)$", re.MULTILINE)
+_PROMPT_END_SEP, _USAGE_END_MARKER, _EMPTY_METRIC = "=================================\n", "--- [USAGE FIN] ---", "—"
 _CLI_FLAGS = ("--phase", "--seq", "--dag", "--om", "--run-model", "--inv-model", "--model")
 _E2E_FLAGS = (("RUN_OVERTURE", "OVERTURE"), ("RUN_INFRA_0_30", "INFRA_0_30"), ("RUN_INFRA_40_55", "INFRA_40_55"), ("RUN_ISO", "ISO"), ("RUN_EXPORTS", "EXPORTS"))
 
@@ -39,21 +37,17 @@ class ProcAndBatchProbeMixin:
             if not argv: continue
             ppid, age_s = 0, 0.0
             try:
-                st = (entry / "stat").read_text(encoding="utf-8", errors="replace")
-                rp = st.rfind(")")
+                st = (entry / "stat").read_text(encoding="utf-8", errors="replace"); rp = st.rfind(")")
                 fields = st[rp + 2 :].split() if rp != -1 else []
                 if len(fields) > 19:
                     ppid = int(fields[1])
-                    if uptime_s > 0.0 and clk_tck > 0.0:
-                        age_s = max(0.0, uptime_s - (float(fields[19]) / clk_tck))
-            except (OSError, ValueError, IndexError):
-                pass
+                    if uptime_s > 0.0 and clk_tck > 0.0: age_s = max(0.0, uptime_s - (float(fields[19]) / clk_tck))
+            except (OSError, ValueError, IndexError): pass
             ar_env, sh_env = False, False
             try:
                 ep = (entry / "environ").read_bytes().split(b"\x00")
                 ar_env, sh_env = (b"BATCH_AUTO_RESUME_ACTIVE=1" in ep), (b"BATCH_SELF_HEAL_ACTIVE=1" in ep)
-            except OSError:
-                pass
+            except OSError: pass
             cmd = " ".join(argv)
             if "batch_spawn_plan.py" in cmd: kind = "spawn"
             elif "batch_scheduler.py" in cmd and " heal" in f" {cmd}": kind = "heal"
@@ -76,18 +70,13 @@ class ProcAndBatchProbeMixin:
     @staticmethod
     def probe_batch_artifacts(root_dir: Path, lot_filter: Optional[str], proc_map: Mapping[int, Dict[str, Any]]) -> Dict[str, Any]:
         """Reads batch_active.pid, batch_queue.parquet, batch_state.parquet, batch_plan.yaml & self_heal_events.jsonl."""
-        b_root = root_dir / "data/batches"
-        q_path = b_root / "batch_queue.parquet"
+        b_root, q_path = root_dir / "data/batches", root_dir / "data/batches/batch_queue.parquet"
         q_rows: List[Dict[str, Any]] = []
-        if q_path.is_file():
-            try: q_rows = pq.read_table(q_path).to_pylist()
-            except (OSError, pa.ArrowInvalid, ValueError): q_rows = []
+        try: q_rows = pq.read_table(q_path).to_pylist()
+        except (OSError, pa.ArrowInvalid, ValueError): q_rows = []
         worker_pid: Optional[int] = None
-        if (b_root / "batch_active.pid").is_file():
-            try:
-                raw_w = (b_root / "batch_active.pid").read_text(encoding="utf-8", errors="replace").strip()
-                worker_pid = int(raw_w) if raw_w.isdigit() else None
-            except OSError: worker_pid = None
+        try: raw_w = (b_root / "batch_active.pid").read_text(encoding="utf-8", errors="replace").strip(); worker_pid = int(raw_w) if raw_w.isdigit() else None
+        except OSError: worker_pid = None
         worker_alive = bool(worker_pid is not None and worker_pid in proc_map)
         queued_count = sum(1 for r in q_rows if str(r.get("status") or "").upper() == "QUEUED")
         om_dur: Dict[str, List[float]] = {"om-write": [], "om-plan": [], "om-read": []}
@@ -99,57 +88,65 @@ class ProcAndBatchProbeMixin:
 
         sel: Optional[Dict[str, Any]] = None
         if lot_filter:
-            flt = str(lot_filter).strip()
-            nf = flt[3:] if flt.lower().startswith("lot") else flt
+            flt = str(lot_filter).strip(); nf = flt[3:] if flt.lower().startswith("lot") else flt
             matches = [r for r in q_rows if str(r.get("batch_id") or "") == flt or f"{int(r.get('lot') or 0)}.{int(r.get('lot_minor') or 0)}" == nf or (nf.isdigit() and int(r.get("lot") or 0) == int(nf))]
-            if not matches:
-                raise FileNotFoundError(f"[TOOL-DEVEX-09] Requested lot '{lot_filter}' not found in {q_path.as_posix()}.")
+            if not matches: raise FileNotFoundError(f"[TOOL-DEVEX-09] Requested lot '{lot_filter}' not found in {q_path.as_posix()}.")
             sel = sorted(matches, key=lambda r: (int(r.get("lot") or 0), int(r.get("lot_minor") or 0), str(r.get("queued_at") or "")))[-1]
         else:
             running = [r for r in q_rows if str(r.get("status") or "").upper() == "RUNNING"]
             non_arch = [r for r in q_rows if str(r.get("status") or "").upper() not in ("ARCHIVED", "CANCELLED")]
             sel = running[-1] if running else (non_arch[-1] if non_arch else None)
-        if sel is None:
-            return {"found": False, "worker_pid": worker_pid, "worker_alive": worker_alive, "queued_count": queued_count, "hist_medians_by_om": hist_om, "launch_command": ""}
+        if sel is None: return {"found": False, "worker_pid": worker_pid, "worker_alive": worker_alive, "queued_count": queued_count, "hist_medians_by_om": hist_om, "launch_command": ""}
 
         bid, bpath = str(sel.get("batch_id") or ""), str(sel.get("batch_path") or "").strip()
         bdir = (root_dir / bpath) if bpath else (b_root / bid)
         if not bdir.is_dir() and (b_root / "_archive" / bid).is_dir(): bdir = b_root / "_archive" / bid
         bpid: Optional[int] = int(sel["pid"]) if sel.get("pid") and int(sel["pid"]) > 0 else None
-        if (bdir / "batch.pid").is_file():
-            try:
-                rp = (bdir / "batch.pid").read_text(encoding="utf-8", errors="replace").strip()
-                if rp.isdigit(): bpid = int(rp)
-            except OSError: pass
+        try:
+            rp = (bdir / "batch.pid").read_text(encoding="utf-8", errors="replace").strip()
+            if rp.isdigit(): bpid = int(rp)
+        except OSError: pass
         bpid_alive = bool(bpid is not None and bpid in proc_map)
         plan: Dict[str, Any] = {}
-        if (bdir / "batch_plan.yaml").is_file():
-            try:
-                loaded = yaml.safe_load((bdir / "batch_plan.yaml").read_text(encoding="utf-8", errors="replace"))
-                plan = loaded if isinstance(loaded, dict) else {}
-            except (OSError, yaml.YAMLError): plan = {}
+        try: loaded = yaml.safe_load((bdir / "batch_plan.yaml").read_text(encoding="utf-8", errors="replace")); plan = loaded if isinstance(loaded, dict) else {}
+        except (OSError, yaml.YAMLError): plan = {}
         s_rows: List[Dict[str, Any]] = []
-        if (bdir / "batch_state.parquet").is_file():
-            try: s_rows = pq.read_table(bdir / "batch_state.parquet").to_pylist()
-            except (OSError, pa.ArrowInvalid, ValueError): s_rows = []
+        try: s_rows = pq.read_table(bdir / "batch_state.parquet").to_pylist()
+        except (OSError, pa.ArrowInvalid, ValueError): s_rows = []
         heal_evs: List[Dict[str, Any]] = []
-        if (bdir / "self_heal_events.jsonl").is_file():
-            try: heal_evs = [ev for ln in (bdir / "self_heal_events.jsonl").read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip() and isinstance((ev := json.loads(ln)), dict)]
-            except (OSError, json.JSONDecodeError, ValueError): pass
+        try: heal_evs = [ev for ln in (bdir / "self_heal_events.jsonl").read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip() and isinstance((ev := json.loads(ln)), dict)]
+        except (OSError, json.JSONDecodeError, ValueError): pass
         step = next((r for r in s_rows if str(r.get("status") or "").startswith("RUNNING")), s_rows[-1] if s_rows else None)
         sdir: Optional[Path] = None
         if step is not None and bdir.is_dir():
             cand = bdir / f"{step['seq']}__{step['source_id']}_{step['slug']}"
             sdir = cand if cand.is_dir() else next(iter(sorted(d for d in bdir.glob(f"{step['seq']}__*") if d.is_dir())), None)
-        passes_s, tok_s = BatchTelemetryMixin().summarize_batch_telemetry(bdir, step_row=step)
+        tel_dirs: List[Path] = [sdir] if (step is not None and sdir is not None) else []
+        if step is None and bdir.is_dir():
+            try: tel_dirs = sorted(d for d in bdir.iterdir() if d.is_dir() and "__" in d.name)
+            except OSError: tel_dirs = []
+        tot_passes, tot_tokens, has_tel = 0, 0, False
+        for sd in tel_dirs:
+            try: h_logs = sorted(sd.glob("heal_attempt*.log"))
+            except OSError: h_logs = []
+            sd_passes, sd_chars = 0, 0
+            for lp in (sd / "inv_thinking.log", sd / "run_thinking.log", *h_logs):
+                try:
+                    if not lp.is_file() or lp.stat().st_size == 0: continue
+                    txt = lp.read_text(encoding="utf-8", errors="replace")
+                except OSError: continue
+                sd_chars += len(txt)
+                body = txt.split(_PROMPT_END_SEP, 1)[1] if _PROMPT_END_SEP in txt else txt
+                if _USAGE_END_MARKER in body: body = body.rsplit(_USAGE_END_MARKER, 1)[0]
+                sd_passes += len(dict.fromkeys(m.strip() for m in _RAN_BULLET_RE.findall(body) if m.strip()))
+            if sd_chars > 0: has_tel, tot_passes, tot_tokens = True, tot_passes + sd_passes, tot_tokens + (sd_chars // 4)
+        passes_s = str(tot_passes) if has_tel else _EMPTY_METRIC
+        tok_s = _EMPTY_METRIC if not has_tel else (f"~{tot_tokens}" if tot_tokens < 1000 else (f"~{tot_tokens / 1000.0:.1f}k" if tot_tokens < 100_000 else f"~{round(tot_tokens / 1000.0)}k"))
         log_hb_age: Optional[float] = None
         if sdir is not None:
             for ln_f in (("inv_thinking.log", "run_thinking.log") if "INV" in str((step or {}).get("status") or "").upper() else ("run_thinking.log", "inv_thinking.log")):
-                if (sdir / ln_f).is_file():
-                    try:
-                        log_hb_age = round(max(0.0, time.time() - (sdir / ln_f).stat().st_mtime), 1)
-                        break
-                    except OSError: pass
+                try: log_hb_age = round(max(0.0, time.time() - (sdir / ln_f).stat().st_mtime), 1); break
+                except OSError: pass
         lc_sel = str(sel.get("launch_command") or "").lower()
         om_t = str(plan.get("om_type") or ("om-plan" if ("batch-plan" in lc_sel or "om-plan" in lc_sel) else ("om-read" if "om-read" in lc_sel else "om-write")))
         mode = str(plan.get("mode") or ("READ_ONLY_PLAN" if om_t == "om-plan" else ("READ_ONLY" if om_t == "om-read" else "WRITE_COMMIT"))).upper()
@@ -177,10 +174,8 @@ class ProcAndBatchProbeMixin:
         if isinstance(bpid, int) and bpid in proc_map:
             stack = [bpid]
             while stack:
-                cur = stack.pop()
-                if cur not in desc:
-                    desc.add(cur)
-                    stack.extend(p for p, inf in proc_map.items() if inf["ppid"] == cur and p not in desc)
+                if (cur := stack.pop()) not in desc:
+                    desc.add(cur); stack.extend(p for p, inf in proc_map.items() if inf["ppid"] == cur and p not in desc)
         rel_p = [inf for pid, inf in proc_map.items() if pid in desc or bdir_n in inf["cmdline"] or bdir_s in inf["cmdline"]]
         h_evs: List[Dict[str, Any]] = list(batch_info.get("heal_events") or [])
         comp_h = round(sum(max(0.0, float(e.get("duration_s") or 0.0)) for e in h_evs), 2)

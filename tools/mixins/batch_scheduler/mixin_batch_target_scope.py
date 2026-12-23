@@ -16,7 +16,7 @@ _REL_PATH_KEYS: Tuple[str, ...] = ("root_rel", "missions_rel", "pythonpath_rel")
 _PREFIX_LIST_KEYS: Tuple[str, ...] = ("allowed_git_prefixes", "forbidden_git_prefixes")
 _NATIVE_GEO_ETL_SPEC: Dict[str, Any] = {
     "root_rel": ".", "missions_rel": "docs/missions", "allowed_git_prefixes": [],
-    "forbidden_git_prefixes": ["modules/"], "docker_container": None, "supports_etl_replay": True,
+    "forbidden_git_prefixes": ["modules/", "orchestrator/"], "docker_container": None, "supports_etl_replay": True,
     "qa_command": "make check-q", "smoke_command": None, "tree_command": "make tree", "pythonpath_rel": ".",
 }
 
@@ -30,7 +30,7 @@ class BatchTargetScopeMixin:
         root_p = Path(root_dir)
         native_fb: Dict[str, Any] = {
             "default_target": DEFAULT_TARGET_NAME,
-            "targets": {DEFAULT_TARGET_NAME: {**_NATIVE_GEO_ETL_SPEC, "allowed_git_prefixes": [], "forbidden_git_prefixes": ["modules/"]}},
+            "targets": {DEFAULT_TARGET_NAME: {**_NATIVE_GEO_ETL_SPEC, "allowed_git_prefixes": [], "forbidden_git_prefixes": ["modules/", "orchestrator/"]}},
         }
         if contract_path is not None:
             cp = Path(contract_path)
