@@ -88,7 +88,9 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
     agents_txt = (MODULE_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert len(agents_txt.encode("utf-8")) <= 8000 and LEGACY_PRIVATE_TARGET not in agents_txt
     for token in (
-        "build-public", "build-datarade", "v1.03", "b747-lot320.5",
+        "build-public", "build-datarade", "v1.03.01", "b775-lot327.2",
+        "4d548e71ce4eb4da22831cea5fafb0e554376b0152ba21d57c94073f7ab11489",
+        "29d25dc2ebd29e6621cb7d709cd3307d2e1c5fc83c8cfb7f795752ba2d72cee0",
         "~/.aws", "AWS_*", "docs/ssot/yaml/specs/", "[BUILDER-DEVEX-01]",
     ):
         assert token in agents_txt, f"Missing expected token '{token}' in AGENTS.md"
@@ -106,6 +108,7 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
         assert key in meta_doc, f"Missing top-level key '{key}' in meta_prompt.yaml"
     assert meta_doc["ast_symbol_tree_guide"]["path"] == "/app/tmp/repo_tree.txt"
     assert meta_doc["ssot_governance"]["internal_specs_dir"] == "docs/ssot/yaml/specs/"
+    assert meta_doc["ssot_governance"]["upstream_couple_ro"] == "(v1.03.01, b775-lot327.2)"
     assert "/app/tmp/repo_tree.txt" in meta_txt
     routing_cfg = meta_doc["cli_investigation_routing"]
     avail_targets = str(routing_cfg["available_targets"])

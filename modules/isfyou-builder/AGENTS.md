@@ -21,12 +21,12 @@ Complète `meta_prompt.yaml` avec les règles métier, d'étanchéité monorepo,
 2. **`build-datarade`** : génère le kit et les livrables statiques Datarade dans `/app/data/isfyou-builder/dist/datarade/` (hors dépôt public GitHub Pages).
 3. Aucune autre sortie de distribution n'est autorisée.
 
-## [Consommation Lecture Seule (`:ro`) du Couple Amont Scellé `(v1.03, b747-lot320.5)`]
+## [Consommation Lecture Seule (`:ro`) du Couple Amont Scellé `(v1.03.01, b775-lot327.2)`]
 
 Toute génération dans `isfyou-builder` consomme exclusivement en lecture seule (`:ro`) le couple amont scellé issu de `geo-etl` :
-- **Bundle commun** : `/app/data/common/v1.03_b747-lot320.5/` (`common_manifest.json`, `bundle_sha256=a5671b11751cd74721216964af69b5713c51f565173d66653443a65c09604423`).
-- **Pin de release** : `/app/data/pins/v1.03/release.json` (`release_id="v1.03"`, `common_export_rel="common/v1.03_b747-lot320.5"`, `ssot_build_id="b747-lot320.5"`).
-- **Snapshot SSOT** : `/app/data/ssot/b747-lot320.5/` (`ssot_manifest.json`, `bundle_sha256=1cc1ef2457bc66bbc8483c8931f393afea7dccbb61061da20fb8462e572374f0`).
+- **Bundle commun** : `/app/data/common/v1.03.01_b775-lot327.2/` (`common_manifest.json`, `bundle_sha256=4d548e71ce4eb4da22831cea5fafb0e554376b0152ba21d57c94073f7ab11489`).
+- **Pin de release** : `/app/data/pins/v1.03.01/release.json` (`release_id="v1.03.01"`, `common_export_rel="common/v1.03.01_b775-lot327.2"`, `ssot_build_id="b775-lot327.2"`, `promotion_mode="PATCH_EXPORTS"`, `origin_dag="exports"`).
+- **Snapshot SSOT** : `/app/data/ssot/b775-lot327.2/` (`ssot_manifest.json`, `bundle_sha256=29d25dc2ebd29e6621cb7d709cd3307d2e1c5fc83c8cfb7f795752ba2d72cee0`).
 - **Interdiction de mutation** : `0` écriture dans `/app/data/common/`, `/app/data/pins/` ou `/app/data/ssot/` ; vérifications d'intégrité Fail-Fast au moment du build.
 
 ## [Sécurité Conteneur, Isolation AWS & Absence de Git ([TOOL-DEVEX-07])]

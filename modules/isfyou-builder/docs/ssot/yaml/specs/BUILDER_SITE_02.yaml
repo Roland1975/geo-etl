@@ -8,7 +8,7 @@ specifications:
     description: >-
       Spécifie la couche déclarative et visuelle du portail public statique d'isfyou-builder :
       1) config/ini/portal_build.ini (HANDS_OFF_INI, 0 commentaire inline, <= 140 L) verrouille
-      le couple amont (v1.03, b747-lot320.5, require_ssot_snapshot=True), les sorties canoniques
+      le couple amont (v1.03.01, b775-lot327.2, require_ssot_snapshot=True), les sorties canoniques
       data/isfyou-builder/dist/{public,datarade} et /site_out, et les listes blanches publiques.
       2) config/site_public_catalog.yaml déclare en 100 % EN les 5 route_id alignés
       (dr_corridor_public, dr_be_public, dr_lu_cb_public, dr_sample_brussels_free,

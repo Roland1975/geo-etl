@@ -11,7 +11,7 @@ ai_directives:
     - {id: HANDS_OFF_INI, rule: "Ne modifier aucun fichier config/ini/*.ini sans autorisation explicite et ciblée de l'opérateur."}
     - {id: STRICT_BILINGUALISM, rule: "Code, HTML, CSS, JS, configs, Makefiles et tests 100% EN ; chat, YAML de gouvernance et OM en FR."}
     - {id: MONOREPO_ISOLATION_NO_GIT_NO_GEO_ETL, rule: "[GLOBAL-ARC-31] [TOOL-DEVEX-07] 0 commande git, 0 outil geo-etl, 0 import cross-périmètre, 0 aws-cli/~/.aws, lecture /app/tmp/repo_tree.txt."}
-    - {id: LOCKED_UPSTREAM_COUPLE_RO, rule: "Consommation :ro exclusive du couple scellé (v1.03, b747-lot320.5) ; 2 sorties exclusives build-public et build-datarade."}
+    - {id: LOCKED_UPSTREAM_COUPLE_RO, rule: "Consommation :ro exclusive du couple scellé (v1.03.01, b775-lot327.2) ; 2 sorties exclusives build-public et build-datarade."}
 
 ast_symbol_tree_guide:
   path: /app/tmp/repo_tree.txt
@@ -24,16 +24,16 @@ cli_investigation_routing:
 ssot_governance:
   internal_ssot_dir: docs/ssot/
   internal_specs_dir: docs/ssot/yaml/specs/
-  upstream_couple_ro: "(v1.03, b747-lot320.5)"
+  upstream_couple_ro: "(v1.03.01, b775-lot327.2)"
   spec_tags: "[BUILDER-*] (BUILDER-ARCH-01, BUILDER-SITE-02, BUILDER-BUILD-03, BUILDER-PUB-04, BUILDER-DEVEX-01)"
   harness_spec_id: "[BUILDER-DEVEX-01]"
 
 paths:
   module_root: "/app (montage ./modules/isfyou-builder:/app)"
   repo_tree_file: "/app/tmp/repo_tree.txt"
-  common_bundle_ro: "/app/data/common/v1.03_b747-lot320.5"
-  release_pin_ro: "/app/data/pins/v1.03/release.json"
-  ssot_snapshot_ro: "/app/data/ssot/b747-lot320.5"
+  common_bundle_ro: "/app/data/common/v1.03.01_b775-lot327.2"
+  release_pin_ro: "/app/data/pins/v1.03.01/release.json"
+  ssot_snapshot_ro: "/app/data/ssot/b775-lot327.2"
   public_dist: "/app/data/isfyou-builder/dist/public"
   datarade_dist: "/app/data/isfyou-builder/dist/datarade"
   site_out_mount: "/site_out (../isfyou-site)"
