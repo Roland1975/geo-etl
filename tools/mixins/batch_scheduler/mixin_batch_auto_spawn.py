@@ -88,7 +88,9 @@ class BatchAutoSpawnMixin:
         if "docker_compose_scope" in item and (not isinstance(dc_scope, str) or dc_scope.strip() != _DOCKER_COMPOSE_MODULE_SCOPE):
             raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} invalid 'docker_compose_scope'={dc_scope!r} (expected '{_DOCKER_COMPOSE_MODULE_SCOPE}').")
         if (nano_hits := sorted({m.group(1).lower() for m in _NANO_SENTINEL_RE.finditer(vcmd)})): raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} validation_cmd uses excluded nano-sentinel(s): {nano_hits} (use brussels_ring2_res6 / westhoek_rural_ring1_res6).")
-        non_devex = [p for f in item["target_files"] if not ((p := re.sub(r"^(?:\./)+", "", f.strip())).startswith(_DEVEX_PREFIXES) or p in _DEVEX_EXACT_FILES)]
+        non_devex = list(dict.fromkeys(p for f in item["target_files"] if not ((p := re.sub(r"^(?:\./)+", "", f.strip())).startswith(_DEVEX_PREFIXES) or p in _DEVEX_EXACT_FILES)))
+        if "docker_compose_scope" in item and _DOCKER_COMPOSE_FILE not in non_devex:
+            raise ValueError(f"[TOOL-DEVEX-07] Fail-Fast: Mission #{idx} key 'docker_compose_scope' requires '{_DOCKER_COMPOSE_FILE}' in target_files.")
         has_cmd = lambda tok: bool(re.search(rf"(?<![a-z0-9_-]){re.escape(tok)}(?![a-z0-9_-])", vcmd))
         if rep_flag is False:
             is_release_closure = non_devex == [_RELEASE_CLOSURE_INI] and has_cmd("make pin") and has_cmd("make datalake-clean")

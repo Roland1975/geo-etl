@@ -68,6 +68,7 @@ class TestToolDevex07AutoSpawnDevexExemptions(BaseGeoETLTest):
         scope_line = "    docker_compose_scope: module_service_only\n"
         for sl, tf in (
             ("dc_only", "[docker-compose.yml]"),
+            ("dc_dup_dot_slash", "[docker-compose.yml, ./docker-compose.yml]"),
             ("dc_with_devex", "[docker-compose.yml, .gitignore, mypy.ini, tools/a.py, docs/b.md]"),
         ):
             parsed_dc = tool.extract_auto_plan_manifest(mk_manifest(sl, tf, rep="false", vc=_COMPOSE_VCMD, extra=scope_line))
@@ -91,6 +92,12 @@ class TestToolDevex07AutoSpawnDevexExemptions(BaseGeoETLTest):
         ):
             with pytest.raises(ValueError, match=rf"\[TOOL-DEVEX-07\].*{err_pat}"):
                 tool.extract_auto_plan_manifest(mk_manifest(bad_sl, bad_tf, rep="false", vc=bad_vc, extra=scope_line))
+        for bad_sl, bad_tf, bad_rep, bad_vc in (
+            ("dc_scope_no_file_f", "[tools/a.py]", "false", _COMPOSE_VCMD),
+            ("dc_scope_no_file_t", "[core/logic_infra_x.py]", "true", _INFRA_VCMD),
+        ):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-07\].*docker_compose_scope.*docker-compose\.yml"):
+                tool.extract_auto_plan_manifest(mk_manifest(bad_sl, bad_tf, rep=bad_rep, vc=bad_vc, extra=scope_line))
 
         # 5. Propagation in BatchSpawnGuardsMixin.render_spawned_mission_markdown() & OmManagerTool preflight lint
         base_spec: dict[str, Any] = {
