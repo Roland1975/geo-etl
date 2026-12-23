@@ -3,6 +3,7 @@
 from core.utils.dag.pin_resolver import (
     BETA_ID_RE,
     LATEST_LINK_NAME,
+    PATCH_RELEASE_ID_RE,
     PIN_DAG_KEYS,
     RELEASE_ID_RE,
     RELEASE_MANIFEST_FILENAME,
@@ -11,6 +12,9 @@ from core.utils.dag.pin_resolver import (
 )
 from tools.mixins.manage_pins.mixin_pin_backfill import (
     DOWNSTREAM_DAGS,
+    ORIGIN_TO_PATCH_MODE,
+    PATCH_CASCADE_OWN_DAGS,
+    PATCH_ORIGIN_DAGS,
     PROMOTION_MODES,
     PinReleaseGuardMixin,
 )
@@ -33,7 +37,11 @@ __all__ = [
     "DOWNSTREAM_DAGS",
     "INVALID_PROVENANCE_TOKENS",
     "LATEST_LINK_NAME",
+    "ORIGIN_TO_PATCH_MODE",
     "OVERTURE_RELEASE_MANIFEST_FILENAME",
+    "PATCH_CASCADE_OWN_DAGS",
+    "PATCH_ORIGIN_DAGS",
+    "PATCH_RELEASE_ID_RE",
     "PINS_ASCII_MAX_BYTES",
     "PINS_COMPACT_SOURCE_MAX_CHARS",
     "PIN_DAG_KEYS",

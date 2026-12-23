@@ -11,8 +11,9 @@ logger = logging.getLogger(__name__)
 
 PIN_DAG_KEYS: Tuple[str, ...] = ("overture_raw", "overture", "infra", "iso", "exports")
 VALID_PIN_DAGS: Tuple[str, ...] = PIN_DAG_KEYS
-RELEASE_ID_RE = re.compile(r"^v\d+\.\d{2}$")
-BETA_ID_RE = re.compile(r"^v\d+\.\d{2}_beta\d{3}$")
+RELEASE_ID_RE = re.compile(r"^v\d+\.\d{2}(?:\.\d{2})?$")
+PATCH_RELEASE_ID_RE = re.compile(r"^v\d+\.\d{2}\.\d{2}$")
+BETA_ID_RE = re.compile(r"^v\d+\.\d{2}(?:\.\d{2})?_beta\d{3}$")
 PIN_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 PIN_PREFIX, LATEST_LINK_NAME, SENTINELS_DIRNAME = "pin:", "latest", "sentinels"
 RELEASE_MANIFEST_FILENAME, RELEASE_SCHEMA_VERSION = "release.json", "release_pin_v1"
@@ -129,7 +130,8 @@ def list_all_pins(
             raw_pdoc = rdoc.get(dk)
             pdoc: Dict[str, Any] = raw_pdoc if isinstance(raw_pdoc, dict) else {}
             queue.append(("beta" if is_beta else "release", entry.name, r_status, (not is_beta) and (latest_name == entry.name), dk, f"{entry.name}/{dk}", lk, {
-                "ownership": "OWN" if dk in own_set else ("INH" if dk in inh_map else "-"), "parent": rdoc.get("parent"), "promotion_mode": rdoc.get("promotion_mode"),
+                "ownership": "OWN" if dk in own_set else ("INH" if dk in inh_map else "-"), "parent": rdoc.get("parent"),
+                "promotion_mode": rdoc.get("promotion_mode"), "origin_dag": rdoc.get("origin_dag"), "change_reason": rdoc.get("change_reason"),
                 "source_run_id": pdoc.get("source_run_id"), "build_id": pdoc.get("build_id") or rdoc.get("build_id"),
                 "git_commit": pdoc.get("git_commit") or rdoc.get("git_commit"), "pinned_at": rdoc.get("created_at"),
             }))
@@ -168,7 +170,8 @@ def list_all_pins(
             size_bytes = int(resolved.lstat().st_size) if resolved.is_file() else sum(int(os.lstat(os.path.join(r, fn)).st_size) for r, _, fs in os.walk(resolved, followlinks=False) for fn in fs if os.path.lexists(os.path.join(r, fn)))
         rows.append({
             "kind": kind, "release_id": rel_id, "release_status": rel_status, "is_latest": is_lat, "ownership": meta.get("ownership", "-"),
-            "parent": meta.get("parent"), "promotion_mode": meta.get("promotion_mode"), "dag": d, "alias": alias, "pin_path": link.as_posix(),
+            "parent": meta.get("parent"), "promotion_mode": meta.get("promotion_mode"), "origin_dag": meta.get("origin_dag"),
+            "change_reason": meta.get("change_reason"), "dag": d, "alias": alias, "pin_path": link.as_posix(),
             "raw_target": raw_target, "resolved_path": resolved.as_posix(), "target_rel": target_rel, "status": "OK" if ok else "BROKEN",
             "is_relative": is_relative, "is_confined": is_confined, "lineage_chain": lineage_chain, "size_bytes": size_bytes,
             "size_gib": round(size_bytes / float(1024 ** 3), 4), "source_run_id": src_id, "build_id": b_id, "git_commit": g_id, "pinned_at": p_at,

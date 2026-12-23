@@ -14,6 +14,10 @@ from tools.make_help import MakeHelpTool
 from tools.manage_pins import ManagePinsTool
 from tools.mixins.manage_pins import (
     DOWNSTREAM_DAGS,
+    ORIGIN_TO_PATCH_MODE,
+    PATCH_CASCADE_OWN_DAGS,
+    PATCH_ORIGIN_DAGS,
+    PATCH_RELEASE_ID_RE,
     PROMOTION_MODES,
     RELEASE_MANIFEST_FILENAME,
     PinReleaseGuardMixin,
@@ -33,7 +37,12 @@ class TestToolDevex14PinBackfill(BaseGeoETLTest):
         assert len(mix_funcs) == 4
         assert not any(c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)) for fn in mix_funcs for c in ast.walk(fn))
         assert issubclass(ManagePinsTool, PinReleaseGuardMixin)
-        assert PROMOTION_MODES == ("E2E_FULL", "QUASI_E2E_COLD") and DOWNSTREAM_DAGS == ("overture", "infra", "iso", "exports")
+        assert PROMOTION_MODES == ("E2E_FULL", "QUASI_E2E_COLD", "PATCH_EXPORTS", "PATCH_ISO", "PATCH_INFRA", "PATCH_OVERTURE")
+        assert DOWNSTREAM_DAGS == ("overture", "infra", "iso", "exports") and PATCH_ORIGIN_DAGS == ("exports", "iso", "infra", "overture")
+        assert PATCH_CASCADE_OWN_DAGS["PATCH_EXPORTS"] == ("exports",) and PATCH_CASCADE_OWN_DAGS["PATCH_ISO"] == ("iso", "exports")
+        assert PATCH_CASCADE_OWN_DAGS["PATCH_INFRA"] == ("infra", "iso", "exports") and PATCH_CASCADE_OWN_DAGS["PATCH_OVERTURE"] == ("overture", "infra", "iso", "exports")
+        assert ORIGIN_TO_PATCH_MODE == {"exports": "PATCH_EXPORTS", "iso": "PATCH_ISO", "infra": "PATCH_INFRA", "overture": "PATCH_OVERTURE"}
+        assert PATCH_RELEASE_ID_RE.match("v1.03.01") and not PATCH_RELEASE_ID_RE.match("v1.03")
 
         # (b) Seed isolated 5-DAG workspace under self.tmp_path (0 mutation of repo data/pins/)
         data_dir = self.tmp_path / "data"
@@ -135,6 +144,65 @@ class TestToolDevex14PinBackfill(BaseGeoETLTest):
         for banned_act in ("backfill", "promote-beta"):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
                 tool.execute(action=banned_act)
+
+        # (f2) Patch releases vX.XX.YY: 4 PATCH_* modes, patch-on-patch chaining, semver 3-tuple, and Fail-Fast rejects
+        r103 = tool.pin(release="v1.03", parent="v1.02", targets={k: v for k, v in full_targets.items() if k != "overture_raw"}, promotion_mode="QUASI_E2E_COLD", verdict=verdict_go.as_posix())
+        assert r103["latest"] == "v1.03"
+        exp_p1 = runs_dir / "exports" / "EXP_20261224T150000_p1"
+        (exp_p1 / "40_exp_validate_sandbox_and_publish" / "reports").mkdir(parents=True)
+        (exp_p1 / "lineage_manifest.json").write_text(json.dumps({"run_id": exp_p1.name, "build_id": "b770-p1", "git_commit": "ccc1111", "parent_iso_run_id": iso_run.name, "overture_release": "2026-11-18.0", "overture_run_id": ov_cap.name}), encoding="utf-8")
+        (exp_p1 / "40_exp_validate_sandbox_and_publish" / "sandbox_validation_report.json").write_text(json.dumps({"status": "PASS", "exit_code": 0}), encoding="utf-8")
+        (exp_p1 / "40_exp_validate_sandbox_and_publish" / "reports" / "01_report_exp_validate_sandbox_and_publish.txt").write_text("CERTIFIED_COMMERCIAL benelux_fr_de\n", encoding="utf-8")
+
+        for bad_kw in (
+            {"release": "v1.03.01", "parent": None, "origin_dag": "exports", "targets": {"exports": exp_p1.name}},
+            {"release": "v1.03.01", "parent": "v1.03_beta001", "origin_dag": "exports", "targets": {"exports": exp_p1.name}},
+            {"release": "v1.03.01", "parent": "v1.03", "promotion_mode": "E2E_FULL", "targets": full_targets},
+            {"release": "v1.03.01", "parent": "v1.03", "promotion_mode": "QUASI_E2E_COLD", "targets": {k: v for k, v in full_targets.items() if k != "overture_raw"}},
+            {"release": "v1.03.01", "parent": "v1.03", "targets": {"exports": exp_p1.name}},
+            {"release": "v1.04", "parent": "v1.03", "promotion_mode": "PATCH_EXPORTS", "targets": {"exports": exp_p1.name}},
+            {"release": "v1.04", "parent": "v1.03", "origin_dag": "exports", "targets": full_targets},
+            {"release": "v1.03.01", "parent": "v1.03", "promotion_mode": "PATCH_ISO", "origin_dag": "exports", "targets": {"iso": iso_run.name, "exports": exp_p1.name}},
+            {"release": "v1.03.01", "parent": "v1.03", "origin_dag": "overture_raw", "targets": {"exports": exp_p1.name}},
+            {"release": "v1.03.01", "parent": "v1.03", "origin_dag": "iso", "targets": {"iso": iso_run.name}},
+            {"release": "v1.03.01", "parent": "v1.03", "origin_dag": "infra", "targets": {"infra": "REV_20261223_01", "exports": exp_p1.name}},
+            {"release": "v1.03.01", "parent": "v1.03", "origin_dag": "overture", "targets": {"overture": ov_cap.name, "iso": iso_run.name, "exports": exp_p1.name}},
+            {"release": "v1.03.01", "parent": "v1.03", "origin_dag": "exports", "targets": {"iso": iso_run.name, "exports": exp_p1.name}},
+            {"release": "v1.03.01", "parent": "v1.03", "origin_dag": "iso", "targets": {"infra": "REV_20261223_01", "iso": iso_run.name, "exports": exp_p1.name}},
+        ):
+            with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+                tool.pin(verdict=verdict_go.as_posix(), **bad_kw)  # type: ignore[arg-type]
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-14\]"):
+            tool.pin(release="v1.03.01", parent="v9.99", origin_dag="exports", targets={"exports": exp_p1.name}, verdict=verdict_go.as_posix())
+
+        # Stage 40 FAIL/BLOCKED_TEST_ONLY & parent_iso_run_id mismatch rejected on PATCH_EXPORTS
+        (exp_p1 / "40_exp_validate_sandbox_and_publish" / "sandbox_validation_report.json").write_text(json.dumps({"status": "FAIL", "exit_code": 1}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+            tool.pin(release="v1.03.01", parent="v1.03", origin_dag="exports", targets={"exports": exp_p1.name}, verdict=verdict_go.as_posix())
+        (exp_p1 / "40_exp_validate_sandbox_and_publish" / "sandbox_validation_report.json").write_text(json.dumps({"status": "PASS", "exit_code": 0}), encoding="utf-8")
+        (exp_p1 / "40_exp_validate_sandbox_and_publish" / "reports" / "01_report_exp_validate_sandbox_and_publish.txt").write_text("BLOCKED_TEST_ONLY\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
+            tool.pin(release="v1.03.01", parent="v1.03", origin_dag="exports", targets={"exports": exp_p1.name}, verdict=verdict_go.as_posix())
+        (exp_p1 / "40_exp_validate_sandbox_and_publish" / "reports" / "01_report_exp_validate_sandbox_and_publish.txt").write_text("CERTIFIED_COMMERCIAL benelux_fr_de\n", encoding="utf-8")
+        (exp_p1 / "lineage_manifest.json").write_text(json.dumps({"run_id": exp_p1.name, "build_id": "b770-p1", "git_commit": "ccc1111", "parent_iso_run_id": "ISO_MISMATCH", "overture_release": "2026-11-18.0", "overture_run_id": ov_cap.name}), encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\].*parent_iso_run_id"):
+            tool.pin(release="v1.03.01", parent="v1.03", origin_dag="exports", targets={"exports": exp_p1.name}, verdict=verdict_go.as_posix())
+        (exp_p1 / "lineage_manifest.json").write_text(json.dumps({"run_id": exp_p1.name, "build_id": "b770-p1", "git_commit": "ccc1111", "parent_iso_run_id": iso_run.name, "overture_release": "2026-11-18.0", "overture_run_id": ov_cap.name}), encoding="utf-8")
+
+        # 4 nominal PATCH_* modes + patch-on-patch chaining + semver 3-tuple latest progression
+        p01 = tool.pin(release="v1.03.01", parent="v1.03", origin_dag="exports", change_reason="svg fix", targets={"exports": exp_p1.name}, verdict=verdict_go.as_posix())
+        assert p01["latest"] == "v1.03.01" and p01["manifest"]["promotion_mode"] == "PATCH_EXPORTS" and p01["manifest"]["origin_dag"] == "exports"
+        assert p01["manifest"]["own"] == ["exports"] and set(p01["manifest"]["inherited"]) == {"overture_raw", "overture", "infra", "iso"}
+        p02 = tool.pin(release="v1.03.02", parent="v1.03.01", origin_dag="exports", targets={"exports": exp_p1.name}, verdict=verdict_go.as_posix())
+        assert p02["latest"] == "v1.03.02" and p02["manifest"]["parent"] == "v1.03.01" and p02["manifest"]["inherited"]["iso"] == "v1.03.01"
+        p03 = tool.pin(release="v1.03.03", parent="v1.03.02", promotion_mode="PATCH_ISO", targets={"iso": iso_run.name, "exports": exp_p1.name}, verdict=verdict_go.as_posix())
+        assert p03["latest"] == "v1.03.03" and p03["manifest"]["origin_dag"] == "iso" and p03["manifest"]["own"] == ["iso", "exports"]
+        p04 = tool.pin(release="v1.03.04", parent="v1.03.03", origin_dag="infra", targets={"infra": "REV_20261223_01", "iso": iso_run.name, "exports": exp_p1.name}, verdict=verdict_go.as_posix())
+        assert p04["latest"] == "v1.03.04" and p04["manifest"]["promotion_mode"] == "PATCH_INFRA" and p04["manifest"]["own"] == ["infra", "iso", "exports"]
+        p05 = tool.pin(release="v1.03.05", parent="v1.03.04", origin_dag="overture", targets={"overture": ov_cap.name, "infra": "REV_20261223_01", "iso": iso_run.name, "exports": exp_p1.name}, verdict=verdict_go.as_posix())
+        assert p05["latest"] == "v1.03.05" and p05["manifest"]["promotion_mode"] == "PATCH_OVERTURE" and p05["manifest"]["inherited"] == {"overture_raw": "v1.03.04"}
+        r104 = tool.pin(release="v1.04", parent="v1.03.05", targets={k: v for k, v in full_targets.items() if k != "overture_raw"}, promotion_mode="QUASI_E2E_COLD", verdict=verdict_go.as_posix())
+        assert r104["latest"] == "v1.04" and PinReleaseGuardMixin.resolve_latest_release_id(data_dir) == "v1.04"
 
         # (g) Removal of make pins-backfill & .PHONY parity (41 targets in 00_helpers.mk)
         repo_root = Path(__file__).resolve().parents[3]

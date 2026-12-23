@@ -1,38 +1,24 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_14_pins_and_resolution.py
 
-import ast
-import json
-import logging
-import os
+import ast, json, logging, os, subprocess, sys
 from pathlib import Path
-import subprocess
-import sys
 from typing import Any, Dict
 
 import pytest
 
 from config.settings import load_config
 from core.utils.dag import (
-    collect_pinned_cascade_whitelist as pkg_collect_wl,
-    list_all_pins as pkg_list_pins,
-    resolve_pin_path as pkg_resolve_pin,
-    validate_pin_alias as pkg_validate_alias,
+    collect_pinned_cascade_whitelist as pkg_collect_wl, list_all_pins as pkg_list_pins,
+    resolve_pin_path as pkg_resolve_pin, validate_pin_alias as pkg_validate_alias,
 )
 from core.utils.dag.dag_run_paths import resolve_run_dir
 from core.utils.dag.pin_resolver import (
-    PIN_DAG_KEYS,
-    RELEASE_MANIFEST_FILENAME,
-    RELEASE_SCHEMA_VERSION,
-    collect_pinned_cascade_whitelist,
-    list_all_pins,
-    resolve_pin_path,
-    validate_pin_alias,
+    BETA_ID_RE, PATCH_RELEASE_ID_RE, PIN_DAG_KEYS, RELEASE_ID_RE, RELEASE_MANIFEST_FILENAME,
+    RELEASE_SCHEMA_VERSION, collect_pinned_cascade_whitelist, list_all_pins, resolve_pin_path, validate_pin_alias,
 )
 from core.utils.utils_dag_routing import (
-    collect_pinned_cascade_whitelist as fac_collect_wl,
-    list_all_pins as fac_list_pins,
-    resolve_pin_path as fac_resolve_pin,
-    validate_pin_alias as fac_validate_alias,
+    collect_pinned_cascade_whitelist as fac_collect_wl, list_all_pins as fac_list_pins,
+    resolve_pin_path as fac_resolve_pin, validate_pin_alias as fac_validate_alias,
 )
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
@@ -53,6 +39,11 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         assert list_all_pins is pkg_list_pins is fac_list_pins
         assert collect_pinned_cascade_whitelist is pkg_collect_wl is fac_collect_wl
         assert PIN_DAG_KEYS == ("overture_raw", "overture", "infra", "iso", "exports")
+        assert all(RELEASE_ID_RE.match(v) for v in ("v1.03", "v1.03.01", "v12.34.56"))
+        assert not any(RELEASE_ID_RE.match(v) for v in ("v1.3", "v1.03.1", "v1.03.01.01", "v1.03_beta001"))
+        assert PATCH_RELEASE_ID_RE.match("v1.03.01") and not PATCH_RELEASE_ID_RE.match("v1.03")
+        assert all(BETA_ID_RE.match(v) for v in ("v1.04_beta001", "v1.03.01_beta001"))
+        assert not BETA_ID_RE.match("v1.03.01")
         for rel_p, exp_defs in (
             ("core/utils/dag/pin_resolver.py", 4),
             ("core/utils/dag/dag_run_paths.py", 4),
@@ -113,6 +104,18 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         verdict_ok = self.tmp_path / "verdict_go.md"
         verdict_ok.write_text("# Audit\n## VERDICT EXPLICITE : **`GO`**\n", encoding="utf-8")
 
+        exp_patch = runs_dir / "exports" / "EXP_20261223T170000_v1.03.01"
+        (exp_patch / "40_exp_validate_sandbox_and_publish" / "reports").mkdir(parents=True)
+        (exp_patch / "lineage_manifest.json").write_text(json.dumps({
+            "run_id": exp_patch.name, "build_id": "b770-lot326.1", "git_commit": "ddd4444",
+            "parent_iso_run_id": iso_run.name, "overture_release": "2026-11-18.0", "overture_run_id": ov_cap.name,
+        }), encoding="utf-8")
+        (exp_patch / "40_exp_validate_sandbox_and_publish" / "sandbox_validation_report.json").write_text(json.dumps({"status": "PASS", "exit_code": 0}), encoding="utf-8")
+        (exp_patch / "40_exp_validate_sandbox_and_publish" / "reports" / "01_report_exp_validate_sandbox_and_publish.txt").write_text("STATUS: CERTIFIED_COMMERCIAL\nTOI: benelux_fr_de\n", encoding="utf-8")
+        exp_patch_beta = runs_dir / "exports" / "EXP_20261223T171000_v1.03.01_beta001"
+        exp_patch_beta.mkdir(parents=True)
+        (exp_patch_beta / "lineage_manifest.json").write_text(json.dumps({"run_id": exp_patch_beta.name, "build_id": "b770-beta", "git_commit": "eee5555", "parent_iso_run_id": iso_run.name}), encoding="utf-8")
+
         iso_beta = runs_dir / "iso" / "ISO_20261225T100000_beta"
         iso_beta.mkdir(parents=True)
         (iso_beta / "lineage_manifest.json").write_text(json.dumps({"run_id": iso_beta.name, "build_id": "b720-beta", "git_commit": "bbb2222", "overture_release": "2026-11-18.0"}), encoding="utf-8")
@@ -131,8 +134,19 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         assert (data_dir / "pins" / "v1.03" / RELEASE_MANIFEST_FILENAME).is_file()
         assert not (data_dir / "pins" / "_meta").exists()
 
+        r_patch = tool.pin(
+            release="v1.03.01", parent="v1.03", origin_dag="exports", change_reason="svg basemap patch",
+            targets={"exports": exp_patch.name}, verdict=verdict_ok.as_posix(),
+        )
+        assert r_patch["status"] == "RELEASE" and r_patch["latest"] == "v1.03.01"
+        assert r_patch["manifest"]["promotion_mode"] == "PATCH_EXPORTS" and r_patch["manifest"]["origin_dag"] == "exports"
+        assert r_patch["manifest"]["change_reason"] == "svg basemap patch" and r_patch["manifest"]["own"] == ["exports"]
+
+        r_patch_beta = tool.pin(release="v1.03.01_beta001", parent="v1.03.01", targets={"exports": exp_patch_beta.name})
+        assert r_patch_beta["status"] == "BETA" and r_patch_beta["latest"] == "v1.03.01"
+
         r_beta = tool.pin(release="v1.04_beta001", parent="v1.03", targets={"iso": iso_beta.name})
-        assert r_beta["status"] == "BETA" and r_beta["latest"] == "v1.03"
+        assert r_beta["status"] == "BETA" and r_beta["latest"] == "v1.03.01"
         assert r_beta["manifest"]["own"] == ["iso"] and r_beta["manifest"]["inherited"]["overture"] == "v1.03"
         r_sent = tool.pin(sentinel="sentinel_uccle_commune", target=iso_sent.name)
         assert r_sent["sentinel"] == "sentinel_uccle_commune" and not Path(r_sent["raw_target"]).is_absolute()
@@ -145,11 +159,19 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         # 4. Transparent resolution via resolve_pin_path, resolve_run_dir, InspectCapsuleTool & ToggleAliasesTool
         cfg: Dict[str, Any] = dict(self.config)
         assert resolve_run_dir(cfg, run_override="pin:v1.03/iso", runs_base_dir=runs_dir) == iso_run.resolve()
+        assert resolve_run_dir(cfg, run_override="pin:v1.03.01/exports", runs_base_dir=runs_dir, dag_name="exports") == exp_patch.resolve()
+        assert resolve_run_dir(cfg, run_override="pin:v1.03.01/iso", runs_base_dir=runs_dir) == iso_run.resolve()
+        assert resolve_run_dir(cfg, run_override="pin:latest/exports", runs_base_dir=runs_dir, dag_name="exports") == exp_patch.resolve()
         assert resolve_run_dir(cfg, run_override="pin:latest/iso", runs_base_dir=runs_dir) == iso_run.resolve()
         assert resolve_run_dir(cfg, run_override="pin:latest", runs_base_dir=runs_dir, dag_name="iso") == iso_run.resolve()
         assert resolve_run_dir(cfg, run_override="pin:latest/overture_raw", runs_base_dir=runs_dir, dag_name="overture_raw") == ov_raw.resolve()
+        assert resolve_run_dir(cfg, run_override="pin:v1.03.01_beta001/exports", runs_base_dir=runs_dir, dag_name="exports") == exp_patch_beta.resolve()
         assert resolve_run_dir(cfg, run_override="pin:v1.04_beta001/iso", runs_base_dir=runs_dir) == iso_beta.resolve()
         assert resolve_run_dir(cfg, run_override="pin:sentinels/sentinel_uccle_commune", runs_base_dir=runs_dir) == iso_sent.resolve()
+        all_rows = list_all_pins(data_dir, include_betas=True)
+        patch_rows = [r for r in all_rows if r["release_id"] == "v1.03.01"]
+        assert len(patch_rows) == 5 and all(r["origin_dag"] == "exports" and r["change_reason"] == "svg basemap patch" for r in patch_rows)
+        assert all(r["origin_dag"] is None and r["change_reason"] is None for r in all_rows if r["release_id"] in ("v1.03", "sentinels"))
         for legacy_ref in ("pin:legacy_baseline", "pin:iso/legacy_baseline"):
             with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-14\]"):
                 resolve_run_dir(cfg, run_override=legacy_ref, runs_base_dir=runs_dir)
@@ -187,16 +209,16 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         with caplog.at_level(logging.WARNING):
             casc = collect_pinned_cascade_whitelist(data_dir)
         wl = casc["whitelist"]
-        assert {ov_cap.name, iso_run.name, exp_run.name, "INFRA_20261223T013000_be", iso_sent.name}.issubset(wl["runs"])
-        assert iso_beta.name not in wl["runs"]
+        assert {ov_cap.name, iso_run.name, exp_run.name, exp_patch.name, "INFRA_20261223T013000_be", iso_sent.name}.issubset(wl["runs"])
+        assert iso_beta.name not in wl["runs"] and exp_patch_beta.name not in wl["runs"]
         assert "2026-11-18.0" in wl["overture_releases"] and "OVERTURE_REV_20261223" in wl["overture_revisions"]
         assert "REV_20261223_01" in wl["infra_revisions"] and "aaaa1111bbbb2222" in wl["infra_valhalla_tiles"]
         assert "benelux_fr_de__cccc3333dddd4444" in wl["infra_valhalla_cache"] and "eeee5555ffff6666" in wl["infra_gtfs"]
-        assert len(casc["beta_purgeable"]) == 1 and casc["beta_purgeable"][0]["release_id"] == "v1.04_beta001"
+        assert {b["release_id"] for b in casc["beta_purgeable"]} == {"v1.03.01_beta001", "v1.04_beta001"}
         assert len(casc["broken_pins"]) == 1 and any("WARN [BROKEN_PIN]" in r.message for r in caplog.records)
 
-        casc_kept = collect_pinned_cascade_whitelist(data_dir, keep_betas=["v1.04_beta001"])
-        assert iso_beta.name in casc_kept["whitelist"]["runs"] and casc_kept["beta_purgeable"] == []
+        casc_kept = collect_pinned_cascade_whitelist(data_dir, keep_betas=["v1.03.01_beta001", "v1.04_beta001"])
+        assert {iso_beta.name, exp_patch_beta.name}.issubset(casc_kept["whitelist"]["runs"]) and casc_kept["beta_purgeable"] == []
         assert len(list_all_pins(data_dir, include_betas=False)) < len(list_all_pins(data_dir, include_betas=True))
 
         # 6. Autonomous CLI without PYTHONPATH & Makefile surface
@@ -205,10 +227,13 @@ class TestToolDevex14PinsAndResolution(DevexCliSuiteMixin, BaseGeoETLTest):
         assert cli_h.returncode == 0 and "backfill" not in cli_h.stdout
         for mk_cmd in (
             ["make", "-n", "pin", "release=v1.04_beta001", "parent=v1.03", "iso=ISO_X"],
+            ["make", "-n", "pin", "release=v1.03.01", "parent=v1.03", "origin=exports", "reason=svg basemap patch", "exports=EXP_X"],
             ["make", "-n", "pin", "sentinel=s1", "target=ISO_X"],
             ["make", "-n", "unpin", "release=v1.04_beta001"],
             ["make", "-n", "pins", "release=v1.03", "beta=0", "full=1"],
         ):
             res_mk = subprocess.run(mk_cmd, capture_output=True, text=True)
             assert res_mk.returncode == 0 and "tools/manage_pins.py" in res_mk.stdout
+            if "origin=exports" in mk_cmd:
+                assert '--origin "exports"' in res_mk.stdout and '--reason "svg basemap patch"' in res_mk.stdout
         assert MakeHelpTool(root_dir=Path(".")).validate_makefile_docs() == []

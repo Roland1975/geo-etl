@@ -86,16 +86,31 @@ class TestToolDevex14PinOriginAndIndex(BaseGeoETLTest):
         )
         assert os.readlink(latest_link) == "v1.03" and r103["manifest"]["inherited"] == {"overture_raw": "v1.02"}
 
-        # (c) BETA & sentinel NEVER move latest; 4-section INDEX.md + idempotent re-pin history
+        # (c) Patch releases v1.03.01 (via CLI --origin/--reason) & v1.03.02 + BETA & sentinel NEVER move latest
+        assert manage_pins_main([
+            "pin", "--release", "v1.03.01", "--parent", "v1.03", "--origin", "exports", "--reason", "svg basemap patch",
+            "--exports", def_targets["v103"]["exports"], "--verdict", verdict_ok.as_posix(), "--data-dir", data_dir.as_posix(),
+        ]) == 0
+        assert "release=v1.03.01" in capsys.readouterr().out and os.readlink(latest_link) == "v1.03.01"
+        r10302 = tool.pin(
+            release="v1.03.02", parent="v1.03.01", origin_dag="iso", change_reason="iso hotfix",
+            targets={"iso": def_targets["v103"]["iso"], "exports": def_targets["v103"]["exports"]}, verdict=verdict_ok.as_posix(),
+        )
+        assert r10302["latest"] == "v1.03.02" and os.readlink(latest_link) == "v1.03.02"
         tool.pin(release="v1.04_beta001", parent="v1.03", targets={"iso": iso_beta.name})
         tool.pin(sentinel="sentinel_westhoek_rural", target=iso_sent.name)
-        assert os.readlink(latest_link) == "v1.03" and not (data_dir / "pins" / "_meta").exists()
+        assert os.readlink(latest_link) == "v1.03.02" and not (data_dir / "pins" / "_meta").exists()
 
         index_path = data_dir / "pins" / PIN_INDEX_FILENAME
         idx_1 = index_path.read_text(encoding="utf-8")
         for sec in ("## Official Releases", "## Active Betas", "## Sentinels", "## History", PIN_HISTORY_START, PIN_HISTORY_END):
             assert sec in idx_1
-        assert "| v1.03 | YES | v1.02 | QUASI_E2E_COLD |" in idx_1
+        assert "| Release | Latest | Parent | Mode | Origin | Build ID | Git Commit | Created At | Pointers |" in idx_1
+        assert "| v1.03.02 | YES | v1.03.01 | PATCH_ISO | iso |" in idx_1
+        assert "| v1.03.01 | NO | v1.03 | PATCH_EXPORTS | exports |" in idx_1
+        assert "| v1.03 | NO | v1.02 | QUASI_E2E_COLD | - |" in idx_1
+        rel_sec = idx_1.split("## Official Releases", 1)[1].split("## Active Betas", 1)[0]
+        assert rel_sec.index("| v1.03.02 |") < rel_sec.index("| v1.03.01 |") < rel_sec.index("| v1.03 |") < rel_sec.index("| v1.02 |")
         assert "| v1.04_beta001 | v1.03 | iso |" in idx_1
         assert "| sentinel_westhoek_rural | OK |" in idx_1
 
@@ -105,7 +120,20 @@ class TestToolDevex14PinOriginAndIndex(BaseGeoETLTest):
         hist_after = [ln for ln in index_path.read_text(encoding="utf-8").split(PIN_HISTORY_START, 1)[1].split(PIN_HISTORY_END, 1)[0].splitlines() if ln.startswith("| 20")]
         assert len(hist_after) == len(hist_before)
 
-        # (d) Unpin v1.03 recalculates latest -> v1.02; unpin v1.02 removes latest symlink
+        # (d) CLI list Origin column (compact <=4096 B, --full, --json) before unpinning patches
+        assert manage_pins_main(["list", "--release", "v1.03.01", "--data-dir", data_dir.as_posix()]) == 0
+        out_p_ascii = capsys.readouterr().out
+        assert len(out_p_ascii.encode("utf-8")) <= 4096 and "Origin" in out_p_ascii and "exports" in out_p_ascii
+        assert manage_pins_main(["list", "--release", "v1.03.01", "--data-dir", data_dir.as_posix(), "--full"]) == 0
+        out_p_full = capsys.readouterr().out
+        assert "Origin" in out_p_full and "exports" in out_p_full and "Lineage Chain" in out_p_full
+        assert manage_pins_main(["list", "--release", "v1.03.01", "--data-dir", data_dir.as_posix(), "--json"]) == 0
+        out_p_json: List[Dict[str, Any]] = json.loads(capsys.readouterr().out)
+        assert len(out_p_json) == 5 and all(r["origin_dag"] == "exports" and r["change_reason"] == "svg basemap patch" for r in out_p_json)
+
+        # (d2) Unpin v1.03.02 -> v1.03.01 -> v1.03 -> v1.02 recalculates latest monotonically
+        assert tool.unpin(release="v1.03.02")["latest"] == "v1.03.01" and os.readlink(latest_link) == "v1.03.01"
+        assert tool.unpin(release="v1.03.01")["latest"] == "v1.03" and os.readlink(latest_link) == "v1.03"
         u103 = tool.unpin(release="v1.03")
         assert u103["latest"] == "v1.02" and os.readlink(latest_link) == "v1.02"
         u_beta = tool.unpin(release="v1.04_beta001")

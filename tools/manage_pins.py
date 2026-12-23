@@ -1,24 +1,22 @@
 # tools/manage_pins.py
 
-import argparse
+import argparse, json, logging, os, shutil, sys
 from datetime import datetime
-import json
-import logging
-import os
 from pathlib import Path
-import shutil
-import sys
 from typing import Any, Dict, List, Optional, Union
 from zoneinfo import ZoneInfo
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from core.utils.dag.pin_resolver import (
-    BETA_ID_RE, PIN_DAG_KEYS, RELEASE_ID_RE, RELEASE_MANIFEST_FILENAME,
+    BETA_ID_RE, PATCH_RELEASE_ID_RE, PIN_DAG_KEYS, RELEASE_ID_RE, RELEASE_MANIFEST_FILENAME,
     RELEASE_SCHEMA_VERSION, SENTINELS_DIRNAME, VALID_PIN_DAGS, list_all_pins, validate_pin_alias,
 )
 from tools.base_tool import BaseCLITool
-from tools.mixins.manage_pins import PinOriginIndexMixin, PinProvenanceMixin, PinReleaseGuardMixin
+from tools.mixins.manage_pins import (
+    ORIGIN_TO_PATCH_MODE, PATCH_CASCADE_OWN_DAGS, PATCH_ORIGIN_DAGS, PROMOTION_MODES,
+    PinOriginIndexMixin, PinProvenanceMixin, PinReleaseGuardMixin,
+)
 
 logger = logging.getLogger(__name__)
 _PIN_TZ = ZoneInfo("Europe/Brussels")
@@ -71,23 +69,32 @@ class ManagePinsTool(PinReleaseGuardMixin, PinOriginIndexMixin, PinProvenanceMix
         return rel_target
 
     def pin_release(
-        self, release_id: str, targets: Dict[str, str], parent: Optional[str] = None, mode: Optional[str] = None,
-        promotion_mode: Optional[str] = None, verdict: Optional[str] = None, lot_id: Optional[str] = None,
-        batch_id: Optional[str] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None,
-        force: bool = False, data_dir: Optional[Union[str, Path]] = None,
+        self, release_id: str, targets: Dict[str, str], parent: Optional[str] = None, mode: Optional[str] = None, promotion_mode: Optional[str] = None,
+        origin_dag: Optional[str] = None, change_reason: Optional[str] = None, verdict: Optional[str] = None, lot_id: Optional[str] = None,
+        batch_id: Optional[str] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None,
     ) -> Dict[str, Any]:
         clean_id = str(release_id).strip()
         status = str(mode).strip().upper() if (mode and str(mode).strip()) else ("RELEASE" if RELEASE_ID_RE.match(clean_id) else ("BETA" if BETA_ID_RE.match(clean_id) else ""))
-        if not status: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid release_id {release_id!r} (expected vX.XX or vX.XX_betaNNN).")
+        if not status: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid release_id {release_id!r} (expected vX.XX, vX.XX.YY, or vX.XX[.YY]_betaNNN).")
         eff_data = self._resolve_data_dir(data_dir)
         rel_dir = eff_data / "pins" / clean_id
         had_existing = rel_dir.exists() or rel_dir.is_symlink()
         if had_existing and not force: raise FileExistsError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Release pin '{clean_id}' already exists (pass force=1 / --force).")
         if rel_dir.is_symlink(): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Refusing to overwrite symlink '{rel_dir.as_posix()}'.")
         resolved_provided = {dk: self._resolve_pin_target(dk, tv, eff_data) for dk, tv in targets.items() if tv is not None and str(tv).strip()}
-        eff_promo = (str(promotion_mode).strip().upper() if (promotion_mode and str(promotion_mode).strip()) else ("QUASI_E2E_COLD" if ("overture_raw" not in resolved_provided and parent) else "E2E_FULL")) if status == "RELEASE" else None
+        raw_promo = str(promotion_mode).strip().upper() if (promotion_mode and str(promotion_mode).strip()) else None
+        clean_origin = str(origin_dag).strip().lower() if (origin_dag and str(origin_dag).strip()) else None
+        clean_reason = str(change_reason).strip() if (change_reason and str(change_reason).strip()) else None
+        eff_promo, eff_origin = None, None
+        if status == "RELEASE":
+            if raw_promo is None and clean_origin is not None:
+                if clean_origin not in ORIGIN_TO_PATCH_MODE: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid origin_dag {origin_dag!r} (expected one of {list(PATCH_ORIGIN_DAGS)}).")
+                eff_promo = ORIGIN_TO_PATCH_MODE[clean_origin]
+            elif raw_promo is None and PATCH_RELEASE_ID_RE.match(clean_id): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Patch RELEASE '{clean_id}' requires explicit origin_dag or PATCH_* promotion_mode.")
+            else: eff_promo = raw_promo if raw_promo is not None else ("QUASI_E2E_COLD" if ("overture_raw" not in resolved_provided and parent) else "E2E_FULL")
+            eff_origin = (clean_origin if clean_origin is not None else eff_promo.removeprefix("PATCH_").lower()) if eff_promo in PATCH_CASCADE_OWN_DAGS else clean_origin
         verdict_rel = self.validate_go_verdict_report(verdict, self.root_dir) if status == "RELEASE" else None
-        own, inherited, final_targets = self.resolve_release_inheritance(clean_id, status, resolved_provided, eff_data, parent=parent, promotion_mode=eff_promo)
+        own, inherited, final_targets = self.resolve_release_inheritance(clean_id, status, resolved_provided, eff_data, parent=parent, promotion_mode=eff_promo, origin_dag=eff_origin)
         if status == "RELEASE": self.validate_exports_certification_and_coherence(final_targets)
         pointer_entries = {dk: self.resolve_pointer_entry(dk, final_targets[dk], eff_data, context=f"{clean_id}/{dk}", build_id=build_id if dk in own else None, git_commit=git_commit if dk in own else None) for dk in PIN_DAG_KEYS if dk in final_targets}
         top_src = next((pointer_entries[d] for d in ("exports", "iso", "infra", "overture", "overture_raw") if d in own and d in pointer_entries), next(iter(pointer_entries.values())))
@@ -99,10 +106,9 @@ class ManagePinsTool(PinReleaseGuardMixin, PinOriginIndexMixin, PinProvenanceMix
             if dk in final_targets: self._atomic_symlink(rel_dir / dk, final_targets[dk])
             elif (rel_dir / dk).is_symlink(): (rel_dir / dk).unlink()
         manifest: Dict[str, Any] = {
-            "schema_version": RELEASE_SCHEMA_VERSION, "release_id": clean_id, "status": status, "promotion_mode": eff_promo,
-            "parent": str(parent).strip() if (parent and str(parent).strip()) else None, "created_at": created_at,
-            "git_commit": eff_git, "build_id": eff_bid, "lot_id": lot_id, "batch_id": batch_id,
-            "go_verdict_report": verdict_rel, "own": own, "inherited": inherited, **pointer_entries,
+            "schema_version": RELEASE_SCHEMA_VERSION, "release_id": clean_id, "status": status, "promotion_mode": eff_promo, "origin_dag": eff_origin, "change_reason": clean_reason,
+            "parent": str(parent).strip() if (parent and str(parent).strip()) else None, "created_at": created_at, "git_commit": eff_git, "build_id": eff_bid,
+            "lot_id": lot_id, "batch_id": batch_id, "go_verdict_report": verdict_rel, "own": own, "inherited": inherited, **pointer_entries,
         }
         manifest_path = rel_dir / RELEASE_MANIFEST_FILENAME
         self.atomic_write_json(manifest_path, manifest, rule_tag="[TOOL-DEVEX-14]")
@@ -111,14 +117,13 @@ class ManagePinsTool(PinReleaseGuardMixin, PinOriginIndexMixin, PinProvenanceMix
         return {"action": "pin", "release_id": clean_id, "status": status, "pin_dir": rel_dir.as_posix(), "manifest_path": manifest_path.as_posix(), "manifest": manifest, "latest": latest_id, "index_path": index_path.as_posix()}
 
     def pin(
-        self, dag: Optional[str] = None, alias: Optional[str] = None, target: Optional[str] = None, force: bool = False,
-        data_dir: Optional[Union[str, Path]] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None,
-        release: Optional[str] = None, sentinel: Optional[str] = None, targets: Optional[Dict[str, str]] = None,
-        parent: Optional[str] = None, mode: Optional[str] = None, promotion_mode: Optional[str] = None,
-        verdict: Optional[str] = None, lot_id: Optional[str] = None, batch_id: Optional[str] = None,
+        self, dag: Optional[str] = None, alias: Optional[str] = None, target: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None,
+        build_id: Optional[str] = None, git_commit: Optional[str] = None, release: Optional[str] = None, sentinel: Optional[str] = None, targets: Optional[Dict[str, str]] = None,
+        parent: Optional[str] = None, mode: Optional[str] = None, promotion_mode: Optional[str] = None, origin_dag: Optional[str] = None,
+        change_reason: Optional[str] = None, verdict: Optional[str] = None, lot_id: Optional[str] = None, batch_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if release is not None and str(release).strip():
-            return self.pin_release(release_id=release, targets=targets or {}, parent=parent, mode=mode, promotion_mode=promotion_mode, verdict=verdict, lot_id=lot_id, batch_id=batch_id, build_id=build_id, git_commit=git_commit, force=force, data_dir=data_dir)
+            return self.pin_release(release_id=release, targets=targets or {}, parent=parent, mode=mode, promotion_mode=promotion_mode, origin_dag=origin_dag, change_reason=change_reason, verdict=verdict, lot_id=lot_id, batch_id=batch_id, build_id=build_id, git_commit=git_commit, force=force, data_dir=data_dir)
         eff_data = self._resolve_data_dir(data_dir)
         is_sent = sentinel is not None and str(sentinel).strip()
         if is_sent:
@@ -162,9 +167,9 @@ class ManagePinsTool(PinReleaseGuardMixin, PinOriginIndexMixin, PinProvenanceMix
         index_path = self.rebuild_pins_index(eff_data, event={"action": "unpin", "scope": scope_lbl, "target_id": clean_name, "status": "REMOVED", "build_id": "-", "git_commit": "-", "details": removed})
         return {"action": "unpin", "pin_path": pin_path.as_posix(), "removed_target": removed, "index_path": index_path.as_posix(), **({"sentinel": clean_name} if is_sent else {"dag": scope_lbl, "alias": clean_name})}
 
-    def execute(self, action: str = "list", dag: Optional[str] = None, alias: Optional[str] = None, target: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None, release: Optional[str] = None, sentinel: Optional[str] = None, targets: Optional[Dict[str, str]] = None, parent: Optional[str] = None, mode: Optional[str] = None, promotion_mode: Optional[str] = None, verdict: Optional[str] = None, lot_id: Optional[str] = None, batch_id: Optional[str] = None, include_betas: bool = True) -> Any:
+    def execute(self, action: str = "list", dag: Optional[str] = None, alias: Optional[str] = None, target: Optional[str] = None, force: bool = False, data_dir: Optional[Union[str, Path]] = None, build_id: Optional[str] = None, git_commit: Optional[str] = None, release: Optional[str] = None, sentinel: Optional[str] = None, targets: Optional[Dict[str, str]] = None, parent: Optional[str] = None, mode: Optional[str] = None, promotion_mode: Optional[str] = None, origin_dag: Optional[str] = None, change_reason: Optional[str] = None, verdict: Optional[str] = None, lot_id: Optional[str] = None, batch_id: Optional[str] = None, include_betas: bool = True) -> Any:
         act = str(action).strip().lower()
-        if act == "pin": return self.pin(dag=dag, alias=alias, target=target, force=force, data_dir=data_dir, build_id=build_id, git_commit=git_commit, release=release, sentinel=sentinel, targets=targets, parent=parent, mode=mode, promotion_mode=promotion_mode, verdict=verdict, lot_id=lot_id, batch_id=batch_id)
+        if act == "pin": return self.pin(dag=dag, alias=alias, target=target, force=force, data_dir=data_dir, build_id=build_id, git_commit=git_commit, release=release, sentinel=sentinel, targets=targets, parent=parent, mode=mode, promotion_mode=promotion_mode, origin_dag=origin_dag, change_reason=change_reason, verdict=verdict, lot_id=lot_id, batch_id=batch_id)
         if act == "unpin": return self.unpin(dag=dag, alias=alias, data_dir=data_dir, release=release, sentinel=sentinel)
         if act == "list": return list_all_pins(self._resolve_data_dir(data_dir), dag_name=dag, release_filter=release, include_betas=include_betas)
         raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Unknown manage_pins action {action!r} (allowed: pin, unpin, list).")
@@ -175,7 +180,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     sub = parser.add_subparsers(dest="action", required=True)
     p_pin = sub.add_parser("pin", help="Pin a release/beta directory or sentinel symlink.")
     for opt in ("--release", "--parent", "--verdict", "--lot-id", "--batch-id", "--sentinel", "--target", "--alias", "--build-id", "--git-commit", *(f"--{dk.replace('_', '-')}" for dk in PIN_DAG_KEYS)): p_pin.add_argument(opt, default=None)
-    p_pin.add_argument("--mode", default=None, choices=["release", "beta"]); p_pin.add_argument("--promotion-mode", default=None, choices=["E2E_FULL", "QUASI_E2E_COLD"]); p_pin.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS)); p_pin.add_argument("--force", action="store_true")
+    p_pin.add_argument("--mode", default=None, choices=["release", "beta"]); p_pin.add_argument("--promotion-mode", default=None, choices=list(PROMOTION_MODES)); p_pin.add_argument("--origin", dest="origin_dag", default=None, choices=list(PATCH_ORIGIN_DAGS)); p_pin.add_argument("--reason", dest="change_reason", default=None); p_pin.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS)); p_pin.add_argument("--force", action="store_true")
     p_unpin = sub.add_parser("unpin", help="Remove a release/beta directory or sentinel symlink.")
     for opt in ("--release", "--sentinel", "--alias"): p_unpin.add_argument(opt, default=None)
     p_unpin.add_argument("--dag", default=None, choices=list(VALID_PIN_DAGS))
@@ -184,12 +189,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     for sp in (p_pin, p_unpin, p_list): sp.add_argument("--data-dir", default=None); sp.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
     res = ManagePinsTool().execute(
-        action=args.action, dag=getattr(args, "dag", None), alias=getattr(args, "alias", None), target=getattr(args, "target", None),
-        force=bool(getattr(args, "force", False)), data_dir=getattr(args, "data_dir", None), build_id=getattr(args, "build_id", None),
-        git_commit=getattr(args, "git_commit", None), release=getattr(args, "release", None), sentinel=getattr(args, "sentinel", None),
-        targets={dk: getattr(args, dk) for dk in PIN_DAG_KEYS if getattr(args, dk, None)} or None, parent=getattr(args, "parent", None),
-        mode=getattr(args, "mode", None), promotion_mode=getattr(args, "promotion_mode", None), verdict=getattr(args, "verdict", None),
-        lot_id=getattr(args, "lot_id", None), batch_id=getattr(args, "batch_id", None), include_betas=not bool(getattr(args, "no_betas", False)),
+        action=args.action, dag=getattr(args, "dag", None), alias=getattr(args, "alias", None), target=getattr(args, "target", None), force=bool(getattr(args, "force", False)),
+        data_dir=getattr(args, "data_dir", None), build_id=getattr(args, "build_id", None), git_commit=getattr(args, "git_commit", None), release=getattr(args, "release", None),
+        sentinel=getattr(args, "sentinel", None), targets={dk: getattr(args, dk) for dk in PIN_DAG_KEYS if getattr(args, dk, None)} or None, parent=getattr(args, "parent", None),
+        mode=getattr(args, "mode", None), promotion_mode=getattr(args, "promotion_mode", None), origin_dag=getattr(args, "origin_dag", None), change_reason=getattr(args, "change_reason", None),
+        verdict=getattr(args, "verdict", None), lot_id=getattr(args, "lot_id", None), batch_id=getattr(args, "batch_id", None), include_betas=not bool(getattr(args, "no_betas", False)),
     )
     if args.as_json: print(json.dumps(res, indent=2, sort_keys=True))
     elif args.action == "list": print(ManagePinsTool.format_pins_ascii_table(res, full=bool(getattr(args, "full", False))))

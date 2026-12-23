@@ -8,16 +8,19 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.utils.dag.pin_resolver import (
-    BETA_ID_RE,
-    PIN_DAG_KEYS,
-    RELEASE_ID_RE,
-    RELEASE_MANIFEST_FILENAME,
+    BETA_ID_RE, PATCH_RELEASE_ID_RE, PIN_DAG_KEYS, RELEASE_ID_RE, RELEASE_MANIFEST_FILENAME,
 )
 
 logger = logging.getLogger(__name__)
 
-PROMOTION_MODES: Tuple[str, ...] = ("E2E_FULL", "QUASI_E2E_COLD")
+PROMOTION_MODES: Tuple[str, ...] = ("E2E_FULL", "QUASI_E2E_COLD", "PATCH_EXPORTS", "PATCH_ISO", "PATCH_INFRA", "PATCH_OVERTURE")
 DOWNSTREAM_DAGS: Tuple[str, ...] = ("overture", "infra", "iso", "exports")
+PATCH_ORIGIN_DAGS: Tuple[str, ...] = ("exports", "iso", "infra", "overture")
+PATCH_CASCADE_OWN_DAGS: Dict[str, Tuple[str, ...]] = {
+    "PATCH_EXPORTS": ("exports",), "PATCH_ISO": ("iso", "exports"),
+    "PATCH_INFRA": ("infra", "iso", "exports"), "PATCH_OVERTURE": ("overture", "infra", "iso", "exports"),
+}
+ORIGIN_TO_PATCH_MODE: Dict[str, str] = {"exports": "PATCH_EXPORTS", "iso": "PATCH_ISO", "infra": "PATCH_INFRA", "overture": "PATCH_OVERTURE"}
 _VERDICT_LINE_RE = re.compile(r"(?i)\bverdict\b[^:\n]*[:=]\s*(.+)$")
 _AMBIGUOUS_GO_NOGO_RE = re.compile(r"(?i)\bgo\s*/\s*no[- ]?go\b")
 _NOGO_RE = re.compile(r"(?i)(?:\bno[- ]?go\b|\bnogo\b|\bfail(?:ed)?\b|\bblocked\b|\breject(?:ed)?\b)")
@@ -109,69 +112,67 @@ class PinReleaseGuardMixin:
     @classmethod
     def resolve_release_inheritance(
         cls, release_id: str, status: str, provided_dags: Dict[str, Path], data_dir: Path,
-        parent: Optional[str] = None, promotion_mode: Optional[str] = None,
+        parent: Optional[str] = None, promotion_mode: Optional[str] = None, origin_dag: Optional[str] = None,
     ) -> Tuple[List[str], Dict[str, str], Dict[str, Path]]:
-        """[TOOL-DEVEX-14] [GLOBAL-ARC-27] Enforces RELEASE/BETA naming, anti-promotion beta->release ban, and parent inheritance."""
+        """[TOOL-DEVEX-14] [GLOBAL-ARC-27] Enforces RELEASE/PATCH/BETA naming, anti-promotion beta->release ban, cascade, and inheritance."""
         clean_id, clean_status = str(release_id).strip(), str(status).strip().upper()
-        if clean_status not in ("RELEASE", "BETA"):
-            raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid release status {status!r} (expected 'RELEASE' or 'BETA').")
+        if clean_status not in ("RELEASE", "BETA"): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid release status {status!r} (expected 'RELEASE' or 'BETA').")
         clean_parent = str(parent).strip() if (parent is not None and str(parent).strip()) else None
+        clean_origin = str(origin_dag).strip().lower() if (origin_dag is not None and str(origin_dag).strip()) else None
+        if clean_origin is not None and clean_origin not in PATCH_ORIGIN_DAGS: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid origin_dag {origin_dag!r} (expected one of {list(PATCH_ORIGIN_DAGS)}).")
         data_root, pins_root = Path(data_dir).resolve(), Path(data_dir) / "pins"
         parent_dir: Optional[Path] = None
+        is_patch_mode = False
 
         if clean_status == "RELEASE":
-            if not RELEASE_ID_RE.match(clean_id):
-                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid RELEASE id {release_id!r} (expected ^v\\d+\\.\\d{{2}}$; beta promotion forbidden).")
-            if promotion_mode not in PROMOTION_MODES:
-                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid promotion_mode {promotion_mode!r} (expected one of {list(PROMOTION_MODES)}).")
-            if missing_down := [d for d in DOWNSTREAM_DAGS if d not in provided_dags]:
-                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] RELEASE '{clean_id}' forbids downstream inheritance; missing own DAGs: {missing_down}.")
+            if not RELEASE_ID_RE.match(clean_id): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid RELEASE id {release_id!r} (expected ^v\\d+\\.\\d{{2}}(?:\\.\\d{{2}})?$; beta promotion forbidden).")
+            if promotion_mode not in PROMOTION_MODES: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid promotion_mode {promotion_mode!r} (expected one of {list(PROMOTION_MODES)}).")
+            is_patch, is_patch_mode = bool(PATCH_RELEASE_ID_RE.match(clean_id)), (promotion_mode in PATCH_CASCADE_OWN_DAGS)
+            if is_patch and not is_patch_mode: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Patch RELEASE '{clean_id}' requires a PATCH_* promotion_mode (got {promotion_mode!r}).")
+            if not is_patch and (is_patch_mode or clean_origin is not None): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Standard RELEASE '{clean_id}' forbids PATCH_* promotion_mode or origin_dag.")
+            if clean_origin is not None and ORIGIN_TO_PATCH_MODE[clean_origin] != promotion_mode: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Conflict between origin_dag={clean_origin!r} and promotion_mode={promotion_mode!r}.")
+            if is_patch_mode and clean_parent is None: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Patch RELEASE '{clean_id}' ({promotion_mode}) requires an official RELEASE parent.")
             if clean_parent is not None:
-                if not RELEASE_ID_RE.match(clean_parent):
-                    raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] RELEASE '{clean_id}' cannot chain from non-RELEASE parent '{clean_parent}' (beta->release forbidden).")
+                if not RELEASE_ID_RE.match(clean_parent): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] RELEASE '{clean_id}' cannot chain from non-RELEASE parent '{clean_parent}' (beta->release forbidden).")
                 parent_dir = pins_root / clean_parent
                 pm = parent_dir / RELEASE_MANIFEST_FILENAME
-                if not pm.is_file():
-                    raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent release manifest not found: '{pm.as_posix()}'.")
+                if not pm.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent release manifest not found: '{pm.as_posix()}'.")
                 pdoc = json.loads(pm.read_text(encoding="utf-8"))
-                if not isinstance(pdoc, dict) or str(pdoc.get("status") or "").strip().upper() != "RELEASE":
-                    raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent '{clean_parent}' is not an official RELEASE.")
-            if promotion_mode == "E2E_FULL" and "overture_raw" not in provided_dags:
-                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] RELEASE '{clean_id}' in E2E_FULL mode requires 'overture_raw' in own.")
+                if not isinstance(pdoc, dict) or str(pdoc.get("status") or "").strip().upper() != "RELEASE": raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent '{clean_parent}' is not an official RELEASE.")
+            if is_patch_mode:
+                req_own = PATCH_CASCADE_OWN_DAGS[promotion_mode]
+                if missing_down := [d for d in req_own if d not in provided_dags]: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Patch RELEASE '{clean_id}' ({promotion_mode}) missing required cascade own DAG(s): {missing_down}.")
+                if unexpected := [d for d in provided_dags if d not in req_own]: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Patch RELEASE '{clean_id}' ({promotion_mode}) forbids unexpected upstream DAG(s) in own: {unexpected}.")
+            else:
+                if missing_down := [d for d in DOWNSTREAM_DAGS if d not in provided_dags]: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] RELEASE '{clean_id}' forbids downstream inheritance; missing own DAGs: {missing_down}.")
+                if promotion_mode == "E2E_FULL" and "overture_raw" not in provided_dags: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] RELEASE '{clean_id}' in E2E_FULL mode requires 'overture_raw' in own.")
         else:
-            if not BETA_ID_RE.match(clean_id):
-                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid BETA id {release_id!r} (expected ^v\\d+\\.\\d{{2}}_beta\\d{{3}}$).")
-            if not provided_dags:
-                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] BETA '{clean_id}' requires at least one own DAG pointer.")
+            if not BETA_ID_RE.match(clean_id): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid BETA id {release_id!r} (expected ^v\\d+\\.\\d{{2}}(?:\\.\\d{{2}})?_beta\\d{{3}}$).")
+            if not provided_dags: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] BETA '{clean_id}' requires at least one own DAG pointer.")
             if clean_parent is not None:
-                if not (RELEASE_ID_RE.match(clean_parent) or BETA_ID_RE.match(clean_parent)):
-                    raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid parent id '{clean_parent}' for BETA '{clean_id}'.")
+                if not (RELEASE_ID_RE.match(clean_parent) or BETA_ID_RE.match(clean_parent)): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid parent id '{clean_parent}' for BETA '{clean_id}'.")
                 parent_dir = pins_root / clean_parent
                 pm = parent_dir / RELEASE_MANIFEST_FILENAME
-                if not pm.is_file():
-                    raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent manifest not found: '{pm.as_posix()}'.")
+                if not pm.is_file(): raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent manifest not found: '{pm.as_posix()}'.")
                 pdoc = json.loads(pm.read_text(encoding="utf-8"))
-                if not isinstance(pdoc, dict) or str(pdoc.get("status") or "").strip().upper() not in ("RELEASE", "BETA"):
-                    raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid parent release.json status in '{pm.as_posix()}'.")
+                if not isinstance(pdoc, dict) or str(pdoc.get("status") or "").strip().upper() not in ("RELEASE", "BETA"): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Invalid parent release.json status in '{pm.as_posix()}'.")
 
         own = [d for d in PIN_DAG_KEYS if d in provided_dags]
         inherited: Dict[str, str] = {}
         final_targets: Dict[str, Path] = {d: provided_dags[d] for d in own}
         for dk in PIN_DAG_KEYS:
-            if dk in final_targets or (clean_status == "RELEASE" and dk != "overture_raw"):
-                continue
+            if dk in final_targets: continue
+            is_rel_inh = clean_status == "RELEASE" and (is_patch_mode or dk == "overture_raw")
+            if clean_status == "RELEASE" and not is_rel_inh: continue
             if parent_dir is None or clean_parent is None:
-                if clean_status == "RELEASE" and dk == "overture_raw":
-                    raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] RELEASE '{clean_id}' in QUASI_E2E_COLD mode requires 'overture_raw' or a valid parent RELEASE.")
+                if is_rel_inh: raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] RELEASE '{clean_id}' in {promotion_mode} mode requires '{dk}' or a valid parent RELEASE.")
                 continue
             plink = parent_dir / dk
             if not plink.is_symlink():
-                if clean_status == "RELEASE" and dk == "overture_raw":
-                    raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent '{clean_parent}' missing 'overture_raw' symlink for QUASI_E2E_COLD inheritance.")
+                if is_rel_inh: raise FileNotFoundError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent '{clean_parent}' missing '{dk}' symlink for {promotion_mode} inheritance.")
                 continue
             pres = plink.resolve()
-            if Path(os.readlink(plink)).is_absolute() or not pres.is_relative_to(data_root) or not pres.exists():
-                raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent '{clean_parent}/{dk}' symlink is broken or unconfined.")
+            if Path(os.readlink(plink)).is_absolute() or not pres.is_relative_to(data_root) or not pres.exists(): raise ValueError(f"[TOOL-DEVEX-14] [GLOBAL-ARC-27] Parent '{clean_parent}/{dk}' symlink is broken or unconfined.")
             inherited[dk], final_targets[dk] = clean_parent, pres
         return own, inherited, final_targets
 
@@ -181,7 +182,7 @@ class PinReleaseGuardMixin:
         pins_root = Path(data_dir) / "pins"
         if not pins_root.is_dir():
             return None
-        cands: List[Tuple[Tuple[int, int], str]] = []
+        cands: List[Tuple[Tuple[int, int, int], str]] = []
         for entry in pins_root.iterdir():
             if entry.is_symlink() or not entry.is_dir() or not RELEASE_ID_RE.match(entry.name) or not (mp := entry / RELEASE_MANIFEST_FILENAME).is_file():
                 continue
@@ -191,7 +192,7 @@ class PinReleaseGuardMixin:
                 logger.warning("WARN [TOOL-DEVEX-14] Unreadable release.json '%s': %s", mp.as_posix(), exc)
                 continue
             if isinstance(doc, dict) and str(doc.get("status") or "").strip().upper() == "RELEASE":
-                maj, min_s = entry.name[1:].split(".", 1)
-                cands.append(((int(maj), int(min_s)), entry.name))
+                parts = entry.name[1:].split(".")
+                cands.append(((int(parts[0]), int(parts[1]), int(parts[2]) if len(parts) > 2 else 0), entry.name))
         cands.sort(key=lambda item: item[0], reverse=True)
         return cands[0][1] if cands else None

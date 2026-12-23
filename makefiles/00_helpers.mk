@@ -468,18 +468,21 @@ om-lint:
 		$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \
 		$(if $(filter command line,$(origin file)),--file "$(file)",)
 
-# Purpose: Pin a versioned Git-like release/beta under data/pins/<release>/ or a sentinel under data/pins/sentinels/
+# Purpose: Pin a versioned Git-like release/patch/beta under data/pins/<release>/ or a sentinel under data/pins/sentinels/
 # Examples:
 #   make pin release=v1.03 parent=v1.02 overture=OVERTURE_20261223T010500_2026-11-18.0_benelux_border_corridor infra=REV_20261223T084500 iso=ISO_20261223T084600 exports=EXP_20261223T091900 verdict=data/batches/audit/final_report.md
+#   make pin release=v1.03.01 parent=v1.03 origin=exports reason="svg basemap patch" exports=EXP_20261223T170000 verdict=data/batches/audit/final_report.md
 #   make pin release=v1.04_beta001 parent=v1.03 iso=ISO_20261225T100000
 #   make pin sentinel=sentinel_uccle_commune target=ISO_20261222T120000_2026-11-18.0_benelux_border_corridor_uccle_commune
 pin:
-	@if [ -z "$(release)" ] && [ -z "$(sentinel)" ]; then echo "Usage: make pin release=<vX.XX|vX.XX_betaNNN> [parent=...] [mode=release|beta] [promotion_mode=E2E_FULL|QUASI_E2E_COLD] [overture_raw=...] [overture=...] [infra=...] [iso=...] [exports=...] [verdict=...] [force=1] OR make pin sentinel=<name> target=<ISO_*> [force=1]"; exit 1; fi
+	@if [ -z "$(release)" ] && [ -z "$(sentinel)" ]; then echo "Usage: make pin release=<vX.XX|vX.XX.YY|vX.XX[.YY]_betaNNN> [parent=...] [mode=release|beta] [promotion_mode=E2E_FULL|QUASI_E2E_COLD|PATCH_EXPORTS|PATCH_ISO|PATCH_INFRA|PATCH_OVERTURE] [origin=exports|iso|infra|overture] [reason=...] [overture_raw=...] [overture=...] [infra=...] [iso=...] [exports=...] [verdict=...] [force=1] OR make pin sentinel=<name> target=<ISO_*> [force=1]"; exit 1; fi
 	@$(EXEC_PY) tools/manage_pins.py pin \
 		$(if $(release),--release "$(release)",) \
 		$(if $(parent),--parent "$(parent)",) \
 		$(if $(mode),--mode "$(mode)",) \
 		$(if $(promotion_mode),--promotion-mode "$(promotion_mode)",) \
+		$(if $(origin),--origin "$(origin)",) \
+		$(if $(reason),--reason "$(reason)",) \
 		$(if $(overture_raw),--overture-raw "$(overture_raw)",) \
 		$(if $(overture),--overture "$(overture)",) \
 		$(if $(infra),--infra "$(infra)",) \
@@ -496,12 +499,13 @@ pin:
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 
-# Purpose: Remove a versioned release/beta directory or sentinel symlink from data/pins/
+# Purpose: Remove a versioned release/patch/beta directory or sentinel symlink from data/pins/
 # Examples:
 #   make unpin release=v1.04_beta001
+#   make unpin release=v1.03.01
 #   make unpin sentinel=sentinel_uccle_commune json=1
 unpin:
-	@if [ -z "$(release)" ] && [ -z "$(sentinel)" ]; then echo "Usage: make unpin release=<vX.XX|vX.XX_betaNNN> [data_dir=...] [json=1] OR make unpin sentinel=<name> [data_dir=...] [json=1]"; exit 1; fi
+	@if [ -z "$(release)" ] && [ -z "$(sentinel)" ]; then echo "Usage: make unpin release=<vX.XX|vX.XX.YY|vX.XX[.YY]_betaNNN> [data_dir=...] [json=1] OR make unpin sentinel=<name> [data_dir=...] [json=1]"; exit 1; fi
 	@$(EXEC_PY) tools/manage_pins.py unpin \
 		$(if $(release),--release "$(release)",) \
 		$(if $(sentinel),--sentinel "$(sentinel)",) \

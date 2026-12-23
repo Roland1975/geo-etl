@@ -109,7 +109,7 @@ class PinOriginIndexMixin:
                 history_rows.append(f"| {ev_ts} | {ev_act} | {ev_scope} | {ev_tgt} | {ev_st} | {ev_bld} | {ev_git} | {ev_det} |")
 
         latest_id = self.resolve_latest_release_id(eff_data)
-        rel_rows: List[str] = []
+        rel_entries: List[Tuple[Tuple[int, int, int], str]] = []
         beta_rows: List[str] = []
         for entry in sorted(pins_root.iterdir(), key=lambda p: p.name, reverse=True):
             if entry.is_symlink() or not entry.is_dir():
@@ -117,11 +117,14 @@ class PinOriginIndexMixin:
             if RELEASE_ID_RE.match(entry.name):
                 doc = self.read_release_manifest(eff_data, entry.name) or {}
                 ptrs = ",".join(d for d in PIN_DAG_KEYS if (entry / d).is_symlink()) or "-"
-                rel_rows.append(
+                parts = entry.name[1:].split(".")
+                ver_key = (int(parts[0]), int(parts[1]), int(parts[2]) if len(parts) > 2 else 0)
+                rel_entries.append((
+                    ver_key,
                     f"| {entry.name} | {'YES' if entry.name == latest_id else 'NO'} | {doc.get('parent') or '-'} | "
-                    f"{doc.get('promotion_mode') or '-'} | {doc.get('build_id') or '-'} | {doc.get('git_commit') or '-'} | "
-                    f"{doc.get('created_at') or '-'} | {ptrs} |"
-                )
+                    f"{doc.get('promotion_mode') or '-'} | {doc.get('origin_dag') or '-'} | {doc.get('build_id') or '-'} | "
+                    f"{doc.get('git_commit') or '-'} | {doc.get('created_at') or '-'} | {ptrs} |",
+                ))
             elif BETA_ID_RE.match(entry.name):
                 doc = self.read_release_manifest(eff_data, entry.name) or {}
                 own_s = ",".join(doc.get("own") or []) or "-"
@@ -132,6 +135,8 @@ class PinOriginIndexMixin:
                     f"| {entry.name} | {doc.get('parent') or '-'} | {own_s} | {inh_s} | "
                     f"{doc.get('build_id') or '-'} | {doc.get('git_commit') or '-'} | {doc.get('created_at') or '-'} |"
                 )
+        rel_entries.sort(key=lambda item: item[0], reverse=True)
+        rel_rows = [row for _, row in rel_entries]
 
         sent_rows = [
             f"| {r['alias']} | {r['status']} | {r['source_run_id'] or '-'} | {r['build_id'] or '-'} | {r['git_commit'] or '-'} | {r['target_rel']} |"
@@ -141,9 +146,9 @@ class PinOriginIndexMixin:
         lines: List[str] = [
             "# Data Lake Pins Index", "",
             "## Official Releases", "",
-            "| Release | Latest | Parent | Mode | Build ID | Git Commit | Created At | Pointers |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
-            *(rel_rows or ["| (none) | - | - | - | - | - | - | - |"]), "",
+            "| Release | Latest | Parent | Mode | Origin | Build ID | Git Commit | Created At | Pointers |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            *(rel_rows or ["| (none) | - | - | - | - | - | - | - | - |"]), "",
             "## Active Betas", "",
             "| Beta | Parent | Own | Inherited | Build ID | Git Commit | Created At |",
             "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
@@ -172,24 +177,24 @@ class PinOriginIndexMixin:
         if not rows_data:
             return "=== [TOOL-DEVEX-14] PINS ===\n(no pins registered)"
         if full:
-            headers: Tuple[str, ...] = ("Release", "DAG", "Alias", "Status", "Own", "Target", "Source Run", "Build ID", "Git Commit", "Pinned At", "Lineage Chain", "Size GiB")
+            headers: Tuple[str, ...] = ("Release", "DAG", "Alias", "Status", "Own", "Origin", "Target", "Source Run", "Build ID", "Git Commit", "Pinned At", "Lineage Chain", "Size GiB")
             f_rows: List[Tuple[str, ...]] = []
             for r in rows_data:
                 rel_lbl = f"{r['release_id']}*" if r.get("is_latest") else str(r.get("release_id") or "-")
                 f_rows.append((
                     rel_lbl, str(r["dag"]), str(r["alias"]), str(r["status"]), str(r.get("ownership") or "-"),
-                    str(r["target_rel"]), str(r.get("source_run_id") or "-"), str(r.get("build_id") or "-"),
+                    str(r.get("origin_dag") or "-"), str(r["target_rel"]), str(r.get("source_run_id") or "-"), str(r.get("build_id") or "-"),
                     str(r.get("git_commit") or "-"), str(r.get("pinned_at") or "-"), str(r["lineage_chain"]), f"{float(r['size_gib']):.4f}",
                 ))
             return format_ascii_table(headers, f_rows)
-        headers = ("Release", "DAG", "Alias", "Status", "Source Run", "Build ID", "Git Commit", "Size GiB")
+        headers = ("Release", "DAG", "Alias", "Status", "Origin", "Source Run", "Build ID", "Git Commit", "Size GiB")
         c_rows: List[Tuple[str, ...]] = []
         for r in rows_data:
             rel_lbl = f"{r['release_id']}*" if r.get("is_latest") else str(r.get("release_id") or "-")
             src = str(r.get("source_run_id") or "-")
             src_c = f"{src[:18]}..{src[-12:]}" if len(src) > PINS_COMPACT_SOURCE_MAX_CHARS else src
             c_rows.append((
-                rel_lbl, str(r["dag"]), str(r["alias"]), str(r["status"]), src_c,
+                rel_lbl, str(r["dag"]), str(r["alias"]), str(r["status"]), str(r.get("origin_dag") or "-"), src_c,
                 str(r.get("build_id") or "-"), str(r.get("git_commit") or "-"), f"{float(r['size_gib']):.4f}",
             ))
         footer = f"💡 [TOOL-DEVEX-14] Compact view ({len(rows_data)} pins <= {max_bytes} B); pass --full (make pins full=1) or --json for Target & Lineage Chain."
