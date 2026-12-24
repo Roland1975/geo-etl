@@ -54,12 +54,16 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
 
         # 2) Isolated positive fixture (READ_ONLY_PLAN + WRITE_COMMIT + valid guide layout)
         sim_ok = self.tmp_path / "sim_ok"
-        for d in ("docs/missions", "docs/guides/infra", "core"):
+        for d in ("docs/missions", "docs/guides/infra", "docs/guides/devex_batch", "core"):
             (sim_ok / d).mkdir(parents=True)
         (sim_ok / "Makefile").write_text("check-q:\n\techo ok\netl:\n\techo etl\niso-activate:\n\techo ok\netl-activate: iso-activate\n", encoding="utf-8")
         (sim_ok / "core/engine.py").write_text("# core/engine.py\n", encoding="utf-8")
         (sim_ok / "docs/guides/infra/valid_guide.md").write_text(
-            "# docs/guides/infra/valid_guide.md\nValid guide (exempt from generic-mission-only stale regex: 2x12, pillars_memory_limit_gb=32, 001..024, 24/24, telemetry_heartbeats.parquet 29).\n",
+            "# docs/guides/infra/valid_guide.md\nValid guide (exempt from generic-mission-only stale regex: 001..024, 24/24).\n",
+            encoding="utf-8",
+        )
+        (sim_ok / "docs/guides/devex_batch/valid_guide.md").write_text(
+            "# docs/guides/devex_batch/valid_guide.md\nExempt devex_batch guide (2x12, pillars_memory_limit_gb=32, telemetry_heartbeats.parquet 29).\n",
             encoding="utf-8",
         )
         (sim_ok / "docs/missions/001_plan_medium_valid.md").write_text(

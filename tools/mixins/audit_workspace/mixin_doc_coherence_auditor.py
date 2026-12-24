@@ -30,7 +30,19 @@ _AGENTS_MD_MAX_BYTES = 8000
 _STRUCTURED_MISSION_NAME_RE = re.compile(r"^(\d{3})_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
 _FILENAME_MODE_MAP = {"read": "READ_ONLY", "plan": "READ_ONLY_PLAN", "write": "WRITE_COMMIT"}
 _GUIDE_CATEGORIES = frozenset({"infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports", "devex_batch"})
+_GUIDE_STALE_EXEMPT_CATEGORIES = frozenset({"devex_batch"})
 _GUIDE_SNAKE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*\.md$")
+_GUIDE_STALE_RE = re.compile(
+    r"(?:(?:^|(?<=[\s`(/'\"-]))`?25`?(?:[\s-]+|/25\s+)CSV\b"
+    r"|(?:^|(?<=[\s`(/'\"-]))`?3`?\s+DAGs?\b|\bregistre\s+`?3-DAG\b|\b3-DAG\b"
+    r"|\b2x12\b|\bVALHALLA_CONCURRENCY\s*=\s*`?12\b|\bmem_limit\s*[:=]?\s*`?16g\b|\b16g\b"
+    r"|\bvalhalla_io_workers\s*=\s*`?24\b|\bpillars_memory_limit_gb\s*=\s*`?32\b|\bprobes_memory_limit_gb\s*=\s*`?32\b"
+    r"|(?:^|(?<=[\s`(/'\"-]))`?32`?\s*GB\b"
+    r"|\bTEST\s*<=\s*`?250L?\b"
+    r"|\b29-column\b|telemetry_heartbeats(?:\.parquet)?[`\s(]*`?29(?:\s*col|\b)"
+    r"|\bh3_res6_v[12]\b)",
+    re.IGNORECASE,
+)
 
 
 class DocCoherenceAuditorMixin:
@@ -100,6 +112,7 @@ class DocCoherenceAuditorMixin:
         targets = [root_dir / p for p in ("meta_prompt.yaml", "AGENTS.md", "README.md", "docs/ssot/prompt_initio.txt") if (root_dir / p).is_file()] + [f for sub, pat in (("docs/prompts", "*.txt"), ("docs/guides", "*.md"), ("docs/ssot/yaml", "*.yaml")) if (root_dir / sub).is_dir() for f in sorted((root_dir / sub).rglob(pat))]
         for tf in targets:
             rel, txt = tf.relative_to(root_dir).as_posix(), tf.read_text(encoding="utf-8", errors="replace")
+            parts = tf.relative_to(root_dir).parts
             if rel == "meta_prompt.yaml" and (size_b := tf.stat().st_size) > _META_PROMPT_MAX_BYTES: issues.append(f"{rel}: size {size_b} B exceeds _META_PROMPT_MAX_BYTES={_META_PROMPT_MAX_BYTES} B (single read_file <= 46080 B)")
             elif rel == "AGENTS.md" and (size_b := tf.stat().st_size) > _AGENTS_MD_MAX_BYTES: issues.append(f"{rel}: size {size_b} B exceeds _AGENTS_MD_MAX_BYTES={_AGENTS_MD_MAX_BYTES} B")
             issues.extend(f"{rel}: obsolete version path '{m}' (expected 'docs/ssot/')" for m in sorted(set(_VERSIONED_DOCS_PATH_RE.findall(txt))))
@@ -107,6 +120,8 @@ class DocCoherenceAuditorMixin:
             issues.extend(f"{rel}: obsolete removed reference '{b}'" for b in _FORBIDDEN_DOC_REFS if b in txt)
             if "interdit" not in txt.lower() and "forbidden" not in txt.lower() and "banni" not in txt.lower(): issues.extend(f"{rel}: banned OFF sentinel '{m_off}' (use NONE)" for m_off in sorted(set(_BANNED_OFF_RE.findall(txt))))
             issues.extend(f"{rel}: obsolete counter '{m}'" for m in sorted(set(_OBSOLETE_COUNT_RE.findall(txt))))
+            if len(parts) == 4 and parts[0] == "docs" and parts[1] == "guides" and parts[2] in _GUIDE_CATEGORIES and parts[2] not in _GUIDE_STALE_EXEMPT_CATEGORIES:
+                issues.extend(f"{rel}: stale cleaned-guide token '{m}'" for m in sorted(set(_GUIDE_STALE_RE.findall(txt))))
             if any(_LEGACY_ACTIVATE_RE.search(ln) for ln in txt.splitlines() if "alias silencieux" not in ln.lower()): issues.append(f"{rel}: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax (use 'make <dag>-activate stages=...')")
             if mk_targets: issues.extend(f"{rel}: unknown Makefile target 'make {m_tgt}'" for m_tgt in sorted(set(_MAKE_CMD_RE.findall(txt))) if m_tgt not in mk_targets and m_tgt not in ("curl", "gcc", "install"))
             if check_disk: issues.extend(f"{rel}: dangling file path '{p}'" for p in sorted(set(_EXPLICIT_REPO_PATH_RE.findall(txt))) if not (root_dir / p).exists())

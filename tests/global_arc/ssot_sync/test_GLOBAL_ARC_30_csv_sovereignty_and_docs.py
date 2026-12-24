@@ -8,7 +8,7 @@ from core.base_processor import BaseProcessor
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
 from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovereigntyAuditorMixin
-from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
+from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin, _GUIDE_STALE_EXEMPT_CATEGORIES
 
 
 class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
@@ -175,3 +175,44 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
             CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(ext_c / "empty_sub", rules_path=ext_c / "missing.yaml")
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-30\]"):
             CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(ext_c, rules_path=ext_c / "bad_csv_rules.yaml")
+
+        # 9) Cleaned docs/guides/ stale-token CI guard (5 cleaned categories enforced, devex_batch & README exempt)
+        assert _GUIDE_STALE_EXEMPT_CATEGORIES == frozenset({"devex_batch"})
+        cleaned_cats = ("infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports")
+        modern_guide = (
+            "28 CSV, 4 DAGs, 2x14, VALHALLA_CONCURRENCY=14, mem_limit: 20g, valhalla_io_workers=28, "
+            "pillars_memory_limit_gb=44, probes_memory_limit_gb=16, 44GB, TEST <= 300L, 33-column, "
+            "telemetry_heartbeats.parquet (33 col.), h3_res6_v3, to_h3_res6_v2=1, `to_h3_res6_v2=1`, "
+            "42x1200, 125 CSV, 13 DAGs, 132GB.\n"
+        )
+        stale_bare = (
+            "25 CSV, 3 DAGs, registre 3-DAG, 2x12, VALHALLA_CONCURRENCY=12, mem_limit 16g, mem_limit: 16g, "
+            "valhalla_io_workers=24, pillars_memory_limit_gb=32, probes_memory_limit_gb=32, 32GB, "
+            "TEST <= 250L, 29-column, telemetry_heartbeats 29 col, h3_res6_v1.\n"
+        )
+        stale_bt = (
+            "`25-CSV`, `25` CSV, `3` DAGs, `2x12`, `16g`, `32 GB`, `TEST <= 250L`, "
+            "`telemetry_heartbeats.parquet` (`29` col.), `h3_res6_v2`.\n"
+        )
+        sim_guide_ok = _write_tree(self.tmp_path / "sim_guide_ok", {
+            "Makefile": "check-q:\n\techo ok\n",
+            "README.md": "25 CSV, 25-CSV, 3 DAGs, 16g, 32GB.\n",
+            "docs/guides/devex_batch/exempt_guide.md": stale_bare + stale_bt,
+            **{f"docs/guides/{cat}/modern_guide.md": modern_guide for cat in cleaned_cats},
+        })
+        assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_guide_ok) == []
+        sim_guide_bad = _write_tree(self.tmp_path / "sim_guide_bad", {
+            "Makefile": "check-q:\n\techo ok\n",
+            "docs/guides/infra/cli_flag_ok.md": "to_h3_res6_v2=1 and `to_h3_res6_v2=1`.\n",
+            "docs/guides/theory/stale_bt_only.md": stale_bt,
+            **{f"docs/guides/{cat}/stale_guide.md": stale_bare + stale_bt for cat in cleaned_cats},
+        })
+        g_errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_guide_bad)
+        assert not any("cli_flag_ok.md" in e for e in g_errs), f"False positive on CLI flag: {g_errs}"
+        for cat in cleaned_cats:
+            cat_errs = [e for e in g_errs if f"docs/guides/{cat}/stale_guide.md: stale cleaned-guide token" in e]
+            for tok in ("25 CSV", "`25-CSV", "`25` CSV", "3 DAGs", "`3` DAGs", "registre 3-DAG", "2x12", "VALHALLA_CONCURRENCY=12", "mem_limit 16g", "mem_limit: 16g", "16g", "valhalla_io_workers=24", "pillars_memory_limit_gb=32", "probes_memory_limit_gb=32", "32GB", "`32 GB", "TEST <= 250L", "29-column", "telemetry_heartbeats 29 col", "telemetry_heartbeats.parquet` (`29", "h3_res6_v1", "h3_res6_v2"):
+                assert any(f"'{tok}'" in e for e in cat_errs), f"Missing '{tok}' in {cat}: {cat_errs}"
+        bt_errs = [e for e in g_errs if "docs/guides/theory/stale_bt_only.md: stale cleaned-guide token" in e]
+        for tok in ("`25-CSV", "`25` CSV", "`3` DAGs", "2x12", "16g", "`32 GB", "TEST <= 250L", "telemetry_heartbeats.parquet` (`29", "h3_res6_v2"):
+            assert any(f"'{tok}'" in e for e in bt_errs), f"Missing backtick '{tok}' in {bt_errs}"
