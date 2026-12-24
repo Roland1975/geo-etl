@@ -6,22 +6,33 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 import pyarrow.parquet as pq, yaml
 
+from tools.batch_spawn_contract_helpers import (
+    AUTO_PLAN_END_MARKER,
+    AUTO_PLAN_START_MARKER,
+    NO_OP_CLEAN_STATUS,
+    extract_manifest_raw_block,
+    parse_manifest_envelope,
+    validate_manifest_mission_fields,
+    validate_replay_and_validation_cmd,
+)
 from tools.mixins.batch_scheduler.mixin_agy_docker_exec import AgyDockerExecMixin
-from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
+    _MODE_RO_ANY_RE,
+    _MODE_RO_PLAN_RE,
+    _MODE_RO_PURE_RE,
+    _MODE_WRITE_RE,
+)
 from tools.mixins.batch_scheduler.mixin_batch_spawn_guards import MAX_SPAWN_DEPTH
-from tools.mixins.batch_scheduler.mixin_batch_target_scope import DEFAULT_TARGET_NAME, HARNESS_CONTRACT_REL_PATH, BatchTargetScopeMixin
+from tools.mixins.batch_scheduler.mixin_batch_target_scope import (
+    DEFAULT_TARGET_NAME,
+    HARNESS_CONTRACT_REL_PATH,
+    BatchTargetScopeMixin,
+)
 from tools.mixins.om_manager.mixin_om_linter import _ALLOWED_CLI_ANGLES, _ANGLE_PLACEHOLDER_RE
 
-AUTO_PLAN_START_MARKER = "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
-AUTO_PLAN_END_MARKER = "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
 MAX_NON_DOC_TARGET_FILES = 15
 REQUIRED_VALIDATION_CMD_TOKENS = ("make iso-activate", "make etl", "make capsule-inspect", "compare=")
-NO_OP_CLEAN_STATUS = "NO_OP_CLEAN"
-_REQUIRED_MANIFEST_KEYS = ("slug", "title", "context_source", "objectives", "target_files", "ssot_specs", "requires_etl_replay", "validation_cmd")
-_SPAWN_SLUG_RE, _MISSION_ID_PREFIX_RE = re.compile(r"^[a-z0-9_]+$"), re.compile(r"^(\d{1,3})_")
-_FENCED_YAML_RE = re.compile(r"^```(?:ya?ml)?\s*\n([\s\S]*?)\n```\s*$", re.IGNORECASE)
-_MANIFEST_RO_FORBIDDEN_RE = re.compile(r"MODE:\s*READ_ONLY(?:_PLAN)?\b", re.IGNORECASE)
-_OUTER_FENCE_RE = re.compile(r"^([`~]{3,})(.*)$")
+_MISSION_ID_PREFIX_RE = re.compile(r"^(\d{1,3})_")
 
 
 class BatchAutoSpawnMixin:
@@ -30,122 +41,43 @@ class BatchAutoSpawnMixin:
     @staticmethod
     def extract_auto_plan_manifest(report_text: str, root_dir: Optional[Path] = None, default_target: Optional[str] = None, orchestrator_root: Optional[Path] = None) -> Optional[Dict[str, Any]]:
         """[ORCH-BATCH-01] Extracts and validates AUTO_PLAN_MANIFEST (missions list or status: NO_OP_CLEAN)."""
-        blocks: List[str] = []; buf: List[str] = []; fence_char: Optional[str] = None; fence_len, in_block = 0, False
-        for line in report_text.splitlines():
-            s = line.strip()
-            if not in_block:
-                if (mf := _OUTER_FENCE_RE.match(s)) is not None:
-                    ch, ln, tail = mf.group(1)[0], len(mf.group(1)), mf.group(2).strip()
-                    if fence_char is None: fence_char, fence_len = ch, ln
-                    elif ch == fence_char and ln >= fence_len and not tail: fence_char, fence_len = None, 0
-                elif fence_char is None and s == AUTO_PLAN_START_MARKER: in_block, buf = True, []
-            elif s == AUTO_PLAN_START_MARKER: raise ValueError("[ORCH-BATCH-01] Fail-Fast: Nested AUTO_PLAN_MANIFEST_START marker inside open block.")
-            elif s == AUTO_PLAN_END_MARKER: blocks.append("\n".join(buf).strip()); in_block, buf = False, []
-            else: buf.append(line)
-        if in_block: raise ValueError("[ORCH-BATCH-01] Fail-Fast: Unclosed AUTO_PLAN_MANIFEST_START block in report.")
-        if not blocks: return None
-        if len(blocks) > 1: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Multiple ({len(blocks)}) AUTO_PLAN_MANIFEST blocks found in report; expected exactly 1.")
-        raw_block = blocks[0]
-        if _MANIFEST_RO_FORBIDDEN_RE.search(raw_block): raise ValueError("[ORCH-BATCH-01] Fail-Fast: Auto-spawn manifest must not declare MODE: READ_ONLY or MODE: READ_ONLY_PLAN.")
-        if (m_fence := _FENCED_YAML_RE.match(raw_block)) is not None: raw_block = m_fence.group(1).strip()
-        try: parsed = yaml.safe_load(raw_block)
-        except yaml.YAMLError as exc: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Invalid YAML in AUTO_PLAN_MANIFEST: {exc}") from exc
-        if not isinstance(parsed, dict): raise ValueError("[ORCH-BATCH-01] Fail-Fast: AUTO_PLAN_MANIFEST root must be a YAML mapping.")
-        top_mode = parsed.get("mode")
-        if top_mode is None or str(top_mode).strip().upper() != "WRITE_COMMIT": raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: AUTO_PLAN_MANIFEST requires top-level mode: WRITE_COMMIT, got '{top_mode}'.")
-        raw_status, missions = str(parsed.get("status") or "").strip().upper(), parsed.get("missions")
-        if raw_status == NO_OP_CLEAN_STATUS:
-            if not isinstance(missions, list) or len(missions) != 0: raise ValueError("[ORCH-BATCH-01] Fail-Fast: NO_OP_CLEAN manifest must declare strictly empty 'missions: []'.")
-            if not isinstance(parsed.get("reason"), str) or not str(parsed["reason"]).strip(): raise ValueError("[ORCH-BATCH-01] Fail-Fast: NO_OP_CLEAN manifest requires a non-empty 'reason' string.")
+        raw_block = extract_manifest_raw_block(report_text)
+        if raw_block is None:
+            return None
+        parsed, is_no_op = parse_manifest_envelope(raw_block)
+        if is_no_op:
             return parsed
-        if raw_status: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Unsupported AUTO_PLAN_MANIFEST status '{raw_status}' (expected '{NO_OP_CLEAN_STATUS}' or omitted).")
-        if not isinstance(missions, list) or not missions: raise ValueError("[ORCH-BATCH-01] Fail-Fast: AUTO_PLAN_MANIFEST must contain a non-empty 'missions' list.")
         pkg_orch = Path(__file__).resolve().parents[3]
         eff_orch = Path(orchestrator_root) if orchestrator_root is not None else (Path(root_dir) if (root_dir is not None and (Path(root_dir) / HARNESS_CONTRACT_REL_PATH).is_file()) else pkg_orch)
         eff_root = Path(root_dir) if root_dir is not None else (eff_orch.parent if (eff_orch / "config/ini/orchestrator.ini").is_file() else eff_orch)
-        def_t, seen_slugs = (default_target or "").strip() or DEFAULT_TARGET_NAME, set()
-        for idx, item in enumerate(missions, start=1):
-            if not isinstance(item, dict): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} in AUTO_PLAN_MANIFEST must be a mapping.")
-            if (m_mode := item.get("mode")) is not None and str(m_mode).strip().upper() != "WRITE_COMMIT": raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} mode must be WRITE_COMMIT, got '{m_mode}'.")
-            if (missing := [k for k in _REQUIRED_MANIFEST_KEYS if k not in item]): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} missing required keys: {missing}.")
-            slug = item["slug"]
-            if not isinstance(slug, str) or not _SPAWN_SLUG_RE.match(slug): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} invalid slug '{slug}' (expected ^[a-z0-9_]+$).")
-            if slug in seen_slugs: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Duplicate mission slug '{slug}' in AUTO_PLAN_MANIFEST (mission #{idx}).")
-            seen_slugs.add(slug)
-            if "target" in item and (not isinstance(item["target"], str) or not item["target"].strip()): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} key 'target' must be a non-empty string.")
-            t_spec = BatchTargetScopeMixin.resolve_target_spec(eff_root, target_ref=(item["target"].strip() if "target" in item else def_t), orchestrator_root=eff_orch)
-            for str_k in ("title", "context_source", "validation_cmd"):
-                if not isinstance(item[str_k], str) or not item[str_k].strip(): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} key '{str_k}' must be a non-empty string.")
-            for list_k in ("objectives", "target_files", "ssot_specs"):
-                val = item[list_k]
-                if not isinstance(val, list) or not val or any(not isinstance(x, str) or not x.strip() for x in val): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} key '{list_k}' must be a non-empty list of non-empty strings.")
-            bad_angles = sorted({f"<{m.group(1)}>" for txt in (item["title"], item["context_source"], item["validation_cmd"], *item["objectives"]) for m in _ANGLE_PLACEHOLDER_RE.finditer(txt) if f"<{m.group(1)}>" not in _ALLOWED_CLI_ANGLES})
-            if bad_angles: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} unresolved angle placeholder(s) in title/context_source/validation_cmd/objectives: {bad_angles[:5]} (use {{var}} or explicit names).")
+        def_t = (default_target or "").strip() or DEFAULT_TARGET_NAME
+        seen_slugs: Set[str] = set()
+        for idx, item in enumerate(parsed["missions"], start=1):
+            validate_manifest_mission_fields(idx, item, seen_slugs, _ANGLE_PLACEHOLDER_RE, _ALLOWED_CLI_ANGLES)
+            t_ref = item["target"].strip() if "target" in item else def_t
+            t_spec = BatchTargetScopeMixin.resolve_target_spec(eff_root, target_ref=t_ref, orchestrator_root=eff_orch)
             norm_files = BatchTargetScopeMixin.validate_target_file_paths(t_spec, item["target_files"])
             t_pref = "" if t_spec["root_rel"] == "." else f"{t_spec['root_rel']}/"
             non_doc_files = [f for f in norm_files if not (f[len(t_pref):] if t_pref and f.startswith(t_pref) else f).startswith("docs/")]
-            if len(non_doc_files) > MAX_NON_DOC_TARGET_FILES: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} targets {len(non_doc_files)} non-docs/ files (max {MAX_NON_DOC_TARGET_FILES}); split 1-to-N.")
+            if len(non_doc_files) > MAX_NON_DOC_TARGET_FILES:
+                raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} targets {len(non_doc_files)} non-docs/ files (max {MAX_NON_DOC_TARGET_FILES}); split 1-to-N.")
             BatchAutoSpawnMixin._validate_replay_and_validation_cmd(idx, item, target_spec=t_spec)
         return parsed
 
     @staticmethod
     def _validate_replay_and_validation_cmd(idx: int, item: Dict[str, Any], target_spec: Optional[Dict[str, Any]] = None) -> None:
         """[ORCH-BATCH-01] Validates requires_etl_replay and validation_cmd declaratively from target_spec.replay_policy."""
-        rep_flag, vcmd = item["requires_etl_replay"], item["validation_cmd"]
-        if not isinstance(rep_flag, bool): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} key 'requires_etl_replay' must be a boolean.")
-        has_cmd: Any = lambda tok: bool(re.search(rf"(?<![a-z0-9_-]){re.escape(tok)}(?![a-z0-9_-])", vcmd))
-        has_tok: Any = lambda tok: (tok in vcmd) if tok.endswith("=") else has_cmd(tok)
-        if target_spec is not None and (not target_spec["is_default"] or not target_spec["supports_etl_replay"]):
-            if rep_flag is True: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} on module target '{target_spec['name']}' (MODULE_ONLY) must set requires_etl_replay: false.")
-            t_qa = str(target_spec["qa_command"]).strip()
-            if not (has_cmd(t_qa) or has_cmd("make check-q")): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} on module target '{target_spec['name']}' (MODULE_ONLY) must include '{t_qa}' or 'make check-q' in validation_cmd.")
-            return
-        rp: Dict[str, Any] = target_spec["replay_policy"] if (isinstance(target_spec, dict) and isinstance(target_spec.get("replay_policy"), dict)) else {}
-        if not rp: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} target '{(target_spec or {}).get('name', DEFAULT_TARGET_NAME)}' requires declarative replay_policy.")
-        excl_nanos = [str(s).strip() for s in (rp.get("excluded_nano_sentinels") or []) if str(s).strip()]
-        if excl_nanos:
-            nano_re = re.compile(rf"(?<![a-z0-9])({'|'.join(re.escape(s) for s in excl_nanos)})(?![a-z0-9])", re.IGNORECASE)
-            if (nano_hits := sorted({m.group(1).lower() for m in nano_re.finditer(vcmd)})): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} validation_cmd uses excluded nano-sentinel(s): {nano_hits}.")
-        devex_pref = tuple(str(p).strip() for p in (rp.get("devex_path_prefixes") or []))
-        devex_exact = frozenset(str(f).strip() for f in (rp.get("devex_exact_files") or []))
-        non_devex = list(dict.fromkeys(p for f in item["target_files"] if not ((p := re.sub(r"^(?:\./)+", "", f.strip())).startswith(devex_pref) or p in devex_exact)))
-        raw_dc, raw_rc = rp.get("docker_compose_module_exemption"), rp.get("release_closure_exemption")
-        dc_ex: Dict[str, Any] = raw_dc if isinstance(raw_dc, dict) else {}
-        rc_ex: Dict[str, Any] = raw_rc if isinstance(raw_rc, dict) else {}
-        dc_flag_raw = str(dc_ex.get("required_manifest_flag") or "")
-        dc_key, dc_val = ([part.strip() for part in dc_flag_raw.split(":", 1)] if ":" in dc_flag_raw else ("docker_compose_scope", "module_service_only"))
-        dc_allowed = [str(f).strip() for f in (dc_ex.get("allowed_non_devex_files") or [])]
-        dc_req_toks = [str(t).strip() for t in (dc_ex.get("required_validation_tokens") or []) if str(t).strip()]
-        dc_given = item[dc_key] if dc_key in item else None
-        if dc_key in item:
-            if not isinstance(dc_given, str) or dc_given.strip() != dc_val: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} invalid '{dc_key}'={dc_given!r} (expected '{dc_val}').")
-            if not dc_allowed or not any(f in non_devex for f in dc_allowed): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} key '{dc_key}' requires {dc_allowed} in target_files.")
-        if rep_flag is False:
-            rc_allowed = [str(f).strip() for f in (rc_ex.get("allowed_non_devex_files") or [])]
-            rc_toks = [str(t).strip() for t in (rc_ex.get("required_validation_tokens") or []) if str(t).strip()]
-            is_rc = bool(rc_allowed) and set(non_devex) <= set(rc_allowed) and all(has_tok(t) for t in rc_toks)
-            is_dc = bool(dc_allowed) and set(non_devex) <= set(dc_allowed) and isinstance(dc_given, str) and dc_given.strip() == dc_val and all(has_tok(t) for t in dc_req_toks)
-            if non_devex and not (is_rc or is_dc): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} cannot set requires_etl_replay: false with pipeline/non-DevEx target_files {non_devex[:5]}.")
-            if not has_cmd("make check-q"): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} with requires_etl_replay: false must include 'make check-q' in validation_cmd.")
-            return
-        dags_map: Dict[str, Dict[str, Any]] = rp["dags"]
-        compiled_dags = [(d_name, re.compile(str(d_spec["path_regex"]))) for d_name, d_spec in dags_map.items() if d_spec.get("path_regex")]
-        fallback_dag = next((d_name for d_name, d_spec in dags_map.items() if d_spec.get("path_regex") is None), next(iter(dags_map.keys())))
-        impacted_dags: Set[str] = {next((d_name for d_name, rx in compiled_dags if rx.match(p)), fallback_dag) for p in non_devex} or {fallback_dag}
-        for dag in sorted(impacted_dags):
-            d_spec = dags_map[dag]
-            req_t = [str(t) for t in (d_spec.get("required_validation_tokens") or []) if str(t)]
-            alt_t = [str(t) for t in (d_spec.get("alt_validation_tokens") or []) if str(t)]
-            if not (all(has_tok(t) for t in req_t) or (bool(alt_t) and any(has_tok(t) for t in alt_t))):
-                raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} targeting {dag.upper()} violates replay_policy validation_cmd (missing {[t for t in req_t if not has_tok(t)]}).")
+        validate_replay_and_validation_cmd(idx, item, target_spec=target_spec)
 
     def allocate_next_mission_ids(self: Any, count: int, target_root: Optional[Path] = None) -> List[str]:
         """[ORCH-BATCH-01] Allocates sequential 3-digit one-shot mission IDs starting at 050 within target_root."""
-        if count < 1: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission ID allocation count must be >= 1, got {count}.")
+        if count < 1:
+            raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission ID allocation count must be >= 1, got {count}.")
         t_base = Path(target_root) if target_root is not None else getattr(self, "repo_root", self.root_dir)
         found: List[int] = [49, *(int(m.group(1)) for d in (t_base / "docs/missions", t_base / "docs/missions/_archive") if d.is_dir() for p in d.glob("*.md") if (m := _MISSION_ID_PREFIX_RE.match(p.name)) is not None)]
         start, end = max(found) + 1, max(found) + count
-        if end > 999: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Allocated mission ID range {start:03d}..{end:03d} exceeds 999.")
+        if end > 999:
+            raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Allocated mission ID range {start:03d}..{end:03d} exceeds 999.")
         return [f"{i:03d}" for i in range(start, end + 1)]
 
     def spawn_plan_from_report(self: Any, batch_dir: Path, seq: str, report_path: Optional[Path] = None, auto_start: bool = False, dry_run: bool = False) -> Optional[Dict[str, Any]]:
@@ -161,8 +93,13 @@ class BatchAutoSpawnMixin:
         step_dir: Optional[Path] = rep_p.parent if rep_p is not None else None
         if rep_p is None:
             for m_item in (plan.get("missions") or []):
-                if isinstance(m_item, dict) and str(m_item.get("seq") or "") == seq and m_item.get("report_file"): rep_p = repo_root / str(m_item["report_file"]); step_dir = rep_p.parent; break
-            if rep_p is None and bdir.is_dir() and (matched_steps := sorted(d for d in bdir.glob(f"{seq}__*") if d.is_dir())): step_dir = matched_steps[0]; rep_p = step_dir / "final_report.md"
+                if isinstance(m_item, dict) and str(m_item.get("seq") or "") == seq and m_item.get("report_file"):
+                    rep_p = repo_root / str(m_item["report_file"])
+                    step_dir = rep_p.parent
+                    break
+            if rep_p is None and bdir.is_dir() and (matched_steps := sorted(d for d in bdir.glob(f"{seq}__*") if d.is_dir())):
+                step_dir = matched_steps[0]
+                rep_p = step_dir / "final_report.md"
         state_commit = ""
         if state_p.is_file():
             s_row = next((r for r in pq.read_table(state_p).to_pylist() if str(r.get("seq") or "") == seq), None)

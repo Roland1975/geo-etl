@@ -1,10 +1,11 @@
 # tools/mixins/batch_scheduler/mixin_batch_runs.py
 """[ORCH-BATCH-01] Declarative target run discovery, triplet extraction, draft hydration, and batch script renderer."""
 
-import configparser, csv, json, os, re, shlex
+import configparser, csv, json, re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
+from tools.batch_runs_script_renderer import write_run_batch_script
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_target_scope import BatchTargetScopeMixin
@@ -29,10 +30,8 @@ class BatchRunsMixin:
         release, dataset, toi = "", "", ""
         rp = target_spec["replay_policy"] if (isinstance(target_spec, dict) and isinstance(target_spec.get("replay_policy"), dict)) else {}
         rdp = rp["run_discovery_paths"] if isinstance(rp.get("run_discovery_paths"), dict) else {}
-        toi_csv_rel = str(rdp.get("perimeters_toi_csv") or _DEFAULT_DISCOVERY_PATHS["perimeters_toi_csv"])
-        cube_ini_rel = str(rdp.get("routing_cube_ini") or _DEFAULT_DISCOVERY_PATHS["routing_cube_ini"])
-        xb_ini_rel = str(rdp.get("crossborder_perimeters_ini") or _DEFAULT_DISCOVERY_PATHS["crossborder_perimeters_ini"])
-        manifest_rel = str(rdp.get("overture_manifest_json") or _DEFAULT_DISCOVERY_PATHS["overture_manifest_json"])
+        toi_csv_rel, cube_ini_rel = str(rdp.get("perimeters_toi_csv") or _DEFAULT_DISCOVERY_PATHS["perimeters_toi_csv"]), str(rdp.get("routing_cube_ini") or _DEFAULT_DISCOVERY_PATHS["routing_cube_ini"])
+        xb_ini_rel, manifest_rel = str(rdp.get("crossborder_perimeters_ini") or _DEFAULT_DISCOVERY_PATHS["crossborder_perimeters_ini"]), str(rdp.get("overture_manifest_json") or _DEFAULT_DISCOVERY_PATHS["overture_manifest_json"])
         csv_p = root_dir / toi_csv_rel
         csv_slugs: Set[str] = ({r["toi_slug"].strip() for r in csv.DictReader(ln for ln in csv_p.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("#")) if r.get("toi_slug") and r["toi_slug"].strip()} if csv_p.is_file() else set())
         if m := _DAG_TRIPLET_RE.match(run_dir.name):
@@ -41,20 +40,23 @@ class BatchRunsMixin:
                 if cand_ini.is_file(): known_tois.update(re.findall(r"^\s*toi_([a-z0-9_]+)\s*=", cand_ini.read_text(encoding="utf-8", errors="replace"), re.MULTILINE))
             for k_toi in sorted(known_tois, key=len, reverse=True):
                 if rem.endswith(f"_{k_toi}") and len(rem) > len(k_toi) + 1:
-                    dataset, toi = rem[: -(len(k_toi) + 1)], k_toi; break
+                    dataset, toi = rem[: -(len(k_toi) + 1)], k_toi
+                    break
             else:
                 parts = rem.split("_")
                 if len(parts) % 2 == 0 and parts[: len(parts) // 2] == parts[len(parts) // 2 :]: dataset = toi = "_".join(parts[: len(parts) // 2])
                 elif "_" in rem: dataset, toi = rem.rsplit("_", 1)
         if (ini_p := run_dir / "settings.ini").is_file():
-            cp = configparser.ConfigParser(); cp.read(ini_p, encoding="utf-8")
+            cp = configparser.ConfigParser()
+            cp.read(ini_p, encoding="utf-8")
             for sec in ("global", "ingest_overture_transit"):
                 if cp.has_option(sec, "overture_release") and (ini_rel := cp[sec]["overture_release"].strip()) and not (ini_rel.lower() == "active" and release and release.lower() != "active"): release = ini_rel
                 if cp.has_option(sec, "overture_source_dataset") and cp[sec]["overture_source_dataset"].strip(): dataset = cp[sec]["overture_source_dataset"].strip()
             if cp.has_option("global", "active_toi") and cp["global"]["active_toi"].strip(): toi = cp["global"]["active_toi"].strip()
         g_cp: Optional[configparser.ConfigParser] = None
         if (not release or release.lower() == "active" or not toi or not dataset) and (g_ini := root_dir / cube_ini_rel).is_file():
-            g_cp = configparser.ConfigParser(); g_cp.read(g_ini, encoding="utf-8")
+            g_cp = configparser.ConfigParser()
+            g_cp.read(g_ini, encoding="utf-8")
         if not release or release.lower() == "active":
             raw_lmp = g_cp["global"]["overture_manifest_path"].strip().strip('"').strip("'") if (g_cp is not None and g_cp.has_option("global", "overture_manifest_path")) else ""
             loc_mp = (Path(raw_lmp) if Path(raw_lmp).is_absolute() else root_dir / raw_lmp) if raw_lmp else (root_dir / manifest_rel)
@@ -62,10 +64,14 @@ class BatchRunsMixin:
             for kind, val in cands:
                 cand_rel = val if (kind == "str" and isinstance(val, str)) else ""
                 if kind == "man" and isinstance(val, Path) and val.is_file():
-                    try: mdoc = json.loads(val.read_text(encoding="utf-8")); cand_rel = str(mdoc.get("active_release", "")).strip() if isinstance(mdoc, dict) else ""
+                    try:
+                        mdoc = json.loads(val.read_text(encoding="utf-8"))
+                        cand_rel = str(mdoc.get("active_release", "")).strip() if isinstance(mdoc, dict) else ""
                     except (OSError, json.JSONDecodeError): cand_rel = ""
                 elif kind == "sym" and isinstance(val, Path) and val.is_symlink() and val.resolve().is_dir(): cand_rel = val.resolve().name.strip()
-                if cand_rel and cand_rel.lower() != "active": release = cand_rel; break
+                if cand_rel and cand_rel.lower() != "active":
+                    release = cand_rel
+                    break
         if not toi or not dataset:
             def_toi = (g_cp["global"]["active_toi"].strip() if (g_cp is not None and g_cp.has_option("global", "active_toi")) else "") or next(iter(sorted(csv_slugs)), "")
             def_ds = g_cp["global"]["overture_source_dataset"].strip() if (g_cp is not None and g_cp.has_option("global", "overture_source_dataset")) else ""
@@ -82,7 +88,8 @@ class BatchRunsMixin:
         rp = t_spec["replay_policy"] if isinstance(t_spec.get("replay_policy"), dict) else {}
         dag_names = tuple(dict.fromkeys(["iso", *(str(d).strip().lower() for d in (rp.get("dags") or {}).keys()), *(p.lower() for p in prefixes)]))
         has_pfx: Any = lambda nm: any(nm.upper().startswith(f"{pfx}_") for pfx in prefixes)
-        resolved_dirs: List[Path] = []; seen: Set[str] = set()
+        resolved_dirs: List[Path] = []
+        seen: Set[str] = set()
         if runs_str is not None and runs_str.strip():
             tokens = [t.strip().rstrip("/") for t in runs_str.split(",") if t.strip()]
             if not tokens: raise ValueError("[ORCH-BATCH-01] --runs must specify at least one valid registered DAG run directory.")
@@ -99,7 +106,9 @@ class BatchRunsMixin:
                 if len(uniq) > 1: raise ValueError(f"[ORCH-BATCH-01] Dual-layout collision for target run '{tok}': {[u.as_posix() for u in uniq]}.")
                 matched = uniq[0]
                 if not has_pfx(matched.name): raise ValueError(f"[ORCH-BATCH-01] Target run '{tok}' does not match any registered DAG prefix {prefixes}.")
-                if matched.name not in seen: seen.add(matched.name); resolved_dirs.append(matched)
+                if matched.name not in seen:
+                    seen.add(matched.name)
+                    resolved_dirs.append(matched)
         elif runs_base.is_dir():
             by_name: Dict[str, List[Path]] = {}
             for d in sorted(runs_base.iterdir()):
@@ -114,7 +123,8 @@ class BatchRunsMixin:
             resolved_dirs = iso_runs[:1] if iso_runs else sorted(all_runs, key=lambda p: p.name, reverse=True)[:1]
         root_res, target_runs = repo_root.resolve(), []
         for r_dir in resolved_dirs:
-            rel, ds, toi = self.extract_run_triplet(r_dir, t_root, target_spec=t_spec); r_res = r_dir.resolve()
+            rel, ds, toi = self.extract_run_triplet(r_dir, t_root, target_spec=t_spec)
+            r_res = r_dir.resolve()
             rel_dir = r_res.relative_to(root_res).as_posix() if r_res.is_relative_to(root_res) else r_dir.as_posix()
             target_runs.append({"run_id": r_dir.name, "run_dir": rel_dir, "release": rel, "dataset": ds, "toi": toi})
         return target_runs
@@ -150,7 +160,8 @@ class BatchRunsMixin:
             _, fb_ds, fb_toi = BatchRunsMixin.extract_run_triplet(root_dir / "__no_run__", root_dir, target_spec=target_spec)
             fb_cmds = " ; ".join(f'`make iso-activate stages="0-100" toi={t} dataset={fb_ds} && make etl`' for t in (dual_s if fb_toi == full_toi else (fb_toi,)))
             lines.append(f"- No reference `data/runs/<dag>/<RUN_ID>/` detected (`target_runs: []`). Default smoke-run fallback (if pipeline code changed): {fb_cmds} followed by `make capsule-inspect`.")
-        lines.append(TARGET_RUNS_END_MARKER); block = "\n".join(lines)
+        lines.append(TARGET_RUNS_END_MARKER)
+        block = "\n".join(lines)
         if TARGET_RUNS_START_MARKER in raw_md and TARGET_RUNS_END_MARKER in raw_md:
             si = raw_md.index(TARGET_RUNS_START_MARKER)
             return raw_md[:si] + block + raw_md[raw_md.index(TARGET_RUNS_END_MARKER, si) + len(TARGET_RUNS_END_MARKER):]
@@ -160,76 +171,12 @@ class BatchRunsMixin:
         """[ORCH-BATCH-01] Renders isolated multi-target run_batch.sh with HEAD_BEFORE 5A guard and CLI hooks."""
         repo_root, orch_root = getattr(self, "repo_root", self.root_dir), getattr(self, "orchestrator_root", self.root_dir)
         t_spec = target_spec if target_spec is not None else self.resolve_target_spec(repo_root, orchestrator_root=orch_root)
-        t_name, t_root_rel, t_root_dir = str(t_spec["name"]), str(t_spec["root_rel"]), Path(t_spec["root_dir"]).resolve().as_posix()
         t_pypath = (repo_root / t_spec["pythonpath_rel"]).resolve().as_posix()
-        t_docker, t_qa_cmd, t_qa_stamp = str(t_spec["docker_container"] or "").strip(), str(t_spec["qa_command"]).strip(), str(t_spec["qa_stamp_command"] or "").strip()
-        t_smoke_cmd, t_tree_cmd, t_hdr_cmd = str(t_spec["smoke_command"] or "").strip(), str(t_spec["tree_command"] or "").strip(), str(t_spec["sync_headers_command"] or "").strip()
         c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         exp_eff = (effort or "").strip().lower() if (effort and effort.strip()) else ""
         def_inv_eff = exp_eff or (c_inv_e if c_inv_m.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
         def_run_eff = exp_eff or (c_run_e if c_run_m.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
         def_to = "" if timeout is None else str(AgySettingsMixin.resolve_batch_timeout("max", override=timeout))
         def_ito = "" if idle_timeout is None else str(AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout))
-        orch_pos, root_pos, batch_id, clean_ver, build_id = orch_root.resolve().as_posix(), repo_root.resolve().as_posix(), batch_dir.name, version.lstrip("v"), self.resolve_lot_build_id(batch_dir)
-        batch_pos, ssot_pos = f"data/batches/{batch_id}", (self.ssot_dir.resolve().as_posix() if getattr(self, "ssot_dir", None) is not None else "")
-        closure_py = r'import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _AUTO_CONT_BLOCK_RE; from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CLOSURE_FRAG_RE; sd=Path(sys.argv[1]); lf=sys.argv[2] if len(sys.argv)>2 else "run_thinking.log"; rep=(sd/"final_report.md").read_text(encoding="utf-8",errors="replace").strip() if (sd/"final_report.md").is_file() else ""; raw=(sd/lf).read_text(encoding="utf-8",errors="replace") if (sd/lf).is_file() else ""; body=raw.split("=================================\n",1)[1] if "=================================\n" in raw else raw; body=body.rsplit("--- [USAGE FIN] ---",1)[0] if "--- [USAGE FIN] ---" in body else body; body="\n".join(l for l in body.splitlines() if not l.lstrip().startswith("=== [TÉLÉMÉTRIE FIN] END=")); eff=_AUTO_CONT_BLOCK_RE.sub("",body); ok=bool(rep) and ("=== RAPPORT DE CLÔTURE ===" in eff or "[TÉLÉMÉTRIE FIN]" in eff or any(_CLOSURE_FRAG_RE.match(l.strip()) for l in eff.splitlines())); sys.exit(0 if ok else 1)'
-        lines = [
-            "#!/usr/bin/env bash", "set -euo pipefail", "trap '' HUP PIPE", "unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL lot ids timeout idle_timeout target om_targets",
-            f'ORCH_ROOT={shlex.quote(orch_pos)} ; ROOT_DIR={shlex.quote(root_pos)} ; BATCH_DIR="{batch_pos}" ; BATCH_ID="{batch_id}" ; VERSION="{clean_ver}" ; BUILD_ID="{build_id}" ; BUILD_ID="${{BATCH_BUILD_ID:-${{BUILD_ID}}}}" ; export GEO_ETL_BUILD_ID="${{BUILD_ID}}" ; export GEO_ETL_BATCH_ID="${{BATCH_ID}}" ; export TZ="Europe/Brussels"',
-            f'TARGET_NAME={shlex.quote(t_name)} ; TARGET_ROOT_REL={shlex.quote(t_root_rel)} ; TARGET_ROOT_DIR={shlex.quote(t_root_dir)} ; TARGET_PYTHONPATH_DIR={shlex.quote(t_pypath)} ; TARGET_DOCKER_CONTAINER={shlex.quote(t_docker)} ; TARGET_QA_CMD={shlex.quote(t_qa_cmd)} ; TARGET_QA_STAMP_CMD={shlex.quote(t_qa_stamp)} ; TARGET_SMOKE_CMD={shlex.quote(t_smoke_cmd)} ; TARGET_TREE_CMD={shlex.quote(t_tree_cmd)} ; TARGET_SYNC_HEADERS_CMD={shlex.quote(t_hdr_cmd)}',
-            f'BATCH_INV_MODEL="${{BATCH_INV_MODEL:-${{BATCH_MODEL:-{c_inv_m}}}}}" ; BATCH_RUN_MODEL="${{BATCH_RUN_MODEL:-${{BATCH_MODEL:-{c_run_m}}}}}" ; BATCH_MODEL="${{BATCH_MODEL:-{c_inv_m}}}"',
-            f'BATCH_INV_EFFORT="${{BATCH_INV_EFFORT-${{BATCH_EFFORT:-{def_inv_eff}}}}}" ; BATCH_RUN_EFFORT="${{BATCH_RUN_EFFORT-${{BATCH_EFFORT:-{def_run_eff}}}}}" ; BATCH_EFFORT="${{BATCH_EFFORT:-{def_inv_eff}}}" ; BATCH_RESUME="${{BATCH_RESUME:-0}}" ; BATCH_REINV="${{BATCH_REINV:-0}}"',
-            f'BATCH_TIMEOUT="${{BATCH_TIMEOUT:-{def_to}}}" ; BATCH_IDLE_TIMEOUT="${{BATCH_IDLE_TIMEOUT:-{def_ito}}}" ; BATCH_SSOT_DIR="${{BATCH_SSOT_DIR:-${{GEO_ETL_SSOT_DIR:-{ssot_pos}}}}}"',
-            'orch_py() { env -u MAKEFLAGS -u MFLAGS PYTHONPATH="${ORCH_ROOT}" python3 -P "$@"; }',
-            'sched_cli() { orch_py "${ORCH_ROOT}/tools/batch_scheduler.py" --repo-root "${ROOT_DIR}" --orchestrator-root "${ORCH_ROOT}" "$@"; }',
-            'run_target_cmd() { local cmd="$1"; if [ -n "${TARGET_DOCKER_CONTAINER}" ]; then orch_py -c "import sys; from tools.mixins.batch_scheduler.mixin_agy_docker_exec import AgyDockerExecMixin; r=AgyDockerExecMixin.run_container_command(sys.argv[1], sys.argv[2], workdir=\'/app\'); sys.stdout.write(r.stdout); sys.stderr.write(r.stderr); sys.exit(r.returncode)" "${TARGET_DOCKER_CONTAINER}" "${cmd}"; else orch_py -c "import subprocess, sys; from pathlib import Path; from tools.agy_run import build_isolated_agy_env; r=subprocess.run([\'sh\', \'-c\', sys.argv[2]], cwd=sys.argv[1], env=build_isolated_agy_env(root_dir=Path(sys.argv[3])), check=False); sys.exit(r.returncode)" "${TARGET_ROOT_DIR}" "${cmd}" "${TARGET_PYTHONPATH_DIR}"; fi; }',
-            'cd "${ROOT_DIR}" && mkdir -p "${ROOT_DIR}/data/batches" && echo "$$" > "${BATCH_DIR}/batch.pid" ; if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then echo "$$" > "${ROOT_DIR}/data/batches/batch_active.pid"; fi',
-            'trap \'pkill -P $$ 2>/dev/null || true; rm -f "${BATCH_DIR}/batch.pid"; if [ "${BATCH_SUPERVISED:-0}" != "1" ]; then rm -f "${ROOT_DIR}/data/batches/batch_active.pid"; fi\' EXIT',
-            'if [ -n "${TARGET_DOCKER_CONTAINER}" ] && [ "$(docker inspect -f \'{{.State.Running}}\' "${TARGET_DOCKER_CONTAINER}" 2>/dev/null || true)" != "true" ]; then echo "❌ [ORCH-BATCH-01] Fail-Fast: Target Docker container \'${TARGET_DOCKER_CONTAINER}\' is not running."; exit 1; fi',
-            "run_step() {",
-            '  local SEQ="$1" SOURCE_ID="$2" SLUG="$3" STEP_STATUS COMMIT_SHA COMMIT_MSG FULL_QA_CMD="" HEAD_BEFORE="" HEAD_AFTER="" IS_READ_ONLY=0 IS_READ_ONLY_PLAN=0 STEP_MODE="WRITE_COMMIT" STEP_RC=0 ; export STEP_DIR="${BATCH_DIR}/$1__$2_$3" ; local -a INV_EFFORT_ARGS=() RUN_EFFORT_ARGS=() TIMEOUT_ARGS=() SSOT_ARGS=() TARGET_ARGS=()',
-            '  if [ -n "${BATCH_INV_EFFORT}" ]; then INV_EFFORT_ARGS=(--effort "${BATCH_INV_EFFORT}"); fi ; if [ -n "${BATCH_RUN_EFFORT}" ]; then RUN_EFFORT_ARGS=(--effort "${BATCH_RUN_EFFORT}"); fi ; if [ -n "${BATCH_TIMEOUT}" ]; then TIMEOUT_ARGS+=(--timeout "${BATCH_TIMEOUT}"); fi ; if [ -n "${BATCH_IDLE_TIMEOUT}" ]; then TIMEOUT_ARGS+=(--idle-timeout "${BATCH_IDLE_TIMEOUT}"); fi ; if [ -n "${BATCH_SSOT_DIR}" ]; then SSOT_ARGS=(--ssot-dir "${BATCH_SSOT_DIR}"); export GEO_ETL_SSOT_DIR="${BATCH_SSOT_DIR}"; fi',
-            '  TARGET_ARGS=(--root-dir "${TARGET_ROOT_DIR}" --orchestrator-root "${ORCH_ROOT}" --qa-cmd "${TARGET_QA_CMD}" --tree-cmd "${TARGET_TREE_CMD}"); if [ -n "${TARGET_DOCKER_CONTAINER}" ]; then TARGET_ARGS+=(--docker-container "${TARGET_DOCKER_CONTAINER}"); fi',
-            '  STEP_STATUS=$(orch_py -c "import pyarrow.parquet as pq; rows = pq.read_table(\'${BATCH_DIR}/batch_state.parquet\').to_pylist(); print(next((r[\'status\'] for r in rows if r[\'seq\'] == \'${SEQ}\'), \'PENDING\'))")',
-            '  if [ "${BATCH_RESUME}" = "1" ] && [ "${STEP_STATUS}" = "DONE" ]; then echo "⏭️ [SKIP DONE] ${SEQ}__${SOURCE_ID}_${SLUG}"; return 0; fi',
-            '  if [ -n "${TARGET_TREE_CMD}" ] && { [ ! -s "${TARGET_ROOT_DIR}/tmp/repo_tree.txt" ] || [ "${TARGET_NAME}" != "geo-etl" ]; }; then run_target_cmd "${TARGET_TREE_CMD}"; fi ; if [ -f "${TARGET_ROOT_DIR}/tmp/repo_tree.txt" ]; then cp "${TARGET_ROOT_DIR}/tmp/repo_tree.txt" "${STEP_DIR}/repo_tree.txt"; fi',
-            '  if ! grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*WRITE_COMMIT\\b\' "${STEP_DIR}/draft.md" 2>/dev/null; then if grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*READ_ONLY_PLAN\\b\' "${STEP_DIR}/draft.md" 2>/dev/null; then IS_READ_ONLY=1; IS_READ_ONLY_PLAN=1; STEP_MODE="READ_ONLY_PLAN"; elif grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*READ_ONLY\\b\' "${STEP_DIR}/draft.md" 2>/dev/null; then IS_READ_ONLY=1; STEP_MODE="READ_ONLY"; fi; fi',
-            '  HEAD_BEFORE=$(git rev-parse HEAD 2>/dev/null || true)',
-            '  if [ "${IS_READ_ONLY}" = "1" ]; then',
-            '    : > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" "${STEP_DIR}/audit_report.md" && sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
-            f'    STEP_RC=0 ; if ! {{ orch_py "${{ORCH_ROOT}}/tools/agy_run.py" inv --om "${{SLUG}}" --draft-file "${{STEP_DIR}}/draft.md" --prompt-file "${{STEP_DIR}}/prompt_initio.txt" --report-file "${{STEP_DIR}}/final_report.md" --log-file "${{STEP_DIR}}/inv_thinking.log" --raw-log-file "${{STEP_DIR}}/inv_raw.log" --inv-model "${{BATCH_INV_MODEL}}" --model "${{BATCH_INV_MODEL}}" ${{INV_EFFORT_ARGS[@]+"${{INV_EFFORT_ARGS[@]}}"}} ${{TIMEOUT_ARGS[@]+"${{TIMEOUT_ARGS[@]}}"}} ${{SSOT_ARGS[@]+"${{SSOT_ARGS[@]}}"}} ${{TARGET_ARGS[@]+"${{TARGET_ARGS[@]}}"}} || {{ STEP_RC=$?; false; }}; }} || [ ! -s "${{STEP_DIR}}/final_report.md" ] || ! orch_py -c \'{closure_py}\' "${{STEP_DIR}}" "inv_thinking.log"; then',
-            '      if [ "${STEP_RC}" -eq 0 ]; then STEP_RC=1; fi ; if ! sched_cli heal --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --slug "${SLUG}" --phase run --mode "${STEP_MODE}" --exit-code "${STEP_RC}" --run-model "${BATCH_INV_MODEL}" ${INV_EFFORT_ARGS[@]+"${INV_EFFORT_ARGS[@]}"} --target "${TARGET_NAME}"; then sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code "${STEP_RC}"; exit "${STEP_RC}"; fi',
-            '    fi ; echo "⏭️ [SKIP RUN MONOPHASE] ${SEQ}__${SOURCE_ID}_${SLUG} (MODE: ${STEP_MODE})"', "  else",
-            '    if [ "${BATCH_RESUME}" = "1" ] && [ "${BATCH_REINV}" != "1" ] && orch_py -c "import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import AgyPromptContractMixin; sys.exit(0 if AgyPromptContractMixin.has_custom_mission_brief(Path(\'${STEP_DIR}/prompt_initio.txt\')) else 1)"; then echo "⏭️ [REUSE BRIEF] ${STEP_DIR}/prompt_initio.txt"; else',
-            '      : > "${STEP_DIR}/inv_thinking.log" && : > "${STEP_DIR}/inv_raw.log" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && rm -f "${STEP_DIR}/final_report.md" "${STEP_DIR}/audit_report.md" && sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_INV',
-            '      if ! orch_py "${ORCH_ROOT}/tools/agy_run.py" inv --om "${SLUG}" --draft-file "${STEP_DIR}/draft.md" --prompt-file "${STEP_DIR}/prompt_initio.txt" --log-file "${STEP_DIR}/inv_thinking.log" --raw-log-file "${STEP_DIR}/inv_raw.log" --inv-model "${BATCH_INV_MODEL}" --model "${BATCH_INV_MODEL}" ${INV_EFFORT_ARGS[@]+"${INV_EFFORT_ARGS[@]}"} ${TIMEOUT_ARGS[@]+"${TIMEOUT_ARGS[@]}"} ${SSOT_ARGS[@]+"${SSOT_ARGS[@]}"} ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} || ! orch_py -c "import sys; from pathlib import Path; from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import AgyPromptContractMixin; sys.exit(0 if AgyPromptContractMixin.has_custom_mission_brief(Path(\'${STEP_DIR}/prompt_initio.txt\')) else 1)"; then sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
-            "    fi",
-            '    if [ "${IS_READ_ONLY}" = "0" ] && ! grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*WRITE_COMMIT\\b\' "${STEP_DIR}/draft.md" 2>/dev/null; then if grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*READ_ONLY_PLAN\\b\' "${STEP_DIR}/prompt_initio.txt" 2>/dev/null; then IS_READ_ONLY=1; IS_READ_ONLY_PLAN=1; STEP_MODE="READ_ONLY_PLAN"; elif grep -qE \'^[[:space:]]*<!--[[:space:]]*MODE:[[:space:]]*READ_ONLY\\b\' "${STEP_DIR}/prompt_initio.txt" 2>/dev/null; then IS_READ_ONLY=1; STEP_MODE="READ_ONLY"; fi; fi',
-            '    rm -f "${STEP_DIR}/final_report.md" "${STEP_DIR}/audit_report.md" && : > "${STEP_DIR}/run_thinking.log" && : > "${STEP_DIR}/run_raw.log" && sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status RUNNING_RUN',
-            f'    STEP_RC=0 ; if ! {{ orch_py "${{ORCH_ROOT}}/tools/agy_run.py" run --om "${{SLUG}}" --prompt-file "${{STEP_DIR}}/prompt_initio.txt" --report-file "${{STEP_DIR}}/final_report.md" --log-file "${{STEP_DIR}}/run_thinking.log" --raw-log-file "${{STEP_DIR}}/run_raw.log" --run-model "${{BATCH_RUN_MODEL}}" --model "${{BATCH_RUN_MODEL}}" ${{RUN_EFFORT_ARGS[@]+"${{RUN_EFFORT_ARGS[@]}}"}} ${{TIMEOUT_ARGS[@]+"${{TIMEOUT_ARGS[@]}}"}} ${{SSOT_ARGS[@]+"${{SSOT_ARGS[@]}}"}} ${{TARGET_ARGS[@]+"${{TARGET_ARGS[@]}}"}} || {{ STEP_RC=$?; false; }}; }} || [ ! -s "${{STEP_DIR}}/final_report.md" ] || ! orch_py -c \'{closure_py}\' "${{STEP_DIR}}"; then',
-            '      if [ "${STEP_RC}" -eq 0 ]; then STEP_RC=1; fi ; if ! sched_cli heal --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --slug "${SLUG}" --phase run --mode "${STEP_MODE}" --exit-code "${STEP_RC}" --run-model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"} --target "${TARGET_NAME}"; then sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code "${STEP_RC}"; exit "${STEP_RC}"; fi',
-            "    fi", "  fi", '  HEAD_AFTER=$(git rev-parse HEAD 2>/dev/null || true)',
-            '  if [ "${IS_READ_ONLY}" = "1" ]; then',
-            '    if [ -n "$(git status --porcelain)" ] || [ "${HEAD_AFTER}" != "${HEAD_BEFORE}" ]; then echo "❌ [ORCH-BATCH-01] Fail-Fast: READ_ONLY mission mutated workspace or HEAD (${HEAD_BEFORE} -> ${HEAD_AFTER}):"; git status --porcelain; sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
-            '    if [ "${IS_READ_ONLY_PLAN}" = "1" ]; then COMMIT_SHA="READ_ONLY_PLAN"; else COMMIT_SHA="READ_ONLY"; fi',
-            "  else",
-            '    FULL_QA_CMD=""; if [ -n "${TARGET_SYNC_HEADERS_CMD}" ]; then FULL_QA_CMD="${TARGET_SYNC_HEADERS_CMD}"; fi; if [ -n "${TARGET_TREE_CMD}" ]; then FULL_QA_CMD="${FULL_QA_CMD:+${FULL_QA_CMD} && }${TARGET_TREE_CMD}"; fi; FULL_QA_CMD="${FULL_QA_CMD:+${FULL_QA_CMD} && }${TARGET_QA_CMD}"; if [ -n "${TARGET_SMOKE_CMD}" ]; then FULL_QA_CMD="${FULL_QA_CMD} && ${TARGET_SMOKE_CMD}"; fi',
-            '    if [ -n "$(git status --porcelain)" ]; then',
-            '      STEP_RC=0; if [ -n "${TARGET_QA_STAMP_CMD}" ] && run_target_cmd "${TARGET_QA_STAMP_CMD}"; then echo "⏭️ [SKIP QA STAMP] Valid QA stamp — skipping redundant post-run QA"; else run_target_cmd "${FULL_QA_CMD}" || STEP_RC=$?; fi',
-            '      if [ "${STEP_RC}" -ne 0 ] && ! sched_cli heal --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --slug "${SLUG}" --phase qa --mode "${STEP_MODE}" --exit-code "${STEP_RC}" --run-model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"} --target "${TARGET_NAME}"; then sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code "${STEP_RC}"; exit "${STEP_RC}"; fi',
-            '      if ! sched_cli check-scope --target "${TARGET_NAME}" ${HEAD_BEFORE:+--from-head "${HEAD_BEFORE}"}; then sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
-            '      COMMIT_MSG=$(sched_cli format-commit --batch-dir "${BATCH_DIR}" --slug "${SLUG}" --target "${TARGET_NAME}") && git add -A && git commit -m "${COMMIT_MSG}" && COMMIT_SHA=$(git rev-parse --short HEAD)',
-            '    elif [ -n "${HEAD_BEFORE}" ] && [ "${HEAD_AFTER}" != "${HEAD_BEFORE}" ]; then',
-            '      STEP_RC=0; if [ -n "${TARGET_QA_STAMP_CMD}" ] && run_target_cmd "${TARGET_QA_STAMP_CMD}"; then echo "⏭️ [SKIP QA STAMP] Valid QA stamp on pre-committed HEAD"; else run_target_cmd "${FULL_QA_CMD}" || STEP_RC=$?; fi',
-            '      if [ "${STEP_RC}" -ne 0 ] && ! sched_cli heal --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --slug "${SLUG}" --phase qa --mode "${STEP_MODE}" --exit-code "${STEP_RC}" --run-model "${BATCH_RUN_MODEL}" ${RUN_EFFORT_ARGS[@]+"${RUN_EFFORT_ARGS[@]}"} --target "${TARGET_NAME}"; then sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code "${STEP_RC}"; exit "${STEP_RC}"; fi',
-            '      if ! sched_cli check-scope --target "${TARGET_NAME}" --from-head "${HEAD_BEFORE}"; then sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code 1; exit 1; fi',
-            '      COMMIT_SHA=$(git rev-parse --short HEAD)',
-            '    else echo "⏭️ [SKIP QA] Clean Git tree (NO_CHANGES) — skipping redundant post-run QA"; COMMIT_SHA="NO_CHANGES"; fi', "  fi",
-            '  sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status DONE --exit-code 0 --commit-sha "${COMMIT_SHA}"',
-            '  if [ "${IS_READ_ONLY}" = "1" ]; then STEP_RC=0; orch_py "${ORCH_ROOT}/tools/batch_spawn_plan.py" --repo-root "${ROOT_DIR}" --orchestrator-root "${ORCH_ROOT}" --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --report-file "${STEP_DIR}/final_report.md" || STEP_RC=$?; if [ "${STEP_RC}" -ne 0 ] && ! sched_cli heal --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --slug "${SLUG}" --phase spawn --mode "${STEP_MODE}" --exit-code "${STEP_RC}" --run-model "${BATCH_INV_MODEL}" ${INV_EFFORT_ARGS[@]+"${INV_EFFORT_ARGS[@]}"} --target "${TARGET_NAME}"; then sched_cli update-state --batch-dir "${BATCH_DIR}" --seq "${SEQ}" --status FAILED --exit-code "${STEP_RC}"; exit "${STEP_RC}"; fi; fi',
-            "}",
-            *[f'run_step "{seq}" "{src_id}" "{slug}"' for seq, src_id, slug, _ in queue],
-        ]
-        script_path = batch_dir / "run_batch.sh"
-        script_path.write_text("\n".join(lines) + "\n", encoding="utf-8"); os.chmod(script_path, 0o755)
-        return script_path
+        ssot_pos = self.ssot_dir.resolve().as_posix() if getattr(self, "ssot_dir", None) is not None else ""
+        return write_run_batch_script(batch_dir, clean_ver=version.lstrip("v"), build_id=self.resolve_lot_build_id(batch_dir), orch_pos=orch_root.resolve().as_posix(), root_pos=repo_root.resolve().as_posix(), batch_pos=f"data/batches/{batch_dir.name}", ssot_pos=ssot_pos, t_spec=t_spec, t_pypath=t_pypath, c_inv_m=c_inv_m, c_run_m=c_run_m, def_inv_eff=def_inv_eff, def_run_eff=def_run_eff, def_to=def_to, def_ito=def_ito, queue=queue)
