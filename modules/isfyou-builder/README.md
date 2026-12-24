@@ -52,9 +52,8 @@ Toutes les cibles exposées par `make help` s'exécutent directement dans le con
 | `make mypy` | Exécute l'analyse statique de typage `mypy`. |
 | `make test [k=expr]` | Exécute la suite de tests `pytest` (filtrage optionnel `k=`). |
 | `make check-q` | Exécute le tollgate QA complet (`mypy` + `pytest`). |
+| `make tree` | Génère l'arbre déterministe du module dans `tmp/repo_tree.txt`. |
 | `make clean` | Purge les caches Python, `mypy` et `pytest` (préserve les artefacts générés). |
-
-> **Note outillage** : `make tree` génère l'arbre déterministe du module dans `tmp/repo_tree.txt`.
 
 ---
 
@@ -72,7 +71,7 @@ Le conteneur `isfyou-builder` applique une hygiène minimale stricte :
 ### Guides `docs/guides/`
 - [GUIDE_PUBLIC_PORTAL.md](docs/guides/GUIDE_PUBLIC_PORTAL.md) — Cycle complet du portail public EN `isfyou.com` (`build-public`, mini-portails, `42` SVG `v1.03.01`, réécriture relative 5 niveaux, dossiers légaux Datarade, `audit-public` et `publish-public`).
 - [GUIDE_DATARADE_EDITORIAL_KIT.md](docs/guides/GUIDE_DATARADE_EDITORIAL_KIT.md) — Validation Fail-Fast du triangle `:ro`, génération `build-datarade`, structure des `173` fichiers scellés et staging atomique avec `datarade_editorial_manifest.json`.
-- `docs/guides/GUIDE_DEVEX_QA_AND_HARNESS.md` — Complète la suite documentaire au sous-lot 2 (DevEx, QA, harnais et gouvernance OM).
+- [GUIDE_DEVEX_QA_AND_HARNESS.md](docs/guides/GUIDE_DEVEX_QA_AND_HARNESS.md) — Harnais conteneur DevEx, `11` cibles Makefile, tollgate QA `make check-q`, matrice SSOT `BUILDER-*`, catalogue des `6` OM génériques `001..006` et orchestration multi-cibles côté hôte.
 
 ### Gouvernance & SSOT Interne
 - [AGENTS.md](AGENTS.md) — Règles métier, étanchéité monorepo, confinement IP et sécurité conteneur.

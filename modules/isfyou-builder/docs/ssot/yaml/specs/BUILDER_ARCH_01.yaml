@@ -19,11 +19,13 @@ specifications:
       alias latest, résolution des 5 route_id (commercial_portal_routing_cfg.csv) et calcul
       dynamique de gtfs_operators_count.
       2) Configuration stricte StrictConfig (0 config.get(), exceptions taguées [BUILDER-*],
-      0 raise nu) et deux sorties canoniques exclusives : build-public et build-datarade.
+      0 raise nu, 0 raise hors fonction) et deux sorties canoniques exclusives : build-public et
+      build-datarade.
       3) Confinement IP et garde-fous AST/fractales/isolation : 0 import cross-périmètre
-      (executors, geo_etl, modules.*), 0 mutation sys.path, 0 fichier Parquet hors data/,
-      0 aws-cli/boto3/git, 0 sortie legacy hors périmètre, en-têtes 1L et plafonds fractals.
-    implementation: "AGENTS.md, meta_prompt.yaml, config/settings.py, core/base_builder.py, core/mixins/builder_sources/mixin_builder_sources.py, core/mixins/builder_sources/source_validators.py"
+      (executors, geo_etl, modules.*), 0 multi-import PEP-8 E401, 0 mutation sys.path, 0 fichier
+      Parquet hors data/, 0 aws-cli/boto3/git, 0 sortie legacy hors périmètre, en-têtes 1L et
+      plafonds fractals.
+    implementation: "AGENTS.md, meta_prompt.yaml, config/ini/portal_build.ini, config/settings.py, core/base_builder.py, core/mixins/builder_sources/mixin_builder_sources.py, core/mixins/builder_sources/source_validators.py, tools/base_tool.py"
     test_binding:
       - "test_BUILDER_ARCH_01_config_and_sources.py"
       - "test_BUILDER_ARCH_01_isolation_and_ast_guards.py"

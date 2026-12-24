@@ -34,7 +34,7 @@ auto_spawn_read_only_contract:
         context_source: "{audit_source}"
         objectives: ["{objectif_1}"]
         target_files: ["modules/isfyou-builder/{fichier_1}"]
-        ssot_specs: ["GLOBAL-ARC-31", "TOOL-DEVEX-07"]
+        ssot_specs: ["BUILDER-DEVEX-01", "GLOBAL-ARC-31", "TOOL-DEVEX-07"]
         requires_etl_replay: false
         validation_cmd: "make check-q"
 
