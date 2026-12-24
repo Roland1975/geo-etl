@@ -3,23 +3,31 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0B1120">
   <title>{{ page_title }}</title>
   <meta name="description" content="{{ meta_description }}">
   <link rel="canonical" href="{{ canonical_url }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ site.brand_name }}">
+  <meta property="og:title" content="{{ page_title }}">
+  <meta property="og:description" content="{{ meta_description }}">
+  <meta property="og:url" content="{{ canonical_url }}">
+  <meta name="twitter:card" content="summary">
   <link rel="stylesheet" href="{{ root_prefix }}assets/css/site.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="wrap">
     {% include "partials/header.html" %}
     {% if breadcrumbs %}
     <nav class="breadcrumb" aria-label="Breadcrumb">
       {% for crumb in breadcrumbs %}
-        {% if not loop.first %}<span class="sep">/</span>{% endif %}
-        {% if crumb.href %}<a href="{{ root_prefix }}{{ crumb.href }}">{{ crumb.label }}</a>{% else %}<span>{{ crumb.label }}</span>{% endif %}
+        {% if not loop.first %}<span class="sep" aria-hidden="true">/</span>{% endif %}
+        {% if crumb.href %}<a href="{{ root_prefix }}{{ crumb.href }}">{{ crumb.label }}</a>{% else %}<span class="crumb-current" aria-current="page">{{ crumb.label }}</span>{% endif %}
       {% endfor %}
     </nav>
     {% endif %}
-    <main>
+    <main id="main-content">
       {% block content %}{% endblock %}
     </main>
     {% include "partials/footer.html" %}
