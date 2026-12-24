@@ -7,7 +7,6 @@ from typing import Any, Dict
 import zipfile
 import pytest
 
-from config.settings import load_config
 from core.logic_infra_build_transit_baseline import InfraBuildTransitBaselineProcessor
 from core.logic_infra_prep_gtfs import InfraPrepGtfsProcessor
 from core.utils.dag.dag_stage_paths import get_stage_dir_name
@@ -61,7 +60,7 @@ class TestRegGtfs01MultiOperatorAndFallback(BaseGeoETLTest):
             encoding="utf-8",
         )
 
-        cfg: Dict[str, Any] = dict(load_config(ini_dir_name="ini", apply_override=False))
+        cfg: Dict[str, Any] = dict(self.get_prod_config())
         cfg["engine.temp_dir"] = (sb / "spill").as_posix()
         cfg["global.valhalla_osm_pbf_path"] = pbf_p.as_posix()
         cfg["global.gtfs_root_dir"] = gtfs_root.as_posix()

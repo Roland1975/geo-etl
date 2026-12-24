@@ -6,7 +6,6 @@ from typing import Any, Dict, List
 import h3
 import pytest
 
-from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_stage_run_dir
 from executors.exec_overture_build_habitable_origins import run as run_ov_stage58
@@ -29,7 +28,7 @@ class TestRegDl03OvertureV3OriginsTargetsNms(BaseGeoETLTest):
     """[REG-DL-03], [REG-VAL-08], [GLOBAL-ARC-36] & [GLOBAL-ARC-50] OVERTURE Stages 58 & 60 habitable origins, 0D/1D/2D targets (WKB QGIS), 4 NMS strata & N3 masses."""
 
     def test_REG_DL_03_overture_v3_origins_targets_nms(self) -> None:
-        ssot_ov_ids = [s["id"] for s in load_config(apply_override=False)["overture_dag.execution_order"]]
+        ssot_ov_ids = [s["id"] for s in self.get_prod_config()["overture_dag.execution_order"]]
         assert len(ssot_ov_ids) == 9 and ssot_ov_ids.index("overture_build_road_network") < ssot_ov_ids.index("overture_build_habitable_origins") < ssot_ov_ids.index("overture_build_routing_targets")
 
         rel, ds = "2026-11-18.0", "brussels_routing_mock"

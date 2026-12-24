@@ -2,7 +2,6 @@
 
 import re
 
-from config.settings import load_config
 from core.utils.utils_execution import load_valhalla_routing_profiles_csv, resolve_active_gtfs_profile
 from tests.base_test import BaseGeoETLTest
 from tools.build_transit_baseline import load_gtfs_route_types_cfg, load_gtfs_sources_cfg
@@ -12,7 +11,7 @@ class TestGlobalCfg01GtfsDictParsing(BaseGeoETLTest):
     """[GLOBAL-CFG-1] Validates sovereign GTFS/Valhalla CSV loaders and INI list/scalar parsing via load_config."""
 
     def test_GLOBAL_CFG_01_dynamic_gtfs_dict_parsing(self) -> None:
-        prod_cfg = load_config(ini_dir_name="ini", apply_override=False)
+        prod_cfg = self.get_prod_config()
         for legacy_k in ("global.gtfs_folders", "global.transit_route_types", "global.routing_profiles", "global.valhalla_isochrone_profiles"):
             assert legacy_k not in prod_cfg
 

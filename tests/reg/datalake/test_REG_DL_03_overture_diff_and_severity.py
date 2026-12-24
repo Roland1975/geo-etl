@@ -6,7 +6,7 @@ from typing import Any, Dict
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from config.settings import StrictConfig, load_config
+from config.settings import StrictConfig
 from core.logic_overture_diff_and_audit import OvertureDiffAndAuditLogic
 from core.utils.utils_dag_routing import get_stage_run_dir
 from executors import exec_overture_diff_and_audit
@@ -17,7 +17,7 @@ class TestRegDl03OvertureDiffAndSeverity(BaseGeoETLTest):
     """[REG-DL-03] Validates Stage 20 BOOTSTRAP/COMPARE diff, recursive Arrow schema diff & INFO/WARN/BREAKING matrix."""
 
     def test_REG_DL_03_overture_diff_and_severity_matrix(self) -> None:
-        base_ssot = load_config(apply_override=False)
+        base_ssot = self.get_prod_config()
         ov_base = self.tmp_path / "overture_lake"
         dataset = "uccle_churchill"
         rel_base = "2026-10-21.0"

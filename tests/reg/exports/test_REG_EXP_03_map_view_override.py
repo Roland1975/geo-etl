@@ -30,7 +30,7 @@ class TestRegExp03MapViewOverride(BaseGeoETLTest):
 
     def test_REG_EXP_03_map_view_override(self) -> None:
         # 1) INI default key "" & make -n exp-docs/exp-activate dry-run propagation of --map-view
-        base_cfg = load_config(apply_override=False)
+        base_cfg = self.get_prod_config()
         assert base_cfg["exp_assemble_portal_kits_and_map.sql_minimap_bbox_overrides"] == ""
         mv_sample = "dr_sample_brussels_free:sample_m1:4.34000,50.80500,4.38000,50.82500"
         for tgt, extra in (("exp-docs", ()), ("exp-activate", ('stages=30-40',))):
@@ -176,6 +176,6 @@ class TestRegExp03MapViewOverride(BaseGeoETLTest):
         iso_order = get_dag_spec(base_cfg, "iso")["execution_order"]
         with pytest.raises(ValueError, match=r"\[REG-EXP-01\].*\[GLOBAL-ARC-25\]"):
             ToggleAliasesTool.generate_override_file(parse_stages("0-100", iso_order), iso_order, override_dir=self.tmp_path / "ov_cv_iso", dag_name="iso", catalog_version_override="v1.03.01")
-        assert load_config(apply_override=False)["exp_build_canonical_packs.catalog_version"] == "v1.03"
+        assert self.get_prod_config()["exp_build_canonical_packs.catalog_version"] == "v1.03"
         phony_lines = [ln for ln in Path("makefiles/04_dag_exports.mk").read_text(encoding="utf-8").splitlines() if ln.startswith(".PHONY:")]
         assert len(phony_lines) == 1 and len(phony_lines[0].split(":", 1)[1].split()) == 5

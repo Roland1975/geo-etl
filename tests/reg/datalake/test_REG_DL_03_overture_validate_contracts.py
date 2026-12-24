@@ -6,7 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import StrictConfig, load_config
+from config.settings import StrictConfig
 from core.logic_overture_validate_contracts import OvertureValidateContractsLogic
 from core.utils.utils_dag_routing import get_stage_run_dir
 from executors import exec_overture_validate_contracts
@@ -17,7 +17,7 @@ class TestRegDl03OvertureValidateContracts(BaseGeoETLTest):
     """[REG-DL-03] Validates Stage 10 strict SQL dry-probe, BBOX checks, 0-row passive tolerance & Fail-Fast."""
 
     def test_REG_DL_03_overture_validate_contracts_dry_probe(self) -> None:
-        base_ssot = load_config(apply_override=False)
+        base_ssot = self.get_prod_config()
         ov_base = self.tmp_path / "overture_lake"
         dataset = "uccle_churchill"
         release = "2026-10-21.0"

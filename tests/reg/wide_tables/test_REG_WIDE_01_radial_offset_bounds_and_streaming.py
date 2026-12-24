@@ -6,7 +6,6 @@ import numpy as np
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import load_config
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import (
@@ -29,7 +28,7 @@ class TestRegWide01RadialOffsetBoundsAndStreaming(WideTablesSuiteMixin, BaseGeoE
 
     def test_REG_WIDE_01_radial_offset_bounds_and_streaming(self) -> None:
         # 1. Production INI defaults & compute_effective_radial_delta_max numerical bounds + Fail-Fast
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         min_res = int(prod_cfg["build_wide_feature_table_res12.radial_offset_min_origin_res"])
         max_sec = float(prod_cfg["build_wide_feature_table_res12.radial_offset_max_delta_sec"])
         assert min_res == 8 and max_sec == 90.0

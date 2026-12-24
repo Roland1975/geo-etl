@@ -6,7 +6,6 @@ import h3.api.basic_int as h3_int
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import load_config
 from core.logic_build_wide_feature_table_res12 import WideFeatureTableRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_execution import (
@@ -28,7 +27,7 @@ class TestRegWide01RadialOffsetAndPyramid(WideTablesSuiteMixin, BaseGeoETLTest):
     """
 
     def test_REG_WIDE_01_pyramid_consumption_and_signed_radial_offset(self) -> None:
-        assert int(load_config(apply_override=False)["build_wide_feature_table_res12.tier_origin_batch_size"]) == 100000
+        assert int(self.get_prod_config()["build_wide_feature_table_res12.tier_origin_batch_size"]) == 100000
         fn = WideFeatureTableRes12Processor._compute_continuous_bracket_time_scalar
         ow_f, min_r, max_d = float(self.config["backprop_tt_edges_res12.oneway_detour_factor"]), int(self.config["build_wide_feature_table_res12.radial_offset_min_origin_res"]), float(self.config["build_wide_feature_table_res12.radial_offset_max_delta_sec"])
 
