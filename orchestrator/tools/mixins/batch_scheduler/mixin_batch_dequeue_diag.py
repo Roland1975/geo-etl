@@ -5,7 +5,8 @@ import math, os, re, subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
-from tools.base_tool import now_brussels
+from tools.base_tool import atomic_write_text, now_brussels
+from tools.batch_status_helpers import classify_dequeue_error_code, infer_batch_target
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_target_scope import BatchTargetScopeMixin, DEFAULT_TARGET_NAME
@@ -17,8 +18,6 @@ DEQUEUE_DIAG_TIMEOUT_ENV = "AGY_DEQUEUE_DIAG_TIMEOUT"
 DEQUEUE_DIAG_ACTIVE_ENV = "BATCH_DEQUEUE_DIAG_ACTIVE"
 
 _MAX_PROMPT_CHARS, _MAX_COMMENT_CHARS, _MAX_EXCERPT_CHARS = 1500, 1200, 300
-_LAUNCH_TARGET_RE = re.compile(r'\btarget="([^"]+)"')
-_OPT1_TARGET_RE = re.compile(r"__([a-z0-9_-]+)__\d{8}[_T]\d{6}$")
 _LINT_FILE_RE = re.compile(r"Fail-Fast pre-flight lint failed for '([^']+)'")
 _DRIFT_FILES_RE = re.compile(r"drifted from '([^']+)' to '([^']+)'")
 _MISSING_FILE_RE = re.compile(r"Mission file not found:\s*'?([^\s'\",;]+)'?")
@@ -33,12 +32,7 @@ class BatchDequeueDiagMixin:
     """[ORCH-BATCH-01] Generates atomic dequeue_error.md and final_report.md with bounded headless AGY commentary."""
 
     @staticmethod
-    def classify_dequeue_error(
-        exc: BaseException,
-        q_row: Optional[Dict[str, Any]] = None,
-        repo_root: Optional[Path] = None,
-        error_code: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    def classify_dequeue_error(exc: BaseException, q_row: Optional[Dict[str, Any]] = None, repo_root: Optional[Path] = None, error_code: Optional[str] = None) -> Dict[str, Any]:
         """[ORCH-BATCH-01] Classifies a JIT dequeue exception and extracts faulty file, line number, excerpt, and fix."""
         from tools.agy_run import redact_aws_secrets
 
@@ -48,22 +42,9 @@ class BatchDequeueDiagMixin:
         batch_id = str(row.get("batch_id") or "").strip() or "unknown_batch"
         build_id = str(row.get("build_id") or "").strip() or "N/A"
         lot_num, lot_minor = (int(row["lot"]) if row.get("lot") is not None else 0), int(row.get("lot_minor") or 0)
-        mission_ids, run_model, launch_cmd = str(row.get("mission_ids") or "").strip(), str(row.get("run_model") or "").strip(), str(row.get("launch_command") or "")
-
-        target = str(row.get("target") or "").strip()
-        if not target and (m_t := _LAUNCH_TARGET_RE.search(launch_cmd)): target = m_t.group(1).strip()
-        if not target and (m_o := _OPT1_TARGET_RE.search(batch_id)): target = m_o.group(1).strip()
-        target = target or DEFAULT_TARGET_NAME
-
-        code = str(error_code or "").strip()
-        if not code:
-            if "om_lint_failed_at_dequeue" in raw_err or "pre-flight lint failed" in low_err: code = "om_lint_failed_at_dequeue"
-            elif "missing_mission_at_dequeue" in raw_err or "mission file not found" in low_err or ("found 0" in low_err and "mission" in low_err): code = "missing_mission_at_dequeue"
-            elif "mission_path_drift_at_dequeue" in raw_err or "drifted from" in low_err or ("expected exactly 1 mission file" in low_err and "found 0" not in low_err): code = "mission_path_drift_at_dequeue"
-            elif "om_targets_failed_at_dequeue" in raw_err or "om_targets" in low_err or "generic om file" in low_err: code = "om_targets_failed_at_dequeue"
-            elif "target_resolution_failed_at_dequeue" in raw_err or any(k in low_err for k in ("unknown workspace target", "unknown target", "workspace_targets", "invalid target")): code = "target_resolution_failed_at_dequeue"
-            elif "preflight_failed_at_dequeue" in raw_err or any(k in low_err for k in ("git working tree is not clean", "git_dirty", "missing_run_script", "active runner", "failed to inspect git")): code = "preflight_failed_at_dequeue"
-            else: code = "materialize_failed"
+        mission_ids, run_model = str(row.get("mission_ids") or "").strip(), str(row.get("run_model") or "").strip()
+        target = infer_batch_target(row, default_target=DEFAULT_TARGET_NAME)
+        code = classify_dequeue_error_code(raw_err, error_code=error_code)
 
         faulty_file = ""
         if m_lf := _LINT_FILE_RE.search(raw_err): faulty_file = m_lf.group(1).strip()
@@ -118,12 +99,7 @@ class BatchDequeueDiagMixin:
             "timestamp": now_brussels().strftime("%Y-%m-%d %H:%M:%S"),
         }
 
-    def generate_dequeue_agy_comment(
-        self: Any,
-        diag: Dict[str, Any],
-        timeout_s: Optional[float] = None,
-        agy_runner: Optional[Callable[..., Any]] = None,
-    ) -> Tuple[str, str]:
+    def generate_dequeue_agy_comment(self: Any, diag: Dict[str, Any], timeout_s: Optional[float] = None, agy_runner: Optional[Callable[..., Any]] = None) -> Tuple[str, str]:
         """[ORCH-BATCH-01] [ORCH-AGY-01] Generates a bounded read-only AGY commentary with deterministic fallback."""
         from tools.agy_run import build_isolated_agy_env, redact_aws_secrets
 
@@ -171,12 +147,7 @@ class BatchDequeueDiagMixin:
         except Exception: return fallback, "fallback_error"
 
     @staticmethod
-    def render_dequeue_failure_markdown(
-        diag: Dict[str, Any],
-        agy_comment: str,
-        agy_status: str,
-        as_final_report: bool = False,
-    ) -> str:
+    def render_dequeue_failure_markdown(diag: Dict[str, Any], agy_comment: str, agy_status: str, as_final_report: bool = False) -> str:
         """[ORCH-BATCH-01] Renders redacted structured Markdown for dequeue_error.md or synthetic final_report.md."""
         from tools.agy_run import redact_aws_secrets
 
@@ -198,13 +169,8 @@ class BatchDequeueDiagMixin:
         return redact_aws_secrets("\n".join(lines)) + "\n"
 
     def write_dequeue_failure_artifacts(
-        self: Any,
-        batch_id: str,
-        q_row: Dict[str, Any],
-        exc: BaseException,
-        error_code: Optional[str] = None,
-        timeout_s: Optional[float] = None,
-        agy_runner: Optional[Callable[..., Any]] = None,
+        self: Any, batch_id: str, q_row: Dict[str, Any], exc: BaseException,
+        error_code: Optional[str] = None, timeout_s: Optional[float] = None, agy_runner: Optional[Callable[..., Any]] = None,
     ) -> Dict[str, Any]:
         """[ORCH-BATCH-01] Atomically writes dequeue_error.md and final_report.md without materializing the batch."""
         repo_root = Path(getattr(self, "repo_root", self.root_dir))
@@ -212,9 +178,7 @@ class BatchDequeueDiagMixin:
         batch_dir.mkdir(parents=True, exist_ok=True)
         diag = self.classify_dequeue_error(exc, q_row={**dict(q_row or {}), "batch_id": str(batch_id)}, repo_root=repo_root, error_code=error_code)
         agy_comment, agy_status = self.generate_dequeue_agy_comment(diag, timeout_s=timeout_s, agy_runner=agy_runner)
-        err_path, rep_path, pid = batch_dir / DEQUEUE_ERROR_FILENAME, batch_dir / DEQUEUE_REPORT_FILENAME, os.getpid()
+        err_path, rep_path = batch_dir / DEQUEUE_ERROR_FILENAME, batch_dir / DEQUEUE_REPORT_FILENAME
         for dst_p, as_rep in ((err_path, False), (rep_path, True)):
-            tmp_p = batch_dir / f"{dst_p.name}.tmp.{pid}"
-            tmp_p.write_text(self.render_dequeue_failure_markdown(diag, agy_comment, agy_status, as_final_report=as_rep), encoding="utf-8")
-            os.replace(tmp_p, dst_p)
+            atomic_write_text(dst_p, self.render_dequeue_failure_markdown(diag, agy_comment, agy_status, as_final_report=as_rep), rule_tag="[ORCH-BATCH-01]")
         return {"batch_id": str(batch_id), "batch_dir": batch_dir, "dequeue_error_path": err_path, "final_report_path": rep_path, "error_code": diag["error_code"], "agy_status": agy_status, "diag": diag}

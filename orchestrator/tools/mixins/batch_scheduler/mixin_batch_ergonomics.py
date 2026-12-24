@@ -5,9 +5,9 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional
 import pyarrow.parquet as pq
-import yaml
 
 from tools.base_tool import parse_lot_from_name
+from tools.batch_status_helpers import require_unique_batch_matches, safe_load_yaml_dict
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 from tools.mixins.batch_scheduler.mixin_batch_target_scope import DEFAULT_TARGET_NAME
 
@@ -85,11 +85,8 @@ class BatchErgonomicsMixin:
                     if str(r["batch_id"]) in (tok, ref_name)
                     or (str(r.get("build_id") or "").strip() and str(r.get("build_id") or "").strip() in (tok, ref_name))
                 ]
-                if len(exact) == 1:
-                    matched_rows = exact
-                elif len(exact) > 1:
-                    matched_ids = ", ".join(str(r["batch_id"]) for r in exact)
-                    raise ValueError(f"[ORCH-BATCH-01] Ambiguous batch target '{tok}' matched {len(exact)} batches: {matched_ids}. Specify full batch_id.")
+                if exact:
+                    matched_rows = require_unique_batch_matches(tok, exact)
                 elif "-" in tok and _OPTION1_ID_RE.match(tok) is None:
                     bounds = tok.split("-")
                     if len(bounds) != 2:
@@ -113,30 +110,12 @@ class BatchErgonomicsMixin:
                             raise ValueError(f"[ORCH-BATCH-01] Invalid lot target '{tok}' in '{lot_query}' (expected lot >= 1).")
                         if m_unit.group(2) is None:
                             matches = [r for r in q_rows if row_key(r)[0] == u_maj]
-                            if not matches:
-                                raise ValueError(f"[ORCH-BATCH-01] Batch target '{tok}' matched 0 batches in batch_queue.parquet.")
-                            keys = [row_key(r) for r in matches]
-                            if len(keys) != len(set(keys)):
-                                matched_ids = ", ".join(str(r["batch_id"]) for r in matches)
-                                raise ValueError(f"[ORCH-BATCH-01] Ambiguous batch target '{tok}' matched {len(matches)} batches: {matched_ids}. Specify full batch_id.")
+                            require_unique_batch_matches(tok, matches, check_distinct_keys=[row_key(r) for r in matches])
                             matched_rows = sorted(matches, key=lambda r: (row_key(r)[0], row_key(r)[1], str(r.get("queued_at") or ""), str(r["batch_id"])))
                         else:
-                            u_min = int(m_unit.group(2))
-                            matches = [r for r in q_rows if row_key(r) == (u_maj, u_min)]
-                            if not matches:
-                                raise ValueError(f"[ORCH-BATCH-01] Batch target '{tok}' matched 0 batches in batch_queue.parquet.")
-                            if len(matches) > 1:
-                                matched_ids = ", ".join(str(r["batch_id"]) for r in matches)
-                                raise ValueError(f"[ORCH-BATCH-01] Ambiguous batch target '{tok}' matched {len(matches)} batches: {matched_ids}. Specify full batch_id.")
-                            matched_rows = matches
+                            matched_rows = require_unique_batch_matches(tok, [r for r in q_rows if row_key(r) == (u_maj, int(m_unit.group(2)))])
                     else:
-                        matches = [r for r in q_rows if str(r["batch_id"]).endswith(tok)]
-                        if not matches:
-                            raise ValueError(f"[ORCH-BATCH-01] Batch target '{tok}' matched 0 batches in batch_queue.parquet.")
-                        if len(matches) > 1:
-                            matched_ids = ", ".join(str(r["batch_id"]) for r in matches)
-                            raise ValueError(f"[ORCH-BATCH-01] Ambiguous batch target '{tok}' matched {len(matches)} batches: {matched_ids}. Specify full batch_id.")
-                        matched_rows = matches
+                        matched_rows = require_unique_batch_matches(tok, [r for r in q_rows if str(r["batch_id"]).endswith(tok)])
             for match_row in matched_rows:
                 bid = str(match_row["batch_id"])
                 if bid not in seen_ids:
@@ -189,12 +168,7 @@ class BatchErgonomicsMixin:
         launch_cmd = str(row.get("launch_command") or "").strip()
         if launch_cmd:
             return launch_cmd
-        plan: Dict[str, Any] = {}
-        plan_p = batch_dir / "batch_plan.yaml"
-        if plan_p.is_file():
-            loaded = yaml.safe_load(plan_p.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                plan = loaded
+        plan = safe_load_yaml_dict(batch_dir / "batch_plan.yaml")
         state_p = batch_dir / "batch_state.parquet"
         s_rows: List[Dict[str, Any]] = pq.read_table(state_p).to_pylist() if state_p.is_file() else []
         if s_rows and str(s_rows[0].get("launch_command") or "").strip():
