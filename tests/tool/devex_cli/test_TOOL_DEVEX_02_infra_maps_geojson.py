@@ -9,7 +9,6 @@ from typing import Any, Dict
 from unittest.mock import patch
 import pytest
 
-from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_cache import resolve_valhalla_cache_paths
@@ -29,7 +28,7 @@ class TestToolDevex02InfraMapsGeojson(DevexCliSuiteMixin, BaseGeoETLTest):
     """[TOOL-DEVEX-02] Validates the 4 geojson.io infra diagnostic maps, atomic writes, guards & 3 triggers."""
 
     def test_TOOL_DEVEX_02_infra_maps_geojson(self) -> None:
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         assert prod_cfg["global.infra_maps_dir"] == "data/infra/maps"
         assert issubclass(ExportInfraMapsTool, BaseCLITool)
 

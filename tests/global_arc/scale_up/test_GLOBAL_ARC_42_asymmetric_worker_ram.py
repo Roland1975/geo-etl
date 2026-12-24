@@ -222,7 +222,7 @@ class TestGlobalArc42AsymmetricWorkerRam(ScaleUpSuiteMixin, BaseGeoETLTest):
             assert p_cfg["engine.max_memory_global"] == exp_mem and p_cfg["engine.max_memory_per_thread"] == exp_pt
             assert p_cfg["global.cpu_max_workers"] == exp_cpu and p_cfg["global.io_max_workers"] == exp_io
             assert p_cfg["global.parquet_row_group_size"] == 100000
-        def_prod = load_config(apply_override=False)
+        def_prod = self.get_prod_config()
         assert def_prod["engine.active_profile"] == "iso_aggressive" and def_prod["engine.max_memory_global"] == "56GB"
         assert def_prod["engine.profiles.very_aggressive"]["max_memory_global"] == "72GB"
         assert self.config["engine.active_profile"] == "fair"

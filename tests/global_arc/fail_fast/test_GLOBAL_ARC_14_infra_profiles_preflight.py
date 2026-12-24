@@ -8,7 +8,6 @@ from unittest.mock import patch
 import h3.api.basic_int as h3_int
 import pytest
 
-from config.settings import load_config
 from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import InfraManifestPublisherMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.infra_country_guard import check_toi_profile_geometry_inclusion, resolve_compiled_artifact_operators, resolve_expected_gtfs_operators, verify_toi_infra_coverage
@@ -23,7 +22,7 @@ class TestGlobalArc14InfraProfilesPreflight(BaseValhallaTest):
 
     def test_GLOBAL_ARC_14_infra_v3_profiles_preflight_and_ini_purge(self) -> None:
         # 1) Guaranteed absence of the 7 purged legacy INI keys & updated dags.infra.run_id_fields
-        prod_cfg = load_config(ini_dir_name="ini", apply_override=False)
+        prod_cfg = self.get_prod_config()
         purged_keys = (
             "global.transit_reference_date", "global.transit_reference_time", "global.gtfs_prune_polygon_wkt",
             "global.gtfs_min_stops_per_trip", "global.gtfs_calendar_patch_start_date",

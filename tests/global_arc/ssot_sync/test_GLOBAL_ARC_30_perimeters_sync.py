@@ -6,7 +6,6 @@ import re
 from typing import List, Set
 import pytest
 
-from config.settings import load_config
 from core.audit.utils_contract_validator import is_flat_1nf_contract
 from core.audit.utils_parquet_contracts import (
     load_ssot_contracts_yaml,
@@ -23,7 +22,7 @@ class TestGlobalArc30PerimetersSync(SsotSyncSuiteMixin, BaseGeoETLTest):
     """[GLOBAL-ARC-20], [GLOBAL-ARC-30], [GLOBAL-ARC-36], [GLOBAL-ARC-42], [GLOBAL-ARC-43], [GLOBAL-ARC-44], [GLOBAL-ARC-45], [GLOBAL-ARC-48], [GLOBAL-ARC-49] & [GLOBAL-ARC-50] Bidirectional Code <-> SSOT YAML perimeters & SQL render_sql parameter sync."""
 
     def test_GLOBAL_ARC_30_bidirectional_perimeters_sync(self) -> None:
-        cfg = load_config(apply_override=False)
+        cfg = self.get_prod_config()
         dag_ids = sorted(get_all_dag_stage_ids(cfg))
         perimeters = self.load_all_spec_perimeters()
 

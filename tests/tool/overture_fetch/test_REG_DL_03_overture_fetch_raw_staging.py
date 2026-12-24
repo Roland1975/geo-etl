@@ -9,7 +9,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import StrictConfig, load_config
+from config.settings import StrictConfig
 from core.logic_overture_fetch_raw import OvertureFetchRawLogic
 from core.utils.utils_dag_routing import get_stage_run_dir
 from executors import exec_overture_fetch_raw
@@ -24,7 +24,7 @@ class TestRegDl03OvertureFetchRawStaging(BaseGeoETLTest):
     def test_REG_DL_03_overture_fetch_raw_staging_idempotence_and_cleanup(
         self, mock_subprocess: MagicMock, _mock_git_sha: MagicMock
     ) -> None:
-        base_ssot = load_config(apply_override=False)
+        base_ssot = self.get_prod_config()
         ov_base = self.tmp_path / "overture_lake"
         cfg = StrictConfig(base_ssot)
         cfg["global.overture_base_dir"] = ov_base.as_posix()

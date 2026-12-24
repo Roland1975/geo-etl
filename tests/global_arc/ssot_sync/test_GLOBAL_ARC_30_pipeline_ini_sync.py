@@ -17,7 +17,7 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
     """[GLOBAL-ARC-30], [GLOBAL-ARC-35] & [GLOBAL-ARC-52] Bidirectional Pipeline YAML <-> INI, Multi-DAG Topology & CSV Synchronization."""
 
     def test_GLOBAL_ARC_30_pipeline_yaml_and_ini_sync(self) -> None:
-        cfg = load_config(apply_override=False)
+        cfg = self.get_prod_config()
         pipeline_yaml_dir = self.latest_pipeline_dir()
         ini_dir = Path("config/ini")
         assert pipeline_yaml_dir.exists() and ini_dir.exists()

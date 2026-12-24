@@ -49,7 +49,8 @@ class TestGlobalDefToiRingRes6AndTypologies(BaseGeoETLTest):
             assert getattr(utils_cfg_pkg, fn_name) is getattr(utils_cfg_facade, fn_name)
 
         # 3) Full 18 topological base TOIs & exact H3 Res 6 tile counts
-        cfg = load_config(apply_override=False)
+        cfg = self.get_prod_config()
+        assert isinstance(cfg, StrictConfig)
         assert cfg["perimeters_toi.ring_ks"] == [1, 2, 3]
         assert cfg["perimeters_toi.ring_suffix_pattern"] == "{base}_ring{k}_res6"
         assert cfg["perimeters_toi.ring_clip_to_profile"] is True

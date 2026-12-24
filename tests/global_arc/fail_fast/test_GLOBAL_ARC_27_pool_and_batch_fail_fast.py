@@ -9,7 +9,6 @@ import h3.api.basic_int as h3_int
 import pytest
 import requests
 
-from config.settings import load_config
 from core.base_processor import BaseMapReduceProcessor
 from core.logic_infra_build_routing_pillars import InfraBuildRoutingPillarsProcessor
 from core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest import InfraProbesAndManifestMixin
@@ -99,7 +98,7 @@ class TestGlobalArc27PoolAndBatchFailFast(BaseGeoETLTest):
         pbf_p = sb / "osm/belgium.osm.pbf"
         pbf_p.parent.mkdir(parents=True, exist_ok=True); pbf_p.write_bytes(b"STAGE50_OUTAGE_PBF_" * 64)
         (sb / "gtfs").mkdir(parents=True, exist_ok=True)
-        cfg: Dict[str, Any] = dict(load_config(apply_override=False))
+        cfg: Dict[str, Any] = dict(self.get_prod_config())
         cfg.update({
             "engine.temp_dir": (sb / "temp_spill").as_posix(), "global.valhalla_osm_pbf_path": pbf_p.as_posix(),
             "global.gtfs_root_dir": (sb / "gtfs").as_posix(), "global.valhalla_cache_dir": (sb / "valhalla_cache").as_posix(),
