@@ -68,7 +68,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
 
         guide_files = sorted(Path("docs/guides").rglob("*.md"))
         allowed_cats = {"infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports", "devex_batch"}
-        assert len(guide_files) == 29 and list(Path("docs/guides").glob("*.md")) == []
+        assert len(guide_files) == 30 and list(Path("docs/guides").glob("*.md")) == []
         assert {p.name for p in Path("docs/guides").iterdir() if p.is_dir()} == allowed_cats
 
         assert not (run_dir / "html").exists()
@@ -186,7 +186,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert not (real_infra_dir / "html").exists()
         frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
         assert "`25` Stages" in frozen_readme
-        assert len(guide_files) == 29 and all(f"docs/guides/{g.relative_to(Path('docs/guides')).as_posix()}" in frozen_readme for g in guide_files)
+        assert len(guide_files) == 30 and all(f"docs/guides/{g.relative_to(Path('docs/guides')).as_posix()}" in frozen_readme for g in guide_files)
         nested_root = self.tmp_path / "nested_guides_repo"
         (nested_root / "docs/guides/infra").mkdir(parents=True)
         (nested_root / "README.md").write_text("# Nested README\n", encoding="utf-8")
