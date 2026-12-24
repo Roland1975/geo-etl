@@ -41,12 +41,31 @@ def _collect_local_tag_vars(fn_node: ast.AST) -> Set[str]:
         for node in ast.walk(stmt):
             if isinstance(node, ast.Assign) and BUILDER_TAG_RE.search(ast.unparse(node.value)):
                 tagged.update(t.id for t in node.targets if isinstance(t, ast.Name))
-            elif (
-                isinstance(node, ast.AnnAssign) and node.value is not None
-                and isinstance(node.target, ast.Name) and BUILDER_TAG_RE.search(ast.unparse(node.value))
-            ):
-                tagged.add(node.target.id)
+            elif isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name):
+                if BUILDER_TAG_RE.search(ast.unparse(node.value)):
+                    tagged.add(node.target.id)
     return tagged
+
+
+def _find_multi_imports(tree: ast.AST, rel: str) -> List[str]:
+    """Return PEP-8 E401 multi-import violations (`import a, b`) found in an AST."""
+    return [
+        f"{rel}:{n.lineno} import {', '.join(a.name for a in n.names)}"
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Import) and len(n.names) > 1
+    ]
+
+
+def _find_raises_outside_functions(tree: ast.AST, rel: str) -> List[str]:
+    """Return `ast.Raise` nodes located outside any FunctionDef or AsyncFunctionDef."""
+    in_fn = {
+        id(sub)
+        for scope in ast.walk(tree)
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for sub in ast.walk(scope)
+        if isinstance(sub, ast.Raise)
+    }
+    return [f"OUTSIDE_FN_RAISE {rel}:{n.lineno}" for n in ast.walk(tree) if isinstance(n, ast.Raise) and id(n) not in in_fn]
 
 
 def test_BUILDER_ARCH_01_headers_and_fractal_budgets() -> None:
@@ -101,7 +120,7 @@ def test_BUILDER_ARCH_01_headers_and_fractal_budgets() -> None:
 
 
 def test_BUILDER_ARCH_01_ast_config_get_and_tagged_raises() -> None:
-    """Enforce zero permissive config.get(), zero bare raise, and [BUILDER-*] tagged exceptions."""
+    """Enforce zero permissive config.get(), zero bare/outside-function raise, and [BUILDER-*] tagged exceptions."""
     config_get_violations: List[str] = []
     raise_violations: List[str] = []
 
@@ -109,6 +128,7 @@ def test_BUILDER_ARCH_01_ast_config_get_and_tagged_raises() -> None:
         for py_path in sorted((MODULE_ROOT / pkg).rglob("*.py")):
             rel = py_path.relative_to(MODULE_ROOT).as_posix()
             tree = ast.parse(py_path.read_text(encoding="utf-8"))
+            raise_violations.extend(_find_raises_outside_functions(tree, rel))
 
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
@@ -117,33 +137,32 @@ def test_BUILDER_ARCH_01_ast_config_get_and_tagged_raises() -> None:
                         isinstance(recv, ast.Attribute) and recv.attr in {"config", "cfg"}
                     ):
                         config_get_violations.append(f"{rel}:{node.lineno}")
-
-            for scope in ast.walk(tree):
-                if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    local_tags = _collect_local_tag_vars(scope)
-                    for sub in ast.walk(scope):
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    local_tags = _collect_local_tag_vars(node)
+                    for sub in ast.walk(node):
                         if not isinstance(sub, ast.Raise):
                             continue
                         if sub.exc is None:
                             raise_violations.append(f"BARE_RAISE {rel}:{sub.lineno}")
                             continue
                         exc_src = ast.unparse(sub.exc)
-                        if BUILDER_TAG_RE.search(exc_src):
-                            continue
-                        if isinstance(sub.exc, ast.Call) and any(
-                            isinstance(a, ast.Name) and a.id in local_tags for a in sub.exc.args
+                        if BUILDER_TAG_RE.search(exc_src) or (
+                            isinstance(sub.exc, ast.Call)
+                            and any(isinstance(a, ast.Name) and a.id in local_tags for a in sub.exc.args)
                         ):
                             continue
                         raise_violations.append(f"UNTAGGED_RAISE {rel}:{sub.lineno} -> {exc_src}")
 
     assert not config_get_violations, f"[BUILDER-ARCH-01] Forbidden config.get(): {config_get_violations}"
     assert not raise_violations, f"[BUILDER-ARCH-01] Raise contract violations: {raise_violations}"
+    assert _find_raises_outside_functions(ast.parse("raise RuntimeError('[BUILDER-ARCH-01] top')\n"), "<synth>")
+    assert _find_raises_outside_functions(ast.parse("class C:\n    raise ValueError('cls')\n"), "<synth>")
+    assert not _find_raises_outside_functions(ast.parse("def f() -> None:\n    raise RuntimeError('[BUILDER-ARCH-01] ok')\n"), "<synth>")
 
 
 def test_BUILDER_ARCH_01_ssot_spec_tag_and_test_bijection() -> None:
     """Verify exact bijection between 5 BUILDER-* YAML specs, [BUILDER-*] tags, and 6 test suites."""
-    specs_dir = MODULE_ROOT / "docs/ssot/yaml/specs"
-    spec_files = sorted(specs_dir.glob("BUILDER_*.yaml"))
+    spec_files = sorted((MODULE_ROOT / "docs/ssot/yaml/specs").glob("BUILDER_*.yaml"))
     assert len(spec_files) == 5, f"Expected 5 BUILDER_*.yaml specs, found {len(spec_files)}"
 
     spec_bindings: Dict[str, List[str]] = {}
@@ -172,13 +191,10 @@ def test_BUILDER_ARCH_01_ssot_spec_tag_and_test_bijection() -> None:
         if rel.startswith("docs/ssot/yaml/specs/") or ONESHOT_MISSION_RE.match(rel):
             continue
         if path.suffix in {".py", ".yaml", ".ini", ".mk", ".css", ".js"} or path.name == "Makefile":
-            txt = path.read_text(encoding="utf-8", errors="ignore")
-            found_tags.update(BUILDER_TAG_RE.findall(txt))
+            found_tags.update(BUILDER_TAG_RE.findall(path.read_text(encoding="utf-8", errors="ignore")))
 
-    orphan_tags = sorted(found_tags - spec_ids)
-    orphan_specs = sorted(spec_ids - found_tags)
-    assert not orphan_tags, f"[BUILDER-ARCH-01] Orphan [BUILDER-*] tags: {orphan_tags}"
-    assert not orphan_specs, f"[BUILDER-ARCH-01] Unreferenced BUILDER-* specs: {orphan_specs}"
+    assert not (found_tags - spec_ids), f"[BUILDER-ARCH-01] Orphan [BUILDER-*] tags: {sorted(found_tags - spec_ids)}"
+    assert not (spec_ids - found_tags), f"[BUILDER-ARCH-01] Unreferenced BUILDER-* specs: {sorted(spec_ids - found_tags)}"
 
 
 def _is_sys_path(node: ast.AST) -> bool:
@@ -187,8 +203,9 @@ def _is_sys_path(node: ast.AST) -> bool:
 
 
 def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
-    """Enforce zero cross-perimeter imports, zero sys.path mutation, zero Parquet, and zero forbidden CLI/legacy leaks."""
+    """Enforce zero cross-perimeter imports, PEP-8 E401 multi-imports, sys.path mutation, Parquet, and legacy leaks."""
     import_violations: List[str] = []
+    multi_import_violations: List[str] = []
     sys_path_violations: List[str] = []
     parquet_violations: List[str] = []
     legacy_violations: List[str] = []
@@ -196,7 +213,6 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
     self_rel = Path(__file__).resolve().relative_to(MODULE_ROOT).as_posix()
 
     assert not (MODULE_ROOT / "core/mixins/builder_private").exists()
-
     for path in _iter_repo_files():
         rel = path.relative_to(MODULE_ROOT).as_posix()
         if path.suffix.lower() in {".parquet", ".geoparquet"}:
@@ -204,40 +220,30 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
 
         if path.suffix == ".py":
             tree = ast.parse(path.read_text(encoding="utf-8"))
+            multi_import_violations.extend(_find_multi_imports(tree, rel))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
-                    import_violations.extend(
-                        f"{rel}:{node.lineno} import {a.name}" for a in node.names if a.name.split(".")[0] in FORBIDDEN_IMPORTS
-                    )
+                    import_violations.extend(f"{rel}:{node.lineno} import {a.name}" for a in node.names if a.name.split(".")[0] in FORBIDDEN_IMPORTS)
                 elif isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[0] in FORBIDDEN_IMPORTS:
                     import_violations.append(f"{rel}:{node.lineno} from {node.module}")
-                elif (
-                    isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and _is_sys_path(node.func.value)
-                    and node.func.attr in {"append", "insert", "extend", "pop", "remove", "clear"}
-                ):
+                elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and _is_sys_path(node.func.value) and node.func.attr in {"append", "insert", "extend", "pop", "remove", "clear"}:
                     sys_path_violations.append(f"{rel}:{node.lineno} sys.path.{node.func.attr}")
                 elif isinstance(node, (ast.Assign, ast.AugAssign)):
                     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                    sys_path_violations.extend(
-                        f"{rel}:{node.lineno} sys.path assign" for tgt in targets if _is_sys_path(tgt)
-                    )
+                    sys_path_violations.extend(f"{rel}:{node.lineno} sys.path assign" for tgt in targets if _is_sys_path(tgt))
 
         if rel == self_rel or ONESHOT_MISSION_RE.match(rel) or path.suffix.lower() in {".jpeg", ".jpg", ".png"}:
             continue
         txt = path.read_text(encoding="utf-8", errors="ignore")
         legacy_violations.extend(f"{rel} contains '{tok}'" for tok in FORBIDDEN_LEGACY_TOKENS if tok in txt)
-        if (
-            (rel.startswith(("config/", "core/", "tools/")) and path.suffix == ".py")
-            or rel == "Makefile"
-            or (rel.startswith("makefiles/") and path.suffix == ".mk")
-        ):
-            cli_violations.extend(
-                f"{rel} matches forbidden '{lbl}' CLI invocation" for lbl, pat in FORBIDDEN_CLI_PATTERNS if pat.search(txt)
-            )
+        if (rel.startswith(("config/", "core/", "tools/")) and path.suffix == ".py") or rel == "Makefile" or (rel.startswith("makefiles/") and path.suffix == ".mk"):
+            cli_violations.extend(f"{rel} matches forbidden '{lbl}' CLI invocation" for lbl, pat in FORBIDDEN_CLI_PATTERNS if pat.search(txt))
 
     assert not import_violations, f"[BUILDER-ARCH-01] Forbidden imports: {import_violations}"
+    assert not multi_import_violations, f"[BUILDER-ARCH-01] PEP-8 E401 multi-imports: {multi_import_violations}"
     assert not sys_path_violations, f"[BUILDER-ARCH-01] Forbidden sys.path mutations: {sys_path_violations}"
     assert not parquet_violations, f"[BUILDER-ARCH-01] Parquet outside data/: {parquet_violations}"
     assert not legacy_violations, f"[BUILDER-ARCH-01] Legacy private tokens detected: {legacy_violations}"
     assert not cli_violations, f"[BUILDER-ARCH-01] Forbidden CLI invocations: {cli_violations}"
+    assert _find_multi_imports(ast.parse("import os, sys\n"), "<synth>")
+    assert not _find_multi_imports(ast.parse("import os\nimport sys\n"), "<synth>")
