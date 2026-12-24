@@ -1,14 +1,12 @@
 # tests/tool/devex_cli/test_TOOL_DEVEX_05_activate_toi_dataset_bounds.py
 
 import math
-from pathlib import Path
 import pytest
 
 from config.settings import load_config
 from core.utils.utils_geometry import compute_halo_bbox
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
-from tools.mixins.batch_scheduler.mixin_batch_runs import BatchRunsMixin
 from tools.toggle_aliases import generate_override_file
 
 
@@ -175,10 +173,6 @@ class TestToolDevex05ActivateToiDatasetBounds(DevexCliSuiteMixin, BaseGeoETLTest
             assert merged_cb["global.valhalla_health_probe_origin_lat"] == 49.6808
             ov_cb_txt = ov_cb.read_text(encoding="utf-8")
             assert "[probe_regional_macro_routes]" not in ov_cb_txt and "[ingest_overture_transit]" not in ov_cb_txt
-
-        # Dynamic cross-border run triplet extraction without hardcoded KNOWN_TOI_SLUGS
-        cb_run = Path("ISO_20261125T200000_2026-10-21.0_benelux_border_corridor_arlon_luxembourg")
-        assert BatchRunsMixin.extract_run_triplet(cb_run) == ("2026-10-21.0", "benelux_border_corridor", "arlon_luxembourg")
 
         # Macro-regional datalake dataset via global.overture_datalake_bbox (parity with logic_overture_fetch_raw)
         cb_ini_base = (ini_dir / "02_crossborder_perimeters.ini").read_text(encoding="utf-8")

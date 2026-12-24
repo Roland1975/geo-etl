@@ -186,4 +186,4 @@ class TestToolDevex16BatchResumeAndAutoRecovery(BaseGeoETLTest):
             fp_d = repo_root / rel_p; txt_d = fp_d.read_text(encoding="utf-8")
             assert len(txt_d.splitlines()) <= max_l and (not max_b or fp_d.stat().st_size <= max_b) and all(k in txt_d for k in ("make batch-resume", "resume_context.md", "max_auto_resume"))
         assert "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py" in CheckQaTool.resolve_impacted_tests(repo_root, ["config/agent_harness_contract.yaml"])
-        assert {"tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_16_batch_resume_and_auto_recovery.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py"}.issubset(set(CheckQaTool.resolve_impacted_tests(repo_root, ["AGENTS.md"])))
+        assert {"tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py"}.issubset(set(CheckQaTool.resolve_impacted_tests(repo_root, ["AGENTS.md"])))

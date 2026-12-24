@@ -6,7 +6,7 @@ from pathlib import Path
 from config.settings import StrictConfig
 from tests.base_test import BaseGeoETLTest
 from tools.audit_dead_refs import AuditDeadRefsTool
-from tools.batch_scheduler import BatchSchedulerTool
+from tools.check_qa import CheckQaTool
 from tools.make_help import MakeHelpTool
 
 
@@ -100,9 +100,9 @@ assert "core.utils.utils_dag_routing" in sys.modules and isinstance(t_help, mh.M
 
         # 2. Subprocess #2: isolated mirror WITHOUT config/
         ext_pkg = tmp_root / "ext_pkg"
-        for rel_f in ("tools/__init__.py", "tools/base_tool.py", "tools/audit_dead_refs.py", "tools/make_help.py", "tools/audit_workspace.py", "tools/export_codebase.py", "tools/sync_headers.py", "tools/om_manager.py", "tools/mixins/__init__.py", "core/__init__.py", "core/utils/__init__.py", "core/utils/utils_config.py"):
+        for rel_f in ("tools/__init__.py", "tools/base_tool.py", "tools/audit_dead_refs.py", "tools/make_help.py", "tools/audit_workspace.py", "tools/export_codebase.py", "tools/sync_headers.py", "tools/mixins/__init__.py", "core/__init__.py", "core/utils/__init__.py", "core/utils/utils_config.py"):
             dst = ext_pkg / rel_f; dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(repo_root / rel_f, dst)
-        for rel_d in ("tools/mixins/impact_graph", "tools/mixins/audit_workspace", "tools/mixins/audit_fractal", "tools/mixins/export_codebase", "tools/mixins/sync_headers", "tools/mixins/om_manager", "core/utils/config"):
+        for rel_d in ("tools/mixins/impact_graph", "tools/mixins/audit_workspace", "tools/mixins/audit_fractal", "tools/mixins/export_codebase", "tools/mixins/sync_headers", "core/utils/config"):
             shutil.copytree(repo_root / rel_d, ext_pkg / rel_d, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         assert not (ext_pkg / "config").exists()
 
@@ -154,7 +154,7 @@ for label, fn, tag in (
         assert p2.returncode == 0, f"Subprocess #2 failed:\nSTDOUT:\n{p2.stdout}\nSTDERR:\n{p2.stderr}"
 
         # 3. In-process non-regression for BaseCLITool subclasses & mutualized standalone CLI --help without PYTHONPATH
-        for tool_inst in (BatchSchedulerTool(root_dir=repo_root), MakeHelpTool(root_dir=repo_root), AuditDeadRefsTool(root_dir=repo_root)):
+        for tool_inst in (CheckQaTool(root_dir=repo_root), MakeHelpTool(root_dir=repo_root), AuditDeadRefsTool(root_dir=repo_root)):
             assert isinstance(tool_inst.config, StrictConfig) and "dags.registry" in tool_inst.config
         help_probe = (
             f"import contextlib, io, runpy, sys\nfrom pathlib import Path\nrr = Path({repo_root.as_posix()!r}).resolve()\n"

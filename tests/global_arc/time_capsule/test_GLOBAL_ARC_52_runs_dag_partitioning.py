@@ -19,7 +19,6 @@ from executors.base_executor import BaseExecutor
 import main as main_mod
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
-from tools.batch_scheduler import BatchSchedulerTool
 from tools.generate_docs import GenerateDocsTool
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.export_validate import ValidationRunResolverMixin
@@ -96,7 +95,7 @@ class TestGlobalArc52RunsDagPartitioning(TimeCapsuleSuiteMixin, BaseGeoETLTest):
             iter_dag_run_dirs(cfg, runs_base_dir=runs_base, dag_name="iso")
         shutil.rmtree(coll_flat)
 
-        # 5. Dual-read integration across all 7 migrated CLI tools
+        # 5. Dual-read integration across all 6 migrated CLI tools
         # 5a. InspectCapsuleTool
         insp = InspectCapsuleTool(root_dir=sim_root)
         assert insp.resolve_run_dir(iso_part.name, runs_base_dir=runs_base) == iso_part
@@ -135,13 +134,6 @@ class TestGlobalArc52RunsDagPartitioning(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         cells = MetricsMatrixMixin.apply_cell_override(build_default_crescendo_cells(), f"P1_A1:DONE:{iso_part.name}", runs_dir=runs_base)
         p1_a1 = next(c for c in cells if c["cell_id"] == "P1_A1")
         assert p1_a1["status"] == "DONE" and p1_a1["tiles_hash"] == "a1b2c3d4e5f6" and p1_a1["res6_tiles_count"] == 1
-
-        # 5g. BatchSchedulerTool.resolve_target_runs (partitioned vs legacy flat relative run_dir)
-        sched = BatchSchedulerTool(root_dir=sim_root)
-        t_part = sched.resolve_target_runs(iso_part.name)
-        t_flat = sched.resolve_target_runs(iso_flat.name)
-        assert t_part[0]["run_dir"] == f"data/runs/iso/{iso_part.name}"
-        assert t_flat[0]["run_dir"] == f"data/runs/{iso_flat.name}"
 
         # 6. Core writer (main.py) & 5 core dual-read consumers (deps, routing, pinning, crescendo)
         w_base = self.tmp_path / "writer_runs"

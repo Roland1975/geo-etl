@@ -1,175 +1,97 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py
 
-import io, os, sys
 from pathlib import Path
-from typing import Any, Dict, List
-from unittest.mock import MagicMock, patch
-import pytest, yaml
+import re
+import yaml
 
 from tests.base_test import BaseGeoETLTest
-import tools.agy_run as agy_run_mod
-from tools.agy_run import _emit_dual, build_isolated_agy_env, detect_latest_version, redact_aws_secrets, run_pty_session
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
-from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import AGY_BRAIN_DIR_ENV
 
 
 class TestToolDevex07AwsCliAndAgyIsolation(BaseGeoETLTest):
-    """[TOOL-DEVEX-07] Validates headless agy AWS env isolation, deterministic secret redaction, AGENTS.md/runbook docs & SSOT bounds."""
+    """[TOOL-DEVEX-07] & [TOOL-DEVEX-16] Validates geo-etl governance: AGENTS.md AWS/self-heal locks, agent_harness_contract, Makefile orchestrator delegation, runbook & SSOT specs."""
 
-    def test_TOOL_DEVEX_07_aws_cli_and_agy_isolation(self, capsys: pytest.CaptureFixture[str]) -> None:
-        # 1) build_isolated_agy_env: strips AWS_* (case-insensitive), pins /dev/null & IMDS off, preserves non-AWS & avoids mutation
-        syn_akia = "AKIA" + "0" * 16
-        syn_asia = "ASIA" + "Z" * 16
-        syn_sec = "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "SYNTHETIC1"
-        syn_tok = "IQoJb3JpZ2luX2Vj" + "SYNTHETICTOKEN99"
-        src_env: Dict[str, str] = {
-            "PATH": "/usr/local/bin:/usr/bin",
-            "HOME": "/home/ubuntu",
-            "AGY_CLI_HIDE_ACCOUNT_INFO": "1",
-            "BATCH_SUPERVISED": "1",
-            "CUSTOM_KEEP": "keep_me",
-            "AWS_ACCESS_KEY_ID": syn_akia,
-            "AWS_SECRET_ACCESS_KEY": syn_sec,
-            "AWS_SESSION_TOKEN": syn_tok,
-            "AWS_PROFILE": "geo-etl",
-            "AWS_DEFAULT_REGION": "eu-central-1",
-            "AWS_SHARED_CREDENTIALS_FILE": "/home/ubuntu/.aws/credentials",
-            "AWS_CONFIG_FILE": "/home/ubuntu/.aws/config",
-            "AWS_EC2_METADATA_DISABLED": "false",
-            "aws_custom_var": "lower_leak",
-        }
-        src_snapshot = dict(src_env)
-        iso = build_isolated_agy_env(src_env)
-        assert src_env == src_snapshot
-        for stripped_k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE", "AWS_DEFAULT_REGION", "aws_custom_var"):
-            assert stripped_k not in iso
-        assert iso["AWS_SHARED_CREDENTIALS_FILE"] == "/dev/null"
-        assert iso["AWS_CONFIG_FILE"] == "/dev/null"
-        assert iso["AWS_EC2_METADATA_DISABLED"] == "true"
-        assert iso["TZ"] == "Europe/Brussels"
-        for kept_k in ("PATH", "HOME", "AGY_CLI_HIDE_ACCOUNT_INFO", "BATCH_SUPERVISED", "CUSTOM_KEEP"):
-            assert iso[kept_k] == src_snapshot[kept_k]
-
-        with patch.dict(os.environ, {"AWS_ACCESS_KEY_ID": syn_akia, "AWS_PROFILE": "geo-etl", "aws_custom_var": "x", "KEEP_PARENT_VAR": "ok"}):
-            iso_from_os = build_isolated_agy_env()
-            assert os.environ["AWS_ACCESS_KEY_ID"] == syn_akia and os.environ["AWS_PROFILE"] == "geo-etl"
-            assert "AWS_ACCESS_KEY_ID" not in iso_from_os and "AWS_PROFILE" not in iso_from_os and "aws_custom_var" not in iso_from_os
-            assert iso_from_os["AWS_SHARED_CREDENTIALS_FILE"] == "/dev/null" and iso_from_os["AWS_CONFIG_FILE"] == "/dev/null"
-            assert iso_from_os["AWS_EC2_METADATA_DISABLED"] == "true" and iso_from_os["KEEP_PARENT_VAR"] == "ok"
-
-        # 2) redact_aws_secrets & _emit_dual: AKIA/ASIA + INI/shell/JSON/YAML secrets scrubbed across log_f, raw_f & stdout
-        assert redact_aws_secrets("") == ""
-        benign = "INFO: OGC:CRS84 export complete (2682 tiles, 0 errors)."
-        assert redact_aws_secrets(benign) == benign
-        multi_secret = "\n".join([
-            f"key1={syn_akia} key2={syn_asia}",
-            f"aws_secret_access_key = {syn_sec}",
-            f'export AWS_SECRET_ACCESS_KEY="{syn_sec}"',
-            f"export AWS_SESSION_TOKEN={syn_tok}",
-            f'{{"aws_secret_access_key": "{syn_sec}", "aws_session_token": "{syn_tok}"}}',
-            f"aws_secret_access_key: '{syn_sec}'",
-            benign,
-        ])
-        redacted = redact_aws_secrets(multi_secret)
-        for leak in (syn_akia, syn_asia, syn_sec, syn_tok):
-            assert leak not in redacted
-        assert redacted.count("[REDACTED_AWS_ACCESS_KEY_ID]") == 2
-        assert redacted.count("[REDACTED_AWS_SECRET]") == 6
-        assert benign in redacted
-
-        capsys.readouterr()
-        log_buf, raw_buf = io.StringIO(), io.StringIO()
-        _emit_dual(log_buf, multi_secret + "\n", raw_buf)
-        stdout_captured = capsys.readouterr().out
-        for sink_out in (log_buf.getvalue(), raw_buf.getvalue(), stdout_captured):
-            for leak in (syn_akia, syn_asia, syn_sec, syn_tok):
-                assert leak not in sink_out
-            assert "[REDACTED_AWS_ACCESS_KEY_ID]" in sink_out and "[REDACTED_AWS_SECRET]" in sink_out and benign in sink_out
-
-        # 3) run_pty_session integration: (a) mocked Popen env isolation + (b) real local fake Python CLI PTY redaction
-        sim_root = self.tmp_path / "sim_aws_iso"
-        ver = detect_latest_version(Path("docs"))
-        ssot_rel = "docs/ssot" if ver == "ssot" else f"docs/v{ver}"
-        for sub in (ssot_rel, "docs/prompts"):
-            (sim_root / sub).mkdir(parents=True, exist_ok=True)
-        (sim_root / f"{ssot_rel}/prompt_initio.txt").write_text("# tpl\n>>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]\n<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]\n", encoding="utf-8")
-        (sim_root / "docs/prompts/inv.txt").write_text("STATIC_BODY\n- BUILD={BUILD_ID} | LOG_FILE={LOG_FILE} | DRAFT={DRAFT_CONTENT}", encoding="utf-8")
-        draft_p = sim_root / "draft_aws.md"
-        draft_p.write_text("AWS isolation test draft", encoding="utf-8")
-        empty_brain = self.tmp_path / "empty_brain"
-        empty_brain.mkdir(parents=True, exist_ok=True)
-
-        step_mock = sim_root / "data/batches/ISO_20261219_190000_lot99.0/01__999_mock_popen"
-        step_mock.mkdir(parents=True, exist_ok=True)
-        captured_envs: List[Dict[str, str]] = []
-        fake_proc = MagicMock()
-        fake_proc.pid = 999999
-        fake_proc.poll.return_value = 0
-
-        def _fake_popen(*_a: Any, **kw: Any) -> MagicMock:
-            captured_envs.append(dict(kw["env"]))
-            return fake_proc
-
-        polluted = {"AWS_ACCESS_KEY_ID": syn_akia, "AWS_SECRET_ACCESS_KEY": syn_sec, "AWS_PROFILE": "geo-etl", "aws_custom_var": "bad", AGY_BRAIN_DIR_ENV: str(empty_brain)}
-        with patch.dict(os.environ, polluted), patch.object(agy_run_mod.subprocess, "Popen", side_effect=_fake_popen), patch.object(agy_run_mod, "_read_until_prompt_ready", return_value=""), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="N/A"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "sync_repo_tree"):
-            run_pty_session("inv", "mock_popen", draft_file=draft_p, root_dir=sim_root, agy_cmd=["fake-agy"], idle_timeout=0.1, max_timeout=5.0, log_file=step_mock / "inv_thinking.log", raw_log_file=step_mock / "inv_raw.log", prompt_file=step_mock / "prompt_initio.txt")
-            assert os.environ["AWS_ACCESS_KEY_ID"] == syn_akia and os.environ["AWS_SECRET_ACCESS_KEY"] == syn_sec and os.environ["AWS_PROFILE"] == "geo-etl"
-        assert len(captured_envs) == 1
-        c_env = captured_envs[0]
-        assert all(k not in c_env for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_PROFILE", "aws_custom_var"))
-        assert c_env["AWS_SHARED_CREDENTIALS_FILE"] == "/dev/null" and c_env["AWS_CONFIG_FILE"] == "/dev/null" and c_env["AWS_EC2_METADATA_DISABLED"] == "true"
-
-        step_pty = sim_root / "data/batches/ISO_20261219_190100_lot99.1/01__998_pty_redact"
-        step_pty.mkdir(parents=True, exist_ok=True)
-        fake_cli_src = (
-            "import os, sys\n"
-            "assert os.environ.get('AWS_SHARED_CREDENTIALS_FILE') == '/dev/null'\n"
-            "assert os.environ.get('AWS_CONFIG_FILE') == '/dev/null'\n"
-            "assert os.environ.get('AWS_EC2_METADATA_DISABLED') == 'true'\n"
-            "assert all(k not in os.environ for k in ('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_PROFILE', 'aws_custom_var'))\n"
-            f"k1, k2, s1, t1 = {syn_akia!r}, {syn_asia!r}, {syn_sec!r}, {syn_tok!r}\n"
-            "sys.stdout.write('>\\n? for shortcuts\\n'); sys.stdout.flush()\n"
-            "buf = ''\n"
-            "while (ch := sys.stdin.read(1)):\n"
-            "    if ch == '\\x1b': sys.stdout.write('\\n? for shortcuts\\n'); sys.stdout.flush(); continue\n"
-            "    buf += ch\n"
-            "    if ch in ('\\r', '\\n'):\n"
-            "        ln, buf = buf.strip(), ''\n"
-            "        if '/usage' in ln: sys.stdout.write('Models & Quota\\nWeekly Limit Remaining 99%\\nesc Close\\n'); sys.stdout.flush()\n"
-            "        elif '/exit' in ln: break\n"
-            "        elif ln:\n"
-            "            sys.stdout.write(f'○ Thought for 0.1s\\n- ENV_ISOLATION_OK: verified headless AWS child env\\n- Found {k1} and {k2}\\n- aws_secret_access_key={s1}\\n- aws_session_token={t1}\\n? for shortcuts\\n')\n"
-            "            sys.stdout.flush()\n"
-        )
-        capsys.readouterr()
-        with patch.dict(os.environ, polluted), patch.object(agy_run_mod, "sync_repo_tree"):
-            run_pty_session("inv", "pty_redact", draft_file=draft_p, root_dir=sim_root, agy_cmd=[sys.executable, "-u", "-c", fake_cli_src], idle_timeout=0.1, max_timeout=10.0, log_file=step_pty / "inv_thinking.log", raw_log_file=step_pty / "inv_raw.log", prompt_file=step_pty / "prompt_initio.txt")
-            assert os.environ["AWS_ACCESS_KEY_ID"] == syn_akia and os.environ["AWS_PROFILE"] == "geo-etl"
-        pty_stdout = capsys.readouterr().out
-        pty_log_txt = (step_pty / "inv_thinking.log").read_text(encoding="utf-8")
-        pty_raw_txt = (step_pty / "inv_raw.log").read_text(encoding="utf-8")
-        for out_txt in (pty_log_txt, pty_raw_txt, pty_stdout):
-            for leak in (syn_akia, syn_asia, syn_sec, syn_tok):
-                assert leak not in out_txt
-            assert "ENV_ISOLATION_OK" in out_txt
-            assert "[REDACTED_AWS_ACCESS_KEY_ID]" in out_txt and "[REDACTED_AWS_SECRET]" in out_txt
-
-        # 4) Static fractal, exports, AGENTS.md, runbook & SSOT checks
+    def test_TOOL_DEVEX_07_aws_cli_and_agy_isolation(self) -> None:
         repo_root = Path(__file__).resolve().parents[3]
-        agy_lines = (repo_root / "tools/agy_run.py").read_text(encoding="utf-8").splitlines()
-        assert len(agy_lines) <= 250
-        assert "build_isolated_agy_env" in agy_run_mod.__all__ and "redact_aws_secrets" in agy_run_mod.__all__
 
-        agents_txt = (repo_root / "AGENTS.md").read_text(encoding="utf-8")
-        assert all(tok in agents_txt for tok in ("TOOL-DEVEX-07", "/home/ubuntu/.aws/credentials", "*accessKeys*.csv", "--dryrun", '--exclude "*.txt"', "build_isolated_agy_env()", "redact_aws_secrets()", "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml"))
+        # 1) AGENTS.md (<= 8000 B): AWS [TOOL-DEVEX-07] & Self-Healing/Auto-Resume [TOOL-DEVEX-16] locks
+        agents_path = repo_root / "AGENTS.md"
+        assert agents_path.stat().st_size <= 8000
+        agents_txt = agents_path.read_text(encoding="utf-8")
+        for tok in (
+            "TOOL-DEVEX-07", "/home/ubuntu/.aws/credentials", "*accessKeys*.csv", "--dryrun", '--exclude "*.txt"',
+            "build_isolated_agy_env()", "redact_aws_secrets()", "AWS_SHARED_CREDENTIALS_FILE=/dev/null",
+            "AWS_CONFIG_FILE=/dev/null", "AWS_EC2_METADATA_DISABLED=true", "TOOL_DEVEX_07.yaml",
+        ):
+            assert tok in agents_txt, f"[TOOL-DEVEX-07] Missing AWS lock token in AGENTS.md: {tok}"
+        for tok in (
+            "TOOL-DEVEX-16", "max_self_heal_attempts = 2", "self_heal_timeout_sec = 900.0", "max_auto_resume = 1",
+            "BATCH_SELF_HEAL_ACTIVE=1", "BATCH_AUTO_RESUME_ACTIVE=1", "SAME_ERROR_STOP", "resume_context.md",
+            "self_heal_events.jsonl", "BATCH_QUEUE_SCHEMA", "BATCH_STATE_SCHEMA", "TOOL_DEVEX_16.yaml",
+        ):
+            assert tok in agents_txt, f"[TOOL-DEVEX-16] Missing self-heal lock token in AGENTS.md: {tok}"
 
+        # 2) config/agent_harness_contract.yaml: auto_spawn, workspace_targets & ssot_publication_contract
+        contract_doc = yaml.safe_load((repo_root / "config/agent_harness_contract.yaml").read_text(encoding="utf-8"))
+        auto_cfg = contract_doc["auto_spawn_read_only_contract"]
+        assert auto_cfg["max_spawn_depth"] == 1
+        assert auto_cfg["max_non_doc_files_normative"] == 12 and auto_cfg["max_non_doc_files_fail_fast"] == 15
+        assert set(auto_cfg["mission_modes"].keys()) == {"READ_ONLY", "READ_ONLY_PLAN", "WRITE_COMMIT"}
+        assert "release_closure_pin_clean_policy" in auto_cfg
+        assert auto_cfg["docker_compose_module_exemption"]["forbidden_services"] == ["valhalla", "valhalla-2"]
+        assert str(auto_cfg["enforcer_module"]).endswith("mixin_batch_auto_spawn.py")
+
+        ws_targets = contract_doc["workspace_targets"]["targets"]
+        assert {"geo-etl", "isfyou-builder", "orchestrator"}.issubset(ws_targets.keys())
+        assert ws_targets["geo-etl"]["forbidden_git_prefixes"] == ["modules/", "orchestrator/"]
+        ssot_pub = contract_doc["ssot_publication_contract"]
+        assert ssot_pub["master_repo"] == "geo-etl" and ssot_pub["output_rel_dir"] == "data/ssot"
+        assert ssot_pub["auto_publish_on_lot_done"] is True and ssot_pub["pin_symlink_active"] is False
+        assert len(ssot_pub["consumer_pin_schema"]["required_fields"]) == 8
+
+        # 3) makefiles/05_batch.mk (11 batch-*) & makefiles/00_helpers.mk (4 om-*) orchestrator delegation
+        mk_batch = (repo_root / "makefiles/05_batch.mk").read_text(encoding="utf-8")
+        assert "python3 tools/batch_scheduler.py" not in mk_batch
+        phony_match = re.search(r"^\.PHONY:\s*(.+)$", mk_batch, re.MULTILINE)
+        assert phony_match is not None
+        batch_targets = phony_match.group(1).split()
+        assert len(batch_targets) == 11 and all(t.startswith("batch-") for t in batch_targets)
+        batch_sections = re.split(r"(?m)^([a-z0-9_-]+):\s*$", mk_batch)
+        batch_recipes = {batch_sections[i]: batch_sections[i + 1] for i in range(1, len(batch_sections) - 1, 2)}
+        for tgt in batch_targets:
+            assert "PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py" in batch_recipes[tgt], f"Target {tgt} missing orchestrator delegation"
+
+        mk_helpers = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8")
+        assert "python3 tools/om_manager.py" not in mk_helpers
+        helper_sections = re.split(r"(?m)^([a-z0-9_-]+):\s*$", mk_helpers)
+        helper_recipes = {helper_sections[i]: helper_sections[i + 1] for i in range(1, len(helper_sections) - 1, 2)}
+        for om_tgt in ("om-read", "om-plan", "om-write", "om-lint"):
+            assert "PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/om_manager.py" in helper_recipes[om_tgt], f"Target {om_tgt} missing orchestrator delegation"
+
+        # 4) Runbook docs/guides/devex_batch/agy_batch_debugging_and_recovery.md governance tokens
         guide_txt = (repo_root / "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md").read_text(encoding="utf-8")
-        assert all(tok in guide_txt for tok in ("build_isolated_agy_env()", "redact_aws_secrets()", "raw_handle", "AGENTS.md", "[TOOL-DEVEX-07]"))
+        for tok in (
+            "[TOOL-DEVEX-07]", "[TOOL-DEVEX-16]", "build_isolated_agy_env()", "redact_aws_secrets()", "raw_handle",
+            "AGENTS.md", "self_heal_events.jsonl", "resume_context.md", "make batch-resume", "SAME_ERROR_STOP",
+        ):
+            assert tok in guide_txt, f"Missing token in runbook: {tok}"
 
-        spec_path = repo_root / "docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml"
-        spec_txt = spec_path.read_text(encoding="utf-8")
-        assert len(spec_txt.splitlines()) <= 45 and spec_path.stat().st_size <= 24_576
-        spec_entry = yaml.safe_load(spec_txt)["specifications"][0]
-        assert "AGENTS.md" in spec_entry["implementation"]
-        assert "test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py" in spec_entry["test_binding"]
+        # 5) Specs TOOL_DEVEX_07.yaml & TOOL_DEVEX_16.yaml + INI [batch] + doc coherence
+        for spec_rel, exp_id in (
+            ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_07.yaml", "TOOL-DEVEX-07"),
+            ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_16.yaml", "TOOL-DEVEX-16"),
+        ):
+            sp = repo_root / spec_rel
+            stxt = sp.read_text(encoding="utf-8")
+            assert len(stxt.splitlines()) <= 45 and sp.stat().st_size <= 24_576
+            entry = yaml.safe_load(stxt)["specifications"][0]
+            assert entry["id"] == exp_id
+            if exp_id == "TOOL-DEVEX-07":
+                assert "AGENTS.md" in entry["implementation"]
+                assert "test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py" in entry["test_binding"]
+
+        prod_cfg = self.get_prod_config()
+        assert int(prod_cfg["batch.max_self_heal_attempts"]) == 2
+        assert float(prod_cfg["batch.self_heal_timeout_sec"]) == 900.0
+        assert int(prod_cfg["batch.max_auto_resume"]) == 1
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []

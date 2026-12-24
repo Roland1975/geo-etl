@@ -99,9 +99,11 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
         t_perim = "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py"
         t_bind = "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py"
         t_gen_om = "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py"
-        t_prm_rt = "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py"
-        t_om_cli = "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py"
         t_ssot_fr = "tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py"
+        t_aws_iso = "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py"
+        t_ag_ops = "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py"
+        t_mp_par = "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_meta_prompt_ground_truth_parity.py"
+        t_pub_ssot = "tests/tool/devex_cli/test_TOOL_DEVEX_17_publish_ssot.py"
         t_mro = "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py"
         t_mod_iso = "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py"
         t_orc_iso = "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_orchestrator_isolation.py"
@@ -109,7 +111,6 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
         t_exp04 = "tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py"
         t_arc42 = "tests/global_arc/scale_up/test_GLOBAL_ARC_42_asymmetric_worker_ram.py"
         t_val10 = "tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py"
-        t_prm_iso = "tests/tool/batch_scheduler/test_TOOL_DEVEX_04_prompt_initio_isolation.py"
 
         res_csv = CheckQaTool.resolve_impacted_tests(repo_root, ["config/csv/routing_tuples_cfg.csv"])
         assert {t_csv_sov, t_csv_fp}.issubset(res_csv) and t_exp01 not in res_csv
@@ -133,16 +134,18 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
             assert {t_yaml, t_perim, t_bind}.issubset(CheckQaTool.resolve_impacted_tests(repo_root, [sp_path]))
         assert {t_yaml, t_ini_sync}.issubset(CheckQaTool.resolve_impacted_tests(repo_root, ["docs/ssot/yaml/pipeline/build_daas_index_res12.yaml"]))
         assert t_gen_om in CheckQaTool.resolve_impacted_tests(repo_root, ["docs/missions/015_plan_medium_suite_tests_couverture_et_rapidite.md"])
-        assert {t_prm_rt, t_om_cli}.issubset(CheckQaTool.resolve_impacted_tests(repo_root, ["docs/prompts/run_write.txt"]))
-        assert t_ssot_fr in CheckQaTool.resolve_impacted_tests(repo_root, ["meta_prompt.yaml"])
         for root_f, exp_set in (
+            ("docs/prompts/run_write.txt", {t_ssot_fr, t_ag_ops, t_mp_par}),
+            ("meta_prompt.yaml", {t_ssot_fr, t_ag_ops, t_mp_par}),
+            ("config/agent_harness_contract.yaml", {t_yaml, t_aws_iso, t_ag_ops}),
+            ("AGENTS.md", {t_exp01, t_ssot_fr, t_aws_iso, t_ag_ops}),
             ("mypy.ini", {t_mro, t_mod_iso, t_orc_iso}),
             (".gitignore", {t_mod_iso, t_orc_iso}),
             ("config/audit_rules.yaml", {t_yaml, t_ws_int, t_check_qa}),
             ("Dockerfile.sandbox", {t_exp04}),
             ("requirements-sandbox.txt", {t_exp04}),
             ("docker-compose.yml", {t_arc42, t_exp04, t_val10}),
-            ("docs/ssot/prompt_initio.txt", {t_prm_iso, t_prm_rt, t_om_cli}),
+            ("docs/ssot/prompt_initio.txt", {t_ssot_fr, t_pub_ssot}),
         ):
             assert set(CheckQaTool.resolve_impacted_tests(repo_root, [root_f])) == exp_set
 

@@ -25,17 +25,17 @@ _NON_PY_SSOT_RULES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
     ("docs/ssot/yaml/specs/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py")),
     ("docs/ssot/yaml/pipeline/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py")),
     ("docs/missions/0", ".md", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py",)),
-    ("docs/prompts/", ".txt", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py")),
-    ("meta_prompt.yaml", "", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py")),
-    ("config/agent_harness_contract.yaml", "", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_auto_spawn_read_only.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_auto_spawn_devex_exemptions.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py")),
-    ("AGENTS.md", "", ("tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_16_batch_resume_and_auto_recovery.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py")),
+    ("docs/prompts/", ".txt", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_meta_prompt_ground_truth_parity.py")),
+    ("meta_prompt.yaml", "", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_meta_prompt_ground_truth_parity.py")),
+    ("config/agent_harness_contract.yaml", "", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py")),
+    ("AGENTS.md", "", ("tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py")),
     ("mypy.ini", "", ("tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_mixin_mro_integrity.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_orchestrator_isolation.py")),
     (".gitignore", "", ("tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_orchestrator_isolation.py")),
     ("config/audit_rules.yaml", "", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_workspace_integrity.py", "tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py")),
     ("Dockerfile.sandbox", "", ("tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py",)),
     ("requirements-sandbox.txt", "", ("tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py",)),
     ("docker-compose.yml", "", ("tests/global_arc/scale_up/test_GLOBAL_ARC_42_asymmetric_worker_ram.py", "tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py", "tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py")),
-    ("docs/ssot/prompt_initio.txt", "", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_prompt_initio_isolation.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py", "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py")),
+    ("docs/ssot/prompt_initio.txt", "", ("tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/devex_cli/test_TOOL_DEVEX_17_publish_ssot.py")),
 )
 
 

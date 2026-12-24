@@ -14,7 +14,6 @@ from core.utils.dag.dag_registry import resolve_stage_dag
 from main import freeze_run_artifacts, get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.time_capsule.mixin_time_capsule import TimeCapsuleSuiteMixin
-from tools.batch_scheduler import BatchSchedulerTool
 from tools.generate_docs import generate_capsule_docs
 from tools.inspect_capsule import InspectCapsuleTool, _CAPSULE_REQUIRED_ARTIFACTS
 from tools.overture_admin import OvertureAdminTool
@@ -156,10 +155,6 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
         assert lineage["build_id"] == build_id and len(lineage) == 28
         for tk in ("lot_id", "batch_id", "git_commit", "overture_run_id", "osm_graph_hash", "overture_origins_hash", "overture_targets_hash", "routing_cfg_hash"):
             assert tk in lineage
-        b_dir = self.tmp_path / "data/batches/ISO_20261207_222631_lot185.1"
-        b_dir.mkdir(parents=True, exist_ok=True)
-        run_sh = BatchSchedulerTool(root_dir=self.tmp_path).render_run_batch_script(b_dir, "v1.62", [])
-        assert 'export GEO_ETL_BATCH_ID="${BATCH_ID}"' in run_sh.read_text(encoding="utf-8")
         ov_root = self.tmp_path / "ov_trace"
         ov_ds = ov_root / "2026-11-18.0" / "brussels"
         ov_ds.mkdir(parents=True, exist_ok=True)

@@ -12,7 +12,6 @@ import pyarrow.parquet as pq
 import pytest
 
 from tests.base_test import BaseGeoETLTest
-from tools.mixins.batch_scheduler.mixin_batch_runs import BatchRunsMixin
 from tools.overture_admin import OvertureAdminTool
 
 _ACTIVE_8 = (
@@ -149,16 +148,8 @@ class TestRegDl03OverturePromoteAndRollback(BaseGeoETLTest):
         rm_rb2 = json.loads((ov_root / rel2 / "release_manifest.json").read_text(encoding="utf-8"))
         assert rm_rb2["release"] == rel2 and rm_rb2["producer_action"] == "rollback" and rm_rb2["revision_id"] == rb_exp["revision_id"]
 
-        # 6. Zero hardcoded release literal in mixin_batch_runs.py & concrete release preservation
+        # 6. Makefile dry-run checks (safe booleans & deprecated fetch-overture)
         repo_root = Path(__file__).resolve().parents[3]
-        mbr_src = (repo_root / "tools/mixins/batch_scheduler/mixin_batch_runs.py").read_text(encoding="utf-8")
-        assert "2026-10-21.0" not in mbr_src
-        fake_run = self.tmp_path / "ISO_20261125T120000_2026-11-18.0_brussels_brussels"
-        fake_run.mkdir(parents=True)
-        (fake_run / "settings.ini").write_text("[ingest_overture_transit]\noverture_release = active\noverture_source_dataset = brussels\n[global]\nactive_toi = brussels\n", encoding="utf-8")
-        assert BatchRunsMixin.extract_run_triplet(fake_run, repo_root) == ("2026-11-18.0", "brussels", "brussels")
-
-        # 7. Makefile dry-run checks (safe booleans & deprecated fetch-overture)
         for make_args, must_have, must_not in (
             (["overture"], ("main.py --dag overture",), ()),
             (["overture-activate", "aliases=0-20", "release=2026-11-18.0", "dataset=brussels", "lean=0"], ("--dag overture",), ("--lean",)),

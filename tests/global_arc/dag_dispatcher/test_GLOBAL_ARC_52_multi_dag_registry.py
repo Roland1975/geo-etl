@@ -17,7 +17,6 @@ from core.utils.utils_time_capsule import freeze_run_artifacts
 import main
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.dag_dispatcher.mixin_dag_dispatcher import DagDispatcherSuiteMixin
-from tools.batch_scheduler import BatchSchedulerTool
 from tools.export_validate import resolve_validation_run_dir
 from tools.inspect_capsule import InspectCapsuleTool
 from tools.mixins.audit_workspace.mixin_exception_sig_auditor import ExceptionAndSignatureAuditorMixin
@@ -51,14 +50,6 @@ class TestGlobalArc52MultiDagRegistry(DagDispatcherSuiteMixin, BaseGeoETLTest):
         ov_fb_dir = self.tmp_path / "ov_cache" / "2026-10-21.0"
         ov_fb_dir.mkdir(parents=True, exist_ok=True)
         assert _resolve_stage_fallback("ov_fetch_raw", cfg3, self.tmp_path / "empty_runs", "OVERTURE_*", {}) == ov_fb_dir
-        bs_root = self.tmp_path / "bs_ndag"
-        (bs_root / "data/batches/OVERTURE_20261125_120000_lot99").mkdir(parents=True, exist_ok=True)
-        (bs_root / "data/runs/OVERTURE_20261125T120000_2026-10-21.0_brussels_brussels").mkdir(parents=True, exist_ok=True)
-        bs_tool = BatchSchedulerTool(root_dir=bs_root, config=cfg3)
-        assert [r["batch_id"] for r in bs_tool.bootstrap_queue_from_batches()] == ["OVERTURE_20261125_120000_lot99"]
-        ov_targets = bs_tool.resolve_target_runs("OVERTURE_20261125T120000_2026-10-21.0_brussels_brussels")
-        assert len(ov_targets) == 1 and ov_targets[0]["release"] == "2026-10-21.0" and ov_targets[0]["toi"] == "brussels"
-        assert bs_tool.resolve_target_runs()[0]["run_id"] == "OVERTURE_20261125T120000_2026-10-21.0_brussels_brussels"
         all_ids = get_all_dag_stage_ids(cfg2)
         assert "enrich_gtfs_layer_res12" in all_ids and "infra_prep_osm" in all_ids and "infra_build_tiles" in all_ids
         assert resolve_stage_dag(cfg2, "infra_build_tiles") == "infra"
