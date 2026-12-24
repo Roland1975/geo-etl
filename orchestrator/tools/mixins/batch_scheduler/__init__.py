@@ -1,5 +1,5 @@
 # tools/mixins/batch_scheduler/__init__.py
-"""[ORCH-AGY-01] [ORCH-BATCH-01] Re-exports for all 26 orchestrator batch_scheduler and AGY mixins and public constants."""
+"""[ORCH-AGY-01] [ORCH-BATCH-01] Re-exports for all 27 orchestrator batch_scheduler and AGY mixins and public constants."""
 
 from tools.mixins.batch_scheduler.mixin_agy_docker_exec import (
     AGY_DOCKER_SESSION_ENV,
@@ -39,6 +39,14 @@ from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import (
     BatchAutoSpawnMixin,
 )
 from tools.mixins.batch_scheduler.mixin_batch_control import BatchControlMixin
+from tools.mixins.batch_scheduler.mixin_batch_dequeue_diag import (
+    DEFAULT_DEQUEUE_DIAG_TIMEOUT,
+    DEQUEUE_DIAG_ACTIVE_ENV,
+    DEQUEUE_DIAG_TIMEOUT_ENV,
+    DEQUEUE_ERROR_FILENAME,
+    DEQUEUE_REPORT_FILENAME,
+    BatchDequeueDiagMixin,
+)
 from tools.mixins.batch_scheduler.mixin_batch_ergonomics import BatchErgonomicsMixin
 from tools.mixins.batch_scheduler.mixin_batch_exit_classifier import (
     EPERM_FORK_EXEC_TOKEN,
@@ -118,6 +126,7 @@ __all__ = [
     "DEFAULT_AGY_RUN_MODEL",
     "DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD",
     "DEFAULT_CONVERSATIONS_KEEP_RECENT",
+    "DEFAULT_DEQUEUE_DIAG_TIMEOUT",
     "DEFAULT_IDLE_TIMEOUT",
     "DEFAULT_MAX_STARTUP_RETRIES",
     "DEFAULT_MAX_TIMEOUT",
@@ -125,7 +134,11 @@ __all__ = [
     "DEFAULT_STARTUP_STALL_TIMEOUT",
     "DEFAULT_TARGET_NAME",
     "DEFAULT_UNSTALL_SCHEDULE",
+    "DEQUEUE_DIAG_ACTIVE_ENV",
+    "DEQUEUE_DIAG_TIMEOUT_ENV",
+    "DEQUEUE_ERROR_FILENAME",
     "DEQUEUE_GUARD_ERROR_CODES",
+    "DEQUEUE_REPORT_FILENAME",
     "DOCKER_EXEC_BASE_ENV",
     "EPERM_FORK_EXEC_TOKEN",
     "EXIT_CATEGORIES",
@@ -164,6 +177,7 @@ __all__ = [
     "BatchArchiveMixin",
     "BatchAutoSpawnMixin",
     "BatchControlMixin",
+    "BatchDequeueDiagMixin",
     "BatchErgonomicsMixin",
     "BatchExitClassifierMixin",
     "BatchGitCommitMixin",

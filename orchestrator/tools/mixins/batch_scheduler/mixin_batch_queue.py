@@ -23,6 +23,7 @@ BATCH_QUEUE_SCHEMA = pa.schema([
     ("parent_report", pa.string()), ("parent_seq", pa.string()),
 ])
 _OPTION1_TS_RE = re.compile(r"^b\d{1,5}-lot\d+(?:\.\d+)?__[a-z0-9_-]+__(\d{4})(\d{2})(\d{2})[_T](\d{2})(\d{2})(\d{2})$")
+_DEQUEUE_ERR_CODE_RE = re.compile(r"(?:\*\*)?error_code(?:\*\*)?\s*:\s*`?([a-z0-9_]+)`?", re.IGNORECASE)
 
 
 class BatchQueueMixin:
@@ -63,9 +64,12 @@ class BatchQueueMixin:
             ends = [str(r.get("ended_at", "")) for r in s_rows if r.get("ended_at")]
             started_at, ended_at = (min(starts) if starts else ""), (max(ends) if ends else "")
             statuses = [str(r.get("status", "PENDING")) for r in s_rows]
-            status, exit_code, err_reason = "DONE", 0, ""
+            status, exit_code, err_reason, is_mat = "DONE", 0, "", True
             if is_archived: status, exit_code, err_reason = "ARCHIVED", 0, ""
             elif pid_alive: status, ended_at, exit_code, err_reason = "RUNNING", "", 0, ""
+            elif not statuses and (dq_p := bdir / "dequeue_error.md").is_file():
+                m_ec = _DEQUEUE_ERR_CODE_RE.search(dq_p.read_text(encoding="utf-8", errors="replace"))
+                status, exit_code, err_reason, is_mat = "FAILED", 1, (m_ec.group(1) if m_ec else "dequeue_failed"), (bdir / "run_batch.sh").is_file()
             elif not statuses: status = "QUEUED" if (bdir / "run_batch.sh").is_file() else "DONE"
             elif all(s == "DONE" for s in statuses): status, exit_code, err_reason = "DONE", 0, ""
             elif any(s == "FAILED" for s in statuses):
@@ -102,7 +106,7 @@ class BatchQueueMixin:
                 "fail_fast_lot": bool(True if plan.get("fail_fast_lot") is None else plan.get("fail_fast_lot")),
                 "parent_batch_id": p_bid, "lot_minor": lot_min_val, "parent_lot": parent_lot, "queue_rank": 0.0,
                 "commit_sha": commit_sha, "build_id": build_id, "enqueued_paths": enq_paths, "enqueued_sha256": enq_shas,
-                "materialized": True, "parent_report": str(plan.get("parent_report") or ""), "parent_seq": str(plan.get("parent_seq") or ""),
+                "materialized": is_mat, "parent_report": str(plan.get("parent_report") or ""), "parent_seq": str(plan.get("parent_seq") or ""),
             })
         ordered = self.order_queue_rows(rows)
         for idx, r in enumerate(ordered, start=1):

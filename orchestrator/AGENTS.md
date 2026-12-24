@@ -37,7 +37,7 @@ Complète `meta_prompt.yaml` avec les règles d'architecture Strangler Fig, de c
 
 ## [Matrice SSOT Locale, Surface CLI Makefile & Cutover ([ORCH-ARC-01] / [ORCH-BATCH-01] / [ORCH-AGY-01])]
 
-- **Matrice SSOT active (`docs/ssot/yaml/specs/`)** : `00_document.yaml` et `3` specs en `status: active` en bijection exacte avec les `9` suites hermétiques de `tests/` — `ORCH_ARC_01.yaml` (`3` suites), `ORCH_BATCH_01.yaml` (`5` suites) et `ORCH_AGY_01.yaml` (`1` suite), chacune `<= 45 L` et `<= 24 576 B`.
+- **Matrice SSOT active (`docs/ssot/yaml/specs/`)** : `00_document.yaml` et `3` specs en `status: active` en bijection exacte avec les `10` suites hermétiques de `tests/` — `ORCH_ARC_01.yaml` (`3` suites), `ORCH_BATCH_01.yaml` (`6` suites) et `ORCH_AGY_01.yaml` (`1` suite), chacune `<= 45 L` et `<= 24 576 B`.
 - **Surface CLI `Makefile` autonome (`20` cibles, `0` snippet inline)** :
   - **QA (`8`)** : `help`, `mypy`, `test`, `sync-headers`, `budget`, `tree`, `check-q`, `clean`.
   - **OM (`4`)** : `om-read`, `om-plan`, `om-write`, `om-lint` (`tools/om_manager.py`).

@@ -216,8 +216,11 @@ class BatchReportsMixin:
         for q_row, batch_dir, step_rows, step_dir_by_seq in lot_payloads:
             lot_label, batch_id = f"lot{int(q_row['lot'])}.{int(q_row.get('lot_minor') or 0)}", str(q_row["batch_id"])
             if not step_rows:
-                missions_total += 1; reports_missing += 1; lot_status, dur_m = str(q_row["status"]), round(float(q_row["duration_s"]) / 60.0, 2)
-                lines.extend(["", _BANNER_LINE, f"[LOT: {lot_label} | {batch_id}]", f"STATUS: {lot_status} | DURATION: {dur_m:.2f}m | COMMIT: N/A | EXIT: {int(q_row['exit_code'])}", _BANNER_LINE, f"[RAPPORT INDISPONIBLE — STATUS: {lot_status}]"])
+                missions_total += 1; lot_status, dur_m = str(q_row["status"]), round(float(q_row["duration_s"]) / 60.0, 2)
+                root_rep = next((txt for fn in ("final_report.md", "dequeue_error.md") if (rp := batch_dir / fn).is_file() and rp.stat().st_size > 0 and (txt := rp.read_text(encoding="utf-8", errors="replace").strip())), None)
+                lines.extend(["", _BANNER_LINE, f"[LOT: {lot_label} | {batch_id}]", f"STATUS: {lot_status} | DURATION: {dur_m:.2f}m | COMMIT: N/A | EXIT: {int(q_row['exit_code'])}", _BANNER_LINE, root_rep if root_rep is not None else f"[RAPPORT INDISPONIBLE — STATUS: {lot_status}]"])
+                if root_rep is not None: reports_found += 1
+                else: reports_missing += 1
                 continue
             for step_row in step_rows:
                 missions_total += 1; seq, source_id, slug, step_status = str(step_row["seq"]), str(step_row["source_id"]), str(step_row["slug"]), str(step_row["status"])

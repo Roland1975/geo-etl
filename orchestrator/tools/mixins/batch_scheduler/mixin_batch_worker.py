@@ -96,21 +96,28 @@ class BatchWorkerMixin:
                 script_path = batch_dir / "run_batch.sh"
                 if not is_resume:
                     try: self._check_git_clean()
-                    except RuntimeError:
+                    except RuntimeError as exc:
+                        if hasattr(self, "write_dequeue_failure_artifacts"):
+                            self.write_dequeue_failure_artifacts(batch_id, target, exc, error_code="preflight_failed_at_dequeue")
                         self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "git_dirty"})
                         final_rc = 1; break
                 rank_idx = next((i for i, r in enumerate(rows, start=1) if str(r["batch_id"]) == batch_id), 1)
                 cur_bid = str(target.get("build_id") or "").strip()
                 live_build_id = format_build_id(rank_idx, int(target["lot"]), int(target.get("lot_minor") or 0)) if (prev_status == "QUEUED" or not cur_bid) else cur_bid
                 if not bool(target.get("materialized", True)):
+                    self._dequeue_diag_done_id: Optional[str] = None
                     try: self.materialize_batch(target, live_build_id=live_build_id)
                     except (ValueError, FileNotFoundError, RuntimeError) as exc:
+                        if getattr(self, "_dequeue_diag_done_id", None) != batch_id and hasattr(self, "write_dequeue_failure_artifacts"):
+                            self.write_dequeue_failure_artifacts(batch_id, {**target, "build_id": live_build_id}, exc)
                         err_code = next((c for c in DEQUEUE_GUARD_ERROR_CODES if c in str(exc)), "")
                         self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": err_code or "materialize_failed"})
                         final_rc = 1
                         if err_code: continue
                         break
                 if not script_path.is_file():
+                    if hasattr(self, "write_dequeue_failure_artifacts"):
+                        self.write_dequeue_failure_artifacts(batch_id, {**target, "build_id": live_build_id}, FileNotFoundError(f"[ORCH-BATCH-01] missing_run_script: {script_path.as_posix()}"), error_code="preflight_failed_at_dequeue")
                     self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "missing_run_script"})
                     final_rc = 1; break
                 self.mutate_queue_row(batch_id, updates={"status": "RUNNING", "build_id": live_build_id, "started_at": now_iso, "ended_at": "", "duration_s": 0.0, "pid": my_pid, "exit_code": 0, "error_reason": ""})
