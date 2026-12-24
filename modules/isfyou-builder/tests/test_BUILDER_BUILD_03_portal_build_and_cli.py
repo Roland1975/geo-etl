@@ -36,13 +36,38 @@ def test_BUILDER_BUILD_03_processor_targets_and_cli(
     assert PublishPublicTool(root_dir=builder_workspace, config=cfg).audit_public_dist(pub_dir)["status"] == "PASS"
 
     res_all = proc.run_build(target="all")
-    assert res_all["target"] == "all"
-    assert "private" not in res_all
+    assert res_all["target"] == "all" and "private" not in res_all
+    assert res_all["release_id"] == "v1.03.01" and res_all["catalog_version"] == "v1.03.01"
+    assert res_all["gtfs_operators_count"] == 13
     assert res_all["public"]["rendered_pages_count"] == 10
-    assert res_all["public"]["sample_pages_count"] == 4
+    assert res_all["public"]["sample_pages_count"] == res_all["datarade"]["sample_pages_count"] == 4
     assert res_all["public"]["dataset_portal_pages_count"] == 6
-    assert res_all["datarade"]["listings_count"] == 3
-    assert res_all["datarade"]["guards_status"] == "PASS"
+    assert res_all["datarade"]["listings_count"] == 3 and res_all["datarade"]["guards_status"] == "PASS"
+
+    pub_all_dir = Path(res_all["public"]["public_dist_dir"])
+    dr_all_dir = Path(res_all["datarade"]["datarade_dist_dir"])
+    assert list(pub_all_dir.rglob("*.parquet")) == [] and list(dr_all_dir.rglob("*.parquet")) == []
+    pro_slugs = {"benelux-fr-de", "belgium-national", "luxembourg-greater-region"}
+    assert {p.name for p in (pub_all_dir / "datasets").iterdir() if p.is_dir()} == pro_slugs
+    assert {p.stem for p in (dr_all_dir / "listings").glob("*.json")} == pro_slugs
+    for slug in sorted(pro_slugs):
+        assert (pub_all_dir / f"datasets/{slug}/index.html").is_file()
+        assert (pub_all_dir / f"datasets/{slug}/portal/index.html").is_file()
+        assert (dr_all_dir / f"listings/{slug}.md").is_file()
+        js_doc = json.loads((dr_all_dir / f"listings/{slug}.json").read_text(encoding="utf-8"))
+        assert js_doc["slug"] == slug and js_doc["sku_id"] == "PRO_FULL"
+        assert js_doc["gtfs_operators_count"] == 13 and js_doc["crs"] == "OGC:CRS84"
+    sample_slugs = {"brussels-uccle", "arlon-lux-border"}
+    assert {p.name for p in (pub_all_dir / "samples").iterdir() if p.is_dir()} == sample_slugs
+    assert {p.name for p in (dr_all_dir / "samples").iterdir() if p.is_dir()} == sample_slugs
+    for sub, fname in (
+        ("attribution", "ATTRIBUTION_AND_LICENSES.txt"),
+        ("eula", "DIRECT_B2B_EULA_TEMPLATE.md"),
+        ("privacy", "PRIVACY_GDPR_STATEMENT.md"),
+    ):
+        assert (pub_all_dir / f"data/{sub}/{fname}").read_text(encoding="utf-8") == (
+            dr_all_dir / f"legal/{fname}"
+        ).read_text(encoding="utf-8")
 
     with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*Invalid build target"):
         proc.run_build(target="private")
@@ -75,7 +100,7 @@ def test_BUILDER_BUILD_03_base_builder_hygiene_and_io_utilities(builder_workspac
 
     builder.assert_text_hygiene("CRS: OGC:CRS84 | bg: #0B1120", "clean_sample.html")
 
-    for banned_crs in ("EPSG:4326", "EPSG:3812"):
+    for banned_crs in ("EPSG:4326", "EPSG:3812", "WGS84", "WGS 84", "wgs84", "wgs 84"):
         with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*Banned legacy CRS"):
             builder.assert_text_hygiene(f"Legacy {banned_crs} notice", "crs_check.html")
 
@@ -196,6 +221,8 @@ def test_BUILDER_BUILD_03_datarade_audit_fail_fast_guards(builder_workspace: Pat
         ("listings/bad3.md", ("Run: " + "aws" + " s3 sync data/ s3://bucket\n").encode("utf-8"), r"S3 CLI"),
         ("listings/bad4.md", b"Legacy region: eu-west-1\n", r"eu-west-1"),
         ("listings/bad5.md", b"Key: AKIAIOSFODNN7EXAMPLE\n", r"AWS key prefix"),
+        ("listings/bad6.md", b"Legacy CRS: WGS84\n", r"Banned legacy CRS"),
+        ("listings/bad7.md", b"Legacy CRS: WGS 84\n", r"Banned legacy CRS"),
     )
     for rel, payload, err_pat in cases:
         stage = builder_workspace / "stage_guard_check" / Path(rel).stem

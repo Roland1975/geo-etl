@@ -4,24 +4,20 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from typing import List, Tuple
+from typing import Any, Dict, List, Tuple
 import pytest
 
-from config.settings import load_config
-from core.logic_build_portal import PortalBuilderProcessor
 from tools.publish_public import PublishPublicTool, main as publish_public_main
 
 
 def test_BUILDER_PUB_04_publish_dry_run_apply_and_cli(
-    builder_workspace: Path,
+    public_built_workspace: Tuple[Path, Dict[str, Any], Path],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """[BUILDER-PUB-04] Verifies colored apply=0 dry-run vs apply=1 live rsync, CLI default dry-run, and missing dst."""
-    cfg = load_config(builder_workspace)
-    PortalBuilderProcessor(root_dir=builder_workspace, config=cfg).run_build(target="public")
-    dst_dir = builder_workspace.parent / "isfyou_site_out"
-
+    ws, cfg, _pub_dir = public_built_workspace
+    dst_dir = ws.parent / "isfyou_site_out"
     seen_cmds: List[List[str]] = []
 
     def fake_run(
@@ -34,112 +30,81 @@ def test_BUILDER_PUB_04_publish_dry_run_apply_and_cli(
         return subprocess.CompletedProcess(cmd, 0, stdout="mock rsync ok\n", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    pub_tool = PublishPublicTool(root_dir=builder_workspace, config=cfg)
+    pub_tool = PublishPublicTool(root_dir=ws, config=cfg)
 
     r_dry = pub_tool.execute(apply=False, dst_override=dst_dir.as_posix())
     out_dry = capsys.readouterr().out
-    assert r_dry["apply"] == 0
-    assert r_dry["mode"] == "DRY_RUN"
+    assert r_dry["apply"] == 0 and r_dry["mode"] == "DRY_RUN"
     assert "apply=0" in out_dry and "\033[1;33m" in out_dry
-    assert "--dry-run" in seen_cmds[-1]
-    assert "--delete" in seen_cmds[-1]
-    assert "--exclude=.git" in seen_cmds[-1]
+    assert "--dry-run" in seen_cmds[-1] and "--delete" in seen_cmds[-1] and "--exclude=.git" in seen_cmds[-1]
 
     r_live = pub_tool.execute(apply=True, dst_override=dst_dir.as_posix())
     out_live = capsys.readouterr().out
-    assert r_live["apply"] == 1
-    assert r_live["mode"] == "APPLY"
+    assert r_live["apply"] == 1 and r_live["mode"] == "APPLY"
     assert "apply=1" in out_live and "\033[1;32m" in out_live
-    assert "--dry-run" not in seen_cmds[-1]
-    assert "--delete" in seen_cmds[-1]
-    assert "--exclude=.git" in seen_cmds[-1]
+    assert "--dry-run" not in seen_cmds[-1] and "--delete" in seen_cmds[-1] and "--exclude=.git" in seen_cmds[-1]
 
-    rc = publish_public_main(["--root-dir", builder_workspace.as_posix(), "--dst-dir", dst_dir.as_posix()])
+    rc = publish_public_main(["--root-dir", ws.as_posix(), "--dst-dir", dst_dir.as_posix()])
     out_cli = capsys.readouterr().out
-    assert rc == 0
-    assert "apply=0" in out_cli and "\033[1;33m" in out_cli
-    assert "--dry-run" in seen_cmds[-1]
-    assert "--exclude=.git" in seen_cmds[-1]
+    assert rc == 0 and "apply=0" in out_cli and "\033[1;33m" in out_cli
+    assert "--dry-run" in seen_cmds[-1] and "--exclude=.git" in seen_cmds[-1]
 
-    missing_dst = builder_workspace.parent / "nonexistent_site_out"
+    missing_dst = ws.parent / "nonexistent_site_out"
     with pytest.raises(FileNotFoundError, match=r"\[BUILDER-PUB-04\]"):
         pub_tool.execute(apply=False, dst_override=missing_dst.as_posix())
 
 
-def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(builder_workspace: Path) -> None:
-    """[BUILDER-PUB-04] Verifies audit_public_dist rejects Parquet, dev artifacts, leaks, bad links, CRS, and violets."""
-    cfg = load_config(builder_workspace)
-    res = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg).run_build(target="public")
-    pub_dir = Path(res["public"]["public_dist_dir"])
-    pub_tool = PublishPublicTool(root_dir=builder_workspace, config=cfg)
+def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(
+    public_built_workspace: Tuple[Path, Dict[str, Any], Path],
+) -> None:
+    """[BUILDER-PUB-04] Verifies audit_public_dist rejects Parquet, dev artifacts, leaks, bad links, CRS/WGS84, and violets."""
+    ws, cfg, pub_dir = public_built_workspace
+    pub_tool = PublishPublicTool(root_dir=ws, config=cfg)
 
     with pytest.raises(FileNotFoundError, match=r"\[BUILDER-PUB-04\]"):
-        pub_tool.audit_public_dist(builder_workspace / "missing_public_dist")
-
-    parquet_f = pub_dir / "leak.parquet"
-    parquet_f.write_bytes(b"PAR1")
-    with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*forbidden_extension:leak\.parquet"):
-        pub_tool.audit_public_dist(pub_dir)
-    parquet_f.unlink()
+        pub_tool.audit_public_dist(ws / "missing_public_dist")
 
     vscode_dir = pub_dir / ".vscode"
-    vscode_dir.mkdir()
-    (vscode_dir / "settings.json").write_text("{}", encoding="utf-8")
-    with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*forbidden_dev_artifact"):
-        pub_tool.audit_public_dist(pub_dir)
-    shutil.rmtree(vscode_dir)
+    vscode_dir.mkdir(exist_ok=True)
+    try:
+        (vscode_dir / "settings.json").write_text("{}", encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*forbidden_dev_artifact"):
+            pub_tool.audit_public_dist(pub_dir)
+    finally:
+        shutil.rmtree(vscode_dir, ignore_errors=True)
 
-    leak_html = pub_dir / "v1_proptech_offer.html"
-    leak_html.write_text('<!DOCTYPE html><html lang="en"><body>offer</body></html>', encoding="utf-8")
-    with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*forbidden_private_leak:v1_proptech_offer\.html"):
-        pub_tool.audit_public_dist(pub_dir)
-    leak_html.unlink()
-
-    broken_html = pub_dir / "broken_ref.html"
-    broken_html.write_text('<!DOCTYPE html><html lang="en"><body><a href="missing_page.html">x</a></body></html>', encoding="utf-8")
-    with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*broken_link"):
-        pub_tool.audit_public_dist(pub_dir)
-    broken_html.unlink()
-
-    abs_html = pub_dir / "abs_ref.html"
-    abs_html.write_text('<!DOCTYPE html><html lang="en"><body><a href="/datasets/index.html">x</a></body></html>', encoding="utf-8")
-    with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*non_relative_link"):
-        pub_tool.audit_public_dist(pub_dir)
-    abs_html.unlink()
-
-    esc_html = pub_dir / "escape_ref.html"
-    esc_html.write_text('<!DOCTYPE html><html lang="en"><body><a href="../../../etc/passwd">x</a></body></html>', encoding="utf-8")
-    with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*escaped_link"):
-        pub_tool.audit_public_dist(pub_dir)
-    esc_html.unlink()
-
-    crs_txt = pub_dir / "bad_crs.txt"
-    crs_txt.write_text("Projection EPSG:4326\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*banned_crs"):
-        pub_tool.audit_public_dist(pub_dir)
-    crs_txt.unlink()
-
-    violet_css = pub_dir / "bad_violet.css"
-    violet_css.write_text("body { color: #CC79A7; }\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*banned_violet"):
-        pub_tool.audit_public_dist(pub_dir)
-    violet_css.unlink()
+    probe_cases: Tuple[Tuple[str, bytes, str], ...] = (
+        ("leak.parquet", b"PAR1", r"forbidden_extension:leak\.parquet"),
+        ("v1_proptech_offer.html", b'<!DOCTYPE html><html lang="en"><body>offer</body></html>', r"forbidden_private_leak:v1_proptech_offer\.html"),
+        ("broken_ref.html", b'<!DOCTYPE html><html lang="en"><body><a href="missing_page.html">x</a></body></html>', r"broken_link"),
+        ("abs_ref.html", b'<!DOCTYPE html><html lang="en"><body><a href="/datasets/index.html">x</a></body></html>', r"non_relative_link"),
+        ("escape_ref.html", b'<!DOCTYPE html><html lang="en"><body><a href="../../../etc/passwd">x</a></body></html>', r"escaped_link"),
+        ("bad_crs.txt", b"Projection EPSG:4326\n", r"banned_crs:bad_crs\.txt"),
+        ("bad_wgs84.txt", b"Projection WGS84\n", r"banned_crs:bad_wgs84\.txt"),
+        ("bad_wgs_84.html", b'<!DOCTYPE html><html lang="en"><body>Legacy WGS 84</body></html>\n', r"banned_crs:bad_wgs_84\.html"),
+        ("bad_violet.css", b"body { color: #CC79A7; }\n", r"banned_violet:bad_violet\.css"),
+    )
+    for fname, payload, err_pat in probe_cases:
+        probe = pub_dir / fname
+        probe.write_bytes(payload)
+        try:
+            with pytest.raises(ValueError, match=rf"\[BUILDER-PUB-04\].*{err_pat}"):
+                pub_tool.audit_public_dist(pub_dir)
+        finally:
+            probe.unlink(missing_ok=True)
 
     assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
 
 
 def test_BUILDER_PUB_04_audit_only_mode_and_cli(
-    builder_workspace: Path,
+    public_built_workspace: Tuple[Path, Dict[str, Any], Path],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """[BUILDER-PUB-04] Verifies audit_only=True and --audit-only run without rsync or dst_dir and fail fast."""
-    cfg = load_config(builder_workspace)
-    res = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg).run_build(target="public")
-    pub_dir = Path(res["public"]["public_dist_dir"])
-    missing_dst = builder_workspace.parent / "nonexistent_site_out_audit_only"
+    ws, cfg, pub_dir = public_built_workspace
+    missing_dst = ws.parent / "nonexistent_site_out_audit_only"
     assert not missing_dst.exists()
-
     seen_cmds: List[List[str]] = []
 
     def forbid_run(
@@ -152,31 +117,26 @@ def test_BUILDER_PUB_04_audit_only_mode_and_cli(
         raise AssertionError(f"subprocess.run must not be called in audit_only mode: {cmd}")
 
     monkeypatch.setattr(subprocess, "run", forbid_run)
-    pub_tool = PublishPublicTool(root_dir=builder_workspace, config=cfg)
+    pub_tool = PublishPublicTool(root_dir=ws, config=cfg)
 
     r_audit = pub_tool.execute(audit_only=True, dst_override=missing_dst.as_posix())
     out_audit = capsys.readouterr().out
-    assert r_audit["apply"] == 0
-    assert r_audit["audit_only"] is True
-    assert r_audit["mode"] == "AUDIT_ONLY"
-    assert r_audit["dst_dir"] is None
-    assert r_audit["rsync_cmd"] == []
-    assert r_audit["audit"]["status"] == "PASS"
+    assert r_audit["apply"] == 0 and r_audit["audit_only"] is True and r_audit["mode"] == "AUDIT_ONLY"
+    assert r_audit["dst_dir"] is None and r_audit["rsync_cmd"] == [] and r_audit["audit"]["status"] == "PASS"
     assert "\033[1;36m" in out_audit and "\033[1;32m" in out_audit and "PASS" in out_audit
     assert seen_cmds == []
 
     rc = publish_public_main(
-        ["--audit-only", "--root-dir", builder_workspace.as_posix(), "--dst-dir", missing_dst.as_posix()]
+        ["--audit-only", "--root-dir", ws.as_posix(), "--dst-dir", missing_dst.as_posix()]
     )
     out_cli = capsys.readouterr().out
-    assert rc == 0
-    assert "PASS" in out_cli and "\033[1;36m" in out_cli and "\033[1;32m" in out_cli
+    assert rc == 0 and "PASS" in out_cli and "\033[1;36m" in out_cli and "\033[1;32m" in out_cli
     assert seen_cmds == []
 
     with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\]"):
         pub_tool.execute(apply=True, audit_only=True, dst_override=missing_dst.as_posix())
 
-    missing_src = builder_workspace / "missing_public_src"
+    missing_src = ws / "missing_public_src"
     with pytest.raises(FileNotFoundError, match=r"\[BUILDER-PUB-04\]"):
         pub_tool.execute(audit_only=True, src_override=missing_src.as_posix(), dst_override=missing_dst.as_posix())
 
@@ -186,16 +146,16 @@ def test_BUILDER_PUB_04_audit_only_mode_and_cli(
         with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*forbidden_private_offer_content:leak_probe\.txt"):
             pub_tool.execute(audit_only=True, src_override=pub_dir.as_posix(), dst_override=missing_dst.as_posix())
     finally:
-        contaminated.unlink()
-    assert seen_cmds == []
+        contaminated.unlink(missing_ok=True)
+    assert seen_cmds == [] and pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
 
 
-def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(builder_workspace: Path) -> None:
+def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(
+    public_built_workspace: Tuple[Path, Dict[str, Any], Path],
+) -> None:
     """[BUILDER-PUB-04] Verifies text content leak scan across all 7 extensions and zero false positive on public copy."""
-    cfg = load_config(builder_workspace)
-    res = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg).run_build(target="public")
-    pub_dir = Path(res["public"]["public_dist_dir"])
-    pub_tool = PublishPublicTool(root_dir=builder_workspace, config=cfg)
+    ws, cfg, pub_dir = public_built_workspace
+    pub_tool = PublishPublicTool(root_dir=ws, config=cfg)
 
     index_html = (pub_dir / "index.html").read_text(encoding="utf-8")
     assert "Private vertical cuts available on request" in index_html
@@ -209,7 +169,7 @@ def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(build
     try:
         assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
     finally:
-        benign_prose.unlink()
+        benign_prose.unlink(missing_ok=True)
 
     syn_akia = "AKIA" + "0123456789AB"
     syn_asia = "ASIA" + "9876543210CD"
@@ -237,6 +197,6 @@ def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(build
             with pytest.raises(ValueError, match=rf"\[BUILDER-PUB-04\].*{expected_code}:{re.escape(fname)}"):
                 pub_tool.audit_public_dist(pub_dir)
         finally:
-            probe.unlink()
+            probe.unlink(missing_ok=True)
 
     assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"

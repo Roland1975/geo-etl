@@ -2,6 +2,8 @@
 """[BUILDER-ARCH-01] AST, fractal budget, SSOT bijection, and monorepo isolation guards."""
 
 import ast
+import functools
+import os
 from pathlib import Path
 import re
 from typing import Dict, List, Set, Tuple
@@ -26,9 +28,24 @@ BUILDER_TAG_RE = re.compile(r"\[(BUILDER-[A-Z0-9-]+)\]")
 ONESHOT_MISSION_RE = re.compile(r"^docs/missions/0[5-9]\d|^docs/missions/[1-9]\d{2}")
 
 
-def _iter_repo_files() -> List[Path]:
+@functools.lru_cache(maxsize=1)
+def _iter_repo_files() -> Tuple[Path, ...]:
     """Return tracked workspace files outside excluded runtime/cache directories."""
-    return [p for p in sorted(MODULE_ROOT.rglob("*")) if p.is_file() and not any(part in SKIP_DIRS for part in p.relative_to(MODULE_ROOT).parts)]
+    out: List[Path] = []
+    for root, dirs, files in os.walk(MODULE_ROOT):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        out.extend(Path(root) / fname for fname in sorted(files))
+    return tuple(out)
+
+
+@functools.lru_cache(maxsize=None)
+def _read_text_cached(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="ignore")
+
+
+@functools.lru_cache(maxsize=None)
+def _parse_py_cached(path: Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"))
 
 
 def _collect_local_tag_vars(fn_node: ast.AST) -> Set[str]:
@@ -67,47 +84,39 @@ def test_BUILDER_ARCH_01_headers_and_fractal_budgets() -> None:
     """Enforce 1-line headers, fractal line ceilings, INI hygiene, and mixin method counts."""
     header_violations: List[str] = []
     budget_violations: List[str] = []
+    mixin_violations: List[str] = []
 
     for path in _iter_repo_files():
-        rel = path.relative_to(MODULE_ROOT).as_posix()
-        suffix = path.suffix
+        rel, suffix = path.relative_to(MODULE_ROOT).as_posix(), path.suffix
         if suffix in {".py", ".mk", ".yaml", ".ini"} or path.name == "Makefile":
-            lines = path.read_text(encoding="utf-8").splitlines()
+            lines = _read_text_cached(path).splitlines()
             first = lines[0] if lines else ""
             expected_hdr = {f"# {rel}", f"; {rel}"} if suffix == ".ini" else {f"# {rel}"}
             if first not in expected_hdr:
                 header_violations.append(f"{rel}: {first!r}")
-
             line_count = len(lines)
-            if rel.startswith(("config/", "core/")) and suffix == ".py" and line_count > 350:
-                budget_violations.append(f"PROD {rel}: {line_count}/350L")
-            elif rel.startswith("tools/") and suffix == ".py" and line_count > 250:
-                budget_violations.append(f"TOOL {rel}: {line_count}/250L")
-            elif rel == "tests/conftest.py" and line_count > 60:
-                budget_violations.append(f"CONFTEST {rel}: {line_count}/60L")
-            elif rel.startswith("tests/") and suffix == ".py" and line_count > 300:
-                budget_violations.append(f"TEST {rel}: {line_count}/300L")
-            elif rel.startswith("config/ini/") and suffix == ".ini":
-                if line_count > 140:
-                    budget_violations.append(f"INI {rel}: {line_count}/140L")
-                for idx, raw_ln in enumerate(lines, start=1):
-                    stripped = raw_ln.strip()
-                    if stripped and not stripped.startswith((";", "#", "[")) and re.search(r"\s[;#]", raw_ln):
-                        budget_violations.append(f"INI_INLINE_COMMENT {rel}:{idx}")
-            elif rel.startswith("docs/ssot/yaml/specs/") and suffix == ".yaml" and line_count > 45:
-                budget_violations.append(f"YAML_SPEC {rel}: {line_count}/45L")
-
-    mixin_violations: List[str] = []
-    for mixin_path in sorted((MODULE_ROOT / "core/mixins").rglob("*.py")):
-        if mixin_path.name == "__init__.py":
-            continue
-        tree = ast.parse(mixin_path.read_text(encoding="utf-8"))
-        rel = mixin_path.relative_to(MODULE_ROOT).as_posix()
-        for node in tree.body:
-            if isinstance(node, ast.ClassDef):
-                methods = [it for it in node.body if isinstance(it, (ast.FunctionDef, ast.AsyncFunctionDef))]
-                if not (1 <= len(methods) <= 4):
-                    mixin_violations.append(f"{rel}:{node.name} has {len(methods)} defs (expected 1..4)")
+            for label, cond, limit in (
+                ("PROD", rel.startswith(("config/", "core/")) and suffix == ".py", 350),
+                ("TOOL", rel.startswith("tools/") and suffix == ".py", 250),
+                ("CONFTEST", rel == "tests/conftest.py", 60),
+                ("TEST", rel.startswith("tests/") and rel != "tests/conftest.py" and suffix == ".py", 300),
+                ("INI", rel.startswith("config/ini/") and suffix == ".ini", 140),
+                ("YAML_SPEC", rel.startswith("docs/ssot/yaml/specs/") and suffix == ".yaml", 45),
+            ):
+                if cond and line_count > limit:
+                    budget_violations.append(f"{label} {rel}: {line_count}/{limit}L")
+            if rel.startswith("config/ini/") and suffix == ".ini":
+                budget_violations.extend(
+                    f"INI_INLINE_COMMENT {rel}:{idx}"
+                    for idx, raw_ln in enumerate(lines, start=1)
+                    if (s := raw_ln.strip()) and not s.startswith((";", "#", "[")) and re.search(r"\s[;#]", raw_ln)
+                )
+        if rel.startswith("core/mixins/") and suffix == ".py" and path.name != "__init__.py":
+            for node in _parse_py_cached(path).body:
+                if isinstance(node, ast.ClassDef):
+                    methods = [it for it in node.body if isinstance(it, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                    if not (1 <= len(methods) <= 4):
+                        mixin_violations.append(f"{rel}:{node.name} has {len(methods)} defs (expected 1..4)")
 
     assert not header_violations, f"[BUILDER-ARCH-01] Header violations: {header_violations}"
     assert not budget_violations, f"[BUILDER-ARCH-01] Fractal budget violations: {budget_violations}"
@@ -119,33 +128,30 @@ def test_BUILDER_ARCH_01_ast_config_get_and_tagged_raises() -> None:
     config_get_violations: List[str] = []
     raise_violations: List[str] = []
 
-    for pkg in ("config", "core", "tools"):
-        for py_path in sorted((MODULE_ROOT / pkg).rglob("*.py")):
-            rel = py_path.relative_to(MODULE_ROOT).as_posix()
-            tree = ast.parse(py_path.read_text(encoding="utf-8"))
-            raise_violations.extend(_find_raises_outside_functions(tree, rel))
-
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
-                    recv = node.func.value
-                    if (isinstance(recv, ast.Name) and recv.id in {"config", "cfg"}) or (
-                        isinstance(recv, ast.Attribute) and recv.attr in {"config", "cfg"}
+    for py_path in _iter_repo_files():
+        rel = py_path.relative_to(MODULE_ROOT).as_posix()
+        if py_path.suffix != ".py" or not rel.startswith(("config/", "core/", "tools/")):
+            continue
+        tree = _parse_py_cached(py_path)
+        raise_violations.extend(_find_raises_outside_functions(tree, rel))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
+                recv = node.func.value
+                if (isinstance(recv, ast.Name) and recv.id in {"config", "cfg"}) or (
+                    isinstance(recv, ast.Attribute) and recv.attr in {"config", "cfg"}
+                ):
+                    config_get_violations.append(f"{rel}:{node.lineno}")
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                local_tags = _collect_local_tag_vars(node)
+                for sub in ast.walk(node):
+                    if not isinstance(sub, ast.Raise):
+                        continue
+                    if sub.exc is None:
+                        raise_violations.append(f"BARE_RAISE {rel}:{sub.lineno}")
+                    elif not (
+                        BUILDER_TAG_RE.search(exc_src := ast.unparse(sub.exc))
+                        or (isinstance(sub.exc, ast.Call) and any(isinstance(a, ast.Name) and a.id in local_tags for a in sub.exc.args))
                     ):
-                        config_get_violations.append(f"{rel}:{node.lineno}")
-                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    local_tags = _collect_local_tag_vars(node)
-                    for sub in ast.walk(node):
-                        if not isinstance(sub, ast.Raise):
-                            continue
-                        if sub.exc is None:
-                            raise_violations.append(f"BARE_RAISE {rel}:{sub.lineno}")
-                            continue
-                        exc_src = ast.unparse(sub.exc)
-                        if BUILDER_TAG_RE.search(exc_src) or (
-                            isinstance(sub.exc, ast.Call)
-                            and any(isinstance(a, ast.Name) and a.id in local_tags for a in sub.exc.args)
-                        ):
-                            continue
                         raise_violations.append(f"UNTAGGED_RAISE {rel}:{sub.lineno} -> {exc_src}")
 
     assert not config_get_violations, f"[BUILDER-ARCH-01] Forbidden config.get(): {config_get_violations}"
@@ -162,11 +168,10 @@ def test_BUILDER_ARCH_01_ssot_spec_tag_and_test_bijection() -> None:
 
     spec_bindings: Dict[str, List[str]] = {}
     for sf in spec_files:
-        doc = yaml.safe_load(sf.read_text(encoding="utf-8"))
+        doc = yaml.safe_load(_read_text_cached(sf))
         assert isinstance(doc, dict) and isinstance(doc.get("specifications"), list)
         for entry in doc["specifications"]:
-            spec_id = str(entry["id"])
-            bindings = entry["test_binding"]
+            spec_id, bindings = str(entry["id"]), entry["test_binding"]
             assert isinstance(bindings, list) and bindings, f"{sf.name} test_binding must be non-empty list"
             prefix = f"test_{spec_id.replace('-', '_')}_"
             for tb in bindings:
@@ -182,14 +187,14 @@ def test_BUILDER_ARCH_01_ssot_spec_tag_and_test_bijection() -> None:
     assert len(actual_tests) == 6, f"Expected 6 tests/test_*.py suites, found {sorted(actual_tests)}"
     assert actual_tests == bound_tests, f"Test bijection mismatch: actual={sorted(actual_tests)} bound={sorted(bound_tests)}"
 
-    found_tags: Set[str] = set()
-    for path in _iter_repo_files():
-        rel = path.relative_to(MODULE_ROOT).as_posix()
-        if rel.startswith("docs/ssot/yaml/specs/") or ONESHOT_MISSION_RE.match(rel):
-            continue
-        if path.suffix in {".py", ".yaml", ".ini", ".mk", ".css", ".js"} or path.name == "Makefile":
-            found_tags.update(BUILDER_TAG_RE.findall(path.read_text(encoding="utf-8", errors="ignore")))
-
+    found_tags: Set[str] = {
+        tag
+        for path in _iter_repo_files()
+        if not (rel := path.relative_to(MODULE_ROOT).as_posix()).startswith("docs/ssot/yaml/specs/")
+        and not ONESHOT_MISSION_RE.match(rel)
+        and (path.suffix in {".py", ".yaml", ".ini", ".mk", ".css", ".js"} or path.name == "Makefile")
+        for tag in BUILDER_TAG_RE.findall(_read_text_cached(path))
+    }
     assert not (found_tags - spec_ids), f"[BUILDER-ARCH-01] Orphan [BUILDER-*] tags: {sorted(found_tags - spec_ids)}"
     assert not (spec_ids - found_tags), f"[BUILDER-ARCH-01] Unreferenced BUILDER-* specs: {sorted(spec_ids - found_tags)}"
     assert _unresolved_impl_patterns("docs/missions/001..006_*.md") == ["docs/missions/001..006_*.md"]
@@ -216,9 +221,8 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
         rel = path.relative_to(MODULE_ROOT).as_posix()
         if path.suffix.lower() in {".parquet", ".geoparquet"}:
             parquet_violations.append(rel)
-
         if path.suffix == ".py":
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            tree = _parse_py_cached(path)
             multi_import_violations.extend(_find_multi_imports(tree, rel))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
@@ -230,10 +234,9 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
                 elif isinstance(node, (ast.Assign, ast.AugAssign)):
                     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                     sys_path_violations.extend(f"{rel}:{node.lineno} sys.path assign" for tgt in targets if _is_sys_path(tgt))
-
         if rel == self_rel or ONESHOT_MISSION_RE.match(rel) or path.suffix.lower() in {".jpeg", ".jpg", ".png"}:
             continue
-        txt = path.read_text(encoding="utf-8", errors="ignore")
+        txt = _read_text_cached(path)
         legacy_violations.extend(f"{rel} contains '{tok}'" for tok in FORBIDDEN_LEGACY_TOKENS if tok in txt)
         if (rel.startswith(("config/", "core/", "tools/")) and path.suffix == ".py") or rel == "Makefile" or (rel.startswith("makefiles/") and path.suffix == ".mk"):
             cli_violations.extend(f"{rel} matches forbidden '{lbl}' CLI invocation" for lbl, pat in FORBIDDEN_CLI_PATTERNS if pat.search(txt))
