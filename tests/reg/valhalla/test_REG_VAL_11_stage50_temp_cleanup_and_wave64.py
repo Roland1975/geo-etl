@@ -6,7 +6,6 @@ from unittest.mock import MagicMock, patch
 import h3.api.basic_int as h3_int
 import pytest
 
-from config.settings import load_config
 from core.logic_infra_build_routing_pillars import InfraBuildRoutingPillarsProcessor
 from core.logic_infra_build_transit_probes import InfraBuildTransitProbesProcessor
 from core.parquet_contracts import ParquetContractValidator
@@ -20,7 +19,7 @@ class TestRegVal11Stage50TempCleanupAndWave64(BaseValhallaTest):
 
     def test_REG_VAL_11_stage50_temp_cleanup_and_wave64(self) -> None:
         # (1) Production INI defaults: Stage 50 (64, 44) & Stage 55 (64, 16)
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         assert int(prod_cfg["infra_build_routing_pillars.h3_res6_wave_size"]) == 64
         assert int(prod_cfg["infra_build_routing_pillars.pillars_memory_limit_gb"]) == 44
         assert int(prod_cfg["infra_build_transit_probes.h3_res6_wave_size"]) == 64

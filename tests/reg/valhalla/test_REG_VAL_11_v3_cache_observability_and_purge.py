@@ -9,7 +9,6 @@ from unittest.mock import patch
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import load_config
 from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import InfraManifestPublisherMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.infra_pillars_guard import compute_infra_routing_cfg_hash
@@ -41,7 +40,7 @@ class TestRegVal11V3CacheObservabilityAndPurge(BaseValhallaTest):
         ov_ds_man = ov_ds_dir / "dataset_manifest.json"
         ov_ds_man.write_text(json.dumps({"overture_origins_hash": orig_h, "overture_targets_hash": tgt_h}), encoding="utf-8")
 
-        cfg: Dict[str, Any] = dict(load_config(apply_override=False))
+        cfg: Dict[str, Any] = dict(self.get_prod_config())
         cfg.update({
             "global.valhalla_osm_pbf_path": pbf_p.as_posix(),
             "global.gtfs_root_dir": (sb / "gtfs").as_posix(),

@@ -8,7 +8,6 @@ import h3.api.basic_int as h3_int
 import pytest
 import requests
 
-from config.settings import load_config
 from core.mixins.infra_build_routing_pillars.mixin_infra_probes_and_manifest import InfraProbesAndManifestMixin
 from core.udfs.udfs_matrix import _h3_int_to_parent
 import core.utils.execution.exec_batch_runner as exec_batch_runner
@@ -26,7 +25,7 @@ class TestRegVal09ModalBoundsAndCoalescing(BaseValhallaTest):
     """
 
     def test_REG_VAL_09_modal_euclid_bounds_and_matrix_coalescing(self) -> None:
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         assert float(prod_cfg["infra_build_routing_pillars.max_walk_euclid_m"]) == 4500.0
         assert float(prod_cfg["infra_build_routing_pillars.max_bike_euclid_m"]) == 5500.0
         assert float(prod_cfg["infra_build_routing_pillars.max_auto_euclid_m"]) == 12000.0

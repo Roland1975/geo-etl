@@ -10,7 +10,6 @@ from unittest.mock import patch
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import load_config
 from core.mixins.infra_build_isochrones_res9.mixin_infra_manifest_publisher import InfraManifestPublisherMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.utils_dag_routing import get_dag_spec
@@ -27,7 +26,7 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
     """[REG-VAL-11] & [GLOBAL-ARC-52] Validates append-only revisions, zero-downtime promote, O(1) rollback & CLI profile override."""
 
     def test_REG_VAL_11_infra_promote_rollback_revisions_and_cli_profile(self) -> None:
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         sb = self.tmp_path / "infra_rev_sb"
         pbf_p = sb / "in/osm/belgium.osm.pbf"
         pbf_p.parent.mkdir(parents=True, exist_ok=True)

@@ -6,7 +6,6 @@ import h3.api.basic_int as h3_int
 import pytest
 from shapely import wkt as shapely_wkt
 
-from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 import core.utils.execution.exec_valhalla_h3_partitions as h3_part_mod
 from core.utils.execution import (
@@ -37,7 +36,7 @@ class TestRegVal11H3Res6PartitionPrimitives(BaseGeoETLTest):
         assert facade_resolve_v2_dirs is resolve_valhalla_cache_dir_names
 
         # 1. Exact H3 Res 6 tile counts on all 9 production TOIs (p6(r8) U p6(r9))
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         expected_toi_counts = {
             "uccle_churchill": 3, "uccle_commune": 6, "colfontaine_commune": 4,
             "brussels": 28, "leuven": 12, "arlon": 17, "namur": 21, "hainaut": 448, "belgium": 2347,

@@ -9,7 +9,6 @@ from unittest.mock import patch
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import load_config
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_infra_locks import infra_swap_lock, valhalla_cache_write_lock
 from core.utils.utils_execution import (
@@ -23,7 +22,7 @@ class TestRegVal11H3Res6CacheStatusAndPurge(BaseValhallaTest):
     """[REG-VAL-11] & [GLOBAL-ARC-52] Validates H3 Res 6 cache status, selective purge, artifact checks, revisions & Makefile CLI."""
 
     def test_REG_VAL_11_h3_res6_cache_status_and_purge(self) -> None:
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         sb = self.tmp_path / "h3_cache_admin_sb"
         pbf_p = sb / "in/osm/belgium.osm.pbf"
         pbf_p.parent.mkdir(parents=True, exist_ok=True)

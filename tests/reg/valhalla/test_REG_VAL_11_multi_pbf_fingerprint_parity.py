@@ -6,7 +6,6 @@ from typing import Any, List
 from unittest.mock import patch
 import pytest
 
-from config.settings import load_config
 from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.infra_preflight_guard import verify_infra_preflight
@@ -23,7 +22,7 @@ class TestRegVal11MultiPbfFingerprintParity(BaseValhallaTest):
 
     def test_REG_VAL_11_multi_pbf_fingerprint_parity_osmium_and_halo_preflight(self) -> None:
         # 1) Live Silver mono-PBF determinism & mono-PBF manifest structure
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         live_gh, _ = compute_gtfs_bundle_fingerprint(prod_cfg)
         live_th, live_man = compute_valhalla_graph_fingerprint(prod_cfg)
         assert len(live_gh) == 16 and live_gh == compute_gtfs_bundle_fingerprint(prod_cfg)[0]

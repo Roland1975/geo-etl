@@ -6,7 +6,6 @@ from typing import Any, Dict, List, Tuple
 import h3.api.basic_int as h3_int
 import pyarrow.parquet as pq
 
-from config.settings import load_config
 from core.logic_compute_tt_matrix_res12 import ComputeTtMatrixRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from executors.mixins.base_executor.mixin_export_audit import ExportAndAuditMixin
@@ -171,7 +170,7 @@ class TestRegVal05CircuityWalkDeterminism(BaseValhallaTest):
         s2_txt = (sql_dir / "02_tt_matrix_and_edges.sql").read_text(encoding="utf-8")
         assert "src_prio" in s1_txt and "transit_cats AS (" in s2_txt and "ped_edges AS MATERIALIZED (" in s2_txt and "win_magnets AS MATERIALIZED (" in s2_txt and re.search(r"SUM\([^\n]*ORDER\s+BY\s+entity_idx\s+ASC\)::DOUBLE\s+AS\s+gravity_food_walk", s2_txt, flags=re.IGNORECASE) is not None
 
-        prod_cfg = load_config("ini", override_dir_name=None)
+        prod_cfg = self.get_prod_config()
         assert int(prod_cfg["backprop_tt_edges_res12.z_order_window_size"]) == 400000 and int(prod_cfg["compute_tt_matrix_res12.z_order_window_size"]) == 500000
         self.given_table("mock_det_omap2", ParquetContractValidator().get_contract("ov_origin_res12_to_res11_map"), [
             {"h3_res12": f"{c12_o}::BIGINT", "origin_res11": f"{c11_o}::BIGINT", "anchor_res12": f"{c12_o}::BIGINT", "h3_res9": f"{c9_o}::BIGINT", "h3_res8": f"{c8_o}::BIGINT", "flow_direction": "'TWOWAY'", "d_orig_offset_m": "0.0"},

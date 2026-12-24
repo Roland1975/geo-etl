@@ -11,7 +11,6 @@ import zipfile
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import load_config
 from core.logic_infra_audit_drop import InfraAuditDropProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.config.ssot_footprint_resolver import resolve_toi_context
@@ -30,7 +29,7 @@ class TestGlobalArc52InfraAuditDropAndCrescendo(BaseGeoETLTest):
     """[GLOBAL-ARC-52] [GLOBAL-ARC-32] [GLOBAL-DEF-TOI] [REG-GEN-DAT-01] Validates READ_ONLY infra_audit_drop, profiles & scale_order."""
 
     def test_GLOBAL_ARC_52_infra_audit_drop_and_crescendo(self) -> None:
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         drop_id = "2026-11-26"
         sim_root = self.tmp_path / "sim_infra_audit"
         drops_dir, prep_dir, infra_root = sim_root / "drops", sim_root / "infra/prepared", sim_root / "infra"

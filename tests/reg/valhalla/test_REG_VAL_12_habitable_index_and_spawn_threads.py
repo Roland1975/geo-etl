@@ -11,7 +11,6 @@ import pyarrow.parquet as pq
 import pytest
 import shapely.geometry
 
-from config.settings import load_config
 from core.mixins.infra_build_isochrones_res9.mixin_iso_origins import IsoOriginsMixin
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_h3_partitions import build_h3_res6_tile_origins
@@ -83,7 +82,7 @@ class TestRegVal12HabitableIndexAndSpawnThreads(BaseValhallaTest):
             preload_habitable_origins_by_res6(bad_schema_pq)
 
         # 2. IsoOriginsMixin backward compatibility: O(1) index (0 Parquet reads) & legacy_v2 1-arg call
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         v3_profs = IsoOriginsMixin.resolve_active_isochrone_profiles(prod_cfg, scope="v3")
         leg_profs = IsoOriginsMixin.resolve_active_isochrone_profiles(prod_cfg, scope="legacy_v2")
         ref_t1 = IsoOriginsMixin.build_tile_missing_origins(t1, v3_profs, habitable_origins_parquet=hab_pq, key_by_tier=True)

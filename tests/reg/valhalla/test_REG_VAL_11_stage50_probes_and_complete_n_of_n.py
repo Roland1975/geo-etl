@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 import h3.api.basic_int as h3_int
 import pyarrow.parquet as pq
 
-from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.logic_infra_build_routing_pillars import InfraBuildRoutingPillarsProcessor
 from core.logic_infra_build_transit_probes import InfraBuildTransitProbesProcessor
@@ -23,7 +22,7 @@ class TestRegVal11Stage50ProbesAndCompleteNOfN(BaseValhallaTest):
 
     def test_REG_VAL_11_stage50_probes_and_complete_n_of_n(self) -> None:
         V = ParquetContractValidator()
-        cfg: Dict[str, Any] = dict(load_config(apply_override=False))
+        cfg: Dict[str, Any] = dict(self.get_prod_config())
         sb = self.tmp_path / "s50_p45_sb"
         pbf_p = sb / "osm/belgium.osm.pbf"
         pbf_p.parent.mkdir(parents=True, exist_ok=True); pbf_p.write_bytes(b"STAGE50_P45_MOCK_PBF_" * 64)

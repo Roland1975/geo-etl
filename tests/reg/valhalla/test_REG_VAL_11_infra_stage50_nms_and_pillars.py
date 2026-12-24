@@ -8,7 +8,6 @@ import h3.api.basic_int as h3_int
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import load_config
 from core.logic_infra_build_routing_pillars import InfraBuildRoutingPillarsProcessor
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.dag.overture_preflight_guard import verify_overture_preflight
@@ -21,7 +20,7 @@ class TestRegVal11InfraStage50NmsAndPillars(BaseValhallaTest):
 
     def test_REG_VAL_11_infra_stage50_nms_fusion_p3_sentinels_idempotence_and_preflight(self) -> None:
         V = ParquetContractValidator()
-        cfg: Dict[str, Any] = dict(load_config(apply_override=False))
+        cfg: Dict[str, Any] = dict(self.get_prod_config())
         sb = self.tmp_path / "s50_sb"
         pbf_p = sb / "osm/belgium.osm.pbf"
         pbf_p.parent.mkdir(parents=True, exist_ok=True)
