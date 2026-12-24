@@ -5,7 +5,7 @@ Complète `meta_prompt.yaml` avec les règles métier, d'étanchéité monorepo,
 ## [Architecture 3 Périmètres & Étanchéité Monorepo ([GLOBAL-ARC-31])]
 
 1. **`geo-etl` (usine ETL privée parente)** :
-   - Conserve exclusivement `OVERTURE`, `INFRA`, `ISO`, `EXPORTS` (`geo-sandbox` Stage 40), l'orchestrateur multi-cibles `tools/batch_scheduler.py` et l'ensemble des opérations Git sur l'hôte.
+   - Conserve exclusivement `OVERTURE`, `INFRA`, `ISO`, `EXPORTS` (`geo-sandbox` Stage 40), l'orchestrateur multi-cibles `orchestrator/` (`make batch-plan target=isfyou-builder`, `tools/batch_scheduler.py`) et l'ensemble des opérations Git sur l'hôte.
    - **Étanchéité AST stricte (`[GLOBAL-ARC-31]`)** : `0` import cross-périmètre entre `geo-etl` et `modules/isfyou-builder` (`0` import `executors`, `geo_etl`, `modules.*`, `0` fuite `sys.path` hors du module ; homonymes locaux `config`/`core`/`tools` autorisés uniquement s'ils existent localement dans le module).
 2. **`modules/isfyou-builder` (studio statique Jinja2 privé dans `/app`)** :
    - Opère exclusivement dans son propre périmètre (`modules/isfyou-builder/`) et produit ses artefacts dans `/app/data/isfyou-builder/` (`rw`).
@@ -39,4 +39,4 @@ Toute génération dans `isfyou-builder` consomme exclusivement en lecture seule
 ## [Matrice SSOT Interne & Harnais Autonome ([BUILDER-DEVEX-01])]
 
 - **Matrice SSOT interne (`docs/ssot/yaml/specs/`)** : `00_document.yaml` et `5` spécifications normatives (`BUILDER-ARCH-01`, `BUILDER-SITE-02`, `BUILDER-BUILD-03`, `BUILDER-PUB-04`, `BUILDER-DEVEX-01`), chacune plafonnée à `<= 45 L` et liée en bijection exacte aux tags `[BUILDER-*]` et aux `6` suites `tests/test_BUILDER_*.py`.
-- **Harnais autonome (`[BUILDER-DEVEX-01]`)** : Makefiles modulaires `100 %` conteneur (`Makefile`, `makefiles/{00_helpers,01_build,02_publish}.mk`, `0` `docker exec`), contrat `config/agent_harness_contract.yaml`, prompts `docs/prompts/{om,inv,run}_{read,plan,write}.txt` et catalogue d'OM génériques `docs/missions/001..005_*.md`.
+- **Harnais autonome (`[BUILDER-DEVEX-01]`)** : Makefiles modulaires `100 %` conteneur (`Makefile`, `makefiles/{00_helpers,01_build,02_publish}.mk`, `0` `docker exec`), contrat `config/agent_harness_contract.yaml`, prompts `docs/prompts/{om,inv,run}_{read,plan,write}.txt` et catalogue d'OM génériques `docs/missions/001..006_*.md`.

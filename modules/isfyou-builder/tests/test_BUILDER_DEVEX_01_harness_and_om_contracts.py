@@ -88,7 +88,7 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
         "build-public", "build-datarade", "v1.03.01", "b775-lot327.2",
         "4d548e71ce4eb4da22831cea5fafb0e554376b0152ba21d57c94073f7ab11489",
         "29d25dc2ebd29e6621cb7d709cd3307d2e1c5fc83c8cfb7f795752ba2d72cee0",
-        "~/.aws", "AWS_*", "docs/ssot/yaml/specs/", "[BUILDER-DEVEX-01]",
+        "~/.aws", "AWS_*", "docs/ssot/yaml/specs/", "[BUILDER-DEVEX-01]", "001..006", "orchestrator/",
     )
     assert all(tok in agents_txt for tok in agents_tokens)
 
@@ -237,3 +237,37 @@ def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_006() -> None:
         assert ANGLE_PLACEHOLDER_RE.findall(bad_sample) == [bad_sample]
     safe_sample = HTML_COMMENT_RE.sub("", "<!-- MODE: READ_ONLY --> <-> <= 12 >= 85 % {release_id}_{build_id}")
     assert ANGLE_PLACEHOLDER_RE.findall(safe_sample) == []
+
+
+def test_BUILDER_DEVEX_01_readme_and_guides_coherence() -> None:
+    """Validate README.md and docs/guides/ parity, active upstream couple, Make targets, and secret hygiene."""
+    cfg = load_config(MODULE_ROOT)
+    release_id, build_id = str(cfg["sources.release_id"]), str(cfg["sources.build_id"])
+
+    readme_path = MODULE_ROOT / "README.md"
+    assert readme_path.is_file(), "Missing module README.md"
+    expected_guides = [
+        "docs/guides/GUIDE_DATARADE_EDITORIAL_KIT.md",
+        "docs/guides/GUIDE_DEVEX_QA_AND_HARNESS.md",
+        "docs/guides/GUIDE_PUBLIC_PORTAL.md",
+    ]
+    actual_guides = [p.relative_to(MODULE_ROOT).as_posix() for p in sorted((MODULE_ROOT / "docs/guides").glob("*.md"))]
+    assert actual_guides == expected_guides, f"Guides parity mismatch: {actual_guides}"
+
+    all_mk = "\n".join(
+        _read(rel) for rel in ("Makefile", "makefiles/00_helpers.mk", "makefiles/01_build.mk", "makefiles/02_publish.mk")
+    )
+    real_targets = set(re.findall(r"^([a-zA-Z0-9_-]+):", all_mk, re.MULTILINE))
+    secret_re = re.compile(
+        r"(?:/home/|/Users/|C:\\|\.aws/credentials|(?:AKIA|ASIA)[0-9A-Z]{16}|accessKeys|[A-Za-z0-9_/-]+\.(?:pem|key)\b)"
+    )
+
+    for rel in ("README.md", *expected_guides):
+        txt = _read(rel)
+        assert release_id in txt and build_id in txt, f"Active couple ({release_id}, {build_id}) missing in {rel}"
+        assert OBSOLETE_RELEASE_RE.search(txt) is None and OBSOLETE_BUILD_RE.search(txt) is None, f"Obsolete couple in {rel}"
+        allowed = real_targets | ({"batch-plan"} if rel == "docs/guides/GUIDE_DEVEX_QA_AND_HARNESS.md" else set())
+        bad_targets = sorted(set(re.findall(r"\bmake\s+([a-zA-Z0-9_-]+)", txt)) - allowed)
+        assert not bad_targets, f"Unknown make target(s) in {rel}: {bad_targets}"
+        secret_hits = secret_re.findall(txt)
+        assert not secret_hits, f"Sensitive path or secret leak in {rel}: {secret_hits}"
