@@ -3,7 +3,8 @@
 from datetime import datetime, timezone
 import hashlib, json, os
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Optional, Set
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
+from tools.base_tool import format_ascii_table
 
 SSOT_INDEX_FILENAME = "INDEX.md"
 SSOT_MANIFEST_FILENAME = "ssot_manifest.json"
@@ -22,38 +23,56 @@ REQUIRED_CONSUMER_PIN_KEYS: FrozenSet[str] = frozenset({
 class SsotIndexAndVerifyMixin:
     """[TOOL-DEVEX-17] [GLOBAL-ARC-27] [GLOBAL-ARC-31] Lists, indexes, verifies, and pins immutable SSOT snapshots."""
 
-    def list_published_snapshots(self: Any, output_dir: Path) -> List[Dict[str, Any]]:
-        """[TOOL-DEVEX-17] [GLOBAL-ARC-27] Lists published non-hidden, non-symlink SSOT snapshots sorted newest-first."""
+    DEFAULT_LIST_LIMIT: int = 10
+
+    def list_published_snapshots(
+        self: Any, output_dir: Path, *, limit: Optional[int] = None, show_all: bool = False, rendered_out: Optional[List[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        """[TOOL-DEVEX-17] [GLOBAL-ARC-27] Lists published non-hidden, non-symlink SSOT snapshots sorted newest-first, with bounded text rendering."""
+        if limit is not None and show_all:
+            raise ValueError("[TOOL-DEVEX-17] [GLOBAL-ARC-27] --limit cannot be combined with --all.")
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0):
+            raise ValueError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] Invalid --limit value {limit!r} (expected positive integer).")
         eff_dir = Path(output_dir)
-        if not eff_dir.exists():
-            return []
-        if not eff_dir.is_dir():
-            raise FileNotFoundError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] SSOT output_dir is not a directory: '{eff_dir}'.")
         rows: List[Dict[str, Any]] = []
-        for entry in sorted(eff_dir.iterdir(), key=lambda p: p.name):
-            if entry.name.startswith(".") or entry.is_symlink() or not entry.is_dir():
-                continue
-            mf_path = entry / SSOT_MANIFEST_FILENAME
-            if not mf_path.is_file() or mf_path.is_symlink():
-                raise ValueError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] Missing or invalid {SSOT_MANIFEST_FILENAME} in '{entry}'.")
-            try:
-                doc = json.loads(mf_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise ValueError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] Corrupt {SSOT_MANIFEST_FILENAME} in '{entry}': {exc}") from exc
-            if (
-                not isinstance(doc, dict) or set(doc.keys()) != REQUIRED_MANIFEST_KEYS or doc["schema_version"] != "1.0"
-                or not isinstance(doc["files"], list) or isinstance(doc["file_count"], bool)
-                or not isinstance(doc["file_count"], int) or isinstance(doc["total_bytes"], bool) or not isinstance(doc["total_bytes"], int)
-            ):
-                raise ValueError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] Incomplete or invalid manifest schema in '{entry}'.")
-            rows.append({
-                "build_id": str(doc["build_id"]), "lot_id": str(doc["lot_id"]), "source_scope": str(doc["source_scope"]),
-                "git_commit": str(doc["git_commit"]), "git_commit_short": str(doc["git_commit_short"]),
-                "file_count": int(doc["file_count"]), "total_bytes": int(doc["total_bytes"]),
-                "bundle_sha256": str(doc["bundle_sha256"]), "published_at_utc": str(doc["published_at_utc"]),
-                "snapshot_dir": entry.as_posix(),
-            })
-        rows.sort(key=lambda r: (r["published_at_utc"], r["build_id"]), reverse=True)
+        if eff_dir.exists():
+            if not eff_dir.is_dir():
+                raise FileNotFoundError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] SSOT output_dir is not a directory: '{eff_dir}'.")
+            for entry in sorted(eff_dir.iterdir(), key=lambda p: p.name):
+                if entry.name.startswith(".") or entry.is_symlink() or not entry.is_dir():
+                    continue
+                mf_path = entry / SSOT_MANIFEST_FILENAME
+                if not mf_path.is_file() or mf_path.is_symlink():
+                    raise ValueError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] Missing or invalid {SSOT_MANIFEST_FILENAME} in '{entry}'.")
+                try:
+                    doc = json.loads(mf_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    raise ValueError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] Corrupt {SSOT_MANIFEST_FILENAME} in '{entry}': {exc}") from exc
+                if (
+                    not isinstance(doc, dict) or set(doc.keys()) != REQUIRED_MANIFEST_KEYS or doc["schema_version"] != "1.0"
+                    or not isinstance(doc["files"], list) or isinstance(doc["file_count"], bool)
+                    or not isinstance(doc["file_count"], int) or isinstance(doc["total_bytes"], bool) or not isinstance(doc["total_bytes"], int)
+                ):
+                    raise ValueError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] Incomplete or invalid manifest schema in '{entry}'.")
+                rows.append({
+                    "build_id": str(doc["build_id"]), "lot_id": str(doc["lot_id"]), "source_scope": str(doc["source_scope"]),
+                    "git_commit": str(doc["git_commit"]), "git_commit_short": str(doc["git_commit_short"]),
+                    "file_count": int(doc["file_count"]), "total_bytes": int(doc["total_bytes"]),
+                    "bundle_sha256": str(doc["bundle_sha256"]), "published_at_utc": str(doc["published_at_utc"]),
+                    "snapshot_dir": entry.as_posix(),
+                })
+            rows.sort(key=lambda r: (r["published_at_utc"], r["build_id"]), reverse=True)
+        if rendered_out is not None:
+            if not rows:
+                rendered_out.append(f"ℹ️ [SSOT LIST] 0 published snapshots under {eff_dir.as_posix()}")
+            else:
+                eff_limit = None if show_all else (self.DEFAULT_LIST_LIMIT if limit is None else limit)
+                shown = rows if eff_limit is None else rows[:eff_limit]
+                tbl: List[Tuple[str, ...]] = [(str(r["build_id"]), str(r["lot_id"]), str(r["source_scope"]), str(r["git_commit_short"]), str(r["file_count"]), str(r["total_bytes"]), str(r["bundle_sha256"])[:12], str(r["published_at_utc"])) for r in shown]
+                out_txt = format_ascii_table(("Build ID", "Lot", "Scope", "Git", "Files", "Bytes", "Bundle SHA-256", "Published At"), tbl)
+                if len(shown) < len(rows):
+                    out_txt += f"\nℹ️ [SSOT LIST] Showing {len(shown)}/{len(rows)} latest snapshots (use --all / make ssot-publish list=1 all=1 for full list, or --limit N)."
+                rendered_out.append(out_txt)
         return rows
 
     def rebuild_ssot_index(self: Any, output_dir: Path) -> Path:

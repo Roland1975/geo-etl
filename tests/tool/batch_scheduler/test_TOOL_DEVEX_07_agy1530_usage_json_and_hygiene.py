@@ -177,24 +177,24 @@ class TestToolDevex07Agy1530UsageJsonAndHygiene(BaseGeoETLTest):
         sim_root = self.tmp_path / "agy_clean_make"
         sim_root.mkdir(parents=True, exist_ok=True)
         iso_env = _isolated_batch_env(sim_root)
+        agy_flags = ("--keep-recent", "--compact", "--dry-run", "--prune-orphan-brains", "--min-age-hours")
         mk_def = subprocess.run(["make", "-n", "batch-agy-clean"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        assert "tools/batch_scheduler.py agy-clean" in mk_def.stdout and all(f not in mk_def.stdout for f in ("--keep-recent", "--compact", "--dry-run"))
-        mk_all = subprocess.run(["make", "-n", "batch-agy-clean", "keep_recent=50", "compact=1", "dry_run=1"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        assert all(tok in mk_all.stdout for tok in ('--keep-recent "50"', "--compact", "--dry-run"))
-        mk_zero = subprocess.run(["make", "-n", "batch-agy-clean", "compact=0", "dry_run=0"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-        assert "--compact" not in mk_zero.stdout and "--dry-run" not in mk_zero.stdout
+        assert "tools/batch_scheduler.py agy-clean" in mk_def.stdout and all(f not in mk_def.stdout for f in agy_flags)
+        mk_all = subprocess.run(["make", "-n", "batch-agy-clean", "keep_recent=50", "compact=1", "dry_run=1", "prune_orphans=1", "min_age_hours=24"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert all(tok in mk_all.stdout for tok in ('--keep-recent "50"', "--compact", "--dry-run", "--prune-orphan-brains", '--min-age-hours "24"'))
+        mk_zero = subprocess.run(["make", "-n", "batch-agy-clean", "compact=0", "dry_run=0", "prune_orphans=0"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+        assert all(f not in mk_zero.stdout for f in ("--compact", "--dry-run", "--prune-orphan-brains"))
         iso_polluted = _isolated_batch_env(sim_root)
-        iso_polluted.update({"keep_recent": "7", "compact": "1", "dry_run": "1"})
+        iso_polluted.update({"keep_recent": "7", "compact": "1", "dry_run": "1", "prune_orphans": "1", "min_age_hours": "12"})
         mk_env = subprocess.run(["make", "-n", "batch-agy-clean"], cwd=str(repo_root), env=iso_polluted, capture_output=True, text=True, check=True)
-        assert all(f not in mk_env.stdout for f in ("--keep-recent", "--compact", "--dry-run"))
+        assert all(f not in mk_env.stdout for f in agy_flags)
 
         no_pypath = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         help_chk = subprocess.run([sys.executable, "tools/make_help.py", "--check"], cwd=str(repo_root), env=no_pypath, capture_output=True, text=True)
         assert help_chk.returncode == 0 and "make batch-agy-clean" in MakeHelpTool(root_dir=repo_root).render_help(show_examples=True)
-        for mk_key in ("keep_recent", "compact", "dry_run"):
-            assert mk_key in _STRIP_MAKE_ENV_KEYS and mk_key in LEAKED_MAKE_ENV_KEYS
-        stripped = _isolated_batch_env(sim_root, base_env={"PATH": os.environ.get("PATH", ""), "keep_recent": "5", "compact": "1", "dry_run": "1"})
-        assert all(k not in stripped for k in ("keep_recent", "compact", "dry_run"))
+        assert all(k in _STRIP_MAKE_ENV_KEYS for k in ("keep_recent", "compact", "dry_run")) and all(k in LEAKED_MAKE_ENV_KEYS for k in ("keep_recent", "compact", "dry_run", "prune_orphans", "min_age_hours"))
+        stripped = _isolated_batch_env(sim_root, base_env={"PATH": os.environ.get("PATH", ""), "keep_recent": "5", "compact": "1", "dry_run": "1", "prune_orphans": "1", "min_age_hours": "24"})
+        assert all(k not in stripped for k in ("keep_recent", "compact", "dry_run", "prune_orphans", "min_age_hours"))
 
         # 8) inspect_brain_store_hygiene conversations_db scope (orphan brain dirs + .db-shm/.db-wal exclusion) & SSOT/fractal ceilings
         h_brain, h_conv = self.tmp_path / "agy_hygiene_store/brain", self.tmp_path / "agy_hygiene_store/conversations"; h_conv.mkdir(parents=True, exist_ok=True)

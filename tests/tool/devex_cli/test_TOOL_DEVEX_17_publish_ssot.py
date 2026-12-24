@@ -144,7 +144,35 @@ class TestToolDevex17PublishSsot(BaseGeoETLTest):
         assert res_v2["status"] == "published" and publish_ssot_main(["--root-dir", sim.as_posix(), "--list", "--json"]) == 0
         listed = json.loads(capsys.readouterr().out)
         assert listed["count"] == 2 and {s["build_id"] for s in listed["snapshots"]} == {"b661-lot292.1", "b662-lot292.2"}
-        assert publish_ssot_main(["--root-dir", sim.as_posix(), "--list"]) == 0 and "b662-lot292.2" in capsys.readouterr().out
+        assert publish_ssot_main(["--root-dir", sim.as_posix(), "--list"]) == 0
+        out_two = capsys.readouterr().out
+        assert "b662-lot292.2" in out_two and "b661-lot292.1" in out_two and "Showing " not in out_two
+
+        ssot_many = tmp_dir / "ssot_many"
+        for i in range(1, 13):
+            bid_i = f"b{100 + i:03d}-lot10.{i}"
+            snap_i = ssot_many / bid_i
+            snap_i.mkdir(parents=True, exist_ok=True)
+            (snap_i / SSOT_MANIFEST_FILENAME).write_text(json.dumps({
+                **mf, "build_id": bid_i, "lot_id": f"lot10.{i}", "git_commit_short": f"dead{i:04d}",
+                "published_at_utc": f"2026-12-{i:02d}T12:00:00Z", "published_at_brussels": f"2026-12-{i:02d}T13:00:00+01:00",
+            }), encoding="utf-8")
+        assert publish_ssot_main(["--output-dir", ssot_many.as_posix(), "--list"]) == 0
+        out_def10 = capsys.readouterr().out
+        assert len(out_def10.encode("utf-8")) < 2500 and "Showing 10/12" in out_def10 and "--all" in out_def10
+        assert all(f"b{100 + i:03d}-lot10.{i}" in out_def10 for i in range(3, 13)) and all(f"b{100 + i:03d}-lot10.{i}" not in out_def10 for i in (1, 2))
+        assert publish_ssot_main(["--output-dir", ssot_many.as_posix(), "--list", "--limit", "3"]) == 0
+        out_lim3 = capsys.readouterr().out
+        assert "Showing 3/12" in out_lim3 and all(f"b{100 + i:03d}-lot10.{i}" in out_lim3 for i in (10, 11, 12)) and "b109-lot10.9" not in out_lim3
+        assert publish_ssot_main(["--output-dir", ssot_many.as_posix(), "--list", "--all"]) == 0
+        out_all12 = capsys.readouterr().out
+        assert "Showing " not in out_all12 and all(f"b{100 + i:03d}-lot10.{i}" in out_all12 for i in range(1, 13))
+        assert publish_ssot_main(["--output-dir", ssot_many.as_posix(), "--list", "--json"]) == 0
+        many_json = json.loads(capsys.readouterr().out)
+        assert many_json["count"] == 12 and len(many_json["snapshots"]) == 12 and many_json["snapshots"][0]["build_id"] == "b112-lot10.12"
+        for bad_list_args in (["--list", "--limit", "0"], ["--list", "--limit", "-2"], ["--list", "--limit", "5", "--all"], ["--limit", "5"], ["--all"]):
+            assert publish_ssot_main(["--output-dir", ssot_many.as_posix(), *bad_list_args]) == 1 and "[TOOL-DEVEX-17]" in capsys.readouterr().err
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-17\]"): tool.list_published_snapshots(ssot_many, limit=True)  # type: ignore[arg-type]
 
         pin_p = tmp_dir / "consumer_app/.ssot-pin.json"
         assert publish_ssot_main(["--root-dir", sim.as_posix(), "--verify", "b661-lot292.1", "--expected-sha256", mf["bundle_sha256"], "--write-pin", pin_p.as_posix(), "--json"]) == 0
@@ -192,12 +220,12 @@ class TestToolDevex17PublishSsot(BaseGeoETLTest):
         # 7. Autonomous CLI without PYTHONPATH + make -n ssot-publish (all flags & anti-bleed) + MakeHelpTool parity
         clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         r_help = subprocess.run([sys.executable, "tools/publish_ssot.py", "--help"], cwd=str(repo_root), env=clean_env, capture_output=True, text=True, check=False)
-        assert r_help.returncode == 0 and all(f in r_help.stdout for f in ("--build-id", "--list", "--verify", "--expected-sha256", "--pin-file", "--write-pin"))
-        dry_env = subprocess.run(["make", "-n", "ssot-publish"], cwd=str(repo_root), env={**os.environ, "build_id": "ENV_B", "scope": "portable", "verify": "b1", "expected_sha256": "abc", "pin_file": "p.json", "write_pin": "w.json", "list": "1", "dry_run": "1", "json": "1"}, capture_output=True, text=True, check=True).stdout
-        assert "python3 tools/publish_ssot.py" in dry_env and all(f not in dry_env for f in ("--build-id", "--scope", "--verify", "--expected-sha256", "--pin-file", "--write-pin", "--list", "--dry-run", "--json"))
-        dry_opts = subprocess.run(["make", "-n", "ssot-publish", "build_id=b661-lot292.1", "scope=portable", "output_dir=tmp/ssot", "root_dir=.", "verify=b661-lot292.1", "expected_sha256=deadbeef", "pin_file=p.json", "write_pin=.ssot-pin.json", "list=1", "dry_run=1", "json=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert all(t in dry_opts for t in ('--build-id "b661-lot292.1"', '--scope "portable"', '--output-dir "tmp/ssot"', '--root-dir "."', '--verify "b661-lot292.1"', '--expected-sha256 "deadbeef"', '--pin-file "p.json"', '--write-pin ".ssot-pin.json"', "--list", "--dry-run", "--json"))
-        dry_off = subprocess.run(["make", "-n", "ssot-publish", "list=0", "dry_run=0", "json=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
-        assert all(f not in dry_off for f in ("--list", "--dry-run", "--json"))
+        assert r_help.returncode == 0 and all(f in r_help.stdout for f in ("--build-id", "--list", "--limit", "--all", "--verify", "--expected-sha256", "--pin-file", "--write-pin"))
+        dry_env = subprocess.run(["make", "-n", "ssot-publish"], cwd=str(repo_root), env={**os.environ, "build_id": "ENV_B", "scope": "portable", "verify": "b1", "expected_sha256": "abc", "pin_file": "p.json", "write_pin": "w.json", "list": "1", "limit": "3", "all": "1", "dry_run": "1", "json": "1"}, capture_output=True, text=True, check=True).stdout
+        assert "python3 tools/publish_ssot.py" in dry_env and all(f not in dry_env for f in ("--build-id", "--scope", "--verify", "--expected-sha256", "--pin-file", "--write-pin", "--list", "--limit", "--all", "--dry-run", "--json"))
+        dry_opts = subprocess.run(["make", "-n", "ssot-publish", "build_id=b661-lot292.1", "scope=portable", "output_dir=tmp/ssot", "root_dir=.", "verify=b661-lot292.1", "expected_sha256=deadbeef", "pin_file=p.json", "write_pin=.ssot-pin.json", "list=1", "limit=5", "all=1", "dry_run=1", "json=1"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert all(t in dry_opts for t in ('--build-id "b661-lot292.1"', '--scope "portable"', '--output-dir "tmp/ssot"', '--root-dir "."', '--verify "b661-lot292.1"', '--expected-sha256 "deadbeef"', '--pin-file "p.json"', '--write-pin ".ssot-pin.json"', "--list", '--limit "5"', "--all", "--dry-run", "--json"))
+        dry_off = subprocess.run(["make", "-n", "ssot-publish", "list=0", "all=0", "dry_run=0", "json=0"], cwd=str(repo_root), capture_output=True, text=True, check=True).stdout
+        assert all(f not in dry_off for f in ("--list", "--all", "--dry-run", "--json"))
         mh = MakeHelpTool(root_dir=repo_root)
         assert mh.validate_makefile_docs() == [] and "make ssot-publish" in mh.render_help() and "$ make ssot-publish" in mh.render_help(show_examples=True)

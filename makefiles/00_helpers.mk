@@ -527,11 +527,12 @@ pins:
 		$(if $(data_dir),--data-dir "$(data_dir)",) \
 		$(if $(filter 1 true TRUE yes,$(json)),--json,)
 
-# Purpose: Publish, list, verify, or pin immutable versioned SSOT snapshots under data/ssot/{build_id}/
+# Purpose: Publish, list (default 10 latest; all=1 or limit=N), verify, or pin immutable versioned SSOT snapshots under data/ssot/{build_id}/
 # Examples:
 #   make ssot-publish
 #   make ssot-publish scope=portable dry_run=1
 #   make ssot-publish list=1
+#   make ssot-publish list=1 all=1
 #   make ssot-publish verify=b661-lot292.1 write_pin=.ssot-pin.json
 ssot-publish:
 	@python3 tools/publish_ssot.py \
@@ -544,6 +545,8 @@ ssot-publish:
 		$(if $(filter command line,$(origin pin_file)),--pin-file "$(pin_file)",) \
 		$(if $(filter command line,$(origin write_pin)),--write-pin "$(write_pin)",) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin list)),$(list),)),--list,) \
+		$(if $(filter command line,$(origin limit)),--limit "$(limit)",) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin all)),$(all),)),--all,) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin json)),$(json),)),--json,)
 

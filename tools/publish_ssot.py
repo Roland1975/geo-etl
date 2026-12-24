@@ -8,7 +8,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from tools.base_tool import BaseCLITool, format_ascii_table, now_brussels
+from tools.base_tool import BaseCLITool, now_brussels
 from tools.mixins.publish_ssot import SSOT_INDEX_FILENAME, SSOT_MANIFEST_FILENAME, SsotIndexAndVerifyMixin
 
 INVALID_PROVENANCE_TOKENS: FrozenSet[str] = frozenset({"unknown", "external_raw", "n/a", "none", "null", "-"})
@@ -140,22 +140,22 @@ class PublishSsotTool(SsotIndexAndVerifyMixin, BaseCLITool):
         self, build_id: Optional[str] = None, scope: str = "full", output_dir: Optional[Path] = None,
         batch_id: Optional[str] = None, dry_run: bool = False, as_json: bool = False, list_snapshots: bool = False,
         verify_target: Optional[str] = None, expected_sha256: Optional[str] = None, pin_file: Optional[Path] = None, write_pin: Optional[Path] = None,
+        limit: Optional[int] = None, show_all: bool = False,
     ) -> int:
         """[TOOL-DEVEX-17] Dispatches publish, list, verify, and consumer-pin operations with concise or JSON output."""
         if (expected_sha256 is not None or pin_file is not None) and verify_target is None:
             raise ValueError("[TOOL-DEVEX-17] [GLOBAL-ARC-27] --expected-sha256 and --pin-file require --verify.")
+        if (limit is not None or show_all) and not list_snapshots:
+            raise ValueError("[TOOL-DEVEX-17] [GLOBAL-ARC-27] --limit and --all require --list.")
         if list_snapshots and (verify_target is not None or write_pin is not None or dry_run):
             raise ValueError("[TOOL-DEVEX-17] [GLOBAL-ARC-27] --list cannot be combined with --verify, --write-pin, or --dry-run.")
         if dry_run and (verify_target is not None or write_pin is not None):
             raise ValueError("[TOOL-DEVEX-17] [GLOBAL-ARC-27] --dry-run cannot be combined with --verify or --write-pin.")
         eff_out = Path(output_dir) if output_dir is not None else (self.root_dir / "data/ssot")
         if list_snapshots:
-            rows = self.list_published_snapshots(eff_out)
-            if as_json:
-                print(json.dumps({"status": "listed", "output_dir": eff_out.as_posix(), "count": len(rows), "snapshots": rows}, indent=2, sort_keys=True))
-            else:
-                tbl: List[Tuple[str, ...]] = [(str(r["build_id"]), str(r["lot_id"]), str(r["source_scope"]), str(r["git_commit_short"]), str(r["file_count"]), str(r["total_bytes"]), str(r["bundle_sha256"])[:12], str(r["published_at_utc"])) for r in rows]
-                print(format_ascii_table(("Build ID", "Lot", "Scope", "Git", "Files", "Bytes", "Bundle SHA-256", "Published At"), tbl) if rows else f"ℹ️ [SSOT LIST] 0 published snapshots under {eff_out.as_posix()}")
+            txt_buf: Optional[List[str]] = None if as_json else []
+            rows = self.list_published_snapshots(eff_out, limit=limit, show_all=show_all, rendered_out=txt_buf)
+            print(json.dumps({"status": "listed", "output_dir": eff_out.as_posix(), "count": len(rows), "snapshots": rows}, indent=2, sort_keys=True) if as_json else (txt_buf[0] if txt_buf else ""))
             return 0
         if verify_target is not None:
             snap_dir = Path(verify_target) if Path(verify_target).is_dir() else (eff_out / verify_target)
@@ -190,6 +190,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         p.add_argument(opt, type=str, default=None, help=hlp)
     p.add_argument("--scope", type=str, default="full", help="SSOT scope to publish: full (default) or portable.")
     p.add_argument("--list", dest="list_snapshots", action="store_true", help="List published SSOT snapshots.")
+    p.add_argument("--limit", type=int, default=None, help="Maximum snapshots to display in text --list mode (default: 10).")
+    p.add_argument("--all", dest="show_all", action="store_true", help="Display all published snapshots in text --list mode (disable default 10-row cap).")
     p.add_argument("--dry-run", action="store_true", help="Validate provenance and compute manifest without writing to disk.")
     p.add_argument("--json", dest="as_json", action="store_true", help="Emit deterministic sorted-key JSON summary.")
     a = p.parse_args(argv)
@@ -198,6 +200,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             build_id=a.build_id, scope=a.scope, output_dir=Path(a.output_dir) if a.output_dir else None, batch_id=a.batch_id,
             dry_run=a.dry_run, as_json=a.as_json, list_snapshots=a.list_snapshots, verify_target=a.verify,
             expected_sha256=a.expected_sha256, pin_file=Path(a.pin_file) if a.pin_file else None, write_pin=Path(a.write_pin) if a.write_pin else None,
+            limit=a.limit, show_all=a.show_all,
         )
     except (ValueError, FileNotFoundError, FileExistsError, RuntimeError) as exc:
         print(f"❌ {exc}", file=sys.stderr)

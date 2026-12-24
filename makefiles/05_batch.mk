@@ -172,13 +172,16 @@ batch-tail:
 	echo "📡 Tailing batch_master.log: $$LATEST (Ctrl+C detaches tail without stopping batch)" && \
 	tail -f "$$LATEST"
 
-# Purpose: Clean old Antigravity CLI conversations (and optionally compact storage) via orchestrator/tools/batch_scheduler.py agy-clean
+# Purpose: Clean old Antigravity CLI conversations and orphan brain directories (prune_orphans=1, min_age_hours=, compact=1) via orchestrator/tools/batch_scheduler.py agy-clean
 # Examples:
 #   make batch-agy-clean
 #   make batch-agy-clean keep_recent=100 dry_run=1
 #   make batch-agy-clean keep_recent=50 compact=1
+#   make batch-agy-clean prune_orphans=1 min_age_hours=24 dry_run=1
 batch-agy-clean:
 	@PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py agy-clean \
 		$(if $(filter command line,$(origin keep_recent)),--keep-recent "$(keep_recent)",) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin compact)),$(compact),)),--compact,) \
-		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin prune_orphans)),$(prune_orphans),)),--prune-orphan-brains,) \
+		$(if $(filter command line,$(origin min_age_hours)),--min-age-hours "$(min_age_hours)",)
