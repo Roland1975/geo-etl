@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from config.settings import load_config
+from tools.repo_tree import write_repo_tree
 
 MODULE_ROOT = Path(__file__).resolve().parent.parent
 GIT_CMD_RE = re.compile(r"\bgit\s+(?:status|log|diff|add|commit|push|pull|checkout|reset|branch|fetch|merge|rebase|rev-parse|clone)\b")
@@ -271,3 +272,26 @@ def test_BUILDER_DEVEX_01_readme_and_guides_coherence() -> None:
         assert not bad_targets, f"Unknown make target(s) in {rel}: {bad_targets}"
         secret_hits = secret_re.findall(txt)
         assert not secret_hits, f"Sensitive path or secret leak in {rel}: {secret_hits}"
+
+
+def test_BUILDER_DEVEX_01_repo_tree_excludes_data_and_marks_fractals(tmp_path: Path) -> None:
+    """Validate tools.repo_tree exclusions, !NEAR/!OVER markers, AST skeleton, and Make delegation."""
+    near_py = "class SampleBox:\n    def run(self) -> None:\n        pass\n\ndef helper() -> None:\n    pass\n" + "# x\n" * 292
+    fixture_files = {
+        "data/batches/x.txt": "skip\n", "tmp/old.txt": "skip\n", "core/__pycache__/x.pyc": "skip\n",
+        "core/near_mod.py": near_py, "docs/ssot/yaml/specs/BUILDER_TEST_01.yaml": "# s\n" * 40,
+        "tools/over_tool.py": "# o\n" * 251, "core/ok_mod.py": "# ok\n" * 10,
+    }
+    for rel, content in fixture_files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(content, encoding="utf-8")
+
+    out_path = tmp_path / "tmp/repo_tree.txt"
+    stats = write_repo_tree(tmp_path, out_path)
+    txt = out_path.read_text(encoding="utf-8")
+    assert stats["files"] == 4 and stats["near"] == 2 and stats["over"] == 1
+    assert "data/" not in txt and "tmp/" not in txt and "__pycache__" not in txt
+    assert "core/near_mod.py (298/350L 85% !NEAR)" in txt and "  class SampleBox [1 defs]: run" in txt and "  def helper" in txt
+    assert "docs/ssot/yaml/specs/BUILDER_TEST_01.yaml (40/45L 88% !NEAR)" in txt
+    assert "tools/over_tool.py (251/250L 100% !OVER)" in txt and "core/ok_mod.py (10/350L 2%)\n" in txt
+    assert "$(PYTHON) -m tools.repo_tree" in _read("makefiles/00_helpers.mk")

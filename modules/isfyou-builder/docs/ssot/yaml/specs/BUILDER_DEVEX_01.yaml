@@ -11,7 +11,8 @@ specifications:
       0 git, 0 aws-cli), 5 dépendances pinnées (requirements.txt), mypy.ini, pytest.ini,
       .gitignore/.dockerignore (0 *.csv nu).
       2) Makefiles modulaires 100 % autonomes (Makefile, makefiles/00_helpers.mk, 0 docker exec,
-      clean préservant strictement tmp/).
+      clean préservant strictement tmp/) et générateur déterministe d'arborescence AST/fractale
+      tools/repo_tree.py (exclusion stricte de data/, tmp/ et caches, marqueurs !NEAR/!OVER).
       3) Gouvernance IA (AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml
       incluant generic_modes, gabarits om_read|om_plan|om_write + 6 sections canoniques,
       audit_cmd et locked_upstream_couple_ro), docs/ssot/prompt_initio.txt, 9 prompts
@@ -22,6 +23,6 @@ specifications:
       (portal_build.ini/meta_prompt.yaml), parité exacte docs/missions/0[0-4][0-9]_*.md, garde
       anti-chevrons, garde-fou de cohérence doc (cibles Makefile, secrets) et gardes anti-dérive
       (0 couple obsolète, 0 outil parent geo-etl, 0 placeholder, audit-public 004, immutabilité 005).
-    implementation: "Dockerfile, requirements.txt, mypy.ini, pytest.ini, .gitignore, .dockerignore, Makefile, makefiles/00_helpers.mk, AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml, docs/ssot/prompt_initio.txt, docs/prompts/*, docs/missions/001..006_*.md, README.md, docs/guides/*"
+    implementation: "Dockerfile, requirements.txt, mypy.ini, pytest.ini, .gitignore, .dockerignore, Makefile, makefiles/00_helpers.mk, tools/repo_tree.py, AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml, docs/ssot/prompt_initio.txt, docs/prompts/*, docs/missions/001..006_*.md, README.md, docs/guides/*"
     test_binding:
       - "test_BUILDER_DEVEX_01_harness_and_om_contracts.py"
