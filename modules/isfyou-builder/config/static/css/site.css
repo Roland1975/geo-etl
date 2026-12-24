@@ -197,6 +197,7 @@ section { padding: 32px 0; border-top: 1px solid var(--border); }
 }
 .map-frame img { display: block; width: 100%; height: auto; border-radius: 6px; }
 .map-caption { font-size: 0.82rem; color: var(--muted); margin-top: 8px; }
+.map-frame .map-caption { background: var(--card); color: var(--muted); padding: 8px 12px; border-radius: 6px; }
 
 .legal-doc {
   background: var(--card);

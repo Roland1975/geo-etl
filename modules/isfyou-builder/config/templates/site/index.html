@@ -36,13 +36,15 @@
     {% for ds in public_datasets %}
     <article class="card">
       <div>
+        <div class="badge">{{ ds.badge }}</div>
         <h3><a href="{{ root_prefix }}datasets/{{ ds.slug }}/index.html">{{ ds.title }}</a></h3>
         <p>{{ ds.short_summary }}</p>
       </div>
       <div>
-        <div class="meta">{{ ds.res12_display }} Res 12 cells · {{ ds.cadence }}</div>
+        <div class="meta">{{ ds.res12_display }} Res 12 · {{ ds.res9_display }} Res 9 · {{ ds.cadence }}</div>
         <div class="cta-row">
-          <a class="btn btn-secondary" href="{{ root_prefix }}datasets/{{ ds.slug }}/index.html">View Edition Details</a>
+          <a class="btn btn-primary" href="{{ root_prefix }}datasets/{{ ds.slug }}/index.html">Open Dataset Sheet</a>
+          <a class="btn btn-secondary" href="{{ root_prefix }}{{ ds.portal_entry_rel }}">Open Mini-Portal</a>
         </div>
       </div>
     </article>
@@ -60,8 +62,11 @@
         <h3><a href="{{ root_prefix }}{{ sm.portal_entry_rel }}">{{ sm.title }}</a></h3>
         <p>{{ sm.short_summary }}</p>
       </div>
-      <div class="cta-row">
-        <a class="btn btn-secondary" href="{{ root_prefix }}{{ sm.portal_entry_rel }}">Open Sample Mini-Portal</a>
+      <div>
+        <div class="meta">{{ sm.res12_display }} Res 12 · {{ sm.res9_display }} Res 9</div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="{{ root_prefix }}{{ sm.portal_entry_rel }}">Open Mini-Portal</a>
+        </div>
       </div>
     </article>
     {% endfor %}
@@ -71,18 +76,18 @@
 <section id="compliance">
   <h2>Built for Analytics, ML &amp; GIS</h2>
   <div class="grid">
-    <div class="card">
+    <article class="card">
       <h3>Standard Open Formats</h3>
       <p>Delivered in Parquet (H3 Res 12 tabular) and GeoParquet 1.1, GeoPackage, and CSV.gz (H3 Res 9 polygons) using strict <code>OGC:CRS84</code> and <code>INT32/INT64</code> types.</p>
-    </div>
-    <div class="card">
+    </article>
+    <article class="card">
       <h3>Privacy-Native (0 PII)</h3>
       <p>Derived exclusively from public infrastructure sources: Overture Maps (CDLA-2.0), OpenStreetMap (ODbL-1.0), and official GTFS feeds. Zero mobile device tracking.</p>
-    </div>
-    <div class="card">
+    </article>
+    <article class="card">
       <h3>Tailored Vertical Cuts</h3>
       <p>Private vertical cuts available on request for PropTech/AVM, Retail, Mobility/GTFS, Insurance/ESG, Logistics, and Cross-Border analysis.</p>
-    </div>
+    </article>
   </div>
 </section>
 {% endblock %}

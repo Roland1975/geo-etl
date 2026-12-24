@@ -182,22 +182,23 @@ def copy_allowlisted_datarade_assets(
 def build_mini_portal_breadcrumb(mode: str, html_name: str, html_stem: str, title: str) -> str:
     """Build exact mini-portal navigation breadcrumb HTML for public or Datarade modes."""
     esc_title, esc_stem, is_idx = html.escape(title), html.escape(html_stem), html_name == "index.html"
+    sep = '<span class="sep" aria-hidden="true">/</span>'
     lbl = "Interactive Mini-Portal" if mode == "public_pro_full" else esc_title
-    tail = f'<span class="crumb-current">{lbl}</span>' if is_idx else (
-        f'<a href="index.html">{lbl}</a><span class="sep">/</span><span class="crumb-current">{esc_stem}</span>'
+    tail = f'<span class="crumb-current" aria-current="page">{lbl}</span>' if is_idx else (
+        f'<a href="index.html">{lbl}</a>{sep}<span class="crumb-current" aria-current="page">{esc_stem}</span>'
     )
     if mode == "public_pro_full":
         return (
-            '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../../index.html">Home</a><span class="sep">/</span>'
-            f'<a href="../../index.html">Datasets</a><span class="sep">/</span><a href="../index.html">{esc_title}</a><span class="sep">/</span>{tail}</nav>'
+            f'<nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../../index.html">Home</a>{sep}'
+            f'<a href="../../index.html">Datasets</a>{sep}<a href="../index.html">{esc_title}</a>{sep}{tail}</nav>'
         )
     if mode == "public_free_sample":
         return (
-            '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../index.html">Home</a>'
-            f'<span class="sep">/</span><a href="../index.html">Free Samples</a><span class="sep">/</span>{tail}</nav>'
+            f'<nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../index.html">Home</a>'
+            f'{sep}<a href="../index.html">Free Samples</a>{sep}{tail}</nav>'
         )
     if mode == "datarade_free_sample":
-        return f'<nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../listings/README.md">Datarade Kit</a><span class="sep">/</span>{tail}</nav>'
+        return f'<nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../listings/README.md">Datarade Kit</a>{sep}{tail}</nav>'
     raise ValueError(f"[BUILDER-BUILD-03] Unsupported mini-portal breadcrumb mode: '{mode}'.")
 
 

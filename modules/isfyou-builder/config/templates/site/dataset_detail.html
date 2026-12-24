@@ -7,7 +7,11 @@
   <div class="cta-row">
     <a class="btn btn-primary" href="mailto:{{ site.contact_email }}?subject={{ dataset.title | urlencode }}%20Dataset%20Inquiry">Request Commercial Quote</a>
     <a class="btn btn-secondary" href="{{ root_prefix }}{{ dataset.portal_entry_rel }}">Open Interactive Mini-Portal</a>
+    {% if dataset.paired_sample %}
+    <a class="btn btn-secondary" href="{{ root_prefix }}{{ dataset.paired_sample.portal_entry_rel }}">Try Free Sample ({{ dataset.paired_sample.title }})</a>
+    {% else %}
     <a class="btn btn-secondary" href="{{ root_prefix }}samples/index.html">Test Free Samples</a>
+    {% endif %}
   </div>
 </div>
 
@@ -34,9 +38,9 @@
 <section>
   <h2>Territorial Coverage Map</h2>
   <figure class="map-frame">
-    <img src="{{ root_prefix }}{{ dataset.map_img_rel }}" alt="{{ dataset.title }} coverage map (OGC:CRS84)" loading="lazy">
+    <img src="{{ root_prefix }}{{ dataset.map_img_rel }}" alt="{{ dataset.title }} coverage map (OGC:CRS84)" width="1600" height="900" loading="lazy" decoding="async">
+    <figcaption class="map-caption">Partition: <code>territory={{ dataset.territory_slug }}</code> · {{ dataset.coverage_label }} · Release {{ release.catalog_version }}</figcaption>
   </figure>
-  <p class="map-caption">Partition: <code>territory={{ dataset.territory_slug }}</code> · {{ dataset.coverage_label }} · Release {{ release.catalog_version }}</p>
 </section>
 {% endif %}
 

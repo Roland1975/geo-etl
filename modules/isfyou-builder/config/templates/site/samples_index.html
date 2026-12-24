@@ -16,7 +16,7 @@
         <p>{{ sm.short_summary }}</p>
       </div>
       <div>
-        <div class="meta">{{ sm.res12_display }} Res 12 cells · {{ sm.res9_display }} Res 9 hexes</div>
+        <div class="meta">{{ sm.res12_display }} Res 12 · {{ sm.res9_display }} Res 9</div>
         <div class="cta-row">
           <a class="btn btn-primary" href="{{ root_prefix }}{{ sm.portal_entry_rel }}">Open Mini-Portal</a>
         </div>
@@ -30,7 +30,8 @@
 <section>
   <h2>Sample Footprints Overview</h2>
   <figure class="map-frame">
-    <img src="{{ root_prefix }}{{ samples_map_img_rel }}" alt="Brussels Uccle and Arlon-Luxembourg free samples map" loading="lazy">
+    <img src="{{ root_prefix }}{{ samples_map_img_rel }}" alt="Brussels Uccle and Arlon-Luxembourg free samples map" width="1600" height="900" loading="lazy" decoding="async">
+    <figcaption class="map-caption">Free evaluation slices (Brussels Uccle &amp; Arlon–Luxembourg border) · <code>OGC:CRS84</code> · Release {{ release.catalog_version }}</figcaption>
   </figure>
 </section>
 {% endif %}

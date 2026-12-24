@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from pathlib import Path
+import re
 import shutil
 from typing import Any, Dict, List, Mapping, Optional
 import jinja2
@@ -78,7 +79,9 @@ class BuilderPublicMixin:
         tpl_dir = self.resolve_path(str(self.config["paths.templates_dir"]))
         env = jinja2.Environment(
             loader=jinja2.FileSystemLoader(tpl_dir.as_posix()),
-            autoescape=jinja2.select_autoescape(["html", "xml"]), undefined=jinja2.StrictUndefined,
+            autoescape=jinja2.select_autoescape(["html", "xml"]),
+            undefined=jinja2.StrictUndefined,
+            keep_trailing_newline=True,
         )
         site_keys = ("domain", "base_url", "brand_name", "brand_short", "contact_email", "linkedin_url", "location_label", "copyright_year")
         site_cfg = {k: str(self.config[f"site.{k}"]).rstrip("/") if k == "base_url" else str(self.config[f"site.{k}"]) for k in site_keys}
@@ -87,15 +90,6 @@ class BuilderPublicMixin:
             "drop_date": str(ctx["release_manifest"].get("drop_date", "UNKNOWN")),
         }
         catalog, metrics = ctx["catalog"], ctx["territory_metrics"]
-        datasets_view: List[Dict[str, Any]] = [
-            {
-                **ds, "map_img_rel": assets_info["map_rel_by_slug"][str(ds["slug"])],
-                "res12_display": self.format_compact_count(int(metrics[str(ds["territory_slug"])]["res12_cells"])),
-                "res9_display": self.format_compact_count(int(metrics[str(ds["territory_slug"])]["res9_cells"])),
-                "zstd_mb_display": f"{float(metrics[str(ds['territory_slug'])]['total_zstd_mb']):.1f} MB",
-            }
-            for ds in catalog["public_datasets"]
-        ]
         samples_view: List[Dict[str, Any]] = [
             {
                 **sm,
@@ -103,6 +97,22 @@ class BuilderPublicMixin:
                 "res9_display": self.format_compact_count(int(metrics[str(sm["territory_slug"])]["res9_cells"])),
             }
             for sm in catalog["public_samples"]
+        ]
+        samples_by_territory = {str(sm["territory_slug"]): sm for sm in samples_view}
+        default_sample: Optional[Dict[str, Any]] = samples_view[0] if samples_view else None
+        routing_index = ctx.get("routing_index", {})
+        datasets_view: List[Dict[str, Any]] = [
+            {
+                **ds, "map_img_rel": assets_info["map_rel_by_slug"][str(ds["slug"])],
+                "paired_sample": samples_by_territory.get(
+                    str(routing_index.get(str(ds["route_id"]), {}).get("sample_territory_slug", "")).strip(),
+                    default_sample,
+                ),
+                "res12_display": self.format_compact_count(int(metrics[str(ds["territory_slug"])]["res12_cells"])),
+                "res9_display": self.format_compact_count(int(metrics[str(ds["territory_slug"])]["res9_cells"])),
+                "zstd_mb_display": f"{float(metrics[str(ds['territory_slug'])]['total_zstd_mb']):.1f} MB",
+            }
+            for ds in catalog["public_datasets"]
         ]
         corr_m = metrics["benelux_fr_de_corridor"]
         base_ctx: Dict[str, Any] = {
@@ -115,7 +125,11 @@ class BuilderPublicMixin:
             "public_datasets": datasets_view, "public_samples": samples_view,
             "legal_documents": assets_info["legal_entries"], "samples_map_img_rel": assets_info["samples_map_rel"],
         }
-        lastmod = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        raw_drop_date = str(ctx["release_manifest"].get("drop_date", "")).strip()
+        lastmod = (
+            raw_drop_date if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_drop_date)
+            else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        )
         sitemap_urls: List[Dict[str, str]] = []
         rendered_pages: List[str] = []
         home_crumb = {"label": "Home", "href": "index.html"}

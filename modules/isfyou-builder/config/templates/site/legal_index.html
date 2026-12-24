@@ -11,12 +11,16 @@
     {% for doc in legal_documents %}
     <article class="card">
       <div>
+        <div class="badge">Compliance · {{ doc.slug | upper }}</div>
         <h3><a href="{{ root_prefix }}{{ doc.html_page_rel_path }}">{{ doc.title }}</a></h3>
         <p>{{ doc.short_summary }}</p>
       </div>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="{{ root_prefix }}{{ doc.html_page_rel_path }}">Read HTML</a>
-        <a class="btn btn-secondary" href="{{ root_prefix }}{{ doc.datarade_raw_rel_path }}">Raw File</a>
+      <div>
+        <div class="meta"><code>{{ doc.datarade_raw_rel_path }}</code></div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="{{ root_prefix }}{{ doc.html_page_rel_path }}">Read HTML</a>
+          <a class="btn btn-secondary" href="{{ root_prefix }}{{ doc.datarade_raw_rel_path }}">Raw File</a>
+        </div>
       </div>
     </article>
     {% endfor %}

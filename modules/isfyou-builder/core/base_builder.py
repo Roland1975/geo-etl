@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, Tuple
 
 BANNED_VIOLET_HEX_CODES: Tuple[str, ...] = ("#CC79A7", "#332288", "#882255")
-BANNED_CRS_RE = re.compile(r"\bEPSG:(?:4326|3812)\b", re.IGNORECASE)
+BANNED_CRS_RE = re.compile(r"\b(?:EPSG:(?:4326|3812)|WGS\s*84)\b", re.IGNORECASE)
 
 
 class BaseBuilder:

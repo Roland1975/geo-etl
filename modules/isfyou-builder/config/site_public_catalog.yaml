@@ -33,7 +33,7 @@ public_datasets:
       - "Compressed CSV (.csv.gz, H3 Res 9)"
     highlights:
       - "4-mode real-network routing: walk, bicycle, official GTFS peak transit, and car"
-      - "13 official public transit operators harmonized across 5 countries"
+      - "Official public transit operators (GTFS) harmonized across 5 countries"
       - "Strict INT32/INT64 schema, OGC:CRS84 coordinates, 0 PII (GDPR-safe)"
       - "Direct joins on h3_res12 and h3_res9 for DuckDB, Snowflake, Databricks, and QGIS"
 
@@ -115,7 +115,7 @@ public_samples:
 legal_documents:
   - slug: "attribution"
     title: "Attribution & Open Data Licenses"
-    short_summary: "Upstream open-data attributions and license provenance (Overture Maps CDLA-2.0, OpenStreetMap ODbL-1.0, and 13 official GTFS operators)."
+    short_summary: "Upstream open-data attributions and license provenance (Overture Maps CDLA-2.0, OpenStreetMap ODbL-1.0, and official GTFS transit operators)."
     source_legal_filename: "ATTRIBUTION_AND_LICENSES.txt"
     datarade_raw_rel_path: "data/attribution/ATTRIBUTION_AND_LICENSES.txt"
     html_page_rel_path: "legal/attribution/index.html"
