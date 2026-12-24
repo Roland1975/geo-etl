@@ -11,12 +11,13 @@ specifications:
       (--audit-only, audit seul sans rsync ni accès destination) et make publish-public [apply=0|1]
       exécutant apply=0 (DRY-RUN jaune ANSI, zéro écriture cible) par défaut et apply=1 (LIVE
       vert ANSI) uniquement sur opt-in explicite.
-      2) Audit IP, contenu et liens strict pré-rsync incluant les 3 datasets/<slug>/portal/index.html
+      2) Audit IP, contenu et liens strict pré-rsync (réutilisant les gardes canoniques et
+      audit_public_tree de core/portal_guards.py) incluant les 3 datasets/<slug>/portal/index.html
       dans REQUIRED_PUBLIC_FILES : 0 fichier Parquet/GeoParquet, 0 artefact dev/IDE/Docker/
       Makefile/missions, 0 fuite privée, scan contenu texte (PRIVATE_OFFER, V1_PROPTECH..
       V6_CROSSBORDER, AKIA/ASIA, eu-west-1, commandes CLI S3/AWS), 0 CRS legacy, 0 violet,
       100 % des liens relatifs HTML résolus sans échappement hors dist/public/.
       3) Synchronisation sens unique via rsync -av --delete --exclude='.git' vers ../isfyou-site.
-    implementation: "tools/publish_public.py, makefiles/02_publish.mk"
+    implementation: "core/portal_guards.py, tools/publish_public.py, makefiles/02_publish.mk"
     test_binding:
       - "test_BUILDER_PUB_04_publish_and_ip_guard.py"

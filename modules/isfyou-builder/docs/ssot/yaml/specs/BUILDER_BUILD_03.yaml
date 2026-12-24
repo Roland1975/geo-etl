@@ -10,7 +10,9 @@ specifications:
       Spécifie le moteur Python fractal de génération statique et sa surface CLI :
       1) core/logic_build_portal.py (PortalBuilderProcessor) assemble BuilderSourcesMixin (4 defs),
       BuilderPublicMixin (4 defs) et BuilderDataradeMixin (4 defs) sur BaseBuilder (écritures
-      atomiques, SHA-256, contrôle hygiène 0 CRS legacy et 0 teinte violette).
+      atomiques, SHA-256, contrôle hygiène 0 CRS legacy et 0 teinte violette), tandis que
+      core/portal_guards.py centralise les gardes contenu IP canoniques, le filtrage catalogue/actifs
+      et la réécriture HTML partagée des mini-portails.
       2) BuilderDataradeMixin produit par staging atomique, audit Fail-Fast et scellement le kit
       éditorial Datarade dans data/isfyou-builder/dist/datarade/<release_id>_<build_id>/ avec
       manifeste datarade_editorial_manifest.json (3 listings PRO_FULL, 2 samples FREE_SAMPLE,
@@ -19,6 +21,6 @@ specifications:
       avec rejet Fail-Fast tagué [BUILDER-BUILD-03] pour toute cible invalide ou non autorisée.
       4) makefiles/01_build.mk exécute python3 -m tools.build_portal pour build-public,
       build-datarade et build-all dans le conteneur autonome sans mutation sys.path ni docker exec.
-    implementation: "core/base_builder.py, core/logic_build_portal.py, core/mixins/builder_sources/mixin_builder_sources.py, core/mixins/builder_public/mixin_builder_public.py, core/mixins/builder_datarade/mixin_builder_datarade.py, tools/base_tool.py, tools/build_portal.py, makefiles/01_build.mk"
+    implementation: "core/base_builder.py, core/portal_guards.py, core/logic_build_portal.py, core/mixins/builder_sources/mixin_builder_sources.py, core/mixins/builder_public/mixin_builder_public.py, core/mixins/builder_datarade/mixin_builder_datarade.py, tools/base_tool.py, tools/build_portal.py, makefiles/01_build.mk"
     test_binding:
       - "test_BUILDER_BUILD_03_portal_build_and_cli.py"
