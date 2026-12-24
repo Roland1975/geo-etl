@@ -2,7 +2,7 @@
 
 auto_spawn_read_only_contract:
   spec_id: TOOL-DEVEX-07
-  enforcer_module: tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py
+  enforcer_module: orchestrator/tools/mixins/batch_scheduler/mixin_batch_auto_spawn.py
   mission_modes:
     READ_ONLY: "Audit monophase (inv_read->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, 0 manifeste)."
     READ_ONLY_PLAN: "Plan monophase (inv_plan->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, Fail-Fast si absent)."

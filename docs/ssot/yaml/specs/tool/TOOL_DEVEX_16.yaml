@@ -14,7 +14,7 @@ specifications:
       (fatal, recoverable_deterministic, recoverable_llm), anti-récursion BATCH_SELF_HEAL_ACTIVE=1, Fail-Fast absolu
       sur READ_ONLY git dirty, signaux (-15, 130, 137, 143), timeouts harnais (_TIMEOUT_TOKENS hors phase=qa),
       max_spawn_depth et quota épuisé ; sanitize_manifest_or_om_text() ({var}/${VAR}, OM_CANONICAL_SECTIONS, borné à
-      AUTO_PLAN_MANIFEST_START..END) ; apply_tier1_deterministic_heal() atomique + câblage tools/batch_spawn_plan.py.
+      AUTO_PLAN_MANIFEST_START..END) ; apply_tier1_deterministic_heal() atomique + câblage orchestrator/tools/batch_spawn_plan.py.
       3) Tier-2 LLM Borné & Confinement (BatchSelfHealRunnerMixin, 4/4 defs) : build_self_heal_prompt() (stderr <= 2000c,
       tmp/last_error_report.txt <= 4000c, confinement READ_ONLY[_PLAN] sur final_report.md seul & Single-Writer),
       _append_self_heal_event() JSONL atomique sous flock (self_heal_events.jsonl, schémas 29c/13c intacts),
@@ -29,7 +29,7 @@ specifications:
       clear_resume_contexts() ; injection KV-safe en suffixe terminal dans AgyPromptContractMixin.build_consolidated_prompt()
       uniquement si BATCH_RESUME=1 (0 B en nominal, pfx_hash invariant) ; boucle auto-resume 1x dans BatchWorkerMixin
       strictement avant les lots QUEUED suivants (tier=3 phase=auto_resume, build_id figé, log_mode='a').
-      5) Câblage CLI, Makefile & SSOT : tools/batch_scheduler.py heal, hooks run_batch.sh (mixin_batch_runs.py), 11e cible
+      5) Câblage CLI, Makefile & SSOT : orchestrator/tools/batch_scheduler.py heal, hooks run_batch.sh (mixin_batch_runs.py), 11e cible
       .PHONY make batch-resume (makefiles/05_batch.mk, unifiée avec make batch-plan resume=1, resume_context.md, max_auto_resume=1, ordre QUEUED), AGENTS.md, docs/guides/devex_batch/agy_batch_debugging_and_recovery.md et meta_prompt.yaml.
-    implementation: "config/ini/global_dags.ini, makefiles/05_batch.mk, tools/mixins/batch_scheduler/mixin_agy_settings.py, tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py, tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py, tools/mixins/batch_scheduler/mixin_batch_resume_recovery.py, tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py, tools/mixins/batch_scheduler/mixin_batch_worker.py, tools/mixins/batch_scheduler/__init__.py, tools/batch_scheduler.py, tools/batch_spawn_plan.py, tools/mixins/batch_scheduler/mixin_batch_runs.py & tools/mixins/batch_scheduler/mixin_batch_control.py"
-    test_binding: "test_TOOL_DEVEX_16_exit_classifier_and_tier1_heal.py, test_TOOL_DEVEX_16_tier2_self_heal_and_observability.py, test_TOOL_DEVEX_16_batch_resume_and_auto_recovery.py"
+    implementation: "config/ini/global_dags.ini, makefiles/05_batch.mk, AGENTS.md, tools/live_status.py, tools/mixins/live_status/mixin_proc_and_batch_probe.py & docs/guides/devex_batch/agy_batch_debugging_and_recovery.md (delegating to orchestrator/)"
+    test_binding: "test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py, test_TOOL_DEVEX_09_live_status_cli.py"

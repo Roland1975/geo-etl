@@ -35,10 +35,10 @@ _DAG_GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
 )
 _ALL_DAGS: FrozenSet[str] = frozenset({"dag_overture", "dag_infra", "dag_iso", "dag_exports"})
 _AGENT_HARNESS_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in (
-    "agy_run", "audit_dead_refs", "audit_fractal", "audit_workspace", "base_tool", "batch_scheduler",
-    "batch_spawn_plan", "check_qa", "export_codebase", "generate_docs", "impact_graph", "make_help", "om_manager", "publish_ssot", "sync_headers",
+    "audit_dead_refs", "audit_fractal", "audit_workspace", "base_tool",
+    "check_qa", "export_codebase", "generate_docs", "impact_graph", "make_help", "publish_ssot", "sync_headers",
 ))
-_AGENT_HARNESS_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in ("audit_fractal", "audit_workspace", "batch_scheduler", "export_codebase", "generate_docs", "impact_graph", "om_manager", "publish_ssot", "sync_headers"))
+_AGENT_HARNESS_DIRS: Tuple[str, ...] = tuple(f"tools/mixins/{d}/" for d in ("audit_fractal", "audit_workspace", "export_codebase", "generate_docs", "impact_graph", "publish_ssot", "sync_headers"))
 _CONSUMER_FILES: FrozenSet[str] = frozenset(f"tools/{n}.py" for n in (
     "audit_parquet_meta", "capsule_audit", "capsule_widget", "datalake_cockpit", "diff_brands_stratum",
     "export_validate", "inspect_capsule", "live_status", "metrics_forecast", "qa_viewer", "reproduce_script", "schema_probe", "sql_probe",
@@ -50,7 +50,7 @@ _FOUR_CLI_UTILS: FrozenSet[str] = frozenset({"now_brussels", "format_ascii_table
 _FOUR_CLI_MODS: FrozenSet[str] = frozenset({"core.utils.utils_logging_cli", "core.utils.utils_stats", "core.utils.logging.cli_log_formatters", "core.utils.logging.cli_doc_consolidator", "core.utils.stats.stats_ascii_formatter"})
 _PAIR_ALLOWLISTS: Dict[str, FrozenSet[Tuple[str, str]]] = {k: frozenset() for k in (
     "ALLOWLIST_CORE_TO_TOOLS", "ALLOWLIST_EXECUTORS_TO_TOOLS", "ALLOWLIST_EXP_TO_OTHER_DAGS", "ALLOWLIST_HARNESS_TO_DAGS",
-    "ALLOWLIST_CONFIG_TO_CORE", "ALLOWLIST_EXT_TO_EXP_MIXINS", "ALLOWLIST_CONSUMERS_TO_DAG_INTERNALS", "ALLOWLIST_LINEAGE_TO_EXP", "ALLOWLIST_BATCH_RUNS_TO_CORE_DOMAIN",
+    "ALLOWLIST_CONFIG_TO_CORE", "ALLOWLIST_EXT_TO_EXP_MIXINS", "ALLOWLIST_CONSUMERS_TO_DAG_INTERNALS", "ALLOWLIST_LINEAGE_TO_EXP",
 )}
 _ALLOWLIST_HARNESS_4UTILS_ONLY: FrozenSet[str] = frozenset()
 
@@ -140,7 +140,6 @@ class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
                 ("ALLOWLIST_HARNESS_TO_DAGS", is_h and tgt_dag in _ALL_DAGS),
                 ("ALLOWLIST_CONSUMERS_TO_DAG_INTERNALS", is_c and tgt_dag in _ALL_DAGS),
                 ("ALLOWLIST_LINEAGE_TO_EXP", rel == "core/utils/time_capsule/capsule_lineage.py" and tgt_dag == "dag_exports"),
-                ("ALLOWLIST_BATCH_RUNS_TO_CORE_DOMAIN", rel == "tools/mixins/batch_scheduler/mixin_batch_runs.py" and tgt.startswith("core.") and tgt != "core.utils.utils_dag_routing"),
             ):
                 if matched:
                     actual_pairs[rule_key].add((rel, tgt))

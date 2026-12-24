@@ -2,7 +2,7 @@
 
 Repli mince rétro-compatible (hors mode monophase `inv_read.txt`) : ne jamais modifier `docs/ssot/prompt_initio.txt`.
 Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml`, `PROMPT_FILE`, et `tmp/repo_tree.txt` (tranches 200L -> `EOF` si nécessaire) ; applique `cli_investigation_routing` et `git_forensics_routing` avant `grep` (`rg` absent).
-Contrat Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire/rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
+Contrat Single-Writer sur `LOG_FILE` : `orchestrator/tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire/rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
 1. Discipline `MODE: READ_ONLY | MUTATIONS: FORBIDDEN` : 0 mutation Git, 0 `sync_headers.py`, 0 `make check-q`, 0 ETL, 0 manifeste requis (`COMMIT_SHA=READ_ONLY`).
 2. Audit ancré sur les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`).
 3. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->`) : 6 sections, constats sourcés et métriques (`0 manifeste` requis).

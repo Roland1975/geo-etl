@@ -68,7 +68,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         t_plain = tree_txt.splitlines()
         pcv_line = next(ln for ln in t_plain if "class ParquetContractValidator" in ln)
         assert "× get_*_contract()" in pcv_line and len(pcv_line) < 500
-        assert ",+" in next(ln for ln in t_plain if "class ExportCodebaseTool(" in ln) and ";+" in next(ln for ln in t_plain if "class BatchSchedulerTool(" in ln)
+        assert ",+" in next(ln for ln in t_plain if "class ExportCodebaseTool(" in ln) and ";+" in next(ln for ln in t_plain if "class BaseCLITool:" in ln)
         tel_idx = next(i for i, ln in enumerate(t_plain) if ln.startswith("core/telemetry_docker.py "))
         assert ";+6 defs" in t_plain[tel_idx + 1]
         uex_line = next(ln for ln in t_plain if ln.startswith("core/utils/utils_execution.py "))
@@ -79,9 +79,9 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "depends_on=[" in tt_ini_line and "sections=[" not in tt_ini_line
         tt_keys_part = tt_ini_line.split("keys=[", 1)[1]
         assert all(bp not in tt_keys_part for bp in ("enabled", "executor", "depends_on"))
-        sp07_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml "))
+        sp17_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_17.yaml "))
         spv11_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/reg/REG_VAL_11.yaml "))
-        assert ",+" in sp07_line and sp07_line.endswith("]") and sp07_line.split("test_binding=[", 1)[1].count(",") == 1
+        assert ",+" in sp17_line and sp17_line.endswith("]") and sp17_line.split("test_binding=[", 1)[1].count(",") == 1
         assert ",+" in spv11_line and spv11_line.endswith("]") and spv11_line.split("test_binding=[", 1)[1].count(",") == 1
         assert "core/mixins/enrich_gtfs_layer_res12/__init__.py [" not in tree_txt and "tools/mixins/generate_docs/__init__.py [" not in tree_txt and "core/mixins/build_wide_feature_table_res12/__init__.py [" in tree_txt
         assert "creates=[]" not in tree_txt and "params=[]" not in tree_txt

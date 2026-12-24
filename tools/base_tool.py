@@ -57,17 +57,8 @@ def resolve_ssot_dir(root_dir: Path = Path("."), ssot_dir: Optional[Path] = None
             )
         return (cand / "docs/ssot") if (cand / "docs/ssot").is_dir() else cand
     docs_dir = Path(root_dir) / "docs"
-    ssot_path = docs_dir / "ssot"
-    if ssot_path.is_dir():
-        return ssot_path
-    if docs_dir.is_dir():
-        versions = sorted(
-            [d.name for d in docs_dir.iterdir() if d.is_dir() and _DOC_VER_RE.match(d.name)],
-            key=lambda v: [int(x) for x in v.lstrip("v").split(".")],
-        )
-        if versions:
-            return docs_dir / versions[-1]
-    return ssot_path
+    latest = get_latest_doc_version(docs_dir)
+    return docs_dir / ("ssot" if latest == "v0.00" else latest)
 
 
 def resolve_current_build_id(root_dir: Path = Path("."), batch_dir: Optional[Path] = None) -> str:
@@ -160,9 +151,6 @@ class BaseCLITool:
     def config(self, value: Optional[Dict[str, Any]]) -> None:
         self._config = None
         self._raw_config = value
-
-    def get_latest_version(self) -> str:
-        return get_latest_doc_version(self.root_dir / "docs")
 
     def resolve_ssot_dir(self) -> Path:
         return resolve_ssot_dir(self.root_dir, ssot_dir=self.ssot_dir)

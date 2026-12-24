@@ -63,7 +63,7 @@ spec_routing_index:
     transverse_files: ["tools/mixins/audit_workspace/mixin_*.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_*.py"]
   add_or_update_cli_tool_or_test:
     specs: [GLOBAL-ARC-25, GLOBAL-ARC-28, GLOBAL-ARC-30, GLOBAL-ARC-31, GLOBAL-ARC-32, REG-EXP-04, TOOL-DEVEX-04, TOOL-DEVEX-07, TOOL-DEVEX-09, TOOL-DEVEX-10, TOOL-DEVEX-12, TOOL-DEVEX-13, TOOL-DEVEX-14, TOOL-DEVEX-15, TOOL-DEVEX-16, TOOL-DEVEX-17]
-    transverse_files: ["docs/ssot/yaml/specs/tool/TOOL_DEVEX_*.yaml", "docs/prompts/*.txt", docs/ssot/prompt_initio.txt, config/agent_harness_contract.yaml, tools/om_manager.py, tools/datalake_cockpit.py, "tools/mixins/batch_scheduler/*.py", "makefiles/*.mk", tests/tool/batch_scheduler/test_TOOL_DEVEX_07_om_templates_and_cli.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_mode_prompt_routing.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_07_monophase_om_read.py, tests/tool/devex_cli/test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py]
+    transverse_files: ["docs/ssot/yaml/specs/tool/TOOL_DEVEX_*.yaml", "docs/prompts/*.txt", docs/ssot/prompt_initio.txt, config/agent_harness_contract.yaml, orchestrator/tools/om_manager.py, tools/datalake_cockpit.py, "orchestrator/tools/mixins/batch_scheduler/*.py", "makefiles/*.mk", tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py, tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py, tests/tool/devex_cli/test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py]
   add_or_update_csv_ssot:
     specs: [GLOBAL-ARC-25, GLOBAL-ARC-30, GLOBAL-ARC-31, GLOBAL-ARC-32, REG-VAL-08, REG-EXP-01, REG-EXP-02, REG-EXP-03]
     transverse_files: ["config/csv/*_cfg.csv", "config/templates/exports/*.yaml", core/utils/config/exports_catalog_loader.py]
@@ -80,7 +80,7 @@ known_pitfalls:
   - {id: AGY_BATCH_STALL_DIAGNOSIS_AND_RECOVERY, tags: [TOOL-DEVEX-04, TOOL-DEVEX-07], file: docs/guides/devex_batch/agy_batch_debugging_and_recovery.md, rule: "Triage /proc/<PID>/{fd,io,wchan}+ss+docker stats ; batch-stop->batch-resume."}
   - {id: OVERTURE_PROMOTE_NO_SYNC_INI_AND_DIFF_ORDER, tags: [GLOBAL-ARC-14, GLOBAL-ARC-52], file: tools/mixins/overture_admin/mixin_overture_lifecycle.py, rule: "overture-diff AVANT promote ; overture_v3_guard : derived/*+SHA256+WKB."}
   - {id: WKB_DOUBLE_GUARD_AND_BRANDS_NON_COMMERCIAL_FILTER, tags: [GLOBAL-ARC-43, TOOL-DEVEX-11, TOOL-DEVEX-15], file: tools/audit_parquet_meta.py, rule: "WKB O(1) : 8 QGIS_WKB_REQUIRED vs 38 SCALAR_WKB_FORBIDDEN ; [NON_COMMERCIAL_NETWORK]."}
-  - {id: BATCH_HARNESS_TWO_TIER_SELF_HEALING, tags: [TOOL-DEVEX-16, TOOL-DEVEX-07], file: tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py, rule: "T1->T2 (max=2, 900s, heal_attempt<k>.log, 0 git dirty) + Couche 3 (max_auto_resume=1, resume_context.md, make batch-resume)."}
+  - {id: BATCH_HARNESS_TWO_TIER_SELF_HEALING, tags: [TOOL-DEVEX-16, TOOL-DEVEX-07], file: orchestrator/tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py, rule: "T1->T2 (max=2, 900s, heal_attempt<k>.log, 0 git dirty) + Couche 3 (max_auto_resume=1, resume_context.md, make batch-resume)."}
   - {id: MONOREPO_MODULES_ISOLATION, tags: [GLOBAL-ARC-31, TOOL-DEVEX-04, TOOL-DEVEX-07], file: tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py, rule: "0 import geo-etl<->modules/* ; outils racine excluent modules/ ; 0 --profile module."}
 
 agent_harness_contract:

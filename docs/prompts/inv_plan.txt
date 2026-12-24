@@ -1,7 +1,7 @@
 [TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde composite (`git status -sb`, `git log --oneline -n 20`, `make budget`, `make impact` ; `0` cascade `grep`) (`MODE: READ_ONLY_PLAN`).
 
 Lecture seule monophase (`MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN`) : 0 mutation Git, 0 édition `prompt_initio.txt`/`PROMPT_FILE`, 0 `sync_headers.py`/`make check-q`/ETL (`COMMIT_SHA=READ_ONLY_PLAN`).
-Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; 0 écriture/redirection (`>`, `>>`, `tee`) vers `LOG_FILE`.
+Single-Writer sur `LOG_FILE` : `orchestrator/tools/agy_run.py` est l'UNIQUE écrivain PTY ; 0 écriture/redirection (`>`, `>>`, `tee`) vers `LOG_FILE`.
 1. O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent `PROMPT_FILE`).
 2. Lis `meta_prompt.yaml` (`cli_investigation_routing`, `git_forensics_routing`, `spec_routing_index`, `known_pitfalls`), puis `tmp/repo_tree.txt` en 1 tour tranches 200L -> EOF (`[NL/MAXL | def=N/MAX]`).
 3. Exploite les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) via `cli_investigation_routing` (`capsule-inspect`, `impact`, `schema-probe` avant `grep` — `rg` absent) et `git_forensics_routing`, puis inspecte les fichiers ciblés (`docs/ssot/`).
