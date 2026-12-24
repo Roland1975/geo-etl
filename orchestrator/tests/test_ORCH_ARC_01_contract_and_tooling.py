@@ -1,24 +1,17 @@
 # tests/test_ORCH_ARC_01_contract_and_tooling.py
 """[ORCH-ARC-01] Hermetic tests for agent_harness_contract.yaml, export_codebase.py, sync_headers.py, and Makefile."""
 
-import os
+import os, re, subprocess, sys
 from pathlib import Path
-import re
-import subprocess
-import sys
 from typing import Dict, Tuple
-
-import pytest
-import yaml
+import pytest, yaml
 
 from tools.base_tool import resolve_orchestrator_root
 from tools.export_codebase import (
     audit_fractal_budgets, classify_fractal_category, compute_ast_def_budget,
     load_fractal_ceilings, main as export_main, sync_repo_tree,
 )
-from tools.sync_headers import (
-    default_prefix, main as sync_headers_main, sync_all_headers, validate_file_header,
-)
+from tools.sync_headers import default_prefix, main as sync_headers_main, sync_all_headers, validate_file_header
 
 _CANONICAL_TARGET_KEYS: Tuple[str, ...] = (
     "root_rel", "missions_rel", "allowed_git_prefixes", "forbidden_git_prefixes",
@@ -37,9 +30,8 @@ def _write_mini_ini(root: Path, ceil: int = 20) -> None:
     ini = root / "config/ini/orchestrator.ini"
     ini.parent.mkdir(parents=True, exist_ok=True)
     ini.write_text(
-        "; config/ini/orchestrator.ini\n[fractal_limits]\n"
-        f"max_lines_python = {ceil}\nmax_lines_prod = {ceil}\nmax_lines_tools = {ceil}\n"
-        f"max_lines_test = {ceil}\nmax_lines_ini = {ceil}\n"
+        f"; config/ini/orchestrator.ini\n[fractal_limits]\nmax_lines_python = {ceil}\nmax_lines_prod = {ceil}\n"
+        f"max_lines_tools = {ceil}\nmax_lines_test = {ceil}\nmax_lines_ini = {ceil}\n"
         f"max_lines_conftest = {max(1, ceil // 2)}\nmax_lines_yaml_spec = {max(1, ceil // 2)}\n",
         encoding="utf-8",
     )
@@ -50,20 +42,15 @@ def test_agent_harness_contract_schema_and_replay_policy() -> None:
     raw = (resolve_orchestrator_root() / "config/agent_harness_contract.yaml").read_text(encoding="utf-8")
     assert raw.splitlines()[0] == "# config/agent_harness_contract.yaml"
     doc = yaml.safe_load(raw)
-    assert isinstance(doc, dict) and set(doc.keys()) == {
-        "auto_spawn_read_only_contract", "workspace_targets", "ssot_publication_contract"
-    }
+    assert isinstance(doc, dict) and set(doc.keys()) == {"auto_spawn_read_only_contract", "workspace_targets", "ssot_publication_contract"}
 
     auto_c = doc["auto_spawn_read_only_contract"]
     assert auto_c["spec_id"] == "ORCH-BATCH-01" and auto_c["parent_spec_id"] == "TOOL-DEVEX-07"
     assert auto_c["no_op_clean_status"] == "NO_OP_CLEAN" and auto_c["no_op_clean_rule"].strip()
-    assert auto_c["max_spawn_depth"] == 1 and auto_c["max_non_doc_files_normative"] == 12
-    assert auto_c["max_non_doc_files_fail_fast"] == 15
-    assert auto_c["manifest_markers"]["start"] == "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
-    assert auto_c["manifest_markers"]["end"] == "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
+    assert auto_c["max_spawn_depth"] == 1 and auto_c["max_non_doc_files_normative"] == 12 and auto_c["max_non_doc_files_fail_fast"] == 15
+    assert auto_c["manifest_markers"] == {"start": "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->", "end": "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"}
     tpl = auto_c["yaml_template"]
-    assert isinstance(tpl, str) and "<" not in tpl and ">" not in tpl
-    assert "NO_OP_CLEAN" in tpl and "{slug}" in tpl and "{validation_cmd}" in tpl
+    assert isinstance(tpl, str) and "<" not in tpl and ">" not in tpl and all(tok in tpl for tok in ("NO_OP_CLEAN", "{slug}", "{validation_cmd}"))
     parsed_tpl = yaml.safe_load(tpl)
     assert isinstance(parsed_tpl, dict) and parsed_tpl["mode"] == "WRITE_COMMIT" and len(parsed_tpl["missions"]) == 1
 
@@ -76,10 +63,8 @@ def test_agent_harness_contract_schema_and_replay_policy() -> None:
         for rel_k in ("root_rel", "missions_rel", "pythonpath_rel", "prompts_rel"):
             rel_v = spec[rel_k]
             assert isinstance(rel_v, str) and rel_v.strip() and not rel_v.startswith(("/", "~")) and ".." not in rel_v.split("/")
-    assert targets["geo-etl"]["supports_etl_replay"] is True
-    assert targets["isfyou-builder"]["docker_container"] == "isfyou-builder"
-    assert targets["orchestrator"]["allowed_git_prefixes"] == ["orchestrator/"]
-    assert targets["orchestrator"]["sync_headers_command"] == "python3 tools/sync_headers.py"
+    assert targets["geo-etl"]["supports_etl_replay"] is True and targets["isfyou-builder"]["docker_container"] == "isfyou-builder"
+    assert targets["orchestrator"]["allowed_git_prefixes"] == ["orchestrator/"] and targets["orchestrator"]["sync_headers_command"] == "python3 tools/sync_headers.py"
 
     rp = targets["geo-etl"]["replay_policy"]
     assert rp["spec_id"] == "TOOL-DEVEX-17" and rp["corridor_full_toi"] == "benelux_fr_de"
@@ -90,30 +75,25 @@ def test_agent_harness_contract_schema_and_replay_policy() -> None:
     for dag_name in ("exports", "infra", "overture"):
         dag_cfg = rp["dags"][dag_name]
         assert dag_cfg["cross_dag_replay"] is False and re.compile(dag_cfg["path_regex"]) is not None
-    assert rp["dags"]["exports"]["alt_validation_tokens"] == ["make exp-docs"]
-    assert rp["dags"]["iso"]["cross_dag_replay"] is False
-    assert set(rp["run_discovery_paths"].keys()) == {
-        "perimeters_toi_csv", "routing_cube_ini", "crossborder_perimeters_ini", "overture_manifest_json"
-    }
+    assert rp["dags"]["exports"]["alt_validation_tokens"] == ["make exp-docs"] and rp["dags"]["iso"]["cross_dag_replay"] is False
+    assert set(rp["run_discovery_paths"].keys()) == {"perimeters_toi_csv", "routing_cube_ini", "crossborder_perimeters_ini", "overture_manifest_json"}
 
     pub = doc["ssot_publication_contract"]
-    assert all(req_k in pub for req_k in _SSOT_PUB_KEYS)
-    assert pub["publish_hook_key"] == "ssot_publish_command" and pub["auto_publish_on_lot_done"] is True
+    assert all(req_k in pub for req_k in _SSOT_PUB_KEYS) and pub["publish_hook_key"] == "ssot_publish_command" and pub["auto_publish_on_lot_done"] is True
 
 
 def test_export_codebase_tree_and_budget_audit(tmp_path: Path) -> None:
     """[ORCH-ARC-01] Verifies repo_tree generation, AST/NEAR formatting, mixin def caps, and INI fail-fast."""
     assert export_main(["--budget"]) == 0
-    assert classify_fractal_category("tests/conftest.py") == "CONFTEST"
-    assert classify_fractal_category("docs/ssot/yaml/specs/ORCH_ARC_01.yaml") == "YAML_SPEC"
-    assert classify_fractal_category("README.md") is None
+    for sample, cat in (("tests/conftest.py", "CONFTEST"), ("docs/ssot/yaml/specs/ORCH_ARC_01.yaml", "YAML_SPEC"), ("README.md", None)):
+        assert classify_fractal_category(sample) == cat
 
     _write_mini_ini(tmp_path, ceil=20)
     near_lines = [
         "# tools/sample_tool.py", '"""[ORCH-ARC-01] Sample tool."""',
         "class SampleRunner:", "    def run(self, x: int) -> int:", "        return x + 1",
-        "def helper(a: int) -> int:", "    return a",
-    ] + [f"VAL_{i} = {i}" for i in range(11)]
+        "def helper(a: int) -> int:", "    return a", *[f"VAL_{i} = {i}" for i in range(11)],
+    ]
     fixture_files: Dict[str, str] = {
         "tools/sample_tool.py": "\n".join(near_lines) + "\n",
         "Makefile": "# Makefile\ncheck-q:\n\t@true\n",
@@ -123,15 +103,13 @@ def test_export_codebase_tree_and_budget_audit(tmp_path: Path) -> None:
         "data/ignored.py": "x = 1\n",
     }
     for rel, content in fixture_files.items():
-        p = tmp_path / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
+        p = tmp_path / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(content, encoding="utf-8")
 
     tree_txt = sync_repo_tree(root_dir=tmp_path).read_text(encoding="utf-8")
-    assert "tools/sample_tool.py [18/20L!NEAR | def=2/-]" in tree_txt
-    assert "tags=[ORCH-ARC-01]" in tree_txt and "  class SampleRunner: run(1)" in tree_txt
-    assert "  def helper(1)" in tree_txt and "055_ephemeral.md" not in tree_txt
-    assert "tmp/ignored.py" not in tree_txt and "data/ignored.py" not in tree_txt
+    for expected in ("tools/sample_tool.py [18/20L!NEAR | def=2/-]", "tags=[ORCH-ARC-01]", "  class SampleRunner: run(1)", "  def helper(1)"):
+        assert expected in tree_txt
+    for excluded in ("055_ephemeral.md", "tmp/ignored.py", "data/ignored.py"):
+        assert excluded not in tree_txt
     assert export_main(["--budget", "--root-dir", str(tmp_path)]) == 0
 
     over_py = tmp_path / "tools/too_long.py"
@@ -145,10 +123,7 @@ def test_export_codebase_tree_and_budget_audit(tmp_path: Path) -> None:
     mixin_py.write_text("# tools/mixins/sample_mixin.py\nX = 1\n", encoding="utf-8")
     assert compute_ast_def_budget(mixin_py, "tools/mixins/sample_mixin.py") == (0, 4, "0/4")
     assert export_main(["--budget", "--root-dir", str(tmp_path)]) == 1
-    mixin_py.write_text(
-        "# tools/mixins/sample_mixin.py\n" + "\n".join(f"def f{i}() -> int:\n    return {i}" for i in range(5)) + "\n",
-        encoding="utf-8",
-    )
+    mixin_py.write_text("# tools/mixins/sample_mixin.py\n" + "\n".join(f"def f{i}() -> int:\n    return {i}" for i in range(5)) + "\n", encoding="utf-8")
     assert export_main(["--budget", "--root-dir", str(tmp_path)]) == 1
     mixin_py.write_text("# tools/mixins/sample_mixin.py\ndef f0() -> int:\n    return 0\n", encoding="utf-8")
     assert export_main(["--budget", "--root-dir", str(tmp_path)]) == 0
@@ -164,12 +139,8 @@ def test_export_codebase_tree_and_budget_audit(tmp_path: Path) -> None:
 
 def test_sync_headers_realign_preserve_and_cli_no_pythonpath(tmp_path: Path) -> None:
     """[ORCH-ARC-01] Verifies header realignment, shebang/VERSION ID handling, and direct CLI without PYTHONPATH."""
-    assert default_prefix(Path("config/ini/orchestrator.ini")) == ("; ", "")
-    assert default_prefix(Path("mypy.ini")) == ("# ", "")
-    assert default_prefix(Path("page.html")) == ("<!-- ", " -->")
-    assert default_prefix(Path("query.sql")) == ("-- ", "")
-    assert default_prefix(Path("tools/sync_headers.py")) == ("# ", "")
-
+    for sample_p, expected_pfx in (("config/ini/orchestrator.ini", ("; ", "")), ("mypy.ini", ("# ", "")), ("page.html", ("<!-- ", " -->")), ("query.sql", ("-- ", "")), ("tools/sync_headers.py", ("# ", ""))):
+        assert default_prefix(Path(sample_p)) == expected_pfx
     validate_file_header("tools/a.py", "# tools/a.py\nx = 1\n")
     validate_file_header("scripts/run.sh", "#!/usr/bin/env bash\n# scripts/run.sh\necho ok\n")
     for bad_content in ("", "# wrong/a.py\n", "# tools/a.py\n# VERSION ID: v1.0\n"):
@@ -179,40 +150,27 @@ def test_sync_headers_realign_preserve_and_cli_no_pythonpath(tmp_path: Path) -> 
         sync_all_headers(tmp_path / "does_not_exist")
 
     _write_mini_ini(tmp_path, ceil=40)
-    files: Dict[str, str] = {
-        "tools/mod.py": "# old/mod.py\n# VERSION ID: v0.9\nX = 1\n",
-        "tools/__init__.py": "",
-        "config/app.yaml": "# wrong/app.yaml\nkey: val\n",
-        "config/ini/extra.ini": "; wrong/extra.ini\n[sec]\na = 1\n",
-        "scripts/run.sh": "#!/usr/bin/env bash\n# wrong/run.sh\n# VERSION ID: v0.1\necho ok\n",
-        "README.md": "# Orchestrator Readme\nBody line\n",
-        "docs/prompts/inv_write.txt": "# wrong/inv_write.txt\nKeep untouched\n",
+    fixtures: Dict[str, Tuple[str, str]] = {
+        "tools/mod.py": ("# old/mod.py\n# VERSION ID: v0.9\nX = 1\n", "# tools/mod.py\nX = 1\n"),
+        "tools/__init__.py": ("", "# tools/__init__.py\n"),
+        "config/app.yaml": ("# wrong/app.yaml\nkey: val\n", "# config/app.yaml\nkey: val\n"),
+        "config/ini/extra.ini": ("; wrong/extra.ini\n[sec]\na = 1\n", "; config/ini/extra.ini\n[sec]\na = 1\n"),
+        "scripts/run.sh": ("#!/usr/bin/env bash\n# wrong/run.sh\n# VERSION ID: v0.1\necho ok\n", "#!/usr/bin/env bash\n# scripts/run.sh\necho ok\n"),
+        "README.md": ("# Orchestrator Readme\nBody line\n", "# Orchestrator Readme\nBody line\n"),
+        "docs/prompts/inv_write.txt": ("# wrong/inv_write.txt\nKeep untouched\n", "# wrong/inv_write.txt\nKeep untouched\n"),
     }
-    for rel, content in files.items():
-        p = tmp_path / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
+    for rel, (before, _) in fixtures.items():
+        p = tmp_path / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(before, encoding="utf-8")
 
     orch_root = resolve_orchestrator_root()
     clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-    proc_no_tree = subprocess.run(
-        [sys.executable, "tools/sync_headers.py", "--no-tree", "--root-dir", str(tmp_path)],
-        cwd=str(orch_root), env=clean_env, capture_output=True, text=True, check=False,
-    )
+    proc_no_tree = subprocess.run([sys.executable, "tools/sync_headers.py", "--no-tree", "--root-dir", str(tmp_path)], cwd=str(orch_root), env=clean_env, capture_output=True, text=True, check=False)
     assert proc_no_tree.returncode == 0, proc_no_tree.stderr
-    assert (tmp_path / "tools/mod.py").read_text(encoding="utf-8") == "# tools/mod.py\nX = 1\n"
-    assert (tmp_path / "tools/__init__.py").read_text(encoding="utf-8") == "# tools/__init__.py\n"
-    assert (tmp_path / "config/app.yaml").read_text(encoding="utf-8") == "# config/app.yaml\nkey: val\n"
-    assert (tmp_path / "config/ini/extra.ini").read_text(encoding="utf-8") == "; config/ini/extra.ini\n[sec]\na = 1\n"
-    assert (tmp_path / "scripts/run.sh").read_text(encoding="utf-8") == "#!/usr/bin/env bash\n# scripts/run.sh\necho ok\n"
-    assert (tmp_path / "README.md").read_text(encoding="utf-8") == "# Orchestrator Readme\nBody line\n"
-    assert (tmp_path / "docs/prompts/inv_write.txt").read_text(encoding="utf-8") == "# wrong/inv_write.txt\nKeep untouched\n"
+    for rel, (_, after) in fixtures.items():
+        assert (tmp_path / rel).read_text(encoding="utf-8") == after
     assert not (tmp_path / "tmp/repo_tree.txt").exists()
 
-    proc_with_tree = subprocess.run(
-        [sys.executable, "tools/sync_headers.py", "--root-dir", str(tmp_path)],
-        cwd=str(orch_root), env=clean_env, capture_output=True, text=True, check=False,
-    )
+    proc_with_tree = subprocess.run([sys.executable, "tools/sync_headers.py", "--root-dir", str(tmp_path)], cwd=str(orch_root), env=clean_env, capture_output=True, text=True, check=False)
     assert proc_with_tree.returncode == 0, proc_with_tree.stderr
     assert (tmp_path / "tmp/repo_tree.txt").is_file()
     assert sync_headers_main(["--no-tree", "--root-dir", str(tmp_path)]) == 0
@@ -234,11 +192,7 @@ def test_makefile_targets_wired_without_inline_snippets() -> None:
     for tgt in qa_targets + cli_targets:
         assert tgt in phony_tokens, f"Missing '{tgt}' in .PHONY"
         assert re.search(rf"(?m)^{re.escape(tgt)}:", mk_txt), f"Missing rule '{tgt}:' in Makefile"
-    for tok in (
-        "tools/sync_headers.py --no-tree", "tools/export_codebase.py --budget",
-        "tools/export_codebase.py --tree-only", "check-q: budget mypy test",
-        "tools/om_manager.py", "tools/batch_scheduler.py", "--om-targets", "--target",
-    ):
+    for tok in ("tools/sync_headers.py --no-tree", "tools/export_codebase.py --budget", "tools/export_codebase.py --tree-only", "check-q: budget mypy test", "tools/om_manager.py", "tools/batch_scheduler.py", "--om-targets", "--target"):
         assert tok in mk_txt, f"Missing '{tok}' in Makefile"
     assert "$(PYTHON) -c" not in mk_txt and "python3 -c" not in mk_txt
 
@@ -247,12 +201,9 @@ def test_makefile_targets_wired_without_inline_snippets() -> None:
     assert all(tgt in help_p.stdout for tgt in qa_targets + cli_targets)
 
     probes = (
-        (["make", "-n", "batch-plan", "ids=001", "target=orchestrator", "om_targets=001,002"],
-         ('tools/batch_scheduler.py plan --ids "001"', '--target "orchestrator"', '--om-targets "001,002"', "--bg")),
-        (["make", "-n", "om-read", "slug=sample_audit", "target=orchestrator", "dryrun=1"],
-         ('SLUG="sample_audit"', 'tools/om_manager.py read --slug "$SLUG"', '--target "orchestrator"', "--dryrun")),
-        (["make", "-n", "batch-agy-clean", "keep_recent=50", "dry_run=1"],
-         ("tools/batch_scheduler.py agy-clean", '--keep-recent "50"', "--dry-run")),
+        (["make", "-n", "batch-plan", "ids=001", "target=orchestrator", "om_targets=001,002"], ('tools/batch_scheduler.py plan --ids "001"', '--target "orchestrator"', '--om-targets "001,002"', "--bg")),
+        (["make", "-n", "om-read", "slug=sample_audit", "target=orchestrator", "dryrun=1"], ('SLUG="sample_audit"', 'tools/om_manager.py read --slug "$SLUG"', '--target "orchestrator"', "--dryrun")),
+        (["make", "-n", "batch-agy-clean", "keep_recent=50", "dry_run=1"], ("tools/batch_scheduler.py agy-clean", '--keep-recent "50"', "--dry-run")),
         (["make", "-n", "batch-status", "lot=334.5"], ("tools/batch_scheduler.py status", '--lot "334.5"')),
     )
     for cmd, expected_tokens in probes:
@@ -264,12 +215,8 @@ def test_makefile_targets_wired_without_inline_snippets() -> None:
     mp_doc = yaml.safe_load((orch_root / "meta_prompt.yaml").read_text(encoding="utf-8"))
     assert mp_doc["ssot_governance"]["active_specs"] == ["ORCH-ARC-01", "ORCH-BATCH-01", "ORCH-AGY-01"]
     assert mp_doc["ssot_governance"]["planned_specs"] == [] and mp_doc["paths"]["cutover_runbook"] == "docs/CUTOVER_RUNBOOK.md"
-    routing_blob = str(mp_doc["cli_investigation_routing"])
-    assert all(tgt in routing_blob for tgt in cli_targets + ("om_targets=",))
-
+    assert all(tgt in str(mp_doc["cli_investigation_routing"]) for tgt in cli_targets + ("om_targets=",))
     agents_txt = (orch_root / "AGENTS.md").read_text(encoding="utf-8")
-    assert all(tok in agents_txt for tok in ("ORCH-ARC-01", "ORCH-BATCH-01", "ORCH-AGY-01", "CUTOVER_RUNBOOK.md", "verify_workspace_trusted()"))
-    assert "status: planned" not in agents_txt
-
+    assert all(tok in agents_txt for tok in ("ORCH-ARC-01", "ORCH-BATCH-01", "ORCH-AGY-01", "CUTOVER_RUNBOOK.md", "verify_workspace_trusted()")) and "status: planned" not in agents_txt
     rb_txt = (orch_root / "docs/CUTOVER_RUNBOOK.md").read_text(encoding="utf-8")
     assert rb_txt.strip() and rb_txt.splitlines()[0] == "<!-- docs/CUTOVER_RUNBOOK.md -->"

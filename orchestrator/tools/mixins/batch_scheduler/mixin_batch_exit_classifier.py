@@ -13,7 +13,6 @@ from tools.mixins.batch_scheduler.mixin_batch_resume_recovery import FATAL_SIGNA
 from tools.mixins.batch_scheduler.mixin_batch_target_scope import DEFAULT_TARGET_NAME
 from tools.mixins.om_manager import OM_CANONICAL_SECTIONS
 from tools.mixins.om_manager.mixin_om_linter import _ALLOWED_CLI_ANGLES, _ANGLE_PLACEHOLDER_RE
-from tools.om_manager import OmManagerTool
 
 EXIT_CATEGORIES: Tuple[str, ...] = ("fatal", "recoverable_deterministic", "recoverable_llm")
 SELF_HEAL_ACTIVE_ENV = "BATCH_SELF_HEAL_ACTIVE"
@@ -163,6 +162,7 @@ class BatchExitClassifierMixin:
                         try: is_valid = BatchAutoSpawnMixin.extract_auto_plan_manifest(sanitized, root_dir=repo_root, default_target=t_name, orchestrator_root=orch_root) is not None
                         except (ValueError, RuntimeError): is_valid = False
                     else:
+                        from tools.om_manager import OmManagerTool
                         tgt_res, t_root_res = tgt.resolve(), t_root.resolve()
                         rel_p = tgt_res.relative_to(t_root_res).as_posix() if tgt_res.is_relative_to(t_root_res) else tgt.as_posix()
                         is_valid = OmManagerTool(root_dir=t_root, ssot_dir=getattr(self, "ssot_dir", None), orchestrator_root=orch_root, repo_root=repo_root).lint_mission_text(rel_p, sanitized, preflight=False) == []

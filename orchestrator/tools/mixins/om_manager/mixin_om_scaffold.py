@@ -27,19 +27,19 @@ class OmScaffoldMixin:
     """[ORCH-BATCH-01] Orthogonal mixin providing OM ID allocation, from_lot lookup, body parsing, and assembly."""
 
     def allocate_next_om_id(self: Any) -> str:
+        """[ORCH-BATCH-01] Allocates the next sequential 3-digit mission ID (>= 050) across active and archived OMs."""
         missions_dir = self.root_dir / "docs/missions"
         found = [49] + [
             int(m.group(1))
-            for d in (missions_dir, missions_dir / "_archive")
-            if d.is_dir()
-            for f in d.glob("*.md")
-            if f.is_file() and (m := _OM_ID_PREFIX_RE.match(f.name)) is not None
+            for d in (missions_dir, missions_dir / "_archive") if d.is_dir()
+            for f in d.glob("*.md") if f.is_file() and (m := _OM_ID_PREFIX_RE.match(f.name)) is not None
         ]
         if (next_id := max(found) + 1) > 999:
             raise ValueError(f"[ORCH-BATCH-01] Mission ID overflow: allocated id={next_id} exceeds maximum 999.")
         return f"{next_id:03d}"
 
     def resolve_from_lot_reports(self: Any, from_lot: Optional[str]) -> List[Dict[str, str]]:
+        """[ORCH-BATCH-01] Resolves DONE and predictive PENDING final_report.md paths from active/archived lots."""
         if from_lot is None or not str(from_lot).strip():
             return []
         parsed_tokens: List[Tuple[str, int, Optional[int]]] = []
@@ -51,8 +51,7 @@ class OmScaffoldMixin:
                 raise ValueError(f"[ORCH-BATCH-01] Invalid from_lot token '{tok}'. Expected <N>, <N.M>, lot<N>[.<M>] or _lot<N>[.<M>].")
             parsed_tokens.append((tok, int(m.group(1)), int(m.group(2)) if m.group(2) is not None else None))
 
-        orch_root = getattr(self, "orchestrator_root", self.root_dir)
-        repo_root = getattr(self, "repo_root", None)
+        orch_root, repo_root = getattr(self, "orchestrator_root", self.root_dir), getattr(self, "repo_root", None)
         if repo_root is not None and (repo_root / "data/batches").is_dir():
             batches_base = repo_root
         elif (self.root_dir / "data/batches").is_dir():
@@ -65,7 +64,7 @@ class OmScaffoldMixin:
         if q_path.is_file() and q_path.stat().st_size > 0:
             q_cols = [c for c in ("batch_id", "lot", "lot_minor", "status", "mission_ids", "enqueued_paths", "materialized") if c in pq.read_schema(q_path).names]
             q_rows = [r for r in pq.read_table(q_path, columns=q_cols).to_pylist() if r.get("batch_id")]
-        q_status_by_id: Dict[str, str] = {str(r["batch_id"]): str(r.get("status") or "").strip().upper() for r in q_rows}
+        q_status_by_id = {str(r["batch_id"]): str(r.get("status") or "").strip().upper() for r in q_rows}
         scan_roots = [r for r in (batches_dir, batches_dir / "_archive", batches_dir / "archived") if r.is_dir()]
         m_dirs = tuple(dict.fromkeys(b / "docs/missions" for b in (self.root_dir, batches_base, orch_root) if b is not None))
         indexed: List[Tuple[int, int, str, str, str]] = []
@@ -80,8 +79,7 @@ class OmScaffoldMixin:
                 for rep_file in sorted(bdir.glob("*/final_report.md")):
                     if rep_file.is_file():
                         rel_p = rep_file.relative_to(batches_base).as_posix()
-                        done_paths.add(rel_p)
-                        indexed.append((b_major, b_minor, bdir.name, rel_p, "DONE"))
+                        done_paths.add(rel_p); indexed.append((b_major, b_minor, bdir.name, rel_p, "DONE"))
                 if is_active and q_status_by_id.get(bdir.name) in (None, "QUEUED", "RUNNING"):
                     for step_dir in sorted(bdir.iterdir()):
                         if step_dir.is_dir() and _STEP_DIR_RE.match(step_dir.name):
@@ -106,7 +104,6 @@ class OmScaffoldMixin:
                 raise FileNotFoundError(f"[ORCH-BATCH-01] No final_report.md or queued/running batch capsule found for from_lot='{tok}' in active or archived batches.")
             for hit in tok_hits:
                 matched_by_path[hit[3]] = hit
-
         results: List[Dict[str, str]] = []
         for maj, mn, bid, rel_p, status in sorted(matched_by_path.values(), key=lambda x: (x[0], x[1], x[2], x[3])):
             lot_lbl = f"lot{maj}.{mn}"
@@ -117,33 +114,27 @@ class OmScaffoldMixin:
 
     @staticmethod
     def parse_body_sections(raw_text: str, expected_sections: Tuple[str, ...] = OM_CANONICAL_SECTIONS) -> Dict[str, str]:
-        sections: Dict[str, List[str]] = {}
-        current: Optional[str] = None
+        """[ORCH-BATCH-01] Parses and validates canonical H2 sections from a mission body or template."""
+        sections: Dict[str, List[str]] = {}; current: Optional[str] = None
         for line in raw_text.splitlines():
-            m = _H2_HEADING_RE.match(line.strip())
-            if m is not None:
+            if (m := _H2_HEADING_RE.match(line.strip())) is not None:
                 sec_name = m.group(1).strip()
                 if sec_name not in expected_sections:
                     raise ValueError(f"[ORCH-BATCH-01] Unknown mission section '## {sec_name}'. Allowed: {list(expected_sections)}.")
                 if sec_name in sections:
                     raise ValueError(f"[ORCH-BATCH-01] Duplicate mission section '## {sec_name}'.")
-                sections[sec_name] = []
-                current = sec_name
+                sections[sec_name], current = [], sec_name
             elif current is not None:
                 sections[current].append(line)
-        missing = [s for s in expected_sections if s not in sections]
-        if missing:
+        if (missing := [s for s in expected_sections if s not in sections]):
             raise ValueError(f"[ORCH-BATCH-01] Missing canonical mission section(s): {missing}.")
         return {k: "\n".join(v).strip() for k, v in sections.items()}
 
-    def assemble_mission_markdown(
-        self: Any, mode_key: str, slug: str, body_path: Optional[Path] = None,
-        from_lot: Optional[str] = None, title: Optional[str] = None, dryrun: bool = False,
-    ) -> Dict[str, Any]:
-        clean_mode = str(mode_key or "").strip().lower()
+    def assemble_mission_markdown(self: Any, mode_key: str, slug: str, body_path: Optional[Path] = None, from_lot: Optional[str] = None, title: Optional[str] = None, dryrun: bool = False) -> Dict[str, Any]:
+        """[ORCH-BATCH-01] Assembles, lints, and atomically writes (or dry-runs) a canonical mission markdown file."""
+        clean_mode, clean_slug = str(mode_key or "").strip().lower(), str(slug or "").strip()
         if clean_mode not in OM_MODE_SPECS:
             raise ValueError(f"[ORCH-BATCH-01] Unsupported OM mode '{mode_key}'. Expected one of {sorted(OM_MODE_SPECS)}.")
-        clean_slug = str(slug or "").strip()
         if not OM_SLUG_RE.match(clean_slug):
             raise ValueError(f"[ORCH-BATCH-01] Invalid mission slug '{slug}'. Expected pattern ^[a-z0-9_]+$.")
         om_id = self.allocate_next_om_id()
@@ -151,9 +142,7 @@ class OmScaffoldMixin:
         target_path = self.root_dir / rel_path
         if target_path.exists():
             raise FileExistsError(f"[ORCH-BATCH-01] Refusing to overwrite existing mission file: {rel_path}")
-        reports = self.resolve_from_lot_reports(from_lot)
-        spec = OM_MODE_SPECS[clean_mode]
-
+        reports, spec = self.resolve_from_lot_reports(from_lot), OM_MODE_SPECS[clean_mode]
         git_vals = ["unknown", "unknown"]
         for idx, flag in enumerate(("--abbrev-ref", "--short")):
             try:
@@ -163,7 +152,6 @@ class OmScaffoldMixin:
             except OSError:
                 pass
         git_branch, git_head = git_vals
-        today_str = now_brussels().strftime("%Y-%m-%d")
         eff_title = title.strip() if (title and title.strip()) else " ".join(_TITLE_ACRONYMS.get(tok.lower(), tok.title()) for tok in clean_slug.split("_") if tok)
         header_lines = [
             f"# {rel_path}",
@@ -171,10 +159,7 @@ class OmScaffoldMixin:
             f"<!-- MODE: {spec['mode']} | MUTATIONS: {spec['mutations']} | DELIVERABLE: final_report.md -->",
             f"<!-- OM_TEMPLATE: {spec['template_name']} -->",
         ]
-
-        orch_root = getattr(self, "orchestrator_root", self.root_dir)
-        repo_root = getattr(self, "repo_root", None)
-        is_skeleton = body_path is None
+        orch_root, repo_root, is_skeleton = getattr(self, "orchestrator_root", self.root_dir), getattr(self, "repo_root", None), body_path is None
         tpl_path, _ = self.resolve_block_prompt_template(spec["template_file"])
         policy = self.load_block_om_policy(spec["template_name"])
         expected_sections: Tuple[str, ...] = tuple(policy["sections"])
@@ -186,8 +171,7 @@ class OmScaffoldMixin:
             sections = self.parse_body_sections(resolved_body.read_text(encoding="utf-8"), expected_sections=expected_sections)
         else:
             sections = self.parse_body_sections(tpl_path.read_text(encoding="utf-8"), expected_sections=expected_sections)
-
-        anchor_line = f"- **Date** : {today_str} | **Branche** : `{git_branch}` | **HEAD** : `{git_head}`"
+        anchor_line = f"- **Date** : {now_brussels().strftime('%Y-%m-%d')} | **Branche** : `{git_branch}` | **HEAD** : `{git_head}`"
         if "Contexte" in sections:
             ctx_body = sections["Contexte"].strip()
             sections["Contexte"] = ctx_body if (ctx_body and _DATE_ANCHOR_RE.search(ctx_body)) else (f"{anchor_line}\n{ctx_body}" if ctx_body else anchor_line)
@@ -209,21 +193,14 @@ class OmScaffoldMixin:
             norm_v, req_parts = re.sub(r"\bpython3\b", "python", val_body), [p.strip() for p in re.sub(r"\bpython3\b", "python", val_cmd).split("&&") if p.strip()]
             if val_cmd and not all(part in norm_v for part in req_parts):
                 sections["Validation"] = f"{val_body}\n- `{val_cmd}`" if val_body else f"- `{val_cmd}`"
-
-        blocks = ["\n".join(header_lines)] + [f"## {sec}\n{sections[sec].strip()}" for sec in expected_sections]
-        rendered = "\n\n".join(blocks) + "\n"
+        rendered = "\n\n".join(["\n".join(header_lines)] + [f"## {sec}\n{sections[sec].strip()}" for sec in expected_sections]) + "\n"
         issues = self.lint_mission_text(rel_path, rendered, preflight=False)
         if not is_skeleton and issues:
             raise ValueError(f"[ORCH-BATCH-01] Strict OM lint failed for '{rel_path}': " + " | ".join(issues))
-        if is_skeleton:
-            structural = [msg for msg in issues if "placeholder" not in msg.lower()]
-            if structural:
-                raise ValueError(f"[ORCH-BATCH-01] Skeleton OM template validation failed for '{rel_path}': " + " | ".join(structural))
-
-        if dryrun:
-            return {"id": om_id, "rel_path": rel_path, "written": False, "dryrun": True, "skeleton": is_skeleton, "content": rendered, "issues": issues, "reports": reports}
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = target_path.parent / f".{target_path.name}.tmp.{os.getpid()}"
-        tmp_path.write_text(rendered, encoding="utf-8")
-        os.replace(tmp_path, target_path)
-        return {"id": om_id, "rel_path": rel_path, "written": True, "dryrun": False, "skeleton": is_skeleton, "content": rendered, "issues": issues, "reports": reports}
+        if is_skeleton and (structural := [msg for msg in issues if "placeholder" not in msg.lower()]):
+            raise ValueError(f"[ORCH-BATCH-01] Skeleton OM template validation failed for '{rel_path}': " + " | ".join(structural))
+        if not dryrun:
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = target_path.parent / f".{target_path.name}.tmp.{os.getpid()}"
+            tmp_path.write_text(rendered, encoding="utf-8"); os.replace(tmp_path, target_path)
+        return {"id": om_id, "rel_path": rel_path, "written": not dryrun, "dryrun": dryrun, "skeleton": is_skeleton, "content": rendered, "issues": issues, "reports": reports}

@@ -2,37 +2,31 @@
 specifications:
   - id: "ORCH-BATCH-01"
     status: "active"
-    perimeters:
-      - "DEVEX"
-      - "ORCHESTRATOR"
-    parent_specs:
-      - "TOOL-DEVEX-07"
-      - "TOOL-DEVEX-16"
-      - "TOOL-DEVEX-17"
+    perimeters: ["DEVEX", "ORCHESTRATOR"]
+    parent_specs: ["TOOL-DEVEX-07", "TOOL-DEVEX-16", "TOOL-DEVEX-17"]
     title: "Harnais Batch Multi-Cibles, Auto-Spawn, Self-Healing T1/T2/T3 & Backlog 5A/5B"
     description: >-
-      Spécification active couvrant le harnais d'orchestration autonome dans orchestrator/ :
-      1) Outils batch_scheduler.py, batch_spawn_plan.py et om_manager.py pilotés de manière 100 %
-      déclarative par config/agent_harness_contract.yaml (auto_spawn_read_only_contract, workspace_targets
-      geo-etl/isfyou-builder/orchestrator, ssot_publication_contract) et les hooks CLI par cible
+      Harnais autonome d'orchestration dans orchestrator/ :
+      1) Outils batch_scheduler.py, batch_spawn_plan.py, batch_heal_helpers.py et om_manager.py pilotés par
+      config/agent_harness_contract.yaml (auto_spawn_read_only_contract, workspace_targets
+      geo-etl/isfyou-builder/orchestrator, ssot_publication_contract) et hooks CLI par cible
       (qa_command, qa_stamp_command, tree_command, sync_headers_command, ssot_publish_command).
-      2) Récupération bornée multi-niveaux (Tier-1 déterministe -> Tier-2 LLM headless -> Couche 3
-      Auto-Resume 1x, empreinte SAME_ERROR_STOP, anti-récursion, confinement READ_ONLY/READ_ONLY_PLAN,
-      0 mutation sur workspace sale, journal JSONL self_heal_events.jsonl).
-      3) Evolutions backlog 5A/5B intégrées : capture pré-lot HEAD_BEFORE et check-scope (5A),
-      numérotation Option 1 b{:04d}-lotY.Z avec colonne TARGET et stop-loss <= 4 096 B (5B), filtrage
-      om_targets=, statut NO_OP_CLEAN sans blocage de file et retry EPERM 1x sur opérations atomiques.
-      4) Durcissement om-lint multi-blocs (OmBlockPolicyMixin, double notation accolades/chevrons),
-      fallback JIT par préfixe unique 0XX et diagnostic JIT atomique commenté AGY (dequeue_error.md,
-      final_report.md, repli déterministe et export direct via batch-export-reports).
+      2) Self-healing borné T1 déterministe -> T2 LLM headless -> Couche 3 Auto-Resume 1x
+      (SAME_ERROR_STOP, anti-récursion, confinement READ_ONLY/READ_ONLY_PLAN, 0 mutation sur workspace sale,
+      journal JSONL self_heal_events.jsonl).
+      3) Backlog 5A/5B : capture HEAD_BEFORE et check-scope (5A), numérotation Option 1 b{:04d}-lotY.Z,
+      colonne TARGET, stop-loss <= 4 096 B (5B), filtrage om_targets=, statut NO_OP_CLEAN et retry EPERM 1x.
+      4) om-lint multi-blocs (OmBlockPolicyMixin, accolades/chevrons), fallback JIT 0XX et diagnostic JIT
+      atomique commenté AGY (dequeue_error.md, final_report.md, export batch-export-reports).
       5) Catalogue générique docs/missions/001..006_*.md (001..005 READ_ONLY_PLAN/om_plan, 006
       READ_ONLY/om_read) aligné avec agent_harness_contract.yaml et verrouillé par om-lint.
     implementation: >-
       config/agent_harness_contract.yaml, docs/missions/001..006_*.md, tools/base_tool.py,
       tools/om_manager.py, tools/mixins/om_manager/*.py, tools/batch_scheduler.py,
-      tools/batch_spawn_plan.py, tools/mixins/batch_scheduler/mixin_batch_{admin,archive,auto_spawn,
-      control,dequeue_diag,ergonomics,exit_classifier,git_commit,hierarchy,materializer,queue,
-      reports,resume_recovery,runs,self_heal_runner,spawn_guards,ssot_publish,target_scope,telemetry,worker}.py
+      tools/batch_spawn_plan.py, tools/batch_heal_helpers.py,
+      tools/mixins/batch_scheduler/mixin_batch_{admin,archive,auto_spawn,control,dequeue_diag,ergonomics,
+      exit_classifier,git_commit,hierarchy,materializer,queue,reports,resume_recovery,runs,
+      self_heal_runner,spawn_guards,ssot_publish,target_scope,telemetry,worker}.py
     test_binding:
       - "test_ORCH_BATCH_01_om_manager_and_scope.py"
       - "test_ORCH_BATCH_01_queue_hierarchy_and_5b_status.py"
