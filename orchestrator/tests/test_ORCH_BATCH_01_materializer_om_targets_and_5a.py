@@ -199,3 +199,26 @@ def test_5a_head_before_guards_option1_commit_and_worker_sha_reconciliation(
     assert s_rows[0]["commit_sha"] == real_short_sha
     assert q_rows[0]["status"] == "DONE"
     assert q_rows[0]["commit_sha"] == real_short_sha
+
+
+def test_run_batch_script_orch_py_isolation_and_bash_syntax(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """[ORCH-BATCH-01] Verifies orch_py() python3 -P isolation, zero invalid env orch_py calls, and bash -n syntax."""
+    monkeypatch.setenv("GEO_ETL_IGNORE_LIVE_WORKER", "1")
+    repo, orch = _setup_git_orchestrator_repo(tmp_path)
+    tool = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo)
+
+    bdir = tool.plan_batch("050", target="orchestrator", materialize=True, auto_start=False)
+    script_path = bdir / "run_batch.sh"
+    script_txt = script_path.read_text(encoding="utf-8")
+
+    orch_defs = [ln for ln in script_txt.splitlines() if re.match(r"^\s*orch_py\s*\(\s*\)", ln)]
+    assert len(orch_defs) == 1
+    assert "python3 -P" in orch_defs[0]
+    assert "env -u MAKEFLAGS -u MFLAGS" in orch_defs[0]
+    assert re.search(r"\benv\b[^\n;|&]*\borch_py\b", script_txt) is None
+
+    res = subprocess.run(["bash", "-n", str(script_path)], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr

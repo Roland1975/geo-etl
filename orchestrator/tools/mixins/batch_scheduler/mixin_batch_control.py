@@ -137,8 +137,7 @@ class BatchControlMixin:
             detail_dirs, win_rows = [], []
             if lot_query and lot_query.strip(): win_rows = sorted(self.resolve_batch_targets(lot_query, rows=rows), key=queue_sort_key); detail_dirs = [self.resolve_batch_dir(r) for r in win_rows]
             elif rows:
-                n = min(int(default_window), len(rows)); anchor = next((i for i, r in enumerate(rows) if r["status"] == "RUNNING"), next((i for i, r in enumerate(rows) if r["status"] in ("FAILED", "ABORTED", "QUEUED")), None))
-                win_rows = rows[-n:] if anchor is None else rows[(start := max(0, min(anchor if n == 1 else max(0, anchor - 1), len(rows) - n))) : start + n]
+                win_rows = rows[-min(int(default_window), len(rows)):]
                 run_row = next((r for r in rows if r["status"] == "RUNNING"), None)
                 if run_row is not None and (self.resolve_batch_dir(run_row) / "batch_state.parquet").is_file(): detail_dirs = [self.resolve_batch_dir(run_row)]
                 elif (fb_dir := next((self.resolve_batch_dir(r) for r in reversed(rows) if r["status"] != "CANCELLED" and (self.resolve_batch_dir(r) / "batch_state.parquet").is_file()), None)) is not None: detail_dirs = [fb_dir]
