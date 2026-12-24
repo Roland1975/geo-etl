@@ -6,7 +6,6 @@ from typing import Set
 from unittest.mock import patch
 import pytest
 import yaml
-from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
 from tools.agy_run import (
@@ -23,7 +22,8 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
     """[TOOL-DEVEX-04] & [GLOBAL-ARC-31] Validates SSOT meta_prompt, consolidated batch_scheduler mixins, obsolete DevEx purge, and PTY agy_run."""
 
     def test_TOOL_DEVEX_04_ssot_contract_and_fractal_limits(self) -> None:
-        max_tools_lines = int(CONFIG["global.fractal_max_lines_tools"]) if "global.fractal_max_lines_tools" in CONFIG else 250
+        prod_cfg = self.get_prod_config()
+        max_tools_lines = int(prod_cfg["global.fractal_max_lines_tools"])
         for obsolete_rel in ("config/night_missions.yaml", "config/nights_missions", "tools/utils_night_auditor.py", "tools/night_auditor.py", "tools/run_om_agy.py", "tools/run_patches.py", "tools/watch_patches_tuxedo1.sh", "tools/mixins/night_auditor", "tools/mixins/run_patches"):
             assert not Path(obsolete_rel).exists(), f"Obsolete DevEx artifact still present: {obsolete_rel}"
         meta_raw = Path("meta_prompt.yaml").read_text(encoding="utf-8")
@@ -59,7 +59,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
         assert all(f"\n{t}" not in mk_all for t in ("night-audit:", "om-agy:", "session:", "patch:", "rollback:"))
         assert "agy-inv:" not in root_mk and "agy-run:" not in root_mk and "DEFAULT_AGY_INV_MODEL ?= gemini-4-neon-high" in root_mk and "DEFAULT_AGY_RUN_MODEL ?= gemini-4-neon-medium" in root_mk
         assert AGY_RUN_DEFAULT_MODEL == DEFAULT_AGY_INV_MODEL == "gemini-4-neon-high" and DEFAULT_AGY_RUN_MODEL == "gemini-4-neon-medium"
-        assert DEFAULT_IDLE_TIMEOUT == float(CONFIG["batch.idle_timeout_sec"]) == 1800.0 and DEFAULT_MAX_TIMEOUT == float(CONFIG["batch.max_timeout_sec"]) == 43200.0
+        assert DEFAULT_IDLE_TIMEOUT == float(prod_cfg["batch.idle_timeout_sec"]) == 1800.0 and DEFAULT_MAX_TIMEOUT == float(prod_cfg["batch.max_timeout_sec"]) == 43200.0
         assert resolve_model_and_effort() == ("gemini-4-neon-high", "high")
         assert resolve_model_and_effort("gemini-4-argon-medium") == ("gemini-4-argon-medium", "medium")
         assert resolve_model_and_effort("argon-high") == ("gemini-4-argon-high", "high") and resolve_model_and_effort("neon-xhigh") == ("gemini-4-neon-xhigh", "xhigh")

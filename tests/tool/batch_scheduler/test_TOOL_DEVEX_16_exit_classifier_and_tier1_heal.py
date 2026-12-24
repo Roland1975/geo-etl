@@ -8,7 +8,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 import yaml
 
-from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import render_canonical_om
 from tools.batch_scheduler import BatchSchedulerTool
@@ -39,8 +38,9 @@ class TestToolDevex16ExitClassifierAndTier1Heal(BaseGeoETLTest):
 
     def test_TOOL_DEVEX_16_exit_classifier_and_tier1_heal(self, capsys: pytest.CaptureFixture[str]) -> None:
         # 1. INI SSOT values, DEFAULT_SELF_HEAL_TIMEOUT, pre_flight.yaml & TOOL_DEVEX_16.yaml
-        assert int(CONFIG["batch.max_self_heal_attempts"]) == 2
-        assert float(CONFIG["batch.self_heal_timeout_sec"]) == 900.0
+        prod_cfg = self.get_prod_config()
+        assert int(prod_cfg["batch.max_self_heal_attempts"]) == 2
+        assert float(prod_cfg["batch.self_heal_timeout_sec"]) == 900.0
         assert DEFAULT_SELF_HEAL_TIMEOUT == 900.0
         assert EXIT_CATEGORIES == ("fatal", "recoverable_deterministic", "recoverable_llm")
         assert FATAL_SIGNAL_EXIT_CODES == frozenset({-15, 130, 137, 143})

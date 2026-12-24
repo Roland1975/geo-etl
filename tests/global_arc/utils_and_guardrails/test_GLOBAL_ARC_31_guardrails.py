@@ -4,7 +4,6 @@ import ast
 from pathlib import Path
 import pytest
 
-from config.settings import CONFIG
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import assert_mixins_dag_id_alignment
@@ -23,15 +22,16 @@ class TestGlobalArc31Guardrails(BaseGeoETLTest):
     """
 
     def test_GLOBAL_ARC_31_fractal_and_header_guardrails(self) -> None:
-        max_py = int(CONFIG["fractal_limits.max_lines_python"])
-        max_yaml_spec = int(CONFIG["fractal_limits.max_lines_yaml_spec"])
-        max_conftest = int(CONFIG["fractal_limits.max_lines_conftest"])
-        max_prod = min(max_py, int(CONFIG["global.fractal_max_lines_prod"]))
-        max_sql = min(max_py, int(CONFIG["global.fractal_max_lines_sql_and_helpers"]))
-        max_test = min(max_py, int(CONFIG["global.fractal_max_lines_test"]))
-        max_tools = min(max_py, int(CONFIG["global.fractal_max_lines_tools"]))
+        prod_cfg = self.get_prod_config()
+        max_py = int(prod_cfg["fractal_limits.max_lines_python"])
+        max_yaml_spec = int(prod_cfg["fractal_limits.max_lines_yaml_spec"])
+        max_conftest = int(prod_cfg["fractal_limits.max_lines_conftest"])
+        max_prod = min(max_py, int(prod_cfg["global.fractal_max_lines_prod"]))
+        max_sql = min(max_py, int(prod_cfg["global.fractal_max_lines_sql_and_helpers"]))
+        max_test = min(max_py, int(prod_cfg["global.fractal_max_lines_test"]))
+        max_tools = min(max_py, int(prod_cfg["global.fractal_max_lines_tools"]))
 
-        assert_mixins_dag_id_alignment(CONFIG)
+        assert_mixins_dag_id_alignment(prod_cfg)
 
         prod_py = [Path("main.py")] + [
             p for d in ("config", "core", "executors", "tools") if Path(d).exists() for p in sorted(Path(d).rglob("*.py"))

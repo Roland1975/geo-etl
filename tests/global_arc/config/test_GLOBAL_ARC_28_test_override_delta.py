@@ -9,7 +9,6 @@ import tempfile
 from unittest.mock import patch
 import pytest
 
-from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 import tests.conftest as conftest_mod
 from tests.conftest import get_mock_config
@@ -53,7 +52,7 @@ class TestGlobalArc28TestOverrideDelta(ConfigSuiteMixin, BaseGeoETLTest):
         assert cfg["global.cpu_max_workers"] == 2
         assert (
             cfg["global.export_validation_max_lines_subreports"]
-            == CONFIG["global.export_validation_max_lines_subreports"]
+            == self.get_prod_config()["global.export_validation_max_lines_subreports"]
         )
 
         # Verify atexit.register registration for default PID override dir (unit check)

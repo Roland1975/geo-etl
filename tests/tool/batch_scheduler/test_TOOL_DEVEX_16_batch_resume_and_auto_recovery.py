@@ -6,7 +6,6 @@ from typing import Any, Dict, List
 from unittest.mock import patch
 import pytest, yaml
 
-from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import init_batch_sandbox_repo, make_heal_event, read_self_heal_events, run_isolated_make, write_exec_script
 from tools.batch_scheduler import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA, BatchSchedulerTool
@@ -21,7 +20,7 @@ class TestToolDevex16BatchResumeAndAutoRecovery(BaseGeoETLTest):
 
     def test_TOOL_DEVEX_16_batch_resume_and_auto_recovery(self) -> None:
         # 1. MRO, orthogonal AST (def=4/4, 0 base, 0 nested), schemas 29c/13c, INI & SSOT specs
-        assert issubclass(BatchSchedulerTool, BatchResumeRecoveryMixin) and len(BATCH_QUEUE_SCHEMA) == 29 and len(BATCH_STATE_SCHEMA) == 13 and int(CONFIG["batch.max_auto_resume"]) == 1
+        assert issubclass(BatchSchedulerTool, BatchResumeRecoveryMixin) and len(BATCH_QUEUE_SCHEMA) == 29 and len(BATCH_STATE_SCHEMA) == 13 and int(self.get_prod_config()["batch.max_auto_resume"]) == 1
         mixin_p = Path("tools/mixins/batch_scheduler/mixin_batch_resume_recovery.py")
         m_txt = mixin_p.read_text(encoding="utf-8"); m_tree = ast.parse(m_txt)
         m_cls = [n for n in m_tree.body if isinstance(n, ast.ClassDef)]

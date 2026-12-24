@@ -1,6 +1,6 @@
 # tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_audit_workspace_cli.py
 
-import contextlib, io, os, subprocess, sys, tempfile
+import contextlib, io, os, subprocess, sys
 from pathlib import Path
 import pytest
 import yaml
@@ -179,52 +179,52 @@ class TestGlobalArc31AuditWorkspaceCli(BaseGeoETLTest):
         # Portable root_dir / rules_path outside cwd=/app for StrayScanner, ExceptionSig & CLI
         repo_root = Path(__file__).resolve().parents[3]
         clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        with tempfile.TemporaryDirectory() as ext_tmp:
-            ext_ws = Path(ext_tmp)
-            for sub in ("config", "core"): (ext_ws / sub).mkdir(parents=True, exist_ok=True)
-            (ext_ws / "core/custom_stray.py").write_text("# core/custom_stray.py\nX = 1\n", encoding="utf-8")
-            (ext_ws / "core/custom_sig.py").write_text("# core/custom_sig.py\n\ndef custom_fn(bad_arg: int = 1) -> int:\n    return bad_arg\n", encoding="utf-8")
-            loc_r = ext_ws / "config/audit_rules.yaml"
-            loc_r.write_text(
-                "stray_scanner:\n  legacy_files_to_eliminate: ['core/custom_stray.py']\n  tool_mixin_subdirs: ['tools/mixins/custom_pkg']\n"
-                "exception_sig:\n  forbidden_default_signatures:\n    - {file: 'core/custom_sig.py', func: 'custom_fn', args: ['bad_arg']}\n"
-                "  extra_contract_stems: ['custom_stem']\n  extra_contract_executors: ['custom_exec']\n"
-                "csv_sovereignty:\n  transverse_consumers: {}\n  extra_files: {}\n  simple_fk_rules: []\n  enum_rules: []\n  bool_rules: []\n  fk_traceability_cols: {}\n",
-                encoding="utf-8",
-            )
-            alt_r = ext_ws / "alt_rules.yaml"
-            alt_r.write_text(
-                "stray_scanner:\n  legacy_files_to_eliminate: []\n  tool_mixin_subdirs: ['tools/mixins/alt_pkg']\n"
-                "exception_sig:\n  forbidden_default_signatures: []\n  extra_contract_stems: []\n  extra_contract_executors: []\n"
-                "csv_sovereignty:\n  transverse_consumers: {}\n  extra_files: {}\n  simple_fk_rules: []\n  enum_rules: []\n  bool_rules: []\n  fk_traceability_cols: {}\n",
-                encoding="utf-8",
-            )
-            bad_r = ext_ws / "bad_rules.yaml"
-            bad_r.write_text("stray_scanner:\n  legacy_files_to_eliminate: 'bad'\n  tool_mixin_subdirs: []\nexception_sig:\n  forbidden_default_signatures: 'bad'\n  extra_contract_stems: []\n  extra_contract_executors: []\n", encoding="utf-8")
-            stray_loc, _ = AuditWorkspaceTool.collect_stray_files(ext_ws)
-            assert [p.relative_to(ext_ws).as_posix() for p in stray_loc] == ["core/custom_stray.py"]
-            assert AuditWorkspaceTool.collect_stray_files(ext_ws, rules_path=alt_r)[0] == []
-            assert "tools/mixins/custom_pkg" in AuditWorkspaceTool.resolve_expected_mixin_subdirs(self.config, root_dir=ext_ws)
-            assert "tools/mixins/alt_pkg" in AuditWorkspaceTool.resolve_expected_mixin_subdirs(self.config, root_dir=ext_ws, rules_path=alt_r)
-            _, sig_loc = AuditWorkspaceTool.collect_untagged_raises_and_defaults(ext_ws, [ext_ws / "core/custom_sig.py"])
-            assert any("custom_fn(bad_arg)" in e for e in sig_loc)
-            assert AuditWorkspaceTool.collect_untagged_raises_and_defaults(ext_ws, [ext_ws / "core/custom_sig.py"], rules_path=alt_r) == ([], [])
-            with contextlib.redirect_stdout(io.StringIO()):
-                assert run_workspace_audit(root_dir=ext_ws, files_filter=["core/custom_sig.py"]) == 1
-                assert run_workspace_audit(root_dir=ext_ws, files_filter=["core/custom_sig.py"], rules_path=alt_r) == 0
-                assert audit_workspace_main(["--root-dir", ext_ws.as_posix(), "--rules-path", alt_r.as_posix(), "--files", "core/custom_sig.py"]) == 0
-            cli_aw = subprocess.run([sys.executable, (repo_root / "tools/audit_workspace.py").as_posix(), "--root-dir", ext_ws.as_posix(), "--rules-path", alt_r.as_posix(), "--files", "core/custom_sig.py"], cwd=ext_tmp, env=clean_env, capture_output=True, text=True)
-            assert cli_aw.returncode == 0
-            for call in (
-                lambda: AuditWorkspaceTool.collect_stray_files(ext_ws, rules_path=ext_ws / "missing.yaml"),
-                lambda: AuditWorkspaceTool.resolve_expected_mixin_subdirs(self.config, root_dir=ext_ws, rules_path=ext_ws / "missing.yaml"),
-                lambda: AuditWorkspaceTool.collect_untagged_raises_and_defaults(ext_ws, [], rules_path=ext_ws / "missing.yaml"),
-                lambda: AuditWorkspaceTool.collect_traceability_graph_issues(ext_ws, rules_path=ext_ws / "missing.yaml"),
-            ):
-                with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-31\]"): call()
-            for call in (
-                lambda: AuditWorkspaceTool.collect_stray_files(ext_ws, rules_path=bad_r),
-                lambda: AuditWorkspaceTool.collect_untagged_raises_and_defaults(ext_ws, [], rules_path=bad_r),
-                lambda: AuditWorkspaceTool.collect_traceability_graph_issues(ext_ws, rules_path=bad_r),
-            ):
-                with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-31\]"): call()
+        ext_ws = self.tmp_path / "ext_ws"
+        assert not ext_ws.resolve().is_relative_to(repo_root.resolve())
+        for sub in ("config", "core"): (ext_ws / sub).mkdir(parents=True, exist_ok=True)
+        (ext_ws / "core/custom_stray.py").write_text("# core/custom_stray.py\nX = 1\n", encoding="utf-8")
+        (ext_ws / "core/custom_sig.py").write_text("# core/custom_sig.py\n\ndef custom_fn(bad_arg: int = 1) -> int:\n    return bad_arg\n", encoding="utf-8")
+        loc_r = ext_ws / "config/audit_rules.yaml"
+        loc_r.write_text(
+            "stray_scanner:\n  legacy_files_to_eliminate: ['core/custom_stray.py']\n  tool_mixin_subdirs: ['tools/mixins/custom_pkg']\n"
+            "exception_sig:\n  forbidden_default_signatures:\n    - {file: 'core/custom_sig.py', func: 'custom_fn', args: ['bad_arg']}\n"
+            "  extra_contract_stems: ['custom_stem']\n  extra_contract_executors: ['custom_exec']\n"
+            "csv_sovereignty:\n  transverse_consumers: {}\n  extra_files: {}\n  simple_fk_rules: []\n  enum_rules: []\n  bool_rules: []\n  fk_traceability_cols: {}\n",
+            encoding="utf-8",
+        )
+        alt_r = ext_ws / "alt_rules.yaml"
+        alt_r.write_text(
+            "stray_scanner:\n  legacy_files_to_eliminate: []\n  tool_mixin_subdirs: ['tools/mixins/alt_pkg']\n"
+            "exception_sig:\n  forbidden_default_signatures: []\n  extra_contract_stems: []\n  extra_contract_executors: []\n"
+            "csv_sovereignty:\n  transverse_consumers: {}\n  extra_files: {}\n  simple_fk_rules: []\n  enum_rules: []\n  bool_rules: []\n  fk_traceability_cols: {}\n",
+            encoding="utf-8",
+        )
+        bad_r = ext_ws / "bad_rules.yaml"
+        bad_r.write_text("stray_scanner:\n  legacy_files_to_eliminate: 'bad'\n  tool_mixin_subdirs: []\nexception_sig:\n  forbidden_default_signatures: 'bad'\n  extra_contract_stems: []\n  extra_contract_executors: []\n", encoding="utf-8")
+        stray_loc, _ = AuditWorkspaceTool.collect_stray_files(ext_ws)
+        assert [p.relative_to(ext_ws).as_posix() for p in stray_loc] == ["core/custom_stray.py"]
+        assert AuditWorkspaceTool.collect_stray_files(ext_ws, rules_path=alt_r)[0] == []
+        assert "tools/mixins/custom_pkg" in AuditWorkspaceTool.resolve_expected_mixin_subdirs(self.config, root_dir=ext_ws)
+        assert "tools/mixins/alt_pkg" in AuditWorkspaceTool.resolve_expected_mixin_subdirs(self.config, root_dir=ext_ws, rules_path=alt_r)
+        _, sig_loc = AuditWorkspaceTool.collect_untagged_raises_and_defaults(ext_ws, [ext_ws / "core/custom_sig.py"])
+        assert any("custom_fn(bad_arg)" in e for e in sig_loc)
+        assert AuditWorkspaceTool.collect_untagged_raises_and_defaults(ext_ws, [ext_ws / "core/custom_sig.py"], rules_path=alt_r) == ([], [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert run_workspace_audit(root_dir=ext_ws, files_filter=["core/custom_sig.py"]) == 1
+            assert run_workspace_audit(root_dir=ext_ws, files_filter=["core/custom_sig.py"], rules_path=alt_r) == 0
+            assert audit_workspace_main(["--root-dir", ext_ws.as_posix(), "--rules-path", alt_r.as_posix(), "--files", "core/custom_sig.py"]) == 0
+        cli_aw = subprocess.run([sys.executable, (repo_root / "tools/audit_workspace.py").as_posix(), "--root-dir", ext_ws.as_posix(), "--rules-path", alt_r.as_posix(), "--files", "core/custom_sig.py"], cwd=ext_ws.as_posix(), env=clean_env, capture_output=True, text=True)
+        assert cli_aw.returncode == 0
+        for call in (
+            lambda: AuditWorkspaceTool.collect_stray_files(ext_ws, rules_path=ext_ws / "missing.yaml"),
+            lambda: AuditWorkspaceTool.resolve_expected_mixin_subdirs(self.config, root_dir=ext_ws, rules_path=ext_ws / "missing.yaml"),
+            lambda: AuditWorkspaceTool.collect_untagged_raises_and_defaults(ext_ws, [], rules_path=ext_ws / "missing.yaml"),
+            lambda: AuditWorkspaceTool.collect_traceability_graph_issues(ext_ws, rules_path=ext_ws / "missing.yaml"),
+        ):
+            with pytest.raises(FileNotFoundError, match=r"\[GLOBAL-ARC-31\]"): call()
+        for call in (
+            lambda: AuditWorkspaceTool.collect_stray_files(ext_ws, rules_path=bad_r),
+            lambda: AuditWorkspaceTool.collect_untagged_raises_and_defaults(ext_ws, [], rules_path=bad_r),
+            lambda: AuditWorkspaceTool.collect_traceability_graph_issues(ext_ws, rules_path=bad_r),
+        ):
+            with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-31\]"): call()

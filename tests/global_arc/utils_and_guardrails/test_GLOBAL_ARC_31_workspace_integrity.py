@@ -6,7 +6,6 @@ from typing import Dict, FrozenSet, Iterator, List, Set, Tuple
 import pytest
 import yaml
 
-from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 
 _INTERNAL_ROOTS: FrozenSet[str] = frozenset({"main", "config", "core", "executors", "tools"})
@@ -60,8 +59,9 @@ class TestGlobalArc31WorkspaceIntegrity(BaseGeoETLTest):
     """[GLOBAL-ARC-31] & [GLOBAL-ARC-52] Verifies workspace integrity, line ceilings, and AST inter-layer boundaries."""
 
     def test_GLOBAL_ARC_31_workspace_and_line_ceiling_integrity(self) -> None:
-        max_prod_lines = int(CONFIG["global.fractal_max_lines_prod"])
-        max_tools_lines = int(CONFIG["global.fractal_max_lines_tools"])
+        prod_cfg = self.get_prod_config()
+        max_prod_lines = int(prod_cfg["global.fractal_max_lines_prod"])
+        max_tools_lines = int(prod_cfg["global.fractal_max_lines_tools"])
         prod_py = [Path("main.py")] + [
             p for d in ("config", "core", "executors", "tools") if Path(d).exists() for p in sorted(Path(d).rglob("*.py"))
         ]

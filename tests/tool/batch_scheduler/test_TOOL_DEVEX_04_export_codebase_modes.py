@@ -1,10 +1,9 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_04_export_codebase_modes.py
 
-import ast, os, subprocess, sys, tempfile
+import ast, os, subprocess, sys
 from pathlib import Path
 import pytest
 
-from config.settings import load_config
 from core.utils.utils_dag_routing import get_all_dag_stage_ids
 from core.utils.utils_logging_cli import get_latest_doc_version
 from tests.base_test import BaseGeoETLTest
@@ -54,7 +53,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert tree_txt.splitlines()[1] == "GEO ETL REPOSITORY TREE EXPORT" and "— BUILD:" not in tree_txt and "— VERSION:" not in tree_txt
         assert all(tok in tree_txt for tok in ("[PROJECT DIRECTORY TREE]", "FORMAT: <filepath> [NL/MAXL!NEAR | def=N/MAX]", f"docs/{ver}/yaml/", "config/contracts/", "config/csv/", "core/engine.py [", "class ExportCodebaseTool(", "def execute(", "creates=[", "params=[", "spec_id=", "contracts=[", "stage_id=", "sections=[", "rows=", "cols(", "tests/", "def test_", "targets=[", "config/ini/iso_compute_tt_matrix_res12.ini ["))
         ini_dep_lines = [ln for ln in tree_txt.splitlines() if ln.startswith("config/ini/") and "depends_on=[" in ln]
-        expected_stage_inis = len(get_all_dag_stage_ids(load_config(apply_override=False)))
+        expected_stage_inis = len(get_all_dag_stage_ids(self.get_prod_config()))
         assert len(ini_dep_lines) == expected_stage_inis, f"Expected {expected_stage_inis} stage INIs with depends_on=, got {len(ini_dep_lines)}"
         rt_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/routing_tuples_cfg.csv "))
         pyr_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("config/csv/pyramid_strata_nms_cfg.csv "))
@@ -143,64 +142,65 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert tool_specs and all(sp.stat().st_size < 46080 for sp in tool_specs) and Path(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml").stat().st_size <= 28000
 
         repo_root, clean_env = Path(__file__).resolve().parents[3], {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        with tempfile.TemporaryDirectory() as tmp_ext_s:
-            ext_repo, ext_cwd = Path(tmp_ext_s) / "ext_repo", Path(tmp_ext_s) / "ext_cwd"
-            ext_repo.mkdir(); ext_cwd.mkdir()
-            ext_files = {
-                "meta_prompt.yaml": "# meta_prompt.yaml\ndocument:\n  title: \"External Portable Repo\"\n",
-                "docs/ssot/prompt_initio.txt": "# docs/ssot/prompt_initio.txt\nExternal prompt body.\n",
-                "docs/ssot/yaml/specs/tool/TOOL_MOCK_01.yaml": "# docs/ssot/yaml/specs/tool/TOOL_MOCK_01.yaml\nspecifications:\n  - id: \"TOOL-MOCK-01\"\n    perimeters: [\"DEVEX\"]\n    test_binding: \"test_mock.py\"\n",
-                "config/ini/global_dags.ini": "; config/ini/global_dags.ini\n[global]\nfractal_max_lines_prod = 350\nfractal_max_lines_sql_and_helpers = 120\nfractal_max_lines_tools = 200\nfractal_max_lines_test = 300\nfractal_max_lines_ini = 140\n[fractal_limits]\nmax_lines_yaml_spec = 45\nmax_lines_conftest = 60\n",
-                "config/contracts/contract_demo.yaml": "# config/contracts/contract_demo.yaml\ncontracts:\n" + "".join(f"  - {{contract_id: \"c{i}\", executor: \"exec_demo\", columns: [a]}}\n" for i in range(1, 7)),
-                "makefiles/00_helpers.mk": "# makefiles/00_helpers.mk\n" + "".join(f"t{i}:\n\t@true\n" for i in range(10)),
-                "core/utils/utils_demo.py": "# core/utils/utils_demo.py\n__all__ = [\"alpha\", \"beta\", \"gamma\", \"delta\"]\n",
-                "core/mixins/demo/__init__.py": "# core/mixins/demo/__init__.py\n__all__ = [\"DemoMixin\"]\n",
-                "tools/sample_tool.py": "# tools/stale_name.py\ndef run_demo() -> int:\n    return 1\n",
-            }
-            for rel_f, content in ext_files.items():
-                (ext_repo / rel_f).parent.mkdir(parents=True, exist_ok=True); (ext_repo / rel_f).write_text(content, encoding="utf-8")
-            phys_ext = get_physical_files("ssot", root_dir=ext_repo)
-            assert "tools/sample_tool.py" in phys_ext and "core/mixins/demo/__init__.py" not in phys_ext and "core/engine.py" not in phys_ext and collect_filtered_files("ssot", include_all=True, root_dir=ext_repo)[0] == phys_ext
-            assert ExportCodebaseTool._resolve_fractal_ceilings(root_dir=ext_repo)["TOOL"] == 200 and ExportCodebaseTool._resolve_fractal_ceilings(root_dir=ext_cwd) == _DEFAULT_FRACTAL_CEILINGS
-            api_tree_path = export_codebase(include_all=True, tree_only=True, root_dir=ext_repo)
-            assert api_tree_path == ext_repo / "tmp/repo_tree.txt" and (ext_repo / "tools/sample_tool.py").read_text(encoding="utf-8").startswith("# tools/sample_tool.py\n")
-            api_full_path = export_codebase(include_yaml=True, include_all=True, root_dir=ext_repo)
-            ext_named_full = export_codebase(ext_bid, inc_str="tools/sample_tool.py", root_dir=ext_repo)
-            assert ext_named_full.name == f"export_geo-etl_full_{ext_bid}.txt" and ext_named_full.is_file()
-            full_ext_txt = api_full_path.read_text(encoding="utf-8")
-            assert api_full_path.parent == ext_repo / "tmp" and all(t in full_ext_txt for t in ("External Portable Repo", "TOOL-MOCK-01", "def run_demo()", "External prompt body."))
-            cli_out_root, cli_out_cwd, script_p = ext_cwd / "tree_root_dir.txt", ext_cwd / "tree_cwd.txt", (repo_root / "tools/export_codebase.py").as_posix()
-            p_root = subprocess.run([sys.executable, script_p, "--root-dir", ext_repo.as_posix(), "--all", "--tree-only", "--out", cli_out_root.as_posix()], cwd=ext_cwd.as_posix(), env=clean_env, capture_output=True, text=True)
-            p_cwd = subprocess.run([sys.executable, script_p, "--all", "--tree-only", "--out", cli_out_cwd.as_posix()], cwd=ext_repo.as_posix(), env=clean_env, capture_output=True, text=True)
-            assert p_root.returncode == 0 and p_cwd.returncode == 0 and cli_out_root.read_bytes() == cli_out_cwd.read_bytes() == api_tree_path.read_bytes()
-            ext_tree_txt = api_tree_path.read_text(encoding="utf-8"); ext_lines = ext_tree_txt.splitlines()
-            assert "/app" not in ext_tree_txt and "core/engine.py" not in ext_tree_txt and "core/mixins/demo/__init__.py" not in ext_tree_txt
-            c_demo, m_demo = next(ln for ln in ext_lines if ln.startswith("config/contracts/contract_demo.yaml ")), next(ln for ln in ext_lines if ln.startswith("makefiles/00_helpers.mk "))
-            s_demo, u_demo = next(ln for ln in ext_lines if ln.startswith("tools/sample_tool.py ")), next(ln for ln in ext_lines if ln.startswith("core/utils/utils_demo.py "))
-            assert "contracts=[" in c_demo and ",+2]" in c_demo and "targets=[" in m_demo and ",+2]" in m_demo and "/200L" in s_demo and "[2/350L | def=0/0]" in u_demo and "exports" not in u_demo
+        ext_root = self.tmp_path / "ext_portability"; ext_root.mkdir()
+        assert not ext_root.resolve().is_relative_to(repo_root.resolve())
+        ext_repo, ext_cwd = ext_root / "ext_repo", ext_root / "ext_cwd"
+        ext_repo.mkdir(); ext_cwd.mkdir()
+        ext_files = {
+            "meta_prompt.yaml": "# meta_prompt.yaml\ndocument:\n  title: \"External Portable Repo\"\n",
+            "docs/ssot/prompt_initio.txt": "# docs/ssot/prompt_initio.txt\nExternal prompt body.\n",
+            "docs/ssot/yaml/specs/tool/TOOL_MOCK_01.yaml": "# docs/ssot/yaml/specs/tool/TOOL_MOCK_01.yaml\nspecifications:\n  - id: \"TOOL-MOCK-01\"\n    perimeters: [\"DEVEX\"]\n    test_binding: \"test_mock.py\"\n",
+            "config/ini/global_dags.ini": "; config/ini/global_dags.ini\n[global]\nfractal_max_lines_prod = 350\nfractal_max_lines_sql_and_helpers = 120\nfractal_max_lines_tools = 200\nfractal_max_lines_test = 300\nfractal_max_lines_ini = 140\n[fractal_limits]\nmax_lines_yaml_spec = 45\nmax_lines_conftest = 60\n",
+            "config/contracts/contract_demo.yaml": "# config/contracts/contract_demo.yaml\ncontracts:\n" + "".join(f"  - {{contract_id: \"c{i}\", executor: \"exec_demo\", columns: [a]}}\n" for i in range(1, 7)),
+            "makefiles/00_helpers.mk": "# makefiles/00_helpers.mk\n" + "".join(f"t{i}:\n\t@true\n" for i in range(10)),
+            "core/utils/utils_demo.py": "# core/utils/utils_demo.py\n__all__ = [\"alpha\", \"beta\", \"gamma\", \"delta\"]\n",
+            "core/mixins/demo/__init__.py": "# core/mixins/demo/__init__.py\n__all__ = [\"DemoMixin\"]\n",
+            "tools/sample_tool.py": "# tools/stale_name.py\ndef run_demo() -> int:\n    return 1\n",
+        }
+        for rel_f, content in ext_files.items():
+            (ext_repo / rel_f).parent.mkdir(parents=True, exist_ok=True); (ext_repo / rel_f).write_text(content, encoding="utf-8")
+        phys_ext = get_physical_files("ssot", root_dir=ext_repo)
+        assert "tools/sample_tool.py" in phys_ext and "core/mixins/demo/__init__.py" not in phys_ext and "core/engine.py" not in phys_ext and collect_filtered_files("ssot", include_all=True, root_dir=ext_repo)[0] == phys_ext
+        assert ExportCodebaseTool._resolve_fractal_ceilings(root_dir=ext_repo)["TOOL"] == 200 and ExportCodebaseTool._resolve_fractal_ceilings(root_dir=ext_cwd) == _DEFAULT_FRACTAL_CEILINGS
+        api_tree_path = export_codebase(include_all=True, tree_only=True, root_dir=ext_repo)
+        assert api_tree_path == ext_repo / "tmp/repo_tree.txt" and (ext_repo / "tools/sample_tool.py").read_text(encoding="utf-8").startswith("# tools/sample_tool.py\n")
+        api_full_path = export_codebase(include_yaml=True, include_all=True, root_dir=ext_repo)
+        ext_named_full = export_codebase(ext_bid, inc_str="tools/sample_tool.py", root_dir=ext_repo)
+        assert ext_named_full.name == f"export_geo-etl_full_{ext_bid}.txt" and ext_named_full.is_file()
+        full_ext_txt = api_full_path.read_text(encoding="utf-8")
+        assert api_full_path.parent == ext_repo / "tmp" and all(t in full_ext_txt for t in ("External Portable Repo", "TOOL-MOCK-01", "def run_demo()", "External prompt body."))
+        cli_out_root, cli_out_cwd, script_p = ext_cwd / "tree_root_dir.txt", ext_cwd / "tree_cwd.txt", (repo_root / "tools/export_codebase.py").as_posix()
+        p_root = subprocess.run([sys.executable, script_p, "--root-dir", ext_repo.as_posix(), "--all", "--tree-only", "--out", cli_out_root.as_posix()], cwd=ext_cwd.as_posix(), env=clean_env, capture_output=True, text=True)
+        p_cwd = subprocess.run([sys.executable, script_p, "--all", "--tree-only", "--out", cli_out_cwd.as_posix()], cwd=ext_repo.as_posix(), env=clean_env, capture_output=True, text=True)
+        assert p_root.returncode == 0 and p_cwd.returncode == 0 and cli_out_root.read_bytes() == cli_out_cwd.read_bytes() == api_tree_path.read_bytes()
+        ext_tree_txt = api_tree_path.read_text(encoding="utf-8"); ext_lines = ext_tree_txt.splitlines()
+        assert "/app" not in ext_tree_txt and "core/engine.py" not in ext_tree_txt and "core/mixins/demo/__init__.py" not in ext_tree_txt
+        c_demo, m_demo = next(ln for ln in ext_lines if ln.startswith("config/contracts/contract_demo.yaml ")), next(ln for ln in ext_lines if ln.startswith("makefiles/00_helpers.mk "))
+        s_demo, u_demo = next(ln for ln in ext_lines if ln.startswith("tools/sample_tool.py ")), next(ln for ln in ext_lines if ln.startswith("core/utils/utils_demo.py "))
+        assert "contracts=[" in c_demo and ",+2]" in c_demo and "targets=[" in m_demo and ",+2]" in m_demo and "/200L" in s_demo and "[2/350L | def=0/0]" in u_demo and "exports" not in u_demo
 
-            assert "modules" in EXCLUDED_DIRS and "modules" in HDR_EXCLUDED_DIRS and "modules" in SKIP_DIRS and "modules" in _BASENAME_SKIP_DIRS
-            for rel_m, body_m in (("config/settings.py", "# config/settings.py\nCONFIG = {}\n"), ("modules/demo_mod/config/settings.py", "# wrong/header.py\ndef mod_orphan() -> int:\n    return 1\n"), ("modules/demo_mod/bad.yaml", ":::bad:\n  - [\n"), ("tools/modules/ignored_dead.py", "# tools/modules/ignored_dead.py\ndef nested_mod_orphan() -> int:\n    return 1\n")):
-                (ext_repo / rel_m).parent.mkdir(parents=True, exist_ok=True); (ext_repo / rel_m).write_text(body_m, encoding="utf-8")
-            assert not any("modules/" in p for p in get_physical_files("ssot", root_dir=ext_repo)) and "modules/" not in sync_repo_tree(ext_repo).read_text(encoding="utf-8")
-            sync_all_headers(root_dir=ext_repo)
-            assert (ext_repo / "modules/demo_mod/config/settings.py").read_text(encoding="utf-8").startswith("# wrong/header.py\n")
-            assert not any("modules/" in r[1] for r in WorkspaceScannerMixin.scan_workspace_metrics(ext_repo, _DEFAULT_FRACTAL_CEILINGS, _DEFAULT_FRACTAL_CEILINGS, include_all=True))
-            assert WorkspaceScannerMixin.scan_workspace_metrics(ext_repo, _DEFAULT_FRACTAL_CEILINGS, _DEFAULT_FRACTAL_CEILINGS, files_filter=["modules/demo_mod/config/settings.py"]) == []
-            assert AuditWorkspaceTool(root_dir=ext_repo).execute(files_filter=["modules/demo_mod/bad.yaml"]) == 0
-            assert AuditWorkspaceTool.collect_line_and_header_issues(ext_repo, [ext_repo / "modules/demo_mod/config/settings.py"], 350, 120, 300, 250, 60, 45)[2] == []
-            assert not any("modules" in x for x in AuditDeadRefsTool(root_dir=ext_repo).execute(scope="py")["dead_py"])
-            assert PythonAstImpactMixin.resolve_impact_target(ext_repo, "settings.py", PythonAstImpactMixin.scan_python_ast_index(ext_repo))["canonical"] == "config/settings.py"
+        assert "modules" in EXCLUDED_DIRS and "modules" in HDR_EXCLUDED_DIRS and "modules" in SKIP_DIRS and "modules" in _BASENAME_SKIP_DIRS
+        for rel_m, body_m in (("config/settings.py", "# config/settings.py\nCONFIG = {}\n"), ("modules/demo_mod/config/settings.py", "# wrong/header.py\ndef mod_orphan() -> int:\n    return 1\n"), ("modules/demo_mod/bad.yaml", ":::bad:\n  - [\n"), ("tools/modules/ignored_dead.py", "# tools/modules/ignored_dead.py\ndef nested_mod_orphan() -> int:\n    return 1\n")):
+            (ext_repo / rel_m).parent.mkdir(parents=True, exist_ok=True); (ext_repo / rel_m).write_text(body_m, encoding="utf-8")
+        assert not any("modules/" in p for p in get_physical_files("ssot", root_dir=ext_repo)) and "modules/" not in sync_repo_tree(ext_repo).read_text(encoding="utf-8")
+        sync_all_headers(root_dir=ext_repo)
+        assert (ext_repo / "modules/demo_mod/config/settings.py").read_text(encoding="utf-8").startswith("# wrong/header.py\n")
+        assert not any("modules/" in r[1] for r in WorkspaceScannerMixin.scan_workspace_metrics(ext_repo, _DEFAULT_FRACTAL_CEILINGS, _DEFAULT_FRACTAL_CEILINGS, include_all=True))
+        assert WorkspaceScannerMixin.scan_workspace_metrics(ext_repo, _DEFAULT_FRACTAL_CEILINGS, _DEFAULT_FRACTAL_CEILINGS, files_filter=["modules/demo_mod/config/settings.py"]) == []
+        assert AuditWorkspaceTool(root_dir=ext_repo).execute(files_filter=["modules/demo_mod/bad.yaml"]) == 0
+        assert AuditWorkspaceTool.collect_line_and_header_issues(ext_repo, [ext_repo / "modules/demo_mod/config/settings.py"], 350, 120, 300, 250, 60, 45)[2] == []
+        assert not any("modules" in x for x in AuditDeadRefsTool(root_dir=ext_repo).execute(scope="py")["dead_py"])
+        assert PythonAstImpactMixin.resolve_impact_target(ext_repo, "settings.py", PythonAstImpactMixin.scan_python_ast_index(ext_repo))["canonical"] == "config/settings.py"
 
-            part_repo, mod_repo = Path(tmp_ext_s) / "part_ini", Path(tmp_ext_s) / "standalone_mod"
-            (part_repo / "config/ini").mkdir(parents=True); (part_repo / "config/ini/global_dags.ini").write_text("; config/ini/global_dags.ini\n[global]\nfractal_max_lines_tools = 180\n", encoding="utf-8")
-            part_c = ExportCodebaseTool._resolve_fractal_ceilings(root_dir=part_repo)
-            assert part_c["TOOL"] == 180 and part_c["PROD"] == 350 and part_c["YAML_SPEC"] == 45
-            sw_tree = ast.parse((repo_root / "tools/mixins/export_codebase/mixin_section_writer.py").read_text(encoding="utf-8"))
-            assert not any((isinstance(n, ast.ImportFrom) and n.module == "config.settings") or (isinstance(n, ast.Import) and any(a.name == "config.settings" for a in n.names)) for n in ast.walk(sw_tree))
-            (mod_repo / "pkg").mkdir(parents=True)
-            (mod_repo / "pkg/__init__.py").write_text("# pkg/__init__.py\n# [BUILDER-ARCH-01]\n", encoding="utf-8")
-            (mod_repo / "pkg/builder.py").write_text("# pkg/builder.py\n# [BUILDER-ARCH-01] [BUILDER-SITE-02] [UTF-8] [ISO-8601]\ndef build_site() -> int:\n    return 1\n", encoding="utf-8")
-            mod_tree_lines = export_codebase(include_all=True, tree_only=True, root_dir=mod_repo).read_text(encoding="utf-8").splitlines()
-            init_ln, bldr_ln = next(ln for ln in mod_tree_lines if ln.startswith("pkg/__init__.py ")), next(ln for ln in mod_tree_lines if ln.startswith("pkg/builder.py "))
-            assert "tags=[BUILDER-ARCH-01]" in init_ln and "tags=[BUILDER-ARCH-01;BUILDER-SITE-02]" in bldr_ln and "UTF-8" not in bldr_ln and "ISO-8601" not in bldr_ln
+        part_repo, mod_repo = ext_root / "part_ini", ext_root / "standalone_mod"
+        (part_repo / "config/ini").mkdir(parents=True); (part_repo / "config/ini/global_dags.ini").write_text("; config/ini/global_dags.ini\n[global]\nfractal_max_lines_tools = 180\n", encoding="utf-8")
+        part_c = ExportCodebaseTool._resolve_fractal_ceilings(root_dir=part_repo)
+        assert part_c["TOOL"] == 180 and part_c["PROD"] == 350 and part_c["YAML_SPEC"] == 45
+        sw_tree = ast.parse((repo_root / "tools/mixins/export_codebase/mixin_section_writer.py").read_text(encoding="utf-8"))
+        assert not any((isinstance(n, ast.ImportFrom) and n.module == "config.settings") or (isinstance(n, ast.Import) and any(a.name == "config.settings" for a in n.names)) for n in ast.walk(sw_tree))
+        (mod_repo / "pkg").mkdir(parents=True)
+        (mod_repo / "pkg/__init__.py").write_text("# pkg/__init__.py\n# [BUILDER-ARCH-01]\n", encoding="utf-8")
+        (mod_repo / "pkg/builder.py").write_text("# pkg/builder.py\n# [BUILDER-ARCH-01] [BUILDER-SITE-02] [UTF-8] [ISO-8601]\ndef build_site() -> int:\n    return 1\n", encoding="utf-8")
+        mod_tree_lines = export_codebase(include_all=True, tree_only=True, root_dir=mod_repo).read_text(encoding="utf-8").splitlines()
+        init_ln, bldr_ln = next(ln for ln in mod_tree_lines if ln.startswith("pkg/__init__.py ")), next(ln for ln in mod_tree_lines if ln.startswith("pkg/builder.py "))
+        assert "tags=[BUILDER-ARCH-01]" in init_ln and "tags=[BUILDER-ARCH-01;BUILDER-SITE-02]" in bldr_ln and "UTF-8" not in bldr_ln and "ISO-8601" not in bldr_ln

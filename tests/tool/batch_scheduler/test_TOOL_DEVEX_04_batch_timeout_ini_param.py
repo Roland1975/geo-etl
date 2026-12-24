@@ -10,7 +10,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 import yaml
 
-from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env, render_canonical_om
 from tools.agy_run import (
@@ -30,8 +29,9 @@ class TestToolDevex04BatchTimeoutIniParam(BaseGeoETLTest):
 
     def test_TOOL_DEVEX_04_batch_timeout_ini_param_and_propagation(self) -> None:
         # 1. INI SSOT values, module constants, self-healing default & dynamic CLI help
-        assert float(CONFIG["batch.max_timeout_sec"]) == 43200.0
-        assert float(CONFIG["batch.idle_timeout_sec"]) == 1800.0
+        prod_cfg = self.get_prod_config()
+        assert float(prod_cfg["batch.max_timeout_sec"]) == 43200.0
+        assert float(prod_cfg["batch.idle_timeout_sec"]) == 1800.0
         assert DEFAULT_MAX_TIMEOUT == 43200.0 and DEFAULT_IDLE_TIMEOUT == 1800.0
         heal_sig = inspect.signature(BatchPtyHealingMixin.run_phase_with_self_healing)
         assert heal_sig.parameters["max_timeout"].default == DEFAULT_MAX_TIMEOUT == 43200.0

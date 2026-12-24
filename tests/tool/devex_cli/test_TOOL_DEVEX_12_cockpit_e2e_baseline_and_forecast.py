@@ -6,7 +6,6 @@ from typing import Any, Dict, List
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from config.settings import CONFIG
 from tests.base_test import BaseGeoETLTest
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.datalake_cockpit import DatalakeCockpitTool
@@ -30,8 +29,9 @@ class TestToolDevex12CockpitE2eBaselineAndForecast(DevexCliSuiteMixin, BaseGeoET
         # 1. Prior resolution (custom config override vs SSOT CONFIG) & exact conservation of all 8 [metrics_forecast] priors
         ssot_priors = CockpitE2eBaselineMixin.resolve_cockpit_cold_priors({})
         assert set(ssot_priors.keys()) == set(PRIOR_KEY_MAP.keys())
+        prod_cfg = self.get_prod_config()
         for sk, fk in PRIOR_KEY_MAP.items():
-            assert ssot_priors[sk] == float(CONFIG[fk])
+            assert ssot_priors[sk] == float(prod_cfg[fk])
 
         custom_cfg = {fk: float(idx + 1) for idx, fk in enumerate(PRIOR_KEY_MAP.values())}
         custom_priors = CockpitE2eBaselineMixin.resolve_cockpit_cold_priors(custom_cfg)

@@ -9,7 +9,6 @@ import h3
 import pyarrow.parquet as pq
 import pytest
 
-from config.settings import load_config
 from core.logic_backprop_tt_edges_res12 import BackpropTtEdgesRes12Processor
 from core.parquet_contracts import ParquetContractValidator
 from executors.base_executor import BaseExecutor
@@ -74,7 +73,7 @@ class TestGlobalArc43ParquetWriterThrottling(ScaleUpSuiteMixin, BaseGeoETLTest):
             pytest.fail("[GLOBAL-ARC-43] Parquet Writer Throttling violation:\n  - " + "\n  - ".join(violations))
 
         # 1. Prod config checks: [GLOBAL-ARC-42] 72GB/3GB co-resident cap & Stage 37 h3_res6_wave_size=256
-        prod_cfg = load_config("ini", override_dir_name=None)
+        prod_cfg = self.get_prod_config()
         va_prof = json.loads(prod_cfg["engine.profiles.very_aggressive"]) if isinstance(prod_cfg["engine.profiles.very_aggressive"], str) else prod_cfg["engine.profiles.very_aggressive"]
         assert va_prof["max_memory_global"] == "72GB" and va_prof["max_memory_per_thread"] == "3GB"
         assert int(va_prof["io_max_workers"]) == 128 and int(va_prof["spatial_batch_size_io"]) == 500
