@@ -10,7 +10,7 @@ auto_spawn_read_only_contract:
     WRITE_COMMIT: "Remédiation in-place dans modules/isfyou-builder/ (MUTATIONS: ALLOWED, validation make check-q, commit orchestré côté hôte geo-etl)."
   mission_catalog_conventions:
     generic_range: "001..049 (suivis Git, pérennes ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"
-    generic_modes: "001, 002, 003, 005 en READ_ONLY_PLAN (om_plan) ; 004 en READ_ONLY (om_read)."
+    generic_modes: "001, 002, 003, 005, 006 en READ_ONLY_PLAN (om_plan) ; 004 en READ_ONLY (om_read)."
     oneshot_range: "050..999 (gitignorés, manuels/auto-spawn WRITE_COMMIT depth=1)"
     archive_dir: "docs/missions/_archive/"
   max_spawn_depth: 1

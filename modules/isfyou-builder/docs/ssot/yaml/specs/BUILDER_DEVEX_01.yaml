@@ -4,7 +4,7 @@ specifications:
     perimeters:
       - "GLOBAL"
       - "DEVEX"
-    title: "Harnais Conteneur, QA Autonome, Prompts KV-Cache & Catalogue OM Génériques 001..005"
+    title: "Harnais Conteneur, QA Autonome, Prompts KV-Cache & Catalogue OM Génériques 001..006"
     description: >-
       Spécifie le harnais conteneur, QA et agentique autonome de modules/isfyou-builder :
       1) Socle conteneur Python 3.11 slim (Dockerfile, AGY 1.5.30 SHA-512, ubuntu 1000, rsync,
@@ -16,9 +16,11 @@ specifications:
       incluant generic_modes, gabarits om_read|om_plan|om_write + 6 sections canoniques,
       audit_cmd et locked_upstream_couple_ro), docs/ssot/prompt_initio.txt, 9 prompts
       docs/prompts/{om,inv,run}_{read,plan,write}.txt (préfixe statique KV-cache > 85 %) et
-      catalogue de 5 OM génériques docs/missions/001..005_*.md protégés par contrôle dynamique
-      de parité du couple amont actif (portal_build.ini/meta_prompt.yaml) et gardes anti-dérive
-      (0 couple obsolète, 0 outil parent geo-etl, 0 placeholder, audit-public 004, immutabilité 005).
-    implementation: "Dockerfile, requirements.txt, mypy.ini, pytest.ini, .gitignore, .dockerignore, Makefile, makefiles/00_helpers.mk, AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml, docs/ssot/prompt_initio.txt, docs/prompts/*, docs/missions/001..005_*.md"
+      catalogue de 6 OM génériques docs/missions/001..006_*.md (dont 006 tests/templates/UX
+      portails avec make audit-public et {release_id}/{build_id}) protégés par contrôle dynamique
+      de parité du couple amont actif (portal_build.ini/meta_prompt.yaml), parité exacte
+      docs/missions/0[0-4][0-9]_*.md, garde anti-chevrons et gardes anti-dérive (0 couple
+      obsolète, 0 outil parent geo-etl, 0 placeholder, audit-public 004, immutabilité 005).
+    implementation: "Dockerfile, requirements.txt, mypy.ini, pytest.ini, .gitignore, .dockerignore, Makefile, makefiles/00_helpers.mk, AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml, docs/ssot/prompt_initio.txt, docs/prompts/*, docs/missions/001..006_*.md"
     test_binding:
       - "test_BUILDER_DEVEX_01_harness_and_om_contracts.py"
