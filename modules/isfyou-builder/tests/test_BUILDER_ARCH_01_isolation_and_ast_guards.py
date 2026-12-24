@@ -28,10 +28,7 @@ ONESHOT_MISSION_RE = re.compile(r"^docs/missions/0[5-9]\d|^docs/missions/[1-9]\d
 
 def _iter_repo_files() -> List[Path]:
     """Return tracked workspace files outside excluded runtime/cache directories."""
-    return [
-        p for p in sorted(MODULE_ROOT.rglob("*"))
-        if p.is_file() and not any(part in SKIP_DIRS for part in p.relative_to(MODULE_ROOT).parts)
-    ]
+    return [p for p in sorted(MODULE_ROOT.rglob("*")) if p.is_file() and not any(part in SKIP_DIRS for part in p.relative_to(MODULE_ROOT).parts)]
 
 
 def _collect_local_tag_vars(fn_node: ast.AST) -> Set[str]:
@@ -49,23 +46,21 @@ def _collect_local_tag_vars(fn_node: ast.AST) -> Set[str]:
 
 def _find_multi_imports(tree: ast.AST, rel: str) -> List[str]:
     """Return PEP-8 E401 multi-import violations (`import a, b`) found in an AST."""
-    return [
-        f"{rel}:{n.lineno} import {', '.join(a.name for a in n.names)}"
-        for n in ast.walk(tree)
-        if isinstance(n, ast.Import) and len(n.names) > 1
-    ]
+    return [f"{rel}:{n.lineno} import {', '.join(a.name for a in n.names)}" for n in ast.walk(tree) if isinstance(n, ast.Import) and len(n.names) > 1]
 
 
 def _find_raises_outside_functions(tree: ast.AST, rel: str) -> List[str]:
     """Return `ast.Raise` nodes located outside any FunctionDef or AsyncFunctionDef."""
-    in_fn = {
-        id(sub)
-        for scope in ast.walk(tree)
-        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
-        for sub in ast.walk(scope)
-        if isinstance(sub, ast.Raise)
-    }
+    in_fn = {id(s) for sc in ast.walk(tree) if isinstance(sc, (ast.FunctionDef, ast.AsyncFunctionDef)) for s in ast.walk(sc) if isinstance(s, ast.Raise)}
     return [f"OUTSIDE_FN_RAISE {rel}:{n.lineno}" for n in ast.walk(tree) if isinstance(n, ast.Raise) and id(n) not in in_fn]
+
+
+def _unresolved_impl_patterns(raw_impl: object) -> List[str]:
+    """Return invalid or unresolved relative path/glob entries from a spec implementation string."""
+    items = [tok.strip() for tok in raw_impl.split(",")] if isinstance(raw_impl, str) else []
+    if not items or not all(items):
+        return ["<empty>"]
+    return [p for p in items if Path(p).is_absolute() or ".." in Path(p).parts or not any(m.is_file() for m in MODULE_ROOT.glob(p))]
 
 
 def test_BUILDER_ARCH_01_headers_and_fractal_budgets() -> None:
@@ -177,6 +172,8 @@ def test_BUILDER_ARCH_01_ssot_spec_tag_and_test_bijection() -> None:
             for tb in bindings:
                 assert tb.startswith(prefix) and tb.endswith(".py"), f"Invalid test_binding '{tb}' for {spec_id}"
                 assert (MODULE_ROOT / "tests" / tb).is_file(), f"Missing bound test file: tests/{tb}"
+            bad_impl = _unresolved_impl_patterns(entry["implementation"])
+            assert not bad_impl, f"[BUILDER-ARCH-01] Unresolved implementation in {sf.name} ({spec_id}): {bad_impl}"
             spec_bindings[spec_id] = list(bindings)
 
     spec_ids = set(spec_bindings.keys())
@@ -195,6 +192,8 @@ def test_BUILDER_ARCH_01_ssot_spec_tag_and_test_bijection() -> None:
 
     assert not (found_tags - spec_ids), f"[BUILDER-ARCH-01] Orphan [BUILDER-*] tags: {sorted(found_tags - spec_ids)}"
     assert not (spec_ids - found_tags), f"[BUILDER-ARCH-01] Unreferenced BUILDER-* specs: {sorted(spec_ids - found_tags)}"
+    assert _unresolved_impl_patterns("docs/missions/001..006_*.md") == ["docs/missions/001..006_*.md"]
+    assert _unresolved_impl_patterns("../escape.py") == ["../escape.py"] and _unresolved_impl_patterns("Makefile, ") == ["<empty>"]
 
 
 def _is_sys_path(node: ast.AST) -> bool:

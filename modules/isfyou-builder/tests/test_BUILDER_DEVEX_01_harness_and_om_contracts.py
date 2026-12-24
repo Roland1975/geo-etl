@@ -67,13 +67,18 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
     for ignore_rel in (".gitignore", ".dockerignore"):
         assert "*.csv" not in _non_comment_lines(ignore_rel), f"Bare '*.csv' rule forbidden in {ignore_rel}"
 
-    # 3. Modular container-native Makefiles (zero docker exec, 10 real targets, clean preserves tmp/)
+    # 3. Modular container-native Makefiles (zero docker exec, 11 real targets, clean preserves tmp/)
     root_mk, helpers_mk, all_mk = _read("Makefile"), _read("makefiles/00_helpers.mk"), _read_all_makefiles()
     assert "PYTHON := python3" in root_mk and "DOCKER_ENV" not in root_mk and "docker exec" not in all_mk and LEGACY_PRIVATE_TARGET not in all_mk
     assert all(f"include {inc}" in root_mk for inc in ("makefiles/00_helpers.mk", "makefiles/01_build.mk", "makefiles/02_publish.mk"))
-    for target in fp.EXPECTED_MAKE_TARGETS:
-        assert re.search(rf"^{re.escape(target)}:", all_mk, re.MULTILINE) is not None, f"Missing target '{target}'"
-    assert "make build-datarade" in helpers_mk and "make audit-public" in helpers_mk
+    expected_targets = set(fp.EXPECTED_MAKE_TARGETS)
+    assert len(fp.EXPECTED_MAKE_TARGETS) == 11 and len(expected_targets) == 11
+    make_targets = set(re.findall(r"^([a-zA-Z0-9_-]+):(?!=)", all_mk, re.MULTILINE))
+    assert make_targets == expected_targets, f"Makefile targets mismatch: {sorted(make_targets)} != {sorted(expected_targets)}"
+    help_match = re.search(r"^help:\n((?:\t.*\n?)+)", helpers_mk, re.MULTILINE)
+    assert help_match is not None
+    help_targets = set(re.findall(r"\bmake\s+([a-zA-Z0-9_-]+)", help_match.group(1)))
+    assert help_targets == expected_targets, f"help targets mismatch: {sorted(help_targets)} != {sorted(expected_targets)}"
     clean_match = re.search(r"^clean:\n((?:\t.*\n?)+)", helpers_mk, re.MULTILINE)
     assert clean_match is not None and re.search(r"\bfind\s+\.", clean_match.group(1)) is None
     assert "tmp" not in clean_match.group(1) and "data" not in clean_match.group(1)
@@ -95,7 +100,8 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
     assert meta_doc["ssot_governance"]["upstream_couple_ro"] == expected_couple
     routing_cfg = meta_doc["cli_investigation_routing"]
     avail_targets = str(routing_cfg["available_targets"])
-    assert "make build-datarade" in avail_targets and "make audit-public" in avail_targets and "planned_portal_targets" not in routing_cfg
+    meta_targets = set(re.findall(r"\bmake\s+([a-zA-Z0-9_-]+)", avail_targets))
+    assert meta_targets == expected_targets and "planned_portal_targets" not in routing_cfg
 
     contract_txt = _read("config/agent_harness_contract.yaml")
     contract_doc = yaml.safe_load(contract_txt)
@@ -199,7 +205,16 @@ def test_BUILDER_DEVEX_01_readme_and_guides_coherence() -> None:
     actual_guides = [p.relative_to(MODULE_ROOT).as_posix() for p in sorted((MODULE_ROOT / "docs/guides").glob("*.md"))]
     assert actual_guides == fp.EXPECTED_GUIDES, f"Guides parity mismatch: {actual_guides}"
 
-    real_targets = set(re.findall(r"^([a-zA-Z0-9_-]+):", _read_all_makefiles(), re.MULTILINE))
+    real_targets = set(re.findall(r"^([a-zA-Z0-9_-]+):(?!=)", _read_all_makefiles(), re.MULTILINE))
+    assert real_targets == set(fp.EXPECTED_MAKE_TARGETS)
+    readme_txt = _read("README.md")
+    for guide_rel in fp.EXPECTED_GUIDES:
+        link_re = re.compile(rf"\[[^\]]+\]\({re.escape(guide_rel)}\)")
+        assert link_re.search(readme_txt) is not None, f"Missing clickable README link to {guide_rel}"
+        assert link_re.search(f"- `{guide_rel}`") is None
+    draft_re = re.compile(r"\b(?:sous-lot|TODO|TBD)\b", re.IGNORECASE)
+    assert not draft_re.findall(readme_txt), f"Draft marker(s) in README.md: {draft_re.findall(readme_txt)}"
+    assert draft_re.findall("sous-lot 2 TODO TBD") == ["sous-lot", "TODO", "TBD"]
     secret_re = re.compile(r"(?:/home/|/Users/|C:\\|\.aws/credentials|(?:AKIA|ASIA)[0-9A-Z]{16}|accessKeys|[A-Za-z0-9_/-]+\.(?:pem|key)\b)")
     for rel in ("README.md", *fp.EXPECTED_GUIDES):
         txt = _read(rel)

@@ -54,7 +54,7 @@ REQUIRED_HARNESS_FILES: Tuple[str, ...] = (
     *(f"docs/prompts/{p}_{m}.txt" for p in ("om", "inv", "run") for m in ("read", "plan", "write")),
 )
 EXPECTED_MAKE_TARGETS: Tuple[str, ...] = (
-    "help", "mypy", "test", "check-q", "clean",
+    "help", "mypy", "test", "check-q", "tree", "clean",
     "build-public", "build-datarade", "build-all", "audit-public", "publish-public",
 )
 REQUIRED_AGENTS_TOKENS: Tuple[str, ...] = (
