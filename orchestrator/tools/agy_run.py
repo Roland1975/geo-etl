@@ -1,80 +1,39 @@
 #!/usr/bin/env python3
 # tools/agy_run.py
 """[ORCH-AGY-01] Non-interactive PTY runner for Antigravity CLI (`agy --dangerously-skip-permissions`)."""
-import argparse, codecs, fcntl, json, os, pty, re, select, signal, struct, subprocess, sys, termios, time
+
+import codecs, fcntl, os, pty, re, select, signal, struct, subprocess, sys, termios, time
 from pathlib import Path
-from typing import Any, Dict, IO, List, Mapping, Optional, Set, Tuple
-from tools.base_tool import now_brussels, resolve_current_build_id, resolve_orchestrator_root, resolve_repo_root, resolve_ssot_dir
-from tools.mixins.batch_scheduler import AGY_BRAIN_DIR_ENV, DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_STARTUP_RETRIES, DEFAULT_MAX_TIMEOUT, DEFAULT_STARTUP_STALL_TIMEOUT, DEFAULT_UNSTALL_SCHEDULE, PTY_STARTUP_STALL_MARKER, PTY_WORKSPACE_TRUST_MARKER, VALID_EFFORT_LEVELS, _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, _WORKSPACE_TRUST_PROMPT_RE, AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilterMixin, AgySettingsMixin, AgyUsageHygieneMixin, BatchKvTelemetryMixin, BatchPtyHealingMixin, BatchTargetScopeMixin
+from typing import Any, IO, List, Optional, Set, Tuple
+
+from tools.agy_run_helpers import (
+    _ISOLATED_AWS_ENV, _VER_DIR_RE, _emit_dual, _sync_target_repo_tree, _write_all,
+    build_arg_parser, build_auto_continuation_message, build_isolated_agy_env,
+    detect_latest_version, install_sighup_shield, redact_aws_secrets, verify_workspace_trusted,
+)
+from tools.base_tool import now_brussels, resolve_current_build_id, resolve_repo_root, resolve_ssot_dir
+from tools.mixins.batch_scheduler import (
+    AGY_BRAIN_DIR_ENV, DEFAULT_AGY_EFFORT, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL,
+    DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_STARTUP_RETRIES, DEFAULT_MAX_TIMEOUT, DEFAULT_STARTUP_STALL_TIMEOUT,
+    DEFAULT_UNSTALL_SCHEDULE, PTY_STARTUP_STALL_MARKER, PTY_WORKSPACE_TRUST_MARKER, VALID_EFFORT_LEVELS,
+    _CUSTOM_BRIEF_RE, _IMMUTABLE_TEMPLATE_RE, _WORKSPACE_TRUST_PROMPT_RE, AgyDockerExecMixin,
+    AgyPromptContractMixin, AgyPtyFilterMixin, AgySettingsMixin, AgyUsageHygieneMixin, BatchKvTelemetryMixin,
+    BatchPtyHealingMixin,
+)
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import _MODE_RO_ANY_RE, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
+
 MAX_AUTO_CONTINUATIONS, TAIL_WINDOW_CHARS, _MODE_RO_RE = 3, 16384, _MODE_RO_ANY_RE
-_VER_DIR_RE, _MODEL_ACTIVITY_RE, _INCOMPLETE_ANSI_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$"), re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel"), re.compile(r"\x1b(?:\[[0-?]*[ -/]*|[\]P][^\x07\x1b]*\x1b?)?$")
-_ISOLATED_AWS_ENV: Dict[str, str] = {"AWS_SHARED_CREDENTIALS_FILE": "/dev/null", "AWS_CONFIG_FILE": "/dev/null", "AWS_EC2_METADATA_DISABLED": "true"}
-_AWS_ACCESS_KEY_RE, _AWS_SECRET_ASSIGN_RE = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), re.compile(r"(?i)(\b(?:aws_secret_access_key|aws_session_token)\b[\"'`]*\s*[:=]\s*[\"'`]?)([^\s\"'`,;}{)\]]+)")
-clean_ansi, extract_clean_turn_lines, resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines, AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
-prepare_isolated_prompt_initio, has_custom_mission_brief, build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.prepare_isolated_prompt_initio, AgyPromptContractMixin.has_custom_mission_brief, AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
-def install_sighup_shield() -> None:
-    if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
+_MODEL_ACTIVITY_RE = re.compile(r"\b(?:Thought|Thinking|Ran|Running|Explored|Edited|Created|Wrote|Checked|Generating|Working)\b|esc to cancel")
+_INCOMPLETE_ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|[\]P][^\x07\x1b]*\x1b?)?$")
+clean_ansi, extract_clean_turn_lines = AgyPtyFilterMixin.clean_ansi, AgyPtyFilterMixin.extract_clean_turn_lines
+resolve_model_and_effort, resolve_phase_models, resolve_agy_bin = AgySettingsMixin.resolve_model_and_effort, AgySettingsMixin.resolve_phase_models, AgySettingsMixin._resolve_agy_binary
+prepare_isolated_prompt_initio, has_custom_mission_brief = AgyPromptContractMixin.prepare_isolated_prompt_initio, AgyPromptContractMixin.has_custom_mission_brief
+build_consolidated_prompt, _is_mission_deliverable_ready = AgyPromptContractMixin.build_consolidated_prompt, AgyPromptContractMixin._is_mission_deliverable_ready
 install_sighup_shield()
-def detect_latest_version(docs_dir: Path = Path("docs")) -> str:
-    if not docs_dir.is_dir(): raise FileNotFoundError(f"[ORCH-AGY-01] Documentation directory not found: {docs_dir.as_posix()}")
-    if (docs_dir / "ssot").is_dir(): return "ssot"
-    candidates: List[Tuple[Tuple[int, ...], str, str]] = [(tuple(int(x) for x in re.findall(r"\d+", e.name)), re.sub(r"^v\d+\.\d+", "", e.name), e.name[1:]) for e in docs_dir.iterdir() if e.is_dir() and _VER_DIR_RE.match(e.name)]
-    if not candidates: raise FileNotFoundError("[ORCH-AGY-01] No docs/ssot/ or versioned directory docs/v*/ found.")
-    return sorted(candidates, key=lambda item: (item[0], item[1]))[-1][2]
+
 def resolve_max_timeout(timeout: Optional[float] = None) -> float: return AgySettingsMixin.resolve_batch_timeout("max", override=timeout)
 def resolve_idle_timeout(idle_timeout: Optional[float] = None) -> float: return AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout)
-def _write_all(fd: int, payload: bytes) -> None:
-    view, offset = memoryview(payload), 0
-    while offset < len(view):
-        if (written := os.write(fd, view[offset : offset + 4096])) <= 0: raise RuntimeError("[ORCH-AGY-01] Zero bytes written to PTY master descriptor.")
-        offset += written
-def build_isolated_agy_env(base_env: Optional[Mapping[str, str]] = None, root_dir: Optional[Path] = None) -> Dict[str, str]:
-    """[ORCH-AGY-01] Strip AWS_* vars and pin null AWS credential/config paths for headless agy sessions."""
-    env = {**{k: v for k, v in (os.environ if base_env is None else base_env).items() if not k.upper().startswith("AWS_")}, **_ISOLATED_AWS_ENV, "TZ": "Europe/Brussels"}
-    if root_dir is not None: env["PYTHONPATH"] = str(Path(root_dir).resolve())
-    return env
-def redact_aws_secrets(text: str) -> str:
-    """[ORCH-AGY-01] Deterministically redact AWS access keys and secret/session assignments."""
-    if not text: return text
-    return _AWS_ACCESS_KEY_RE.sub("[REDACTED_AWS_ACCESS_KEY_ID]", _AWS_SECRET_ASSIGN_RE.sub(r"\1[REDACTED_AWS_SECRET]", text))
-def verify_workspace_trusted(workspace_dir: Path, settings_path: Optional[Path] = None) -> Path:
-    """[ORCH-AGY-01] Fail-Fast pre-flight check verifying workspace_dir is listed in AGY trustedWorkspaces."""
-    cfg_path = Path(settings_path) if settings_path is not None else (Path(env_s) if (env_s := os.environ.get("AGY_SETTINGS_FILE", "").strip()) else (Path.home() / ".gemini/antigravity-cli/settings.json"))
-    target_resolved = Path(workspace_dir).resolve()
-    if not cfg_path.is_file(): raise RuntimeError(f"[ORCH-AGY-01] [TRUSTED_WORKSPACE_MISSING] Missing AGY settings file '{cfg_path.as_posix()}' for workspace '{target_resolved.as_posix()}'.")
-    try: doc = json.loads(cfg_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc: raise RuntimeError(f"[ORCH-AGY-01] [TRUSTED_WORKSPACE_MISSING] Failed to parse AGY settings '{cfg_path.as_posix()}': {exc}") from exc
-    if not isinstance(doc, dict) or not isinstance(doc.get("trustedWorkspaces"), list): raise RuntimeError(f"[ORCH-AGY-01] [TRUSTED_WORKSPACE_MISSING] Missing or invalid 'trustedWorkspaces' list in '{cfg_path.as_posix()}'.")
-    trusted = {Path(entry).resolve() for entry in doc["trustedWorkspaces"] if isinstance(entry, str) and entry.strip()}
-    if target_resolved not in trusted: raise RuntimeError(f"[ORCH-AGY-01] [TRUSTED_WORKSPACE_MISSING] Workspace '{target_resolved.as_posix()}' is not in trustedWorkspaces of '{cfg_path.as_posix()}'.")
-    return target_resolved
-def _sync_target_repo_tree(root_dir: Path, tree_cmd: Optional[str] = None, docker_container: Optional[str] = None, orch_root: Optional[Path] = None) -> None:
-    """[ORCH-AGY-01] Declaratively refresh target tmp/repo_tree.txt via subprocess without importing export_codebase."""
-    if tree_cmd == "": return
-    cmd = tree_cmd.strip() if tree_cmd is not None else ""
-    if tree_cmd is None:
-        target_abs = Path(root_dir).resolve()
-        o_base = Path(orch_root).resolve() if orch_root is not None else resolve_orchestrator_root()
-        repo_cand = resolve_repo_root(o_base) if (o_base / "config/ini/orchestrator.ini").is_file() else o_base
-        try:
-            for entry in BatchTargetScopeMixin.load_workspace_targets(repo_cand, orchestrator_root=o_base)["targets"].values():
-                if (repo_cand / entry["root_rel"]).resolve() == target_abs: cmd = str(entry["tree_command"]).strip(); break
-        except (OSError, ValueError, KeyError): cmd = ""
-        if not cmd and (target_abs / "Makefile").is_file(): cmd = "make tree"
-    if not cmd: return
-    if docker_container:
-        res = AgyDockerExecMixin.run_container_command(docker_container, cmd, workdir="/app", timeout_s=120.0)
-        if res.returncode != 0: raise RuntimeError(f"[ORCH-AGY-01] Target tree command '{cmd}' failed in container '{docker_container}' (rc={res.returncode}): {(res.stderr or res.stdout).strip()}")
-        return
-    try: res = subprocess.run(["sh", "-c", cmd], cwd=str(root_dir), env=build_isolated_agy_env(root_dir=root_dir), capture_output=True, text=True, timeout=120.0, check=False)
-    except (OSError, subprocess.TimeoutExpired) as exc: raise RuntimeError(f"[ORCH-AGY-01] Failed to run target tree command '{cmd}' in '{Path(root_dir).as_posix()}': {exc}") from exc
-    if res.returncode != 0: raise RuntimeError(f"[ORCH-AGY-01] Target tree command '{cmd}' failed in '{Path(root_dir).as_posix()}' (rc={res.returncode}): {(res.stderr or res.stdout).strip()}")
-def _emit_dual(log_f: IO[str], text: str, raw_f: Optional[IO[str]] = None) -> None:
-    safe_text = redact_aws_secrets(text)
-    for h in (log_f, *([raw_f] if raw_f is not None else [])): h.write(safe_text); h.flush()
-    try: sys.stdout.write(safe_text); sys.stdout.flush()
-    except OSError: return
+
 def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float = DEFAULT_IDLE_TIMEOUT, max_timeout: float = DEFAULT_MAX_TIMEOUT, log_handle: Optional[IO[str]] = None, raw_handle: Optional[IO[str]] = None, wait_model_turn: bool = False, wait_full_silence: bool = False, wait_usage_quota: bool = False, prompt_norm: str = "", settle_silence: float = 1.5, startup_watchdog: bool = False, unstall_schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE, startup_stall_timeout: float = DEFAULT_STARTUP_STALL_TIMEOUT) -> str:
     chunks: List[str] = []; seen_lines: Set[str] = set(); fired_unstalls: Set[int] = set(); utf8_dec = codecs.getincrementaldecoder("utf-8")("replace")
     pending_ansi = tail_buf = stream_buf = startup_buf = ""
@@ -119,6 +78,7 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
     if (rem_raw := utf8_dec.decode(b"", final=True) + pending_ansi) and (rem_clean := clean_ansi(rem_raw)): chunks.append(rem_clean)
     if log_handle is not None and (final_lns := extract_clean_turn_lines("".join(chunks[post_activity_idx:]), True, seen_lines, prompt_norm)): _emit_dual(log_handle, "\n".join(final_lns) + "\n")
     return "".join(chunks)
+
 def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle_timeout: float, max_timeout: float, raw_handle: Optional[IO[str]] = None, agy_bin: Optional[str] = None) -> str:
     if proc.poll() is not None: return "N/A"
     if agy_bin and (json_usage := AgyUsageHygieneMixin.capture_usage_json(agy_bin, timeout_s=min(idle_timeout, max_timeout))): return json_usage
@@ -127,6 +87,7 @@ def _capture_and_close_usage(master_fd: int, proc: subprocess.Popen[bytes], idle
     if "Models & Quota" in raw_usage: raw_usage = raw_usage[raw_usage.find("Models & Quota") :]
     if proc.poll() is None: _write_all(master_fd, b"\x1b"); _read_until_prompt_ready(master_fd, proc, idle_timeout, max_timeout, raw_handle=raw_handle, wait_full_silence=True, settle_silence=0.8)
     return raw_usage.strip()
+
 def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, root_dir: Path = Path("."), agy_cmd: Optional[List[str]] = None, idle_timeout: Optional[float] = None, max_timeout: Optional[float] = None, model: Optional[str] = None, effort: Optional[str] = None, log_file: Optional[Path] = None, raw_log_file: Optional[Path] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, prompt_file: Optional[Path] = None, report_file: Optional[Path] = None, max_startup_retries: int = DEFAULT_MAX_STARTUP_RETRIES, unstall_schedule: Tuple[float, ...] = DEFAULT_UNSTALL_SCHEDULE, startup_stall_timeout: float = DEFAULT_STARTUP_STALL_TIMEOUT, ssot_dir: Optional[Path] = None, docker_container: Optional[str] = None, orchestrator_root: Optional[Path] = None, qa_cmd: Optional[str] = None, tree_cmd: Optional[str] = None) -> Path:
     install_sighup_shield(); clean_slug = om_slug.strip(); root_dir = Path(root_dir)
     if not clean_slug: raise ValueError("[ORCH-AGY-01] --om slug must not be empty.")
@@ -193,12 +154,7 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
                 _read_until_prompt_ready(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(prompt_text.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
                 for cont_idx in range(MAX_AUTO_CONTINUATIONS if agy_cmd is None else 0):
                     if proc.poll() is not None or _is_mission_deliverable_ready(mode, clean_slug, root_dir, version, log_path, session_start_epoch, prompt_initio_path=prompt_path, report_path=report_path) or (time.monotonic() - start_wall) >= eff_max: break
-                    d_src = next((p for p in ((eff_draft,) if eff_draft is not None else ()) + (prompt_path.parent / "draft.md",) if p.is_file()), None)
-                    d_txt, p_txt = (d_src.read_text(encoding="utf-8", errors="replace") if d_src is not None else ""), (prompt_path.read_text(encoding="utf-8", errors="replace") if prompt_path.is_file() else "")
-                    is_ro_plan, is_ro, c_pfx = (not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))), (not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_RE.search(d_txt) or _MODE_RO_RE.search(p_txt))), f"[AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}]"
-                    ro_plan_msg, ro_msg = f"{c_pfx} L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} avec bloc AUTO_PLAN_MANIFEST_START..END ou === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git : finalise {report_rel} avec le manifeste AUTO_PLAN_MANIFEST_START..END obligatoire et affiche directement dans ta réponse finale du chat === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel}).", f"{c_pfx} L'Ordre de Mission '{clean_slug}' (MODE: READ_ONLY | MUTATIONS: FORBIDDEN) n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Ne modifie AUCUN fichier suivi Git et n'exécute pas de make check-q post-mutation : finalise {report_rel} et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
-                    wc_msg = f"{c_pfx} L'Ordre de Mission '{clean_slug}' n'est pas encore clôturé (rapport {report_rel} ou bloc === RAPPORT DE CLÔTURE === manquant). Vérifie l'état des tâches et runs sur disque, finalise le rapport {report_rel}, valide {eff_qa} et affiche directement dans ta réponse finale du chat le bloc === RAPPORT DE CLÔTURE === (ne jamais écrire ni rediriger vers {log_rel})."
-                    cont_msg = (ro_plan_msg if is_ro_plan else (ro_msg if is_ro else wc_msg)) if mode == "run" else ((ro_plan_msg if _MODE_RO_PLAN_RE.search(d_txt) else ro_msg) if (not _MODE_WRITE_RE.search(d_txt) and _MODE_RO_ANY_RE.search(d_txt)) else f"{c_pfx} Finalise la rédaction de l'Ordre de Mission dans {prompt_rel} (ne touche jamais {ssot_rel}/prompt_initio.txt) et affiche [TÉLÉMÉTRIE FIN].")
+                    cont_msg = build_auto_continuation_message(mode, clean_slug, cont_idx, MAX_AUTO_CONTINUATIONS, eff_draft, prompt_path, report_rel, log_rel, prompt_rel, ssot_rel, eff_qa)
                     _emit_dual(log_f, f"\n--- [AUTO-CONTINUATION #{cont_idx + 1}/{MAX_AUTO_CONTINUATIONS}] ---\n{cont_msg}\n", raw_f)
                     _write_all(master_fd, f"\x1b[200~{BatchPtyHealingMixin.sanitize_pty_prompt_payload(cont_msg)}\x1b[201~".encode("utf-8")); time.sleep(0.2); _write_all(master_fd, b"\r")
                     try: _read_until_prompt_ready(master_fd, proc, eff_idle, max(1.0, eff_max - (time.monotonic() - start_wall)), log_f, raw_f, True, prompt_norm=" ".join(cont_msg.split()), settle_silence=2.0, startup_watchdog=True, unstall_schedule=unstall_schedule, startup_stall_timeout=startup_stall_timeout)
@@ -235,13 +191,9 @@ def run_pty_session(mode: str, om_slug: str, draft_file: Optional[Path] = None, 
     try: return BatchPtyHealingMixin.run_phase_with_self_healing(_run_single_attempt, max_timeout=eff_max, max_startup_retries=max_startup_retries, log_path=log_path, raw_log_path=raw_log_path, start_wall=start_wall)
     finally:
         if not aborted_by_sigterm: _sync_target_repo_tree(root_dir, tree_cmd=tree_cmd, docker_container=eff_container, orch_root=orch_root)
-def build_arg_parser() -> argparse.ArgumentParser:
-    epilog = "Internal PTY runner invoked exclusively by run_batch.sh (user entrypoint: make batch-plan ids=\"...\").\nExamples:\n  python3 tools/agy_run.py inv --om <slug> --draft-file <step>/draft.md --prompt-file <step>/prompt_initio.txt --log-file <step>/inv_thinking.log --raw-log-file <step>/inv_raw.log\n  python3 tools/agy_run.py run --om <slug> --prompt-file <step>/prompt_initio.txt --report-file <step>/final_report.md --log-file <step>/run_thinking.log --raw-log-file <step>/run_raw.log\n"
-    parser = argparse.ArgumentParser(description="[ORCH-AGY-01] Internal non-interactive PTY runner for Antigravity CLI (inv / run phases via batch_scheduler).", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=epilog); parser.add_argument("mode", choices=("inv", "run"), help="Workflow phase: 'inv' or 'run'.")
-    for flag, req, hlp in (("--om", True, "Short mission identifier."), ("--prompt-file", True, "Isolated batch capsule prompt_initio.txt path."), ("--log-file", True, "Batch capsule thinking log file path."), ("--raw-log-file", True, "Batch capsule raw PTY log file path."), ("--draft-file", False, "Draft file path (required for inv)."), ("--report-file", False, "Final Markdown report path inside batch capsule."), ("--root-dir", False, "Target workspace root directory (default: current working directory)."), ("--ssot-dir", False, "Explicit SSOT snapshot directory (snapshot root or docs/ssot)."), ("--docker-container", False, "Optional target Docker container name for isolated docker exec."), ("--orchestrator-root", False, "Optional orchestrator root directory for batch I/O and fallback templates."), ("--qa-cmd", False, "Optional QA validation command for WRITE_COMMIT auto-continuation messages."), ("--tree-cmd", False, "Optional declarative repo tree refresh command (empty string disables)."), ("--model", False, "AGY model override (inv: gemini-4-neon-high, run: gemini-4-neon-medium)."), ("--inv-model", False, "AGY model override for 'inv' (default: gemini-4-neon-high)."), ("--run-model", False, "AGY model override for 'run' (default: gemini-4-neon-medium).")): parser.add_argument(flag, required=req, default=None, type=str, help=hlp)
-    for flag, hlp, kw in (("--effort", "Reasoning effort override.", {"choices": list(VALID_EFFORT_LEVELS)}), ("--timeout", f"Global safety timeout in seconds (default: {DEFAULT_MAX_TIMEOUT}s from config/ini/orchestrator.ini).", {"type": float}), ("--idle-timeout", f"Inactivity timeout in seconds (default: {DEFAULT_IDLE_TIMEOUT}s from config/ini/orchestrator.ini).", {"type": float})): parser.add_argument(flag, default=None, help=hlp, **kw)  # type: ignore[arg-type]
-    return parser
+
 def main(argv: Optional[List[str]] = None) -> int:
     install_sighup_shield(); args = build_arg_parser().parse_args(argv); run_pty_session(args.mode, args.om, Path(args.draft_file) if args.draft_file else None, root_dir=Path(args.root_dir) if args.root_dir else Path("."), idle_timeout=args.idle_timeout, max_timeout=args.timeout, model=args.model, effort=args.effort, log_file=Path(args.log_file), raw_log_file=Path(args.raw_log_file), inv_model=args.inv_model, run_model=args.run_model, prompt_file=Path(args.prompt_file), report_file=Path(args.report_file) if args.report_file else None, ssot_dir=Path(args.ssot_dir) if args.ssot_dir else None, docker_container=args.docker_container, orchestrator_root=Path(args.orchestrator_root) if args.orchestrator_root else None, qa_cmd=args.qa_cmd, tree_cmd=args.tree_cmd); return 0
+
 __all__ = ["DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_RUN_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_EFFORT", "DEFAULT_IDLE_TIMEOUT", "DEFAULT_MAX_TIMEOUT", "PTY_WORKSPACE_TRUST_MARKER", "VALID_EFFORT_LEVELS", "_CUSTOM_BRIEF_RE", "_IMMUTABLE_TEMPLATE_RE", "_emit_dual", "_is_mission_deliverable_ready", "_read_until_prompt_ready", "_sync_target_repo_tree", "build_arg_parser", "build_consolidated_prompt", "build_isolated_agy_env", "clean_ansi", "detect_latest_version", "extract_clean_turn_lines", "has_custom_mission_brief", "install_sighup_shield", "main", "prepare_isolated_prompt_initio", "redact_aws_secrets", "resolve_agy_bin", "resolve_idle_timeout", "resolve_max_timeout", "resolve_model_and_effort", "resolve_phase_models", "run_pty_session", "verify_workspace_trusted"]
 if __name__ == "__main__": sys.exit(main())

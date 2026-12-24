@@ -1,25 +1,16 @@
 # tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py
 """[ORCH-AGY-01] Orthogonal Antigravity CLI JSON /usage capture and conversations hygiene mixin."""
 
-import json
-import math
-import os
+import json, math, os, re, subprocess, time
 from pathlib import Path
-import re
-import subprocess
-import time
 from typing import Any, Dict, List, Optional
 
+from tools.agy_run_helpers import build_isolated_agy_env
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 DEFAULT_CONVERSATIONS_KEEP_RECENT: int = 100
 DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD: int = 250
 _AGY_BRAIN_DIR_ENV: str = "AGY_BRAIN_DIR"
-_ISOLATED_AWS_ENV: Dict[str, str] = {
-    "AWS_SHARED_CREDENTIALS_FILE": "/dev/null",
-    "AWS_CONFIG_FILE": "/dev/null",
-    "AWS_EC2_METADATA_DISABLED": "true",
-}
 _PII_ACCOUNT_RE = re.compile(r"^\s*account\s*:", re.IGNORECASE)
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _MODELS_QUOTA_RE = re.compile(r"Models\s*&\s*Quota", re.IGNORECASE)
@@ -89,13 +80,7 @@ class AgyUsageHygieneMixin:
             return None
         eff_to = 15.0 if isinstance(timeout_s, bool) or not math.isfinite(float(timeout_s)) else max(1.0, min(float(timeout_s), 20.0))
         deadline = time.monotonic() + eff_to
-        probe_env = {
-            **{k: v for k, v in os.environ.items() if not k.upper().startswith("AWS_")},
-            **_ISOLATED_AWS_ENV,
-            "TZ": "Europe/Brussels",
-            "AGY_CLI_HIDE_ACCOUNT_INFO": "1",
-            "AGY_CLI_DISABLE_AUTO_UPDATE": "1",
-        }
+        probe_env = {**build_isolated_agy_env(), "AGY_CLI_HIDE_ACCOUNT_INFO": "1", "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
         for cmd in ([bin_p, "usage", "--output-format", "json"], [bin_p, "-p", "/usage", "--output-format", "json"]):
             rem_to = deadline - time.monotonic()
             if rem_to < 0.5:
@@ -118,11 +103,8 @@ class AgyUsageHygieneMixin:
 
     @staticmethod
     def run_conversations_hygiene(
-        agy_bin: Optional[str] = None,
-        keep_recent: int = DEFAULT_CONVERSATIONS_KEEP_RECENT,
-        compact: bool = False,
-        dry_run: bool = False,
-        timeout_s: float = 120.0,
+        agy_bin: Optional[str] = None, keep_recent: int = DEFAULT_CONVERSATIONS_KEEP_RECENT,
+        compact: bool = False, dry_run: bool = False, timeout_s: float = 120.0,
     ) -> Dict[str, Any]:
         """[ORCH-AGY-01] Run bounded 'agy conversations clean' (and optional 'compact') in an AWS-isolated environment."""
         if isinstance(keep_recent, bool) or not isinstance(keep_recent, int) or keep_recent < 1:
@@ -136,11 +118,7 @@ class AgyUsageHygieneMixin:
         base: Dict[str, Any] = {"keep_recent": int(keep_recent), "compact": bool(compact), "dry_run": bool(dry_run), "commands": cmds}
         if dry_run:
             return {**base, "status": "DRY_RUN", "supported": True, "returncode": 0, "stdout": "", "stderr": "", "message": f"[ORCH-AGY-01] Dry-run preview: {len(cmds)} conversation hygiene command(s) ready."}
-        hyg_env = {
-            **{k: v for k, v in os.environ.items() if not k.upper().startswith("AWS_")},
-            **_ISOLATED_AWS_ENV,
-            "AGY_CLI_DISABLE_AUTO_UPDATE": "1",
-        }
+        hyg_env = {**build_isolated_agy_env(), "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
         out_chunks: List[str] = []
         err_chunks: List[str] = []
         for cmd in cmds:
@@ -156,12 +134,8 @@ class AgyUsageHygieneMixin:
                 combined = f"{res.stdout or ''}\n{res.stderr or ''}".strip()
                 if _UNSUPPORTED_CONV_RE.search(combined):
                     return {
-                        **base,
-                        "status": "UNSUPPORTED_AGY_VERSION",
-                        "supported": False,
-                        "returncode": int(res.returncode),
-                        "stdout": "\n".join(out_chunks),
-                        "stderr": "\n".join(err_chunks),
+                        **base, "status": "UNSUPPORTED_AGY_VERSION", "supported": False,
+                        "returncode": int(res.returncode), "stdout": "\n".join(out_chunks), "stderr": "\n".join(err_chunks),
                         "message": "[ORCH-AGY-01] Installed agy CLI does not support 'agy conversations' subcommands (requires agy >= 1.5.15).",
                     }
                 raise RuntimeError(f"[ORCH-AGY-01] Conversation hygiene command '{' '.join(cmd)}' failed (rc={res.returncode}): {combined or 'no output'}")
@@ -169,16 +143,13 @@ class AgyUsageHygieneMixin:
 
     @staticmethod
     def inspect_brain_store_hygiene(
-        brain_dir: Optional[Path] = None,
-        warn_threshold: int = DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD,
+        brain_dir: Optional[Path] = None, warn_threshold: int = DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD,
     ) -> Dict[str, Any]:
         """[ORCH-AGY-01] Count AGY conversations in O(1) os.scandir() and emit a PII-free warning."""
         if isinstance(warn_threshold, bool) or not isinstance(warn_threshold, int) or warn_threshold < 1:
             raise ValueError(f"[ORCH-AGY-01] warn_threshold must be an integer >= 1, got {warn_threshold!r}.")
-        base_brain = (
-            brain_dir
-            if brain_dir is not None
-            else (Path(env_b) if (env_b := os.environ.get(_AGY_BRAIN_DIR_ENV, "").strip()) else Path.home() / ".gemini/antigravity-cli/brain")
+        base_brain = brain_dir if brain_dir is not None else (
+            Path(env_b) if (env_b := os.environ.get(_AGY_BRAIN_DIR_ENV, "").strip()) else Path.home() / ".gemini/antigravity-cli/brain"
         )
         conv_dir = base_brain.parent / "conversations"
         brain_dirs_count = 0
@@ -210,13 +181,8 @@ class AgyUsageHygieneMixin:
         needs_clean = conversations_count > warn_threshold
         warning = f"🧹 [BRAIN HYGIENE] {conversations_count} AGY convs (>{warn_threshold}); run: make batch-agy-clean" if needs_clean else None
         return {
-            "brain_dir": base_brain.as_posix(),
-            "conversations_dir": conv_dir.as_posix(),
-            "count_scope": count_scope,
-            "conversations_count": conversations_count,
-            "brain_dirs_count": brain_dirs_count,
-            "orphan_brain_dirs": orphan_brain_dirs,
-            "warn_threshold": int(warn_threshold),
-            "needs_clean": needs_clean,
-            "warning": warning,
+            "brain_dir": base_brain.as_posix(), "conversations_dir": conv_dir.as_posix(),
+            "count_scope": count_scope, "conversations_count": conversations_count,
+            "brain_dirs_count": brain_dirs_count, "orphan_brain_dirs": orphan_brain_dirs,
+            "warn_threshold": int(warn_threshold), "needs_clean": needs_clean, "warning": warning,
         }
