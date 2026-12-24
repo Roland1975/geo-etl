@@ -1,8 +1,8 @@
 # docs/guides/pipeline_iso/scoring_ring3_et_election_nms.md
 
-# Guide 15 — Étape `25` (`build_pyramid_poles_nms`) : Concentration de POIs Non Plafonnée (`raw`, `aff`, `loco`), Algorithme `NMS (k = 3)`, Double Seuil Adaptatif `URBAN_ABS` vs `RURAL_REL_RES8` & Rattachement `origins_res11` (`h3_res7`)
+# Étape `25` (`build_pyramid_poles_nms`) : Concentration de POIs Non Plafonnée (`raw`, `aff`, `loco`), Algorithme `NMS (k = 3)`, Double Seuil Adaptatif `URBAN_ABS` vs `RURAL_REL_RES8` & Rattachement `origins_res11` (`h3_res7`)
 
-Ce guide détaille l'architecture mathématique, algorithmique et SQL de l'étape `25` (**`build_pyramid_poles_nms`**), gouvernée par `config/csv/pyramid_strata_nms_cfg.csv`, `core/logic_build_pyramid_poles_nms.py` et les deux micro-SQL `core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql` et `02_nms_election_and_origin_attach.sql` (`[REG-VAL-08]`, `[REG-SUPER-02]`, `[GLOBAL-ARC-10]`, `[GLOBAL-ARC-14]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+Ce guide détaille l'architecture mathématique, algorithmique et SQL de l'étape `25` (**`build_pyramid_poles_nms`**) au sein de la topologie **`4` DAGs / `29` étapes** (`OVERTURE`, `INFRA`, `ISO`, `EXPORTS` ; baseline commerciale certifiée **`benelux_fr_de`** `14.97M` / `14 968 592` cellules `H3 Res 12`, double sentinelle canonique `TEST_ONLY` **`brussels_ring2_res6`** `82t` + **`westhoek_rural_ring1_res6`** `60t` ; les tableaux Bruxelles `266,702` aimants ci-dessous servent de référence historique d'étalonnage `TEST_ONLY`). Elle est gouvernée par `config/csv/pyramid_strata_nms_cfg.csv`, `core/logic_build_pyramid_poles_nms.py` et les deux micro-SQL `core/sql/build_pyramid_poles_nms/01_local_masses_and_ring3_scores.sql` (`97 L`) et `core/sql/build_pyramid_poles_nms/02_nms_election_and_origin_attach.sql` (`85 L`) (`[REG-VAL-08]`, `[REG-SUPER-02]`, `[GLOBAL-ARC-10]`, `[GLOBAL-ARC-14]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
 
 ---
 
@@ -11,7 +11,7 @@ Ce guide détaille l'architecture mathématique, algorithmique et SQL de l'étap
 Une erreur classique des moteurs géospatiaux consiste à plafonner arbitrairement le nombre de commerces pris en compte lors de la détection des centralités, ou à l'inverse à router individuellement chaque commerce dans le graphe routier. Le moteur **GEO-ETL** applique une **séparation stricte entre la détection gravitaire (`ISO 25`) et le routage réseau (`INFRA 50`, consommé à `0` HTTP en `ISO 37/38/52`)** :
 
 1. **En `ISO 25` (`build_pyramid_poles_nms`) — Zéro plafond de comptage sur la concentration de POIs** :
-   - La CTE `tmp_pyramid_cell_masses` (`01_local_masses_and_ring3_scores.sql:70-104`) somme **100 % des entités physiques non-adresses** (`WHERE entity_role <> 'ADDRESS' AND h3_res12 > 0`, dédupliquées par `GROUP BY entity_id, tuple_slug`) présentes sur chaque cellule `Res 11`, `Res 10` ou `Res 9`, puis `tmp_pyramid_ring3_scores` (`02_nms_election_and_origin_attach.sql:5-19`) convolue ces masses sur l'intégralité des $37$ hexagones du disque `Ring-3` sans aucun écrêtage.
+   - La CTE `tmp_pyramid_cell_masses` (`01_local_masses_and_ring3_scores.sql`, `97 L`) somme **100 % des entités physiques non-adresses** (`WHERE entity_role <> 'ADDRESS' AND h3_res12 > 0`, dédupliquées par `GROUP BY entity_id, tuple_slug`) présentes sur chaque cellule `Res 11`, `Res 10` ou `Res 9`, puis `tmp_pyramid_ring3_scores` (`02_nms_election_and_origin_attach.sql:4-9`) convolue ces masses sur l'intégralité des $37$ hexagones du disque `Ring-3` sans aucun écrêtage.
    - **Preuve chiffrée sur Bruxelles (`25_build_pyramid_poles_nms/reports/01_report_pyramid_ring3_and_nms_poles.txt`, Table 1)** :
      - Sur un pôle commercial de quartier `N2_QUARTER_COMMERCIAL` (`Res 10`), le score `Ring-3` cumulé atteint **`328.20` en schéma `raw`** (**`333.33` en schéma `loco`**) ;
      - Sur l'ensemble des trois strates de niveau 2 (`N2_ALL`), le maximum atteint **`396.20` en `raw`** (**`402.07` en `loco`**) ;
@@ -24,7 +24,7 @@ Une erreur classique des moteurs géospatiaux consiste à plafonner arbitraireme
 
 ## 2. Mécanique Exacte des 3 Schémas de Pondération (`raw`, `aff`, `loco`) & Rôle des Locomotives et du Discount (`[REG-SUPER-02]`)
 
-### 2.1. Formules Mathématiques et Résolution Lexical-Brand (`01_local_masses_and_ring3_scores.sql:29-68`)
+### 2.1. Formules Mathématiques et Résolution Lexical-Brand (`01_local_masses_and_ring3_scores.sql`, `97 L`)
 Lors de l'initialisation de `BuildPyramidPolesNmsProcessor` (`core/logic_build_pyramid_poles_nms.py:91-95`), le score de référence neutre `score_neutral = 50.0` est extrait dynamiquement de la ligne `*` de `config/csv/brands_affluence_cfg.csv`. Pour chaque entité non-adresse présente dans `super_magnet_features`, la CTE `brand_matches` teste les motifs RegExp UTF-8 à frontières de mots `(^|[^a-zA-Z0-9À-ÿ])(pattern)($|[^a-zA-Z0-9À-ÿ])` de `brands_affluence_cfg.csv` en respectant le garde-fou `requires_brand_or_exact` (`[REG-SUPER-02]`), et sélectionne le motif de `affluence_score` maximal (`entity_best`). Chaque entité $e$ reçoit alors **trois poids parallèles** :
 
 $$w_{\text{raw}}(e) = 1.0, \qquad w_{\text{aff}}(e) = \text{ROUND}\!\left(\frac{\text{COALESCE}(\text{matched\_score},\; 50.0)}{50.0},\; 4\right) \in [0.40, 1.70], \qquad w_{\text{loco}}(e) = \text{ROUND}\big(\text{COALESCE}(\text{matched\_gw},\; 1.0),\; 4\big) \in [0.20, 1.70]$$
@@ -65,56 +65,57 @@ Un hexagone $c$ qui ne contient lui-même aucun POI (`local_mass = 0`, par exemp
    - Cette table unique alimente à la fois la convolution radiale `tmp_pyramid_ring3_scores` ($d \in \{0, 1, 2, 3\}$) et la vue des paires de compétition NMS `tmp_nms_k3_pairs` (`WHERE ring_dist >= 1`, soit les $36$ voisins $d \in \{1, 2, 3\}$ de chaque candidat).
 
 ### 3.2. Équation de Convolution Radiale `Ring-3` et Table `magnet_pyramid_scores_res12.parquet` (`19` Colonnes)
-Avec le vecteur de décroissance radiale `ring_weights_pipe = 1.00|0.70|0.40|0.20` (`config/csv/pyramid_strata_nms_cfg.csv`), le score `Ring-3` d'une cellule candidate $c$ pour la strate $s$ et le schéma $m \in \{\texttt{raw}, \texttt{aff}, \texttt{loco}\}$ est calculé en SQL pur (`02_nms_election_and_origin_attach.sql:5-19`) :
+Avec le vecteur de décroissance radiale `ring_weights_pipe = 1.00|0.70|0.40|0.20` (`config/csv/pyramid_strata_nms_cfg.csv`), le score `Ring-3` d'une cellule candidate $c$ pour la strate $s$ et le schéma $m \in \{\texttt{raw}, \texttt{aff}, \texttt{loco}\}$ est calculé en SQL pur (`02_nms_election_and_origin_attach.sql:4-9`) :
 
 $$S_{s, m}^{\text{Ring-3}}(c) = \text{ROUND}\!\left(\sum_{d=0}^{3} w_d \cdot \sum_{v \in \text{Ring}_d(c)} M_{s, m}(v),\; 4\right), \qquad (w_0, w_1, w_2, w_3) = (1.00,\; 0.70,\; 0.40,\; 0.20)$$
 
-Le script `02_nms_election_and_origin_attach.sql` (lignes 21-58) projette ensuite ces scores sur chacun des **`266,702` aimants `h3_res12`** (via leurs parents `h3_res11`, `h3_res10`, `h3_res9`) pour matérialiser **`magnet_pyramid_scores_res12.parquet`** (`19` colonnes triées par `ORDER BY a.h3_res12 ASC` `[GLOBAL-ARC-50]`) :
-- `3` colonnes d'index H3 : `h3_res12`, `h3_res11`, `h3_res10` (`BIGINT`) ;
-- `6` scores individuels en schéma `loco` : `score_n1_retail_loco`, `score_n1_transit_loco`, `score_n2_commercial_loco`, `score_n2_health_loco`, `score_n2_leisure_loco`, `score_n3_core_loco` (`DOUBLE`) ;
-- `8` agrégats multi-schémas par niveau (`N1`, `N2`, `N3` en `raw`, `aff`, `loco`) : `score_n1_all_raw`, `score_n1_all_aff`, `score_n1_all_loco`, `score_n2_all_raw`, `score_n2_all_aff`, `score_n2_all_loco`, `score_n3_core_raw`, `score_n3_core_aff` (`DOUBLE`) ;
-- `2` ratios gravitaires inter-échelles : `gravity_scale_ratio_n1_n2` et `gravity_scale_ratio_n2_n3` (`DOUBLE`).
+Le script `02_nms_election_and_origin_attach.sql` (lignes 25-30) projette ensuite ces scores sur chaque aimant `h3_res12` (via ses parents `h3_res11`, `h3_res10`, `h3_res9`) pour matérialiser **`magnet_pyramid_scores_res12.parquet`** (`19` colonnes triées par `ORDER BY am.h3_res12 ASC` `[GLOBAL-ARC-50]`) :
+- **`5` colonnes d'index H3** : `h3_res12`, `h3_res11`, `h3_res10`, `h3_res9`, `h3_res8` (`BIGINT`) ;
+- **`12` scores `Ring-3`** : `score_n1_retail_raw`, `score_n1_retail_aff`, `score_n1_retail_loco`, `score_n1_transit_loco`, `score_n2_commercial_raw`, `score_n2_commercial_aff`, `score_n2_commercial_loco`, `score_n2_health_loco`, `score_n2_leisure_loco`, `score_n3_core_raw`, `score_n3_core_aff`, `score_n3_core_loco` (`DOUBLE`) ;
+- **`2` ratios gravitaires inter-échelles** : `gravity_scale_ratio_n1_n2` et `gravity_scale_ratio_n2_n3` (`DOUBLE`).
 
 ---
 
 ## 4. Suppression des Non-Maxima Locaux `NMS (k = 3)` & Double Seuil Adaptatif `URBAN_ABS` vs `RURAL_REL_RES8`
 
-### 4.1. Ordre Total Déterministe à 3 Niveaux sur les Plateaux d'Ex-Æquo (`02_nms_election_and_origin_attach.sql:60-71`)
+### 4.1. Ordre Total Déterministe à 3 Niveaux sur les Plateaux d'Ex-Æquo (`02_nms_election_and_origin_attach.sql:38-45`)
 Dans la CTE `nbr_cmp`, un candidat $s$ est dominé par un voisin $n \in \text{Disk}_3(s) \setminus \{s\}$ si et seulement si $n$ le surpasse selon l'ordre lexicographique strict à 3 niveaux :
 
 $$\text{Dominated}(s) \iff \exists\, n \in \text{Disk}_3(s) \setminus \{s\} \text{ tel que } \Big(S^{\text{Ring-3}}(n) > S^{\text{Ring-3}}(s)\Big) \;\lor\; \Big(S^{\text{Ring-3}}(n) = S^{\text{Ring-3}}(s) \land M_{\text{local}}(n) > M_{\text{local}}(s)\Big) \;\lor\; \Big(S^{\text{Ring-3}}(n) = S^{\text{Ring-3}}(s) \land M_{\text{local}}(n) = M_{\text{local}}(s) \land \text{cell\_h3}(n) < \text{cell\_h3}(s)\Big)$$
 
-Un candidat $s$ est un **maximum local strict (`is_local_max = TRUE`)** lorsque ` COALESCE(c.higher_nbr_cnt, 0) = 0` (et $S^{\text{Ring-3}}(s) > 0$). L'inclusion de la masse locale $M_{\text{local}}$ au niveau 2 puis de l'identifiant `cell_h3 ASC` au niveau 3 garantit mathématiquement qu'un plateau de score `Ring-3` égal élit toujours **exactement un seul sommet vainqueur** (celui qui porte physiquement le plus de commerces en son centre, ou à défaut le plus petit index H3).
+Un candidat $s$ est un **maximum local strict (`is_max_loco = TRUE`)** lorsque `NOT c.dom_loco` (et $S^{\text{Ring-3}}(s) > 0$). L'inclusion de la masse locale $M_{\text{local}}$ au niveau 2 puis de l'identifiant `cell_h3 ASC` au niveau 3 garantit mathématiquement qu'un plateau de score `Ring-3` égal élit toujours **exactement un seul sommet vainqueur** (celui qui porte physiquement le plus de commerces en son centre, ou à défaut le plus petit index H3).
 
-### 4.2. Double Seuil Adaptatif Belge `URBAN_ABS` vs `RURAL_REL_RES8` (`02_nms_election_and_origin_attach.sql:72-96`)
-Pour couvrir sans angle mort à la fois les hypercentres denses (Bruxelles, Anvers, Gand, Liège) et les communes périurbaines ou rurales (Uccle-Sud, Brabant, Ardenne), chaque bloc `block_res8` est qualifié par son nombre d'ancres routières `n_orig_r11 = COUNT(DISTINCT h3_res11)` et ses statistiques de bloc (`res8_stats`) :
-1. **Normalisation de `mean_loco_res8` par la surface habitée (`lignes 74-78`)** :
+### 4.2. Double Seuil Adaptatif Belge `URBAN_ABS` vs `RURAL_REL_RES8` (`02_nms_election_and_origin_attach.sql:46-65`)
+Pour couvrir sans angle mort à la fois les hypercentres denses (Bruxelles, Anvers, Gand, Liège) et les communes périurbaines ou rurales (Uccle-Sud, Brabant, Ardenne, Westhoek), chaque bloc `block_res8` est qualifié par son nombre d'ancres routières `n_orig_r11 = COUNT(DISTINCT origin_res11)` et ses statistiques de bloc (`orig_r8`) :
+1. **Normalisation de `mean_loco_res8` par la surface habitée (lignes 47-49)** :
    $$\mu_{\text{res8}}(b_8, s) = \frac{\sum_{c \in b_8} S_s^{\text{Ring-3}}(c)}{\max\!\big(1,\; \text{COUNT}(c),\; N_{\text{orig}}(b_8, \text{h3\_res})\big)}$$
    Diviser la somme des scores par $\max(\text{COUNT}(c), N_{\text{orig}}(b_8, \text{h3\_res}))$ empêche un village ne possédant qu'une seule cellule commerciale active ($\text{COUNT}(c) = 1$) au milieu de 40 cellules résidentielles d'avoir une moyenne artificiellement égale à son propre maximum ($\mu = S_{\max}$), ce qui aurait bloqué le test relatif $S \ge 2.0 \cdot \mu$.
-2. **Condition de bascule `is_rural_block` et élection (`lignes 82-95`)** :
+2. **Condition de bascule `is_rural_block` et élection (lignes 50-65)** :
    - Un bloc `block_res8` bascule en régime rural si `n_orig_r11 <= rural_max_origins_res8` (`60`) **et** qu'aucune cellule du bloc n'atteint le seuil urbain `tau_med_urban` (`max_score_res8 < tau_med_urban`) ;
-   - **Régime `URBAN_ABS`** : `is_local_max = TRUE AND r3_score >= tau_med_urban` (`287` pôles élus à Bruxelles en schéma `loco`) ;
-   - **Régime `RURAL_REL_RES8`** : `is_local_max = TRUE AND is_rural_block = TRUE AND r3_score >= tau_abs_floor AND r3_score >= rel_res8_ratio * mean_score_res8` (`29` pôles élus dans les franges boisées/périurbaines de Bruxelles : Forêt de Soignes, Uccle, Watermael-Boitsfort, Neerpede).
+   - **Régime `URBAN_ABS`** : `is_max_loco = TRUE AND r3_score_loco >= tau_med_urban` (`287` pôles élus sur la référence historique `TEST_ONLY` Bruxelles en schéma `loco`) ;
+   - **Régime `RURAL_REL_RES8`** : `is_max_loco = TRUE AND is_rural_block = TRUE AND r3_score_loco >= tau_abs_floor AND (r3_score_loco / GREATEST(rel_res8_mean_floor, mean_loco_res8)) >= rel_res8_ratio` (`29` pôles élus dans les franges boisées/périurbaines de Bruxelles : Forêt de Soignes, Uccle, Watermael-Boitsfort, Neerpede).
 
 ---
 
-## 5. Rattachement Déterministe `origins_res11` par Hash Join `h3_res7` & Zéro Orphelin (`02_nms_election_and_origin_attach.sql:103-115`)
+## 5. Rattachement Déterministe `origins_res11` par Hash Join `h3_res7` & Zéro Orphelin (`02_nms_election_and_origin_attach.sql:58-85`)
 
-Un pôle NMS élu à `Res 10` (`N2`) ou `Res 9` (`N3`) a pour centroïde géométrique le centre de l'hexagone `Res 10` ou `Res 9`, qui peut tomber au milieu d'un pâté de maisons ou d'un parc. Pour qu'il soit routable par Valhalla sans échec de snapping routier, la requête de création de **`elected_nms_poles_res11.parquet`** (`25` colonnes, lignes 98-115) rattache chaque pôle élu (`WHERE scheme = 'loco' AND is_elected_adaptive_be`) à la meilleure ancre routière **`target_res11 = o.origin_res11`** issue de `origins_res11.parquet` :
+Un pôle NMS élu à `Res 10` (`N2`) ou `Res 9` (`N3`) a pour centroïde géométrique le centre de l'hexagone `Res 10` ou `Res 9`, qui peut tomber au milieu d'un pâté de maisons ou d'un parc. Pour qu'il soit routable par Valhalla sans échec de snapping routier, la requête de création de **`elected_nms_poles_res11.parquet`** (`25` colonnes, lignes 58-85) reprojette les coordonnées métriques **`EPSG:3035`** (`ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true)` avec `always_xy = true` `[GLOBAL-ARC-10]`) et rattache chaque pôle élu à la meilleure ancre routière **`target_res11 = o.origin_res11`** issue de `ov_origins_res11.parquet` :
 
 ```sql
-LEFT JOIN {origins_res11_expr} o
+FROM elected e
+LEFT JOIN anchors o
   ON h3_to_parent_macro(o.origin_res11, 7) = h3_to_parent_macro(e.cell_h3, 7)
 QUALIFY ROW_NUMBER() OVER (
     PARTITION BY e.pole_stratum_slug, e.cell_h3
     ORDER BY
+        COALESCE(o.is_toi_origin, 0) DESC,
         CASE WHEN (e.h3_res = 11 AND o.origin_res11 = e.cell_h3) OR (e.h3_res < 11 AND h3_to_parent_macro(o.origin_res11, e.h3_res) = e.cell_h3) THEN 0 ELSE 1 END ASC,
-        CASE WHEN (e.h3_res = 11 AND o.origin_res11 = e.cell_h3) OR (e.h3_res < 11 AND h3_to_parent_macro(o.origin_res11, e.h3_res) = e.cell_h3) THEN COALESCE(o.n_child_res12, 0) ELSE 0 END DESC,
+        CASE WHEN (e.h3_res = 11 AND o.origin_res11 = e.cell_h3) OR (e.h3_res < 11 AND h3_to_parent_macro(o.origin_res11, e.h3_res) = e.cell_h3) THEN COALESCE(o.n_child_res12, 1) ELSE 0 END DESC,
         COALESCE(o.is_true_intersection, FALSE) DESC,
-        ((e.pole_x_3812 - o.x_3812)*(e.pole_x_3812 - o.x_3812) + (e.pole_y_3812 - o.y_3812)*(e.pole_y_3812 - o.y_3812)) ASC,
+        ((e.cx_3035 - o.x_3035)*(e.cx_3035 - o.x_3035) + (e.cy_3035 - o.y_3035)*(e.cy_3035 - o.y_3035)) ASC,
         o.origin_res11 ASC
 ) = 1
-ORDER BY target_res11 ASC, pole_stratum_slug ASC, pole_cell_h3 ASC;
+ORDER BY target_res11 ASC, pole_stratum_slug ASC, pole_id ASC;
 ```
 
 - **Analyse des 5 critères de classement et de la Table 3 de Bruxelles (`AUDIT_ORIGIN_RES11_ANCHOR_ATTACHMENT`)** :

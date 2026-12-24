@@ -1,8 +1,8 @@
 # docs/guides/pipeline_iso/retropropagation_res12_et_plafonds.md
 
-# Guide 18 — Étape `37` (`backprop_tt_edges_res12`) : Rétro-Propagation Vectorisée `Res 11 / Res 9 -> Res 12`, Pénalité `ONEWAY` Exclusivement `auto`, Synthèse `transit` & Re-Classement K-NN
+# Étape `37` (`backprop_tt_edges_res12`) : Rétro-Propagation Vectorisée `Res 11 / Res 9 -> Res 12`, Pénalité `ONEWAY` Exclusivement `auto`, Synthèse `transit` & Re-Classement K-NN
 
-Ce guide documente la mécanique mathématique et SQL de l'étape `37` (**`backprop_tt_edges_res12`**) (métriques finales post-`OM-C3` issues du jalon `ISO_20261122T180658_2026-10-21.0_brussels_brussels`), exécutée par `BackpropTtEdgesRes12Processor` (`core/logic_backprop_tt_edges_res12.py`) et les deux micro-SQL `core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` et `02_backprop_res12_edges.sql` (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-10]`, `[REG-VAL-12]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+Ce guide documente la mécanique mathématique et SQL de l'étape `37` (**`backprop_tt_edges_res12`**) au sein de la topologie **`4` DAGs / `29` étapes** (`OVERTURE`, `INFRA`, `ISO`, `EXPORTS`), exécutée à **`0` appel HTTP Valhalla** par `BackpropTtEdgesRes12Processor` (`core/logic_backprop_tt_edges_res12.py`) et les deux micro-SQL `core/sql/backprop_tt_edges_res12/01_prepare_backprop_targets.sql` et `02_backprop_res12_edges.sql` (`[REG-VAL-05]`, `[REG-VAL-06]`, `[REG-VAL-07]`, `[REG-VAL-08]`, `[REG-VAL-10]`, `[REG-VAL-12]`, `[GLOBAL-ARC-10]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`). La baseline commerciale certifiée est **`benelux_fr_de`** (`14.97M` / `14 968 592` cellules `H3 Res 12`, `2 682` tuiles `H3 Res 6`), validée en développement sur la double sentinelle canonique **`TEST_ONLY`** (**`brussels_ring2_res6`** `82t` + **`westhoek_rural_ring1_res6`** `60t`, ex. `ISO_20261223T225512` : `402 572` Res 12, **`44 963 987` arêtes `ISO 37`** en **`164.236 MB`**) ; le jalon Bruxelles `ISO_20261122T180658` ci-dessous sert de référence historique d'étalonnage **`TEST_ONLY`**.
 
 ---
 
@@ -16,7 +16,7 @@ En `ISO 37` (`backprop_tt_edges_res12`, `0` appel HTTP Valhalla), le moteur lit 
 La table temporaire **`tmp_bp_res11_edges`** (`02_backprop_res12_edges.sql`) projette chaque arête régionale de `parent_res9` sur toutes ses ancres enfants `o.origin_res11` (`JOIN tmp_bp_origins_r11 o ON o.parent_res9 = m.parent_res9`), l'unit par `UNION ALL` avec `edges_res11_cache`, et déduplique chaque triplet `(origin_res11, target_res11, mode)` en conservant le chemin le plus rapide (`MIN(travel_time_sec)`, `MIN(network_dist_m)`).
 
 ### 1.2. Offset Euclidien Pur en `OVERTURE 58` (`overture_build_habitable_origins`) & Projection des Cibles `target_res11 -> target_res12`
-En amont, **`OVERTURE 58` (`overture_build_habitable_origins`, `core/sql/overture_build_habitable_origins/01_ov_habitable_origins.sql`)** calcule **`d_orig_offset_m`** dans `derived/routing/ov_origin_res12_to_res11_map.parquet` en **distance euclidienne pure (`1.0x`)** en projection métrique `EPSG:3035`, **sans pré-appliquer la pénalité `ONEWAY`** :
+En amont, **`OVERTURE 58` (`overture_build_habitable_origins`, `core/sql/overture_build_habitable_origins/01_ov_habitable_origins.sql`)** calcule **`d_orig_offset_m`** dans **`derived/routing/ov_origin_res12_to_res11_map.parquet`** en **distance euclidienne pure (`1.0x`)** en projection métrique **`EPSG:3035`** (depuis **`OGC:CRS84`** avec `always_xy = true` `[GLOBAL-ARC-10]`), **sans pré-appliquer la pénalité `ONEWAY`** :
 - Métriques de référence historiques sur Bruxelles : **`Median = 14.43 m`**, **`P90 = 21.19 m`**, **`Max = 54.14 m <= 80.0 m`** (**`0` alerte `PROBE_OFFSET_OVER_80M`**).
 
 Pour que le graphe final `res12_tt_edges.parquet` soit intégralement indexé au grain atomique `Res 12` (`origin_res12 -> target_res12`), `tmp_bp_enriched_targets` (`01_prepare_backprop_targets.sql`) résout l'identifiant `target_res12` de chaque cible unifiée (`ISO 31` + `OVERTURE 60`) :
@@ -31,7 +31,7 @@ La table `tmp_bp_target_nodes` agrège ensuite par `(target_res11, target_res12)
 
 ## 2. Équations Cinématiques de Rétro-Propagation `Res 11 -> Res 12` & Pénalité Directionnelle `ONEWAY` (`02_backprop_res12_edges.sql:32-38`)
 
-Chaque aimant habitable `origin_res12` ($o_{12}$) est relié à son ancre parente `origin_res11` ($o_{11}$) par `origin_res12_to_res11_map.parquet`, qui fournit sa distance euclidienne pure `om.d_orig_offset_m` et le sens de circulation `om.flow_direction` de son tronçon routier.
+Chaque aimant habitable `origin_res12` ($o_{12}$) est relié à son ancre parente `origin_res11` ($o_{11}$) par **`derived/routing/ov_origin_res12_to_res11_map.parquet`** (`OVERTURE 58`, coordonnées **`EPSG:3035`** / **`OGC:CRS84`**), qui fournit sa distance euclidienne pure `om.d_orig_offset_m` et le sens de circulation `om.flow_direction` de son tronçon routier.
 
 Avec les paramètres physiques de `config/ini/iso_backprop_tt_edges_res12.ini` :
 - Facteur de détour en sens unique : `oneway_detour_factor = 1.35` ;
@@ -113,7 +113,7 @@ GROUP BY origin_res12, target_res12, mode
 ORDER BY origin_res12 ASC, target_res12 ASC, mode ASC;
 ```
 
-### 4.2. Métriques Réelles Post-`OM-C3` sur Bruxelles (`37_backprop_tt_edges_res12/reports/01_report_backprop_res12_and_modes.txt`)
+### 4.2. Métriques de Référence Historique `TEST_ONLY` sur Bruxelles (`37_backprop_tt_edges_res12/reports/01_report_backprop_res12_and_modes.txt`)
 
 | Mode (`res12_tt_edges.parquet`) | `Edges_Res12` (Sortie `37` Post-`OM-C3`) | `Edges_Res12` (Référence Lot 12) | Delta `OM-C3` |
 | :--- | :---: | :---: | :---: |

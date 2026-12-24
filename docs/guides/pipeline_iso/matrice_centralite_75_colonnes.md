@@ -1,8 +1,8 @@
 # docs/guides/pipeline_iso/matrice_centralite_75_colonnes.md
 
-# Guide 19 — Étape `38` (`compute_tt_matrix_res12`, `0` Appel HTTP) : Fusion Locale/Macro, Déduplication `entity_idx`, Pivot Vectorisé & Catalogue Complet des `75` Colonnes (`Niveau 0` + `Niveaux 1..3 NMS`)
+# Étape `38` (`compute_tt_matrix_res12`, `0` Appel HTTP) : Fusion Locale/Macro, Déduplication `entity_idx`, Pivot Vectorisé & Catalogue Complet des `75` Colonnes (`Niveau 0` + `Niveaux 1..3 NMS`)
 
-Ce guide documente l'architecture *Zero-HTTP* de l'étape `38` (**`compute_tt_matrix_res12`**), qui synthétise pour chacun des **`266,702` aimants `h3_res12`** de Bruxelles un vecteur dense de **`75` indicateurs de centralité multimodale DaaS** dans `res12_tt_matrix.parquet` (`config/contracts/contract_compute_tt_matrix_res12.yaml`, `config/csv/wide_daas_kpis_cfg.csv`, `core/logic_compute_tt_matrix_res12.py` et `core/sql/compute_tt_matrix_res12/01..04_*.sql`) (`[REG-VAL-05]`, `[REG-VAL-08]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`).
+Ce guide documente l'architecture *Zero-HTTP* de l'étape `38` (**`compute_tt_matrix_res12`**) au sein de la topologie **`4` DAGs / `29` étapes** (`OVERTURE`, `INFRA`, `ISO`, `EXPORTS`, projections **`EPSG:3035`** / **`OGC:CRS84`** `always_xy = true` `[GLOBAL-ARC-10]`), qui synthétise pour chaque aimant `h3_res12` un vecteur dense de **`75` indicateurs de centralité multimodale DaaS** dans `res12_tt_matrix.parquet` (`config/contracts/contract_compute_tt_matrix_res12.yaml`, `config/csv/wide_daas_kpis_cfg.csv`, `core/logic_compute_tt_matrix_res12.py` et `core/sql/compute_tt_matrix_res12/01..04_*.sql`) (`[REG-VAL-05]`, `[REG-VAL-08]`, `[GLOBAL-ARC-36]`, `[GLOBAL-ARC-43]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-49]`, `[GLOBAL-ARC-50]`). La baseline commerciale certifiée est **`benelux_fr_de`** (`14.97M` / `14 968 592` cellules `H3 Res 12`, `2 682` tuiles `H3 Res 6`), validée en développement sur la double sentinelle canonique **`TEST_ONLY`** (**`brussels_ring2_res6`** `82t` + **`westhoek_rural_ring1_res6`** `60t`) ; les quantiles Bruxelles (`266,702` aimants) ci-dessous constituent une référence historique d'étalonnage **`TEST_ONLY`**.
 
 ---
 
@@ -10,23 +10,23 @@ Ce guide documente l'architecture *Zero-HTTP* de l'étape `38` (**`compute_tt_ma
 
 L'étape `38` n'émet **aucun appel réseau vers Valhalla** (`0` requête HTTP) : elle opère intégralement en C++/DuckDB in-memory et out-of-core à travers quatre micro-fichiers SQL ($\le 120$ lignes chacun, conformes au plafond fractal `[GLOBAL-ARC-31]`) :
 
-1. **`01_targets_and_parents.sql` (`101` lignes) — Épine dorsale `tmp_tt_road_magnets` & Cibles unifiées `tmp_tt_entity_targets`** :
-   - Construit `tmp_tt_road_magnets` en joignant `1:1` sur `h3_res12` : `super_magnet_index` (étape `21`), `magnet_nuisances_res12` (étape `20`, fournissant `dist_motorway_track_m`, `dist_primary_track_m`, `dist_rail_track_m`, `dist_tram_track_m`, `dist_park_perim_m`, `dist_campus_perim_m`), `origin_res12_to_res11_map` (étape `30`, fournissant `origin_res11` et `dist_to_parent_anchor_m`) et `magnet_pyramid_scores_res12` (étape `25`, fournissant `gravity_scale_ratio_n1_n2` et `gravity_scale_ratio_n2_n3`) ;
-   - Construit `tmp_tt_entity_targets` en unifiant toutes les cibles des étapes `31..34` (et `elected_nms_poles_res11`), en résolvant leur groupe `cat_key = COALESCE(NULLIF(TRIM(rt.quota_group_slug), 'NONE'), u.tuple_slug)`, leur poids gravitaire `entity_weight` (`1` pour les cibles discrètes, `GREATEST(1, entity_count_in_ring3)` pour les pôles `NMS_POLE`), leur drapeau alimentaire `is_food_slug` (`supermarket_anchor` ou `nms_n1_retail_daily`), et leur identifiant entier d'entité physique **`entity_idx = DENSE_RANK() OVER (ORDER BY entity_id ASC)`**.
-2. **`02_tt_matrix_and_edges.sql` (`102` lignes) — Fusion Locale/Macro, Déduplication `entity_idx`, Classement `rk <= 3` & Gravité/Sinuosité** :
-   - **`tmp_tt_all_edges` (lignes 5-21)** : unit les `42,875,454` arêtes locales de `res12_tt_edges.parquet` ($\le 1800\text{ s}$) avec les `302,785` arêtes régionales de `macro_edges_res9.parquet` projetées sur chaque aimant `h3_res12` via `m.h3_res9 = me.parent_res9` et pénalisées par le temps d'approche local $\text{ROUND}(d_{\text{parent\_anchor\_m}} / v_{\text{mode}})$. L'apport des arêtes macro `Res 9` permet de renseigner sans aucun `NULL` (`0.00%` `Null_Pct`) les temps d'accès aux gares SNCB, hôpitaux et mairies même lorsqu'ils dépassent $1800\text{ s}$ en périphérie ;
-   - **`tmp_tt_entity_ranked` (lignes 23-71)** : déduplique les portes multiples par `(origin_res12, mode, cat_key, entity_idx)`, injecte `transit_fallback` pour toutes les catégories actives en `routing_mode = 'transit'` dans `wide_daas_kpis_cfg.csv`, et extrait le Top-3 des entités physiques distinctes (`QUALIFY rk <= 3`) ;
-   - **`tmp_tt_gravity_circuity` (lignes 73-102)** : calcule en une passe par `origin_res12` la sinuosité piétonne médiane `circuity_walk` et le potentiel gravitaire alimentaire `gravity_food_walk`.
-3. **`03_tt_matrix_pivot.sql` (`117` lignes) — Pivot Vectorisé `tmp_tt_pivot_aux` & Projection des `75` Colonnes Z-Ordered** :
+1. **`01_targets_and_parents.sql` (`91` lignes) — Épine dorsale `tmp_tt_road_magnets` & Cibles unifiées `tmp_tt_entity_targets`** :
+   - Construit `tmp_tt_road_magnets` en joignant `1:1` sur `h3_res12` : `super_magnet_index` (`ISO 21`), `ov_magnet_nuisances_res12` / `gtfs_magnet_nuisances_res12` (**`OVERTURE 50`** + **`ISO 15`**, fournissant `dist_motorway_track_m`, `dist_primary_track_m`, `dist_rail_track_m`, `dist_tram_track_m`, `dist_park_perim_m`, `dist_campus_perim_m`), `derived/routing/ov_origin_res12_to_res11_map.parquet` (**`OVERTURE 58`**, fournissant `origin_res11` et `dist_to_parent_anchor_m`) et `magnet_pyramid_scores_res12` (`ISO 25`, fournissant `gravity_scale_ratio_n1_n2` et `gravity_scale_ratio_n2_n3`) ;
+   - Construit `tmp_tt_entity_targets` en unifiant toutes les cibles d'**`ISO 31`** + **`OVERTURE 60`** (et `elected_nms_poles_res11`), en résolvant leur groupe `cat_key = COALESCE(NULLIF(TRIM(rt.quota_group_slug), 'NONE'), u.tuple_slug)`, leur poids gravitaire `entity_weight` (`1` pour les cibles discrètes, `GREATEST(1, entity_count_in_ring3)` pour les pôles `NMS_POLE`), leur drapeau alimentaire `is_food_slug` (`supermarket_anchor` ou `nms_n1_retail_daily`), et leur identifiant entier d'entité physique **`entity_idx = DENSE_RANK() OVER (ORDER BY entity_id ASC)`**.
+2. **`02_tt_matrix_and_edges.sql` (`98` lignes) — Fusion Locale/Macro, Déduplication `entity_idx`, Classement `rk <= 3` & Gravité/Sinuosité** :
+   - **`tmp_tt_all_edges`** : unit les arêtes locales de `res12_tt_edges.parquet` ($\le 1800\text{ s}$) avec les arêtes régionales de **`macro_edges_res9_cache`** (**`INFRA 50`**, partitions `h3_res6_v3` lues à `0` HTTP) projetées sur chaque aimant `h3_res12` via `m.h3_res9 = me.parent_res9` et pénalisées par le temps d'approche local $\text{ROUND}(d_{\text{parent\_anchor\_m}} / v_{\text{mode}})$. L'apport des arêtes macro `Res 9` permet de renseigner sans aucun `NULL` (`0.00%` `Null_Pct`) les temps d'accès aux gares SNCB, hôpitaux et mairies même lorsqu'ils dépassent $1800\text{ s}$ en périphérie ;
+   - **`tmp_tt_entity_ranked`** : déduplique les portes multiples par `(origin_res12, mode, cat_key, entity_idx)`, injecte `transit_fallback` pour toutes les catégories actives en `routing_mode = 'transit'` dans `wide_daas_kpis_cfg.csv`, et extrait le Top-3 des entités physiques distinctes (`QUALIFY rk <= 3`) ;
+   - **`tmp_tt_gravity_circuity`** : calcule en une passe par `origin_res12` la sinuosité piétonne médiane `circuity_walk` et le potentiel gravitaire alimentaire `gravity_food_walk`.
+3. **`03_tt_matrix_pivot.sql` (`96` lignes) — Pivot Vectorisé `tmp_tt_pivot_aux` & Projection des `75` Colonnes Z-Ordered** :
    - Exécute un unique `GROUP BY origin_res12` avec `50` agrégats conditionnels `MAX(travel_time_sec) FILTER (WHERE mode = ... AND cat_key = ... AND rk = ...)` et `MAX(network_dist_m) FILTER (...)` ;
    - Applique les chaînes de cohérence intermodale (`COALESCE(p.sn_bk1, p.sn_wk1)`, `COALESCE(p.sn_tc1, p.sn_wk1)`, `COALESCE(p.sn_au1, p.sn_tc1)`) et d'ordre K-NN (`COALESCE(p.pk_tt2, p.pk_tt1)`), calcule les `4` familles de ratios et matérialise `res12_tt_matrix` triée par **`ORDER BY m.h3_res12 ASC`** (`[GLOBAL-ARC-50]`).
-4. **`04_block_batches.sql` (`53` lignes) — Sondes Diagnostiques `tmp_tt_order_violations` & `tmp_tt_barrier_enclave_top5`**.
+4. **`04_block_batches.sql` (`59` lignes) — Sondes Diagnostiques `tmp_tt_order_violations` & `tmp_tt_barrier_enclave_top5`**.
 
 ---
 
-## 2. Pourquoi la Déduplication par `entity_idx` Avant le Classement `rk <= 3` Est Critique (`02_tt_matrix_and_edges.sql:24-69`)
+## 2. Pourquoi la Déduplication par `entity_idx` Avant le Classement `rk <= 3` Est Critique (`02_tt_matrix_and_edges.sql`)
 
-En étape `34` (`prep_targets_2d_multi_street`), un grand équipement polygonal (`2D_POLY`) génère plusieurs nœuds d'entrée `target_res12` distincts autour de son périmètre :
+En **`OVERTURE 60`** (`overture_build_routing_targets`, artefact `derived/routing/ov_targets_2d_multi_street.parquet`), un grand équipement polygonal (`2D_POLY`) génère plusieurs nœuds d'entrée `target_res12` distincts autour de son périmètre :
 - Un parc régional ou communal (`lu_park__park`, `cat_key = 'major_park'`) en tier `R2_3_AT_RES11` ou `R3_ALL_AT_RES10` possède de **3 à 20 entrées `target_res12`** ;
 - Un complexe hospitalier (`lu_medical__hospital` / `bld_medical__hospital`, `cat_key = 'hospital'`) ou une grande école primaire (`lu_education__school`, `cat_key = 'edu_kindergarten_primary'`) possède **2 à 6 entrées sur des rues adjacentes**, toutes rattachées au **même `entity_id`** (donc au même `entity_idx`).
 
@@ -67,7 +67,7 @@ Les tables ci-dessous dressent le catalogue complet des **`75` colonnes** (`50 +
 | `2` | `h3_res9` | `BIGINT` | `0.00%` | `100.00%` | — | — | — | — | — | — | Parent H3 Res 9 (`4,904` cellules parentes à Bruxelles). |
 | `3` | `street_fr` | `VARCHAR` | `0.00%` | `100.00%` | — | — | — | — | — | — | Odonyme principal canonique de l'aimant routier. |
 | `4` | `road_class` | `VARCHAR` | `0.00%` | `100.00%` | — | — | — | — | — | — | Classe fonctionnelle routière Overture (`residential`, `tertiary`, `secondary`, `primary`...). |
-| `5` | `dist_to_parent_anchor_m` | `DOUBLE` | `0.00%` | `100.00%` | `0.00` | `0.00` | **`15.10`** | `24.10` | `67.70` | `12.51` | Offset pénalisé `d_orig_offset_m` (m) vers l'ancre `origin_res11` (étape `30`). |
+| `5` | `dist_to_parent_anchor_m` | `DOUBLE` | `0.00%` | `100.00%` | `0.00` | `0.00` | **`15.10`** | `24.10` | `67.70` | `12.51` | Offset euclidien pur `1.0x` `d_orig_offset_m` (m) vers l'ancre `origin_res11` (`OVERTURE 58` ; pénalité `ONEWAY` en `ISO 37` `auto` uniquement). |
 
 ### 3.2. Bloc 2 — Centralité Discrète `LEVEL_0_DISCRETE` (`34` Colonnes `KTH_NEAREST_TT_S` + `2` Colonnes `DELTA_TT_K_MINUS_1_S`, `SMALLINT`)
 
@@ -126,7 +126,7 @@ Les tables ci-dessous dressent le catalogue complet des **`75` colonnes** (`50 +
 | `51` | `tt1_n3_urban_core_transit_s` | `LEVEL_3_RES9_NMS` | `transit` | `0.00%` | `97.35%` | `0.00` | `457.00` | **`815.00`** | `1370.00` | `4046.00` | `873.81` |
 
 ### 3.4. Bloc 4 — Distances de Nuisances `STAGE20_NUISANCE_DIST` (`4` Colonnes) & `20` Colonnes de Ratios, Sinuosité et Gravité (`DOUBLE`)
-*(Voir le **Guide 20** pour l'analyse mathématique et urbanistique détaillée des 4 familles de ratios).*
+*(Voir [Quatre familles de ratios](docs/guides/pipeline_iso/quatre_familles_de_ratios.md) pour l'analyse mathématique et urbanistique détaillée des 4 familles de ratios).*
 
 | `#` | Colonne (`kpi_col_name`) | `Calc_Rule_Enum` | Mode | `Null_Pct` | `Uncapped_Pct` | `Min` | `P10` | `Median` | `P90` | `Max` | `Mean` |
 | :-: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |

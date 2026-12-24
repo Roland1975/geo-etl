@@ -1,14 +1,14 @@
 # docs/guides/pipeline_iso/quatre_familles_de_ratios.md
 
-# Guide 20 — Les `4` Familles de Ratios de Centralité (+ Ratios d'Accès Silencieux, Sinuosité & Gravité de Hansen) : Formules Exactes, Régularisation des Dénominateurs & Interprétation Urbaine
+# Les `4` Familles de Ratios de Centralité (+ Ratios d'Accès Silencieux, Sinuosité & Gravité de Hansen) : Formules Exactes, Régularisation des Dénominateurs & Interprétation Urbaine
 
-Ce guide formalise la mathématique, l'implémentation SQL (`core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql` et `03_tt_matrix_pivot.sql`), les bornes théoriques, la régularisation des dénominateurs (`floor_or_cap_val` dans `config/csv/wide_daas_kpis_cfg.csv`) et l'interprétation géomarketing/urbanistique des **`4` familles de ratios analytiques** (ainsi que des ratios d'accès silencieux, de la sinuosité piétonne et du potentiel gravitaire de Hansen) évalués sur les **`266,702` aimants `h3_res12`** de Bruxelles (`[REG-VAL-05]`, `[REG-VAL-08]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-50]`).
+Ce guide formalise la mathématique, l'implémentation SQL (`core/sql/compute_tt_matrix_res12/02_tt_matrix_and_edges.sql` et `03_tt_matrix_pivot.sql`), les bornes théoriques, la régularisation des dénominateurs (`floor_or_cap_val` dans `config/csv/wide_daas_kpis_cfg.csv`) et l'interprétation géomarketing/urbanistique des **`4` familles de ratios analytiques** (ainsi que des ratios d'accès silencieux, de la sinuosité piétonne et du potentiel gravitaire de Hansen) au sein de la topologie **`4` DAGs / `29` étapes** (`OVERTURE`, `INFRA`, `ISO`, `EXPORTS`, projections **`EPSG:3035`** / **`OGC:CRS84`** `always_xy = true` `[GLOBAL-ARC-10]`). La baseline commerciale certifiée est **`benelux_fr_de`** (`14.97M` / `14 968 592` cellules `H3 Res 12`, `2 682` tuiles `H3 Res 6`), validée en développement sur la double sentinelle canonique **`TEST_ONLY`** (**`brussels_ring2_res6`** `82t` + **`westhoek_rural_ring1_res6`** `60t`) ; les quantiles Bruxelles (`266,702` aimants `h3_res12`) ci-dessous constituent une référence historique d'étalonnage **`TEST_ONLY`** (`[REG-VAL-05]`, `[REG-VAL-08]`, `[GLOBAL-ARC-45]`, `[GLOBAL-ARC-50]`).
 
 ---
 
 ## 1. Famille 1 — Dispersion & Redondance Spatiale (`DISPERSION_RATIO_TT2_TT1`, `4` Colonnes + `DELTA_TT_K_MINUS_1_S`, `2` Colonnes)
 
-### 1.1. Formules Mathématiques et SQL Exactes (`03_tt_matrix_pivot.sql:70, 75, 99-102`)
+### 1.1. Formules Mathématiques et SQL Exactes (`03_tt_matrix_pivot.sql`)
 Un temps d'accès au 1er équipement le plus proche ($tt_1$) ne suffit pas à caractériser la résilience d'une localisation résidentielle : si cet équipement unique ferme, est saturé ou ne correspond pas au besoin du ménage, quelle est la pénalité pour atteindre une alternative physiquement distincte ($tt_2$ ou $tt_3$) ?
 
 La Famille 1 combine **quatre ratios multiplicatifs de dispersion ($tt_2 / tt_1$)** et **deux écarts additifs de redondance ($\Delta(tt_3 - tt_1)$)** :
@@ -42,7 +42,7 @@ Lorsqu'un aimant routier `h3_res12` est situé immédiatement devant la porte du
 
 ## 2. Famille 2 — Compétitivité Intermodale (`MODAL_RATIO_A_OVER_B`, `4` Colonnes & `MODAL_COMPETITIVENESS`, `1` Colonne)
 
-### 2.1. Formules Mathématiques et SQL Exactes (`03_tt_matrix_pivot.sql:66, 103-107`)
+### 2.1. Formules Mathématiques et SQL Exactes (`03_tt_matrix_pivot.sql`)
 La Famille 2 mesure le coût temporel relatif des modes durables (`transit`, `bicycle`) face à l'automobile individuelle (`auto`) vers les pôles structurants de destination quotidienne ou régionale :
 
 $$\text{modal\_ratio}_{A/\text{auto}, g}(o_{12}) = \text{ROUND}\!\left(\max\!\left(0.1,\; \frac{tt_{A, 1}(o_{12}, g)}{\max(60.0,\; tt_{\text{auto}, 1}(o_{12}, g))}\right),\; 2\right) \in [0.10,\; +\infty)$$
@@ -59,13 +59,13 @@ $$\text{tc\_vs\_car\_ratio}(o_{12}) = \text{ROUND}\!\left(\text{COALESCE}\!\left
 | **`modal_tc_vs_auto_n3_urban_core`** | `transit / auto` (`nms_n3_urban_core_hub`) | `0.10` | `2.10` | **`3.64`** | `6.09` | `13.20` | `3.90` | Temps médian TC de `815 s` ($13{,}6\text{ min}$, incluant marche d'accès + $180\text{ s}$ d'attente) contre `240 s` ($4\text{ min}$) en voiture fluide. |
 | **`modal_tc_vs_auto_hospital`** | `transit / auto` (`hospital`) | `0.10` | `2.38` | **`3.73`** | `5.68` | `18.39` | `3.92` | Ratio médian de `3.73` (`744 s` en TC contre `195 s` en voiture). |
 | **`modal_tc_vs_auto_sncb_rail`** | `transit / auto` (`sncb_rail`) | `0.10` | `2.55` | **`3.97`** | `6.02` | `30.20` | `4.16` | Ratio médian de `3.97` (`739 s` en TC contre `186 s` en voiture vers la gare la plus proche). |
-| **`tc_vs_car_ratio`** | Sonde `/route` `Res 9` (`central_hub`) | **`1.64`** | **`2.22`** | **`3.43`** | `5.31` | `12.97` | `3.65` | Ratio régional issu des `4,904` sondes `/route` de l'étape `36` vers un hub `N3` distant de $> 500\text{ m}$ (`P10 = 2.22` le long des corridors métro/SNCB). |
+| **`tc_vs_car_ratio`** | Sonde `/route` `Res 9` (`central_hub`) | **`1.64`** | **`2.22`** | **`3.43`** | `5.31` | `12.97` | `3.65` | Ratio régional issu des sondes `/route` d'**`INFRA 55`** (`infra_build_transit_probes`, `transit_probes_res9_cache` en **`h3_res6_v3`**) vers un hub `N3` distant de $> 500\text{ m}$ (`4,904` parents sur la référence historique `TEST_ONLY` Bruxelles ; `P10 = 2.22` le long des corridors métro/SNCB). |
 
 ---
 
 ## 3. Famille 3 — Effet Barrière, Enclavement Topologique & Sinuosité (`BARRIER_ENCLAVE_RATIO`, `POLE_BARRIER_RATIO`, `MEDIAN_CIRCUITY_RATIO` & `QUIET_ACCESS_RATIO`)
 
-### 3.1. Formules Exactes d'Enclavement de Polygone et de Coupure de Pôle (`03_tt_matrix_pivot.sql:108-111`)
+### 3.1. Formules Exactes d'Enclavement de Polygone et de Coupure de Pôle (`03_tt_matrix_pivot.sql`)
 La Famille 3 quantifie l'**effet « mur de clôture »** (*Fence Effect*) et les **coupures urbaines** (canaux, faisceaux ferroviaires, autoroutes urbaines) en divisant la **distance réelle de marche sur le réseau routier $d_{1,\text{net\_walk\_m}}$ jusqu'à la porte d'entrée** par la **distance euclidienne à vol d'oiseau $d_{\text{perim\_m}}$ (ou $d_{\text{euclid\_m}}$)** régularisée par le plancher `floor_or_cap_val = 15.0 m` (`wide_daas_kpis_cfg.csv`) :
 
 $$\text{barrier\_ratio\_park\_walk}(o_{12}) = \text{ROUND}\!\left(\max\!\left(1.0,\; \frac{\text{COALESCE}\big(d_{1,\text{park\_walk\_m}}(o_{12}),\; d_{\text{park\_perim\_m}}(o_{12})\big)}{\max\!\big(15.0,\; d_{\text{park\_perim\_m}}(o_{12}),\; d_{\text{euclid\_park\_m}}(o_{12})\big)}\right),\; 2\right) \ge 1.00$$
@@ -80,7 +80,7 @@ La sonde SQL `tmp_tt_barrier_enclave_top5` (`04_block_batches.sql:28-53`) isole 
 | Rang | `H3_Res12` | `Street_FR` | `Nearest_Park_Label` | `Dist_Park_Perim_m` | `D1_Park_Walk_m` | `TT1_Park_Walk_s` | `Barrier_Ratio_Park_Walk` | Cause Topologique Réelle sur le Terrain |
 | :-: | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **`1`** | `631060594187086335` | `Luchthaven Brussel Nationaal` | `Memorial Garden` | **`27.6 m`** | **`860 m`** | **`608 s`** ($10{,}1\text{ min}$) | **`31.16x`** | Chaussée d'accès aéroportuaire séparée de l'entrée piétonne du jardin mémoriel par les clôtures de sécurité et bretelles routières. |
-| **`2`** | `631060592983475199` | `Medialaan` (Vilvorde) | `Parc Trois Fontaines` | **`0.0 m`** | **`771 m`** | **`550 s`** ($9{,}2\text{ min}$) | **`24.39x`** | Façade industrielle/tertiaire (`Medialaan`) adossée directement à la clôture Sud aveugle du Domaine des Trois Fontaines : oblige à contourner tout le domaine pour trouver un sentier d'entrée (`has_path_crossing = TRUE` en étape `34`) ! |
+| **`2`** | `631060592983475199` | `Medialaan` (Vilvorde) | `Parc Trois Fontaines` | **`0.0 m`** | **`771 m`** | **`550 s`** ($9{,}2\text{ min}$) | **`24.39x`** | Façade industrielle/tertiaire (`Medialaan`) adossée directement à la clôture Sud aveugle du Domaine des Trois Fontaines : oblige à contourner tout le domaine pour trouver un sentier d'entrée (`has_path_crossing = TRUE` en **`OVERTURE 60`**, `overture_build_routing_targets`) ! |
 | **`3`** | `631060592937847295` | `Woluwelaan` (Diegem) | `Park van Diegem` | **`20.7 m`** | **`688 m`** | **`491 s`** ($8{,}2\text{ min}$) | **`20.73x`** | Boulevard R22 (`Woluwelaan`) longé par la clôture du parc sans accès piéton direct, doublé d'une coupure vers le pôle commercial `N2` (`Barrier_Ratio_N2_Quarter_Walk = 4.09x`). |
 | **`4`** | `631060592983474687` | `Indringingsweg` | `Parc Trois Fontaines` | **`0.0 m`** | **`792 m`** | **`566 s`** ($9{,}4\text{ min}$) | **`16.43x`** | Bordure clôturée Ouest du Domaine des Trois Fontaines le long de la voirie portuaire/canal. |
 | **`5`** | `631060592983476223` | `Medialaan` | `Parc Trois Fontaines` | **`0.0 m`** | **`792 m`** | **`566 s`** ($9{,}4\text{ min}$) | **`16.34x`** | Continuation de la clôture Sud aveugle le long de `Medialaan`. |
@@ -88,7 +88,7 @@ La sonde SQL `tmp_tt_barrier_enclave_top5` (`04_block_batches.sql:28-53`) isole 
 ### 3.3. Sinuosité Piétonne Médiane (`circuity_walk`) & Ratios d'Accès Silencieux (`quiet_*_access_ratio`)
 1. **`circuity_walk` (`MEDIAN_CIRCUITY_RATIO`, `02_tt_matrix_and_edges.sql:75-87`)** :
    - Sur toutes les cibles locales atteintes à pied en $\le 900\text{ s}$ dans l'anneau euclidien $[25\text{ m}, 600\text{ m}]$ ($d_{\text{net}} > 15\text{ m}$), calcule la médiane du rapport $d_{\text{net}} / d_{\text{euclid}}$ borné à $[1.000, 4.000]$ (repli `1.250`). À Bruxelles, **`Median = 1.38`** (`P10 = 1.22`, `P90 = 1.71`, `Mean = 1.45`), valeur caractéristique d'une trame viaire européenne radioconcentrique (contre $\sqrt{2} \approx 1.41$ pour une grille de Manhattan pure).
-2. **`quiet_motorway_access_ratio`, `quiet_primary_access_ratio` & `quiet_tram_access_ratio` (`QUIET_ACCESS_RATIO`, `03_tt_matrix_pivot.sql:96-98`)** :
+2. **`quiet_motorway_access_ratio`, `quiet_primary_access_ratio` & `quiet_tram_access_ratio` (`QUIET_ACCESS_RATIO`, `03_tt_matrix_pivot.sql`)** :
    $$\text{quiet\_access\_ratio}_{k}(o_{12}) = \text{ROUND}\!\left(\frac{d_{\text{track\_m}}(o_{12})}{\max(\text{floor}_s,\; tt_{1,\text{entry\_s}}(o_{12}))},\; 2\right)\; [\text{m/s}]$$
    Un score élevé (`P90 = 9.83 m/s` sur autoroute, `9.80 m/s` sur artère primaire, `5.00 m/s` sur tram) identifie l'emplacement résidentiel idéal (« calme mais connecté ») : éloigné physiquement du bruit des voies (`dist_*_track_m` élevé) tout en accédant rapidement à l'échangeur ou à l'arrêt (`tt1_*_s` faible).
 
@@ -96,7 +96,7 @@ La sonde SQL `tmp_tt_barrier_enclave_top5` (`04_block_batches.sql:28-53`) isole 
 
 ## 4. Famille 4 — Hiérarchie Gravitaire Multi-Échelle (`PYRAMID_GRAVITY_SCALE_RATIO`, `2` Colonnes & `HANSEN_EXP_GRAVITY`, `1` Colonne)
 
-### 4.1. Ratios Gravitaires Inter-Échelles `N1/N2` et `N2/N3` (`02_nms_election_and_origin_attach.sql:54-55` & `03_tt_matrix_pivot.sql:113-114`)
+### 4.1. Ratios Gravitaires Inter-Échelles `N1/N2` et `N2/N3` (`02_nms_election_and_origin_attach.sql:29-30` & `03_tt_matrix_pivot.sql`)
 Les deux ratios `gravity_scale_ratio_n1_n2` et `gravity_scale_ratio_n2_n3` comparent la masse commerciale et de services locomotive `Ring-3` entre échelles H3 imbriquées (`Res 11` $\subset$ `Res 10` $\subset$ `Res 9`) avec un plancher de dénominateur régularisé à `1.0` :
 
 $$\text{gravity\_scale\_ratio\_n1\_n2}(c_{12}) = \text{ROUND}\!\left(\frac{S_{\text{n1\_retail, loco}}^{\text{Ring-3}}(c_{11}) + S_{\text{n1\_transit, loco}}^{\text{Ring-3}}(c_{11})}{\max\!\Big(1.0,\; S_{\text{n2\_comm, loco}}^{\text{Ring-3}}(c_{10}) + S_{\text{n2\_health, loco}}^{\text{Ring-3}}(c_{10}) + S_{\text{n2\_leisure, loco}}^{\text{Ring-3}}(c_{10})\Big)},\; 3\right)$$
