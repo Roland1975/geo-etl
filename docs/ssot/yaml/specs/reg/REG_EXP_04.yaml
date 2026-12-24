@@ -4,6 +4,7 @@ specifications:
     perimeters:
       - "DEVEX"
       - "GLOBAL"
+      - "exp_validate_sandbox_and_publish"
     title: "Conteneur geo-sandbox Offline & Validateur Fractal (Portes 1..5 + Hygiène + flat_portal Datarade)"
     description: >-
       Spécifie le conteneur compagnon éphémère geo-sandbox isolé (Dockerfile.sandbox sur python:3.11-slim-bookworm +

@@ -4,6 +4,7 @@ specifications:
     perimeters:
       - "build_daas_index_res12"
       - "build_pyramid_poles_nms"
+      - "overture_profile_territory_rules"
     title: "UTF-8 Word-Boundary Brand Scoring, Dual-Gate brand_kind, Gravity Weight, H3_RES10_RING3 Socio-POI, POI->Building & 3D Rules CSV"
     description: >-
       Impose des frontières de mots UTF-8 [^a-z0-9ßà-ÿœ] et le tie-breaker déterministe b.pat ASC (étapes 21 et 25), une portée multi-pays country_iso2 ('*' universel/pan-européen incluant auchan/monoprix/spar/globus/basic fit/domino s/c a/orange/coolblue/media markt/mediamarkt/maxi zoo/cora/match ou 'BE'/'FR'/'NL'/'LU'/'DE' avec locomotives NL/DE/FR, filtrée par global.active_countries), une colonne SSOT requires_brand_or_exact sur les 29 homonymes courts parmi 269 enseignes (dont alias sans ponctuation basic fit, domino s, c a ; jamais domino nu), la colonne SSOT fermée brand_kind (7 enums strictement alignés sur 03_poi_chains_and_quality.sql : RETAIL_LOCOMOTIVE, HOSPITALITY_CHAIN, SERVICE_UTILITY, PARCEL_LOCKER, EV_CHARGING, BETTING_GAMBLING, ATM_KIOSK, validée Fail-Fast [REG-SUPER-02] [GLOBAL-ARC-25] en Stages 21 et 25), le statut scoring-only fallback_basic_category = NONE (ex. ladbrokes) et gravity_weight sur brands_affluence_cfg.csv (allego/charging station/fastned abaissés à 0.20 EV_CHARGING).

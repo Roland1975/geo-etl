@@ -89,7 +89,7 @@ agent_harness_contract:
 
 batch_capsule_anatomy:
   spec_id: TOOL-DEVEX-07
-  batch_id_pattern: <PREFIX>_<YYYYMMDD_HHMMSS>_lot<major>.<minor>
+  batch_id_pattern: "{build_id}__{target}__{YYYYMMDD_HHMMSS} (legacy: <PREFIX>_<YYYYMMDD_HHMMSS>_lot<major>.<minor>)"
   root_dir_pattern: data/batches/<BATCH_ID>/
   queue_file: data/batches/batch_queue.parquet
   context_discovery_file: <BATCH_DIR>/LOT_CONTEXT.md
@@ -112,7 +112,7 @@ cli_investigation_routing:
   datalake_cockpit: "make cockpit [out=data/cockpit] [run=...]"
   datalake_clean: "make datalake-clean [apply=1]"
   reproduce_script: "make reproduce-script [run=...|toi=...]"
-  pins_management: "make pin/unpin/pins"
+  pins_management: "make pin/unpin/pins ; make common-export ; make ssot-publish"
   live_status: "make status [lot=...|run=...] [compact=1] [json=1]"
 
 git_forensics_routing:
