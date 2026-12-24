@@ -4,8 +4,7 @@ import re
 from pathlib import Path
 from typing import Dict, FrozenSet, List, Set
 
-from tools.mixins.om_manager import OM_TEMPLATE_MARKER_RE
-from tools.om_manager import OmManagerTool
+from tools.mixins.audit_workspace.mixin_generic_om_linter import GenericOmLinterMixin, OM_TEMPLATE_MARKER_RE
 
 _FORBIDDEN_DOC_REFS = ("tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions", "make night-audit", "export_table_to_parquet", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "make batch-migrate-lots", "make update-paths", "update_paths", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage", "GEO_SANDBOX_TEST_GUIDE.md", "AGY_BATCH_DEBUGGING_AND_RECOVERY.md")
 _EXPLICIT_REPO_PATH_RE = re.compile(r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh)|docs/(?:guides|architecture)/[a-zA-Z0-9_/-]+\.md)\b")
@@ -70,7 +69,7 @@ class DocCoherenceAuditorMixin:
     @classmethod
     def _collect_generic_mission_issues(cls, root_dir: Path, mk_targets: Set[str], check_disk: bool) -> List[str]:
         if not (missions_dir := root_dir / "docs/missions").is_dir(): return []
-        issues: List[str] = []; seen_ids: Dict[str, str] = {}; om_linter = OmManagerTool(root_dir=root_dir)
+        issues: List[str] = []; seen_ids: Dict[str, str] = {}
         for mf in sorted(missions_dir.glob("0[0-4][0-9]_*.md")):
             if not mf.is_file(): continue
             rel, txt = mf.relative_to(root_dir).as_posix(), mf.read_text(encoding="utf-8", errors="replace")
@@ -100,7 +99,7 @@ class DocCoherenceAuditorMixin:
             if any(_LEGACY_ACTIVATE_RE.search(ln) for ln in lines if "alias silencieux" not in ln.lower()): issues.append(f"{rel}: legacy 'make activate'/'make etl-activate' or 'aliases=' CLI syntax forbidden in generic mission")
             if mk_targets: issues.extend(f"{rel}: unknown Makefile target 'make {m_tgt}'" for m_tgt in sorted(set(_MAKE_CMD_RE.findall(txt))) if m_tgt not in mk_targets and m_tgt not in ("curl", "gcc", "install"))
             if check_disk: issues.extend(f"{rel}: dangling file path '{p}'" for p in sorted(set(_EXPLICIT_REPO_PATH_RE.findall(txt))) if not (root_dir / p).exists())
-            for lint_msg in om_linter.lint_mission_text(rel, txt, preflight=False):
+            for lint_msg in GenericOmLinterMixin.lint_generic_mission_text(root_dir, rel, txt):
                 if (entry := f"{rel}: {lint_msg}") not in issues: issues.append(entry)
         return issues
 

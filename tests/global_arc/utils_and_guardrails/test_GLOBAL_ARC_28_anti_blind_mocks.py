@@ -12,7 +12,7 @@ from core import telemetry_docker
 from core.utils.logging import parquet_telemetry_sink as sink
 from tests.base_test import BaseGeoETLTest, read_code_without_comments
 from tests.mock_config import TEST_CONFIG_OVERRIDES, build_test_override_ini, format_test_override_delta
-from tests.tool.batch_scheduler.mixin_batch_scheduler import collect_unisolated_batch_make_calls
+from tests.tool.devex_cli.mixin_batch_env_helpers import collect_unisolated_batch_make_calls
 
 
 class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
@@ -113,7 +113,7 @@ class TestGlobalArc28AntiBlindMocks(BaseGeoETLTest):
         )
         ok_sub.write_text(
             'import subprocess\nfrom pathlib import Path\n'
-            'from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env\n'
+            'from tests.tool.devex_cli.mixin_batch_env_helpers import _isolated_batch_env\n'
             'cmd = ["make", "-n", "batch-resume"]\n'
             'iso_env = _isolated_batch_env(Path("."))\n'
             'subprocess.run(["make", "-n", "batch-status"], env=_isolated_batch_env(Path(".")))\n'

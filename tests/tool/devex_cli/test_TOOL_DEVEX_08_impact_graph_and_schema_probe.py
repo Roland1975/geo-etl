@@ -78,10 +78,10 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
 
         assert res_tag8["target"]["kind"] == "tag" and res_tag8["bytes"] <= 4096 and res_tag8["truncated"] is False
         assert any("TOOL_DEVEX_08.yaml" in s for s in res_tag8["ssot"]["specs"]) and any("test_TOOL_DEVEX_08_impact_graph_and_schema_probe.py" in t for t in res_tag8["tests"])
-        assert all("AuditFractalTool" not in h and "BatchSchedulerTool" not in h and not h.startswith("Test") for h in res_tag8["python"]["hierarchy"])
+        assert all("AuditFractalTool" not in h and "LiveStatusTool" not in h and not h.startswith("Test") for h in res_tag8["python"]["hierarchy"])
         assert "tools/audit_fractal.py" not in res_tag8["python"]["importers"] and any("ImpactGraphTool(" in h for h in res_tag8["python"]["hierarchy"])
         assert res_tag7["target"]["kind"] == "tag" and res_tag7["bytes"] <= 4096
-        assert all(not h.startswith("Test") for h in res_tag7["python"]["hierarchy"]) and any("BatchSchedulerTool(" in h for h in res_tag7["python"]["hierarchy"])
+        assert all(not h.startswith("Test") for h in res_tag7["python"]["hierarchy"]) and any("LiveStatusTool(" in h for h in res_tag7["python"]["hierarchy"])
         assert any("test_TOOL_DEVEX_07_" in t for t in res_tag7["tests"])
         assert res_tsym["target"]["kind"] == "symbol" and any(h.startswith("TestToolDevex08ImpactGraphAndSchemaProbe(") for h in res_tsym["python"]["hierarchy"])
         assert any("AuditFractalTool(" in h for h in res_base["python"]["hierarchy"])
@@ -92,8 +92,8 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert "config/ini/global_dags.ini" in res_ini["target"]["files"] and "config/ini/global_dags.ini" in res_ini["sql_config"]["ini"]
         assert res_ini["def_linenos"]["config/ini/global_dags.ini"]["batch.max_timeout_sec"] >= 1
         assert "def: batch.max_timeout_sec -> config/ini/global_dags.ini:" in res_ini["report"]
-        assert "tools/mixins/batch_scheduler/mixin_agy_settings.py" in res_ini["python"]["callers"]
-        assert any("test_TOOL_DEVEX_04_batch_timeout_ini_param.py" in t for t in res_ini["tests"])
+        assert "tools/metrics_forecast.py" in res_ini["python"]["callers"] and "tools/mixins/metrics_forecast/mixin_metrics_plotter.py" in res_ini["python"]["callers"]
+        assert any("test_TOOL_DEVEX_09_metrics_summary_and_forecast.py" in t for t in res_ini["tests"])
         assert "docs/ssot/yaml/pipeline/pre_flight.yaml" in res_ini["ssot"]["pipelines"]
         assert res_ini_sql["target"]["kind"] == "ini_key" and res_ini_sql["bytes"] <= 4096
         assert any("02_backprop_res12_edges.sql" in s for s in res_ini_sql["sql_config"]["sql"])

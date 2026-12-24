@@ -17,18 +17,18 @@ class TestToolDevex01CheckFastMixinTargeting(BaseGeoETLTest):
     def test_TOOL_DEVEX_01_check_fast_mixin_targeting(self) -> None:
         repo_root = Path(__file__).resolve().parents[3]
 
-        # 1. Real repository precision & latency on batch_telemetry mixin (2 targeted tests vs 30 via tier2)
+        # 1. Real repository precision & latency on live_status ascii_renderer mixin (2 exact targeted tests)
         t0 = time.perf_counter()
-        tel_tests = CheckQaTool.resolve_impacted_tests(repo_root, ["tools/mixins/batch_scheduler/mixin_batch_telemetry.py"])
+        tel_tests = CheckQaTool.resolve_impacted_tests(repo_root, ["tools/mixins/live_status/mixin_ascii_renderer.py"])
         dt = time.perf_counter() - t0
         exp_tel = {
-            "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_kv_telemetry.py",
-            "tests/tool/batch_scheduler/test_TOOL_DEVEX_07_batch_status_telemetry.py",
+            "tests/tool/devex_cli/test_TOOL_DEVEX_09_live_status_ascii_and_cmd.py",
+            "tests/tool/devex_cli/test_TOOL_DEVEX_09_live_status_cli.py",
         }
         assert set(tel_tests) == exp_tel
         assert len(tel_tests) <= 5 and dt < 0.5
-        assert all("no_psutil_telemetry" not in t for t in tel_tests)
-        assert all("batch_archive_and_3digit_om" not in t for t in tel_tests)
+        assert all("cold_warm_and_waves" not in t for t in tel_tests)
+        assert all("dual_file_vertical_ascii" not in t for t in tel_tests)
 
         # 2. Real repository: core mixin zero cross-domain leak + tier2 fallback, and class-name tier1b hit
         tt_tests = CheckQaTool.resolve_impacted_tests(repo_root, ["core/mixins/compute_tt_matrix_res12/mixin_tt_targets_prep.py"])
@@ -55,7 +55,7 @@ class TestToolDevex01CheckFastMixinTargeting(BaseGeoETLTest):
 
         buf = io.StringIO()
         with patch("tools.check_qa.subprocess.run", side_effect=_spy_run), contextlib.redirect_stdout(buf):
-            rc = CheckQaTool(root_dir=repo_root).execute(fast=True, files="tools/mixins/batch_scheduler/mixin_batch_telemetry.py")
+            rc = CheckQaTool(root_dir=repo_root).execute(fast=True, files="tools/mixins/live_status/mixin_ascii_renderer.py")
         assert rc == 0 and len(fast_cmds) == 5
         pytest_cmd = fast_cmds[-1]
         assert "pytest" in pytest_cmd

@@ -9,12 +9,11 @@ import pytest, yaml
 
 from config.settings import StrictConfig
 from tests.base_test import BaseGeoETLTest
+from tests.tool.devex_cli.mixin_batch_env_helpers import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA
 from tools.base_tool import BaseCLITool
-from tools.batch_scheduler import BATCH_STATE_SCHEMA, BatchSchedulerTool
 from tools.live_status import LiveStatusTool
 from tools.make_help import MakeHelpTool
 from tools.mixins.audit_workspace import EXPECTED_MIXIN_SUBDIRS
-from tools.mixins.batch_scheduler.mixin_batch_queue import BATCH_QUEUE_SCHEMA
 from tools.mixins.live_status import (
     AsciiRendererMixin, CommandResolverMixin, DEFAULT_SHM_STATS_PATH, EtaAndRendererMixin,
     EtlTelemetryProbeMixin, MAX_ASCII_BYTES, MAX_ASCII_LINES, MAX_COMPACT_BYTES, MAX_COMPACT_LINES, ProcAndBatchProbeMixin,
@@ -48,6 +47,10 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
 
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*batch\.max_self_heal_attempts"):
             ProcAndBatchProbeMixin.detect_live_deviations({"found": False}, {}, StrictConfig({}))
+        with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*batch\.idle_timeout_sec"):
+            ProcAndBatchProbeMixin.detect_live_deviations(
+                {"found": False}, {}, StrictConfig({"batch.max_self_heal_attempts": 2, "batch.self_heal_timeout_sec": 900.0, "batch.max_auto_resume": 1})
+            )
         with pytest.raises(KeyError, match=r"\[GLOBAL-ARC-25\].*metrics_forecast\."):
             EtaAndRendererMixin.estimate_stage_and_dag_weights("iso", ["build_wide_feature_table_res12"], "brussels", StrictConfig({}), {})
 
@@ -94,8 +97,10 @@ class TestToolDevex09LiveStatusCli(BaseGeoETLTest):
         assert all(blk in out_txt for blk in ("LOT    :", "GLOBAL :", "PLAN   :", "ACTIVE :"))
         assert len(out_txt.splitlines()) <= MAX_COMPACT_LINES and len(out_txt.encode("utf-8")) <= MAX_COMPACT_BYTES
         assert "INV:OK" in out_txt and "RUN:RUN" in out_txt and "QA:PEND" in out_txt
-        payload_js, exp_tel = json.loads(buf_js.getvalue()), BatchSchedulerTool(root_dir=root).summarize_batch_telemetry(bdir, step_row=st_rows[0])
-        assert payload_js["batch"]["duration_s"] > 0.0 and (payload_js["batch"]["passes"], payload_js["batch"]["est_tok"]) == exp_tel == ("4", exp_tel[1]) and payload_js["batch"]["est_tok"].startswith("~")
+        payload_js = json.loads(buf_js.getvalue())
+        exp_tok = f"~{sum(len((sdir / fn).read_text(encoding='utf-8')) for fn in ('inv_thinking.log', 'run_thinking.log', 'heal_attempt1.log')) // 4}"
+        assert payload_js["batch"]["duration_s"] > 0.0 and payload_js["batch"]["passes"] == "4" and payload_js["batch"]["est_tok"] == exp_tok
+        assert payload_js["deviations"]["idle_timeout_s"] == float(prod_cfg["batch.idle_timeout_sec"])
 
         # 3) E2E multi-DAG via reproduce_e2e_forward.sh + ProgressTracker INFRA 40/45 + fresh /dev/shm (<5s)
         (sdir / "reproduce_e2e_forward.sh").write_text('#!/usr/bin/env bash\nTOI="${TOI:-arlon_luxembourg}"\nDATASET="${DATASET:-benelux_border_corridor}"\nRELEASE="${RELEASE:-2026-11-18.0}"\nPROFILE="${PROFILE:-gtfs_peak}"\nRUN_OVERTURE="${RUN_OVERTURE:-1}"\nRUN_INFRA_0_30="${RUN_INFRA_0_30:-1}"\nRUN_INFRA_40_55="${RUN_INFRA_40_55:-1}"\nRUN_ISO="${RUN_ISO:-1}"\nRUN_EXPORTS="${RUN_EXPORTS:-0}"\n', encoding="utf-8")

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import publish_minimal_ssot_snapshot
+from tests.tool.devex_cli.mixin_batch_env_helpers import publish_minimal_ssot_snapshot
 from tools.audit_fractal import AuditFractalTool, main as audit_fractal_main, run_fractal_audit
 from tools.audit_workspace import AuditWorkspaceTool, run_workspace_audit
 from tools.base_tool import BaseCLITool, resolve_ssot_dir

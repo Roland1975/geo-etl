@@ -166,9 +166,9 @@ class ProcAndBatchProbeMixin:
     @staticmethod
     def detect_live_deviations(batch_info: Mapping[str, Any], proc_map: Mapping[int, Dict[str, Any]], config: Mapping[str, Any]) -> Dict[str, Any]:
         """Detects active Tier-2 heal, spawn guard (99% cap), and Layer-3 auto_resume from /proc & batch artifacts."""
-        max_heal, heal_to_s, max_ar = int(config["batch.max_self_heal_attempts"]), float(config["batch.self_heal_timeout_sec"]), int(config["batch.max_auto_resume"])
+        max_heal, heal_to_s, max_ar, idle_to_s = int(config["batch.max_self_heal_attempts"]), float(config["batch.self_heal_timeout_sec"]), int(config["batch.max_auto_resume"]), float(config["batch.idle_timeout_sec"])
         if not batch_info.get("found"):
-            return {"heal_active": False, "heal_phase": "", "heal_seq": "", "heal_attempt": 0, "heal_max": max_heal, "heal_elapsed_s": 0.0, "heal_timeout_s": heal_to_s, "completed_heal_s": 0.0, "spawn_active": False, "auto_resume_active": False, "auto_resume_attempt": 0, "auto_resume_max": max_ar}
+            return {"heal_active": False, "heal_phase": "", "heal_seq": "", "heal_attempt": 0, "heal_max": max_heal, "heal_elapsed_s": 0.0, "heal_timeout_s": heal_to_s, "idle_timeout_s": idle_to_s, "completed_heal_s": 0.0, "spawn_active": False, "auto_resume_active": False, "auto_resume_attempt": 0, "auto_resume_max": max_ar}
         bdir_s, bpid = str(batch_info["batch_dir"]), batch_info.get("batch_pid")
         bdir_n, desc = Path(bdir_s).name, set()
         if isinstance(bpid, int) and bpid in proc_map:
@@ -185,7 +185,7 @@ class ProcAndBatchProbeMixin:
         spawn_act = any(p["kind"] == "spawn" for p in rel_p) or (h_act and h_ph == "spawn")
         sdir = batch_info.get("step_dir")
         ar_act = bool(isinstance(sdir, Path) and (sdir / "resume_context.md").is_file()) or any(bool(p.get("auto_resume_env")) for p in rel_p)
-        return {"heal_active": h_act, "heal_phase": h_ph, "heal_seq": h_seq, "heal_attempt": (prior_t2 + 1) if h_act else 0, "heal_max": max_heal, "heal_elapsed_s": round(h_el, 2), "heal_timeout_s": heal_to_s, "completed_heal_s": comp_h, "spawn_active": spawn_act, "auto_resume_active": ar_act, "auto_resume_attempt": 1 if ar_act else 0, "auto_resume_max": max_ar}
+        return {"heal_active": h_act, "heal_phase": h_ph, "heal_seq": h_seq, "heal_attempt": (prior_t2 + 1) if h_act else 0, "heal_max": max_heal, "heal_elapsed_s": round(h_el, 2), "heal_timeout_s": heal_to_s, "idle_timeout_s": idle_to_s, "completed_heal_s": comp_h, "spawn_active": spawn_act, "auto_resume_active": ar_act, "auto_resume_attempt": 1 if ar_act else 0, "auto_resume_max": max_ar}
 
     @staticmethod
     def parse_reproduce_e2e_plan(step_dir: Optional[Path], proc_map: Mapping[int, Dict[str, Any]]) -> Optional[Dict[str, Any]]:

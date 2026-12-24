@@ -5,8 +5,7 @@ import re
 
 from tests.base_test import BaseGeoETLTest
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
-from tools.mixins.om_manager import OM_TEMPLATE_MARKER_RE
-from tools.om_manager import OmManagerTool
+from tools.mixins.audit_workspace.mixin_generic_om_linter import GenericOmLinterMixin, OM_CANONICAL_SECTIONS, OM_TEMPLATE_MARKER_RE
 
 
 class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
@@ -44,13 +43,13 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             "GLOBAL-ARC-31", "workspace_targets", "forbidden_git_prefixes", "050..999", "vX.XX.YY", "origin_dag", "change_reason",
             "catalog_version=", "make common-export", "make ssot-publish", "make status", "tools/live_status.py", "mission_path_drift_at_dequeue",
         ))
-        om_tool = OmManagerTool(root_dir=root)
+        assert len(OM_CANONICAL_SECTIONS) == 6
         for mf in generic_missions:
             m_txt = mf.read_text(encoding="utf-8")
             m_lines = m_txt.splitlines()
             assert "docs/v${VERSION}/" not in m_txt and "docs/v1." not in m_txt, f"Legacy docs path in {mf.name}"
             assert len(m_lines) >= 4 and OM_TEMPLATE_MARKER_RE.match(m_lines[3].strip()) is not None, f"Missing L4 OM_TEMPLATE in {mf.name}"
-            assert om_tool.lint_mission_file(mf, preflight=False) == [], f"Strict om-lint failed on {mf.name}"
+            assert GenericOmLinterMixin.lint_generic_mission_text(root, mf.relative_to(root).as_posix(), m_txt) == [], f"Strict generic OM lint failed on {mf.name}"
 
         # 2) Isolated positive fixture (READ_ONLY_PLAN + WRITE_COMMIT + valid guide layout)
         sim_ok = self.tmp_path / "sim_ok"
@@ -226,3 +225,20 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         (sim_exempt / "docs/missions/237_oneshot_exempt.md").write_text(dirty_payload, encoding="utf-8")
         (sim_exempt / "docs/missions/_archive/001_archived_exempt.md").write_text(dirty_payload, encoding="utf-8")
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_exempt) == []
+
+        # 5) Direct negative unit assertions on GenericOmLinterMixin.lint_generic_mission_text
+        bad_lint_txt = (
+            "# docs/missions/011_plan_medium_lint_neg.md\n# Mission 011 [READ_ONLY_PLAN] — Direct Linter Negatives\n"
+            "<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: om_plan -->\n\n"
+            "## Faits & Mesures\n- Out of order.\n\n## Contexte\n- See <bad_placeholder> and <new_run_id>.\n- ...\n\n"
+            "## Contexte\n- Duplicate section.\n\n## Rapports Sources\n- `data/batches/missing/final_report.md`\n\n"
+            "## Objectif & Invariants\n<!-- comment only -->\n\n## Pistes d'Exploration\n- Probe.\n\n"
+            "## Validation\n- Run on uccle_churchill.\n"
+        )
+        lint_errs = GenericOmLinterMixin.lint_generic_mission_text(sim_bad, "docs/missions/011_plan_medium_lint_neg.md", bad_lint_txt)
+        for frag in (
+            "duplicate section(s): ['Contexte']", "canonical sections out of order", "empty section '## Objectif & Invariants'",
+            "unresolved ellipsis placeholder line ('...')", "unresolved angle placeholder(s): ['<bad_placeholder>']",
+            "missing source report on disk: 'data/batches/missing/final_report.md'", "excluded nano-sentinel(s) in '## Validation': ['uccle_churchill']",
+        ):
+            assert any(frag in e for e in lint_errs), f"Expected '{frag}' in {lint_errs}"

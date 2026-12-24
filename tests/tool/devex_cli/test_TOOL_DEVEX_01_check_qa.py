@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from tests.base_test import BaseGeoETLTest
-from tests.tool.batch_scheduler.mixin_batch_scheduler import _isolated_batch_env
+from tests.tool.devex_cli.mixin_batch_env_helpers import _isolated_batch_env
 from tests.tool.devex_cli.mixin_devex_cli import DevexCliSuiteMixin
 from tools.base_tool import BaseCLITool
 from tools.build_transit_baseline import TransitBaselineTool

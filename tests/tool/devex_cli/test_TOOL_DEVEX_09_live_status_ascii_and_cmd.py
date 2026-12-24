@@ -11,9 +11,8 @@ import pytest
 from config.settings import StrictConfig
 from core.utils.utils_dag_routing import get_dag_spec
 from tests.base_test import BaseGeoETLTest
-from tools.batch_scheduler import BATCH_STATE_SCHEMA
+from tests.tool.devex_cli.mixin_batch_env_helpers import BATCH_QUEUE_SCHEMA, BATCH_STATE_SCHEMA
 from tools.live_status import LiveStatusTool
-from tools.mixins.batch_scheduler.mixin_batch_queue import BATCH_QUEUE_SCHEMA
 from tools.mixins.live_status import AsciiRendererMixin, CommandResolverMixin, MAX_ASCII_BYTES, MAX_ASCII_LINES, MAX_COMPACT_BYTES, MAX_COMPACT_LINES
 
 
