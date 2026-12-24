@@ -8,7 +8,7 @@ ai_directives:
     - {id: DIRECT_DISK_EDIT_ZERO_PLACEHOLDER, rule: "Édition in-place confinée à orchestrator/ (0 placeholder) ; tollgate python3 tools/sync_headers.py --no-tree && make tree && make budget && make check-q."}
     - {id: FRACTAL_ARCHITECTURE, rule: "PROD<=350L, TOOL<=250L, TEST<=300L, INI<=140L, YAML_SPEC<=45L, CONFTEST<=60L ; mixins outils 1..4 def ; en-tête 1 ligne sans VERSION ID."}
     - {id: FAIL_FAST_STRICT_CONFIG, rule: "StrictConfig (config['clé'] strict, 0 config.get()) ; 0 bare raise ; exceptions taguées [ORCH-ARC-01]/[ORCH-BATCH-01]/[ORCH-AGY-01] dans config/ et tools/."}
-    - {id: TAG_DRIVEN_TRACEABILITY, rule: "3 specs actives (ORCH-ARC-01, ORCH-BATCH-01, ORCH-AGY-01) en bijection exacte avec les 10 suites hermétiques de tests/ (0 spec planned)."}
+    - {id: TAG_DRIVEN_TRACEABILITY, rule: "3 specs actives (ORCH-ARC-01, ORCH-BATCH-01, ORCH-AGY-01) en bijection exacte avec les 11 suites hermétiques de tests/ (ORCH-ARC-01 : 3, ORCH-BATCH-01 : 7, ORCH-AGY-01 : 1 ; 0 spec planned)."}
     - {id: STRICT_BILINGUALISM, rule: "Code Python, docstrings, configs, Makefiles et tests 100% EN ; chat, AGENTS.md, meta_prompt.yaml, specs YAML, runbooks et OM en FR."}
     - {id: STRANGLER_FIG_ISOLATION, rule: "[GLOBAL-ARC-31] [ORCH-ARC-01] 0 code partagé, 0 import executors/geo_etl/modules/orchestrator.*/boto3/botocore/awscli, 0 évasion sys.path, 0 mutation hors orchestrator/."}
     - {id: SYNOPTIC_RO_AND_SINGLE_WRITER, rule: "Lecture synoptique :ro des 3 repo_tree.txt et git -C /app RO uniquement ; contrat Single-Writer sur LOG_FILE (0 écriture/redirection >, >>, tee)."}
@@ -48,9 +48,10 @@ paths:
   repo_tree_file: "tmp/repo_tree.txt"
   prompts_dir: "docs/prompts"
   prompt_initio_template: "docs/ssot/prompt_initio.txt"
+  generic_om_catalog: "docs/missions/001..006_*.md"
   cutover_runbook: "docs/CUTOVER_RUNBOOK.md"
   batches_shared_dir: "/app/data/batches"
 
 agent_harness_contract:
   contract_file: config/agent_harness_contract.yaml
-  role: "Contrat machine-lu AUTO_PLAN_MANIFEST (NO_OP_CLEAN, <=12/15 fichiers), workspace_targets (geo-etl, isfyou-builder, orchestrator) et ssot_publication_contract ([ORCH-BATCH-01])."
+  role: "Contrat machine-lu AUTO_PLAN_MANIFEST (NO_OP_CLEAN, <=12/15 fichiers), catalogue générique 001..006 (001..005 om_plan, 006 om_read), workspace_targets (geo-etl, isfyou-builder, orchestrator) et ssot_publication_contract ([ORCH-BATCH-01])."

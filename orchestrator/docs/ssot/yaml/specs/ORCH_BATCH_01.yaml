@@ -25,12 +25,14 @@ specifications:
       4) Durcissement om-lint multi-blocs (OmBlockPolicyMixin, double notation accolades/chevrons),
       fallback JIT par préfixe unique 0XX et diagnostic JIT atomique commenté AGY (dequeue_error.md,
       final_report.md, repli déterministe et export direct via batch-export-reports).
+      5) Catalogue générique docs/missions/001..006_*.md (001..005 READ_ONLY_PLAN/om_plan, 006
+      READ_ONLY/om_read) aligné avec agent_harness_contract.yaml et verrouillé par om-lint.
     implementation: >-
-      config/agent_harness_contract.yaml, tools/base_tool.py, tools/om_manager.py,
-      tools/mixins/om_manager/*.py, tools/batch_scheduler.py, tools/batch_spawn_plan.py,
-      tools/mixins/batch_scheduler/mixin_batch_{admin,archive,auto_spawn,control,dequeue_diag,
-      ergonomics,exit_classifier,git_commit,hierarchy,materializer,queue,reports,resume_recovery,
-      runs,self_heal_runner,spawn_guards,ssot_publish,target_scope,telemetry,worker}.py
+      config/agent_harness_contract.yaml, docs/missions/001..006_*.md, tools/base_tool.py,
+      tools/om_manager.py, tools/mixins/om_manager/*.py, tools/batch_scheduler.py,
+      tools/batch_spawn_plan.py, tools/mixins/batch_scheduler/mixin_batch_{admin,archive,auto_spawn,
+      control,dequeue_diag,ergonomics,exit_classifier,git_commit,hierarchy,materializer,queue,
+      reports,resume_recovery,runs,self_heal_runner,spawn_guards,ssot_publish,target_scope,telemetry,worker}.py
     test_binding:
       - "test_ORCH_BATCH_01_om_manager_and_scope.py"
       - "test_ORCH_BATCH_01_queue_hierarchy_and_5b_status.py"
@@ -38,3 +40,4 @@ specifications:
       - "test_ORCH_BATCH_01_auto_spawn_noop_and_cross_target.py"
       - "test_ORCH_BATCH_01_self_heal_eperm_and_resume.py"
       - "test_ORCH_BATCH_01_multiblock_lint_and_dequeue_diag.py"
+      - "test_ORCH_BATCH_01_generic_om_catalog.py"

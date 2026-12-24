@@ -179,7 +179,7 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
     }.issubset(mp_doc.keys())
 
     specs_dir = ORCH_ROOT / "docs/ssot/yaml/specs"
-    expected_counts: Dict[str, int] = {"ORCH-ARC-01": 3, "ORCH-AGY-01": 1, "ORCH-BATCH-01": 6}
+    expected_counts: Dict[str, int] = {"ORCH-ARC-01": 3, "ORCH-AGY-01": 1, "ORCH-BATCH-01": 7}
     known_spec_ids: Set[str] = set()
     active_spec_ids: Set[str] = set()
     active_bindings: Set[str] = set()
@@ -208,7 +208,7 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
         active_spec_ids.add(sid); active_bindings.update(spec_tests)
 
     actual_tests = {p.name for p in (ORCH_ROOT / "tests").glob("test_*.py")}
-    assert len(actual_tests) == 10 and active_bindings == actual_tests
+    assert len(actual_tests) == 11 and active_bindings == actual_tests
 
     found_tags: Set[str] = {
         tag for rel in get_physical_files(ORCH_ROOT)
