@@ -1,25 +1,24 @@
 # docs/guides/infra/activation_multi_pays_transfrontaliere.md
 
-# Guide 26 — Activation Multi-Pays & Corridors Transfrontaliers (`BE` / `LU` / `FR` / `NL` / `DE`)
+# Activation Multi-Pays & Corridors Transfrontaliers (`BE` / `LU` / `FR` / `NL` / `DE`)
 
-Ce guide constitue le runbook opérationnel complet de l'**Étape 5** qui étend l'architecture **Multi-DAG (`OVERTURE` / `INFRA` / `ISO`)** sur l'ensemble de la Belgique nationale et des **corridors transfrontaliers européens (`BE` + `LU`, `FR`, `NL`, `DE`)** en projection pan-européenne unique **`EPSG:3035`** (ETRS89-LAEA Europe), avec double enveloppe mathématique `TOI + halo_buffer_km`, fusion multi-PBF `osmium-tool`, catalogues GTFS multi-opérateurs, divisions administratives `L1..L5` multi-pays et enrichissement multilingue (`FR` / `NL` / `DE` / `LB`).
+Ce guide constitue le runbook opérationnel complet qui étend l'architecture **Multi-DAG (`4` DAGs : `OVERTURE` / `INFRA` / `ISO` / `EXPORTS`, `29` étapes, `28` CSV SSOT)** sur l'ensemble de la Belgique nationale et des **corridors transfrontaliers européens (`BE` + `LU`, `FR`, `NL`, `DE`)** en projection pan-européenne unique **`EPSG:3035`** (ETRS89-LAEA Europe), avec double enveloppe mathématique `TOI + halo_buffer_km`, fusion multi-PBF `osmium-tool`, catalogues GTFS multi-opérateurs, divisions administratives `L1..L5` multi-pays et enrichissement multilingue (`FR` / `NL` / `DE` / `LB`).
 
 ---
 
-## 1. Socle Déclaratif des Périmètres (`config/csv/perimeters_toi_cfg.csv` & `config/ini/global_crossborder_perimeters.ini`)
+## 1. Socle Déclaratif des Périmètres (`config/csv/perimeters_toi_cfg.csv` & `config/ini/perimeters_toi.ini`)
 
-Les **`16` périmètres** (`9` nationaux `BE` + `1` national `LU` + `6` corridors transfrontaliers) sont déclarés dans `config/csv/perimeters_toi_cfg.csv` (`22` colonnes incluant `scale_order`, PK `toi_slug`) et leurs BBOX sont hydratées dynamiquement par `config/settings.py` (zéro duplication `toi_*` dans `config/ini/global_crossborder_perimeters.ini`) (`[GLOBAL-DEF-TOI]`, `[TOOL-DEVEX-05]`).
+Les **`30` périmètres** (`25` actifs `enabled=true` + `5` en réserve `enabled=false`) sont déclarés dans `config/csv/perimeters_toi_cfg.csv` (`22` colonnes incluant `scale_order`, PK `toi_slug`), complétés par **`18` typologies `*_ring{1,2,3}_res6`** dans `config/ini/perimeters_toi.ini`, et leurs BBOX sont hydratées dynamiquement par `config/settings.py` (`[GLOBAL-DEF-TOI]`, `[TOOL-DEVEX-05]`, `[TOOL-DEVEX-17]`).
 
 | `toi_slug` | Pays Actifs (`active_countries_pipe`) | `metric_crs` | `halo_buffer_km` | `osm_bundle_id` | `default_gtfs_profile` | Statut (`enabled`) |
 | :--- | :---: | :---: | :---: | :--- | :--- | :---: |
-| `uccle_churchill` .. `belgium` (`9` TOI BE) | `*\|BE` | `EPSG:3035` | `0.0` | `benelux_fr_de__osm` | `benelux_fr_de__gtfs_peak` | `true` |
+| `uccle_churchill` .. `belgium` + pôles BE (`19` TOI BE / BE-FR / BE-NL / BE-DE) | `*\|BE` (ou `BE\|{FR,NL,DE}`) | `EPSG:3035` | `0.0` | `benelux_fr_de__osm` | `benelux_fr_de__gtfs_peak` | `true` |
 | **`luxembourg`** (`scale_order=5`) | **`*\|LU`** | **`EPSG:3035`** | **`0.0`** | **`benelux_fr_de__osm`** | **`benelux_fr_de__gtfs_peak`** | **`true`** |
-| **`arlon_luxembourg`** (pilote) | **`*\|BE\|LU`** | **`EPSG:3035`** | **`15.0`** | **`benelux_fr_de__osm`** | **`benelux_fr_de__gtfs_peak`** | **`true`** |
-| `lille_mouscron_crossborder` | `*\|BE\|FR` | `EPSG:3035` | `15.0` | `be_fr_nord` | `be_fr_nord_peak_0800` | `false` |
-| `maastricht_liege_crossborder` | `*\|BE\|NL` | `EPSG:3035` | `15.0` | `be_nl_limburg` | `be_nl_limburg_peak_0800` | `false` |
-| `aachen_eupen_crossborder` | `*\|BE\|DE` | `EPSG:3035` | `15.0` | `be_de_aachen` | `be_de_aachen_peak_0800` | `false` |
-| `hainaut_crossborder` | `*\|BE\|FR` | `EPSG:3035` | `15.0` | `be_fr_nord` | `be_fr_nord_peak_0800` | `false` |
-| `benelux_border_corridor` | `*\|BE\|FR\|NL\|LU\|DE` | `EPSG:3035` | `0.0` | `benelux_border_corridor` | `benelux_corridor_peak_0800` | `false` |
+| **`arlon_luxembourg`** (`scale_order=4`) & **`lux_saar_lorraine_triborder`** | `*\|BE\|LU` / `*\|BE\|DE\|FR\|LU` | **`EPSG:3035`** | `15.0` / `0.0` | **`benelux_fr_de__osm`** | **`benelux_fr_de__gtfs_peak`** | **`true`** |
+| **`benelux_fr_de`** (`scale_order=6`, `2 682` tuiles `H3 Res 6`, baseline release) | **`*\|BE\|FR\|NL\|LU\|DE`** | **`EPSG:3035`** | **`0.0`** | **`benelux_fr_de__osm`** | **`benelux_fr_de__gtfs_peak`** | **`true`** |
+| `lille_mouscron_crossborder`, `maastricht_liege_crossborder`, `aachen_eupen_crossborder`, `hainaut_crossborder`, `benelux_border_corridor` (`5` TOI réserve) | `*\|BE\|{FR,NL,DE}` / `5` pays | `EPSG:3035` | `15.0` / `0.0` | Bundles legacy / `benelux_fr_de__osm` | Profils legacy / `benelux_fr_de__gtfs_peak` | `false` |
+
+- **Double sentinelle canonique (`config/agent_harness_contract.yaml`, `[TOOL-DEVEX-17]`)** : toute validation pipeline `OVERTURE`/`INFRA`/`ISO` exécute **`brussels_ring2_res6`** (`82` tuiles `H3 Res 6`, `metropolis`, `BE`, `FR/NL`, `4` GTFS) + **`westhoek_rural_ring1_res6`** (`60` tuiles `H3 Res 6`, `rural_crossborder`, `BE/FR`, `NL/FR`, `10` GTFS) = **`142` tuiles**, `0` chevauchement (`dataset=benelux_border_corridor`) ; `benelux_fr_de` (`2 682` tuiles) est réservé aux benchmarks, montées en charge et releases commerciales (`0` nano-sentinelle).
 
 Lors de `make iso-activate` ou `make infra-activate`, `tools/mixins/toggle_aliases/mixin_override_builder.py` et `tools/mixins/toggle_aliases/mixin_cli_actions.py` valident d'abord `toi` via `resolve_toi_context(require_enabled=True)` (Fail-Fast sans repli INI silencieux), vérifient la parité `profile.osm_bundle_id == spec.osm_bundle_id`, puis propagent automatiquement dans l'override horodaté `active_countries`, `default_country_iso2`, `default_region_scope`, `metric_crs`, `halo_buffer_km`, `active_osm_bundle`, `active_gtfs_profile`, `valhalla_health_probe_*` et les coordonnées `central_hub_lat/lon` utilisées par `INFRA 50/55` (`infra_build_routing_pillars` / `infra_build_transit_probes`).
 
@@ -47,8 +46,8 @@ Pour éliminer les effets de bord frontaliers (cibles, routes, arrêts GTFS ou i
 
 ## 3. Unification Pan-Européenne `metric_crs` (`EPSG:3035` unique) (`[GLOBAL-ARC-10]`, `[GLOBAL-ARC-36]`)
 
-- **Liste blanche stricte (`ALLOWED_METRIC_CRS`)** : `ALLOWED_METRIC_CRS = frozenset({"EPSG:3035"})` est défini comme source unique dans `core/utils/config/ssot_footprint_resolver.py` (ré-exporté par `core/audit/utils_parquet_contracts.py` et `core/utils/geometry/halo_envelope.py`). Toute autre valeur (dont l'historique `EPSG:3812` ou `EPSG:4326`) lève une `ValueError` Fail-Fast `[GLOBAL-ARC-10]`.
-- **Unification pan-européenne (`16/16` TOI en `EPSG:3035`)** : les `9` TOI belges, le Luxembourg et les `6` corridors transfrontaliers partagent la même projection ETRS89-LAEA Europe (`EPSG:3035`), garantissant une conservation stricte des aires (`Equal-Area`) et supprimant tout biais métrique entre TOI nationaux et transfrontaliers (écart linéaire `< 0.05 %` vs Lambert 2008).
+- **Liste blanche stricte (`ALLOWED_METRIC_CRS`)** : `ALLOWED_METRIC_CRS = frozenset({"EPSG:3035"})` est défini comme source unique dans `core/utils/config/ssot_footprint_resolver.py` (ré-exporté par `core/audit/utils_parquet_contracts.py` et `core/utils/geometry/halo_envelope.py`). Toute projection legacy hors `EPSG:3035` lève une `ValueError` Fail-Fast `[GLOBAL-ARC-10]`.
+- **Unification pan-européenne (`30/30` TOI en `EPSG:3035`)** : l'ensemble des `30` périmètres (`25` actifs + `5` réserve) et des `18` typologies `perimeters_toi.ini` partagent la même projection ETRS89-LAEA Europe (`EPSG:3035`), garantissant une conservation stricte des aires (`Equal-Area`) et supprimant tout biais métrique entre TOI nationaux et transfrontaliers (écart linéaire `< 0.05 %` vs Lambert 2008).
 - **Contrats Parquet paramétriques (`target_crs: "METRIC_CRS"`)** : les contrats Parquet (`config/contracts/*.yaml`) déclarent `target_crs: "METRIC_CRS"`, résolu dynamiquement en `GEOMETRY('EPSG:3035')` via `ParquetContractValidator` (`core/parquet_contracts.py`).
 - **Règle d'axe immuable** : toutes les projections SQL conservent le 4e argument `always_xy = true` (`ST_Transform(..., 'OGC:CRS84', '{metric_crs}', true)`).
 
@@ -56,7 +55,7 @@ Pour éliminer les effets de bord frontaliers (cibles, routes, arrêts GTFS ou i
 
 ## 4. Fusion Multi-PBF OSM (`config/csv/osm_sources_cfg.csv` & `osmium-tool`) (`[REG-VAL-10]`, `[REG-VAL-11]`)
 
-`config/csv/osm_sources_cfg.csv` (`14` lignes, `9` colonnes, PK `osm_source_id`) définit **`6` bundles OSM** (`be_national`, `be_lu_crossborder`, `be_fr_nord`, `be_nl_limburg`, `be_de_aachen`, `benelux_border_corridor`) :
+`config/csv/osm_sources_cfg.csv` (`15` lignes, `9` colonnes, PK `osm_source_id`) définit **`7` bundles OSM** (`benelux_fr_de__osm` actif `enabled=true` + `6` bundles en réserve : `be_national`, `be_lu_crossborder`, `be_fr_nord`, `be_nl_limburg`, `be_de_aachen`, `benelux_border_corridor`) :
 
 1. **Co-localisation Bronze (`data/in/osm/<osm_release>/`)** : tous les fichiers PBF d'un bundle (ex. `belgium.osm.pbf` et `luxembourg.osm.pbf`) résident côte à côte dans `data/in/osm/<osm_release>/` (monté `:ro`).
 2. **Empreinte déterministe `tiles_hash`** (`core/utils/execution/exec_valhalla_cache.py`) :
@@ -71,16 +70,16 @@ Pour éliminer les effets de bord frontaliers (cibles, routes, arrêts GTFS ou i
 
 ## 5. Catalogues GTFS Multi-Pays, Divisions `L1..L5` & Enrichissement Multilingue (`FR`/`NL`/`DE`/`LB`)
 
-1. **GTFS Multi-Pays (`config/csv/gtfs_sources_cfg.csv`, périmètre actif strict `BE + LU`)** :
-   - **Opérateurs actifs (`enabled=true`, `5` opérateurs)** : `BE` (`STIB` -> `stib`, `TEC` -> `tec`, `De Lijn` -> `delijn`, `SNCB` -> `sncb`) et `LU` (`Mobiliteit_LU` -> `Mobiliteit_LU`, `valid_from=2026-11-19`, `valid_to=2026-12-12`), tous couverts par des tuples `TRANSIT_STOP` en bijection `1:1` dans `routing_tuples_cfg.csv` et `wide_isochrone_tuples_cfg.csv` (`807` tuples, dont `stop_mobiliteit_lu__stop_{bus,tram,rail}` et `9` tuples nominatifs `enabled=false` alignés `1:1` sur `gtfs_sources_cfg.operator_name`).
-   - **Opérateurs frontaliers reportés à un lot ultérieur (`enabled=false`, `5` opérateurs)** : `FR` (`SNCF_TER_HDF` -> `sncf_ter_hdf`, `Ilevia_Lille` -> `ilevia_lille`), `NL` (`OVapi_NL` -> `ovapi_nl`) et `DE` (`AVV_Aachen` -> `avv_aachen`, `DELFI_DE_Rail` -> `delfi_de_rail`). Le résolveur SSOT unique `core/utils/config/ssot_footprint_resolver.py` (`[GLOBAL-ARC-30]`) impose les invariants `I1..I9` dont la **bijection bidirectionnelle** sur `enabled=true` entre `gtfs_sources_cfg.operator_name` et les tuples `TRANSIT_STOP` de `routing_tuples_cfg.csv` / `wide_isochrone_tuples_cfg.csv`, ainsi que l'isolation runtime `O_toi` dans `load_cfg_csv_to_temp_table()`.
-   - **Co-localisation sans sous-dossiers pays** : les dossiers opérateurs résident directement sous `data/in/gtfs/<gtfs_release>/<folder_name>/` (ex. `data/in/gtfs/20261002/Mobiliteit_LU/`).
-   - **Profil transfrontalier `be_crossborder_peak_0800`** (`config/csv/gtfs_profiles_cfg.csv`) : date de référence `2026-11-24` à `08:00`, `stop_times_window = ALL_DAY`, polygone d'élagage **`BE_CROSSBORDER_HALO`** (`config/csv/gtfs_prune_polygons_cfg.csv`), et préfixage strict `id_prefix` anti-collision (`[REG-GTFS-01]`).
-2. **Divisions Administratives Multi-Pays `L1..L5` (`config/csv/division_levels_cfg.csv`, `29` règles)** :
+1. **GTFS Multi-Pays (`config/csv/gtfs_sources_cfg.csv`, `19` colonnes, `13/13` opérateurs actifs `BE/LU/FR/NL/DE`)** :
+   - **Opérateurs actifs (`enabled=true`, `13` opérateurs)** : `BE` (`STIB`, `TEC`, `De Lijn`, `SNCB`), `LU` (`Mobiliteit_LU`), `FR` (`SNCF_OpenData`, `Grand_Est`, `Ilevia`, `DKBUS`, `STIBUS`, `Transvilles`), `NL` (`OVapi_NL`) et `DE` (`DELFI_DE`), tous couverts par des tuples `TRANSIT_STOP` en bijection `1:1` dans `routing_tuples_cfg.csv` et `wide_isochrone_tuples_cfg.csv` (**`813` tuples**).
+   - **Bijection bidirectionnelle & isolation runtime `O_toi`** : le résolveur SSOT unique `core/utils/config/ssot_footprint_resolver.py` (`[GLOBAL-ARC-30]`) impose les invariants `I1..I9` dont la bijection bidirectionnelle sur `enabled=true` entre `gtfs_sources_cfg.operator_name` et les tuples `TRANSIT_STOP` de `routing_tuples_cfg.csv` / `wide_isochrone_tuples_cfg.csv`, ainsi que l'isolation runtime `O_toi` dans `load_cfg_csv_to_temp_table()`.
+   - **Co-localisation sans sous-dossiers pays** : les dossiers opérateurs résident directement sous `data/in/gtfs/<gtfs_release>/<folder_name>/` (ou sous `data/infra/prepared/active/gtfs_normalized/<folder_name>/`).
+   - **Profils transfrontaliers actifs (`config/csv/gtfs_profiles_cfg.csv`, `10` lignes / `13` cols)** : `benelux_fr_de__gtfs_peak` (`08:00`) et `benelux_fr_de__gtfs_offpeak` (`14:00`), `stop_times_window = ALL_DAY`, polygone d'élagage **`BE_CROSSBORDER_HALO`** (`config/csv/gtfs_prune_polygons_cfg.csv`), et préfixage strict `id_prefix` anti-collision (`[REG-GTFS-01]`).
+2. **Divisions Administratives Multi-Pays `L1..L5` (`config/csv/division_levels_cfg.csv`, `29` règles, `17` cols)** :
    - Règles hiérarchiques `L1..L5` dédiées pour `BE`, `FR`, `NL`, `LU` et `DE` (`core/logic_overture_build_division_store.py`).
    - Neutralisation stricte du repli `country = 'BE'` hors Belgique (`core/sql/overture_build_division_store/02_merged_filtered_view.sql`) : chaque commune luxembourgeoise (Luxembourg, Steinfort, Käerjeng, Differdange) porte `country = 'LU'` sans aucune fuite `'BE'`.
 3. **Enrichissement Multilingue (`FR` / `NL` / `DE` / `LB`)** :
-   - `config/csv/street_lexical_rules_cfg.csv` (`105` règles), `config/csv/brands_affluence_cfg.csv` (`194` motifs dont enseignes LU/FR/NL/DE), `config/csv/building_3d_rules_cfg.csv` (`33` règles) et `config/csv/targets_0d_hygiene_cfg.csv` (`22` règles, incluant les gares `CFL` et hôpitaux `CHL`).
+   - `config/csv/street_lexical_rules_cfg.csv` (`157` règles, `9` cols), `config/csv/brands_affluence_cfg.csv` (`269` motifs dont enseignes `BE`/`LU`/`FR`/`NL`/`DE`, `12` cols), `config/csv/building_3d_rules_cfg.csv` (`34` règles, `10` cols) et `config/csv/targets_0d_hygiene_cfg.csv` (`22` règles, `13` cols, incluant les gares `CFL` et hôpitaux `CHL`).
 
 ---
 
@@ -153,7 +152,7 @@ make infra-sources-status
 
 ## 8. Complétion Incrémentale Cache H3 Res 6 (`valhalla_isochrones_res9`) — Palier 3 (`benelux_fr_de`)
 
-La complétion du cache partitionné `valhalla_isochrones_res9` (`cache_layout=h3_res6_v2`, `drop=2026-11-26`, `active_osm_bundle=benelux_fr_de__osm`, `active_gtfs_profile=benelux_fr_de__gtfs_peak`, `tiles_hash=dae097261af7ed04`, `gtfs_bundle_hash=8badb9008e84bdf4`) sur les **`2,682` tuiles `H3 Res 6`** de `benelux_fr_de` (`[REG-VAL-11]`, `[REG-VAL-12]`) est pilotée en vagues incrémentales découpées en sous-vagues atomiques de `100` tuiles (checkpoint `profile_cache_manifest.json` et reprise idempotente zéro perte) :
+La complétion du cache partitionné `H3 Res 6` (aujourd'hui aligné en `cache_layout=h3_res6_v3` découplant `shared_isochrones` / `transit_isochrones` / `shared_routing` sous `osm_graph_hash` ; jalon historique pré-V3 `2026-11-30` ci-dessous sur `drop=2026-11-26`, `active_osm_bundle=benelux_fr_de__osm`, `active_gtfs_profile=benelux_fr_de__gtfs_peak`, `tiles_hash=dae097261af7ed04`, `gtfs_bundle_hash=8badb9008e84bdf4`) sur les **`2,682` tuiles `H3 Res 6`** de `benelux_fr_de` (`[REG-VAL-11]`, `[REG-VAL-12]`) est pilotée en vagues incrémentales découpées en sous-vagues atomiques de `100` tuiles (checkpoint `profile_cache_manifest.json` et reprise idempotente zéro perte) :
 
 | Jalon (`2026-11-30`) | Couverture `H3 Res 6` | Partitions (`Complete / Partial`) | Volume (`Rows`) | Taille ZSTD (`Size_MB`) | Ratio `transit / pedestrian` | Durée & Débit |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -187,15 +186,16 @@ La montée en charge réelle du corridor complet **`benelux_fr_de`** (`dataset=b
 | **`ISO_20261212T125842`** *(Baseline V3 Active)* | **`7/7` étapes ISO (`15..52`, `0` HTTP Valhalla)** **DONE** (`2,453.96 s` / `40.9 min`) | `10` Parquets, **`1,752,567,071` rows**, **`8,598.763 MB`** (`14,968,592` cellules `H3 Res 12`) | `V1_RAM=0.0 MB`, `V2_RAM=0.0 MB` (Dual-Valhalla arrêté `[OPS-VALHALLA-MEM]`), `0` OOM, `0` spill leak |
 | `ISO_20261130T194253` *(Historique V2 pré-V3)* | Ancien monolithe `00..52` Warm **DONE** (`5,205.11 s`) | `30,442.5 MB` ZSTD total (avant migration `OVERTURE 48/50/60` & `INFRA 50/55`) | Pic `geo-etl` `58,642.5 MB` (combiné `~97.4 GB`), `0` OOM |
 
-### État Consolidé du Cache Valhalla `h3_res6_v2` (`benelux_fr_de`)
-- **Identité d'infrastructure** : `cache_layout = h3_res6_v2`, `tiles_hash = dae097261af7ed04`, `gtfs_bundle_hash = 8badb9008e84bdf4`, `profile_id = benelux_fr_de__gtfs_peak`.
+### Architecture Courante du Cache Valhalla `h3_res6_v3` & Jalon Historique Pré-V3 (`benelux_fr_de`)
+- **Identité d'infrastructure V3 (`cache_layout = h3_res6_v3`)** : découple l'empreinte routière `osm_graph_hash` du profil horaire `profile_id__gtfs_bundle_hash` sur **`5` tables partitionnées `H3 Res 6`** (`shared_isochrones`, `transit_isochrones`, `edges_res11_cache`, `macro_edges_res9_cache`, `transit_probes_res9_cache`) + `infra_targets/`.
+- **Jalon historique pré-V3 (`2026-11-30`, `tiles_hash = dae097261af7ed04`, `gtfs_bundle_hash = 8badb9008e84bdf4`, `profile_id = benelux_fr_de__gtfs_peak`)** :
 
-| Table Cache (`h3_res6_v2`) | Partitions `H3 Res 6` | Volume (`Rows`) | Taille ZSTD (`MB`) |
+| Table Cache (`h3_res6_v3` / Jalon historique `2026-11-30`) | Partitions `H3 Res 6` | Volume Historique (`Rows`) | Taille ZSTD (`MB`) |
 | :--- | :---: | :---: | :---: |
-| `edges_res11_cache` | `3,063` | `520,456,162` | `2,063.491` |
-| `macro_edges_res9_cache` | `3,063` | `16,049,948` | `77.336` |
-| `transit_probes_res9_cache` | `3,063` | `129,607` | `4.767` |
-| `valhalla_isochrones_res9` | `2,682 / 2,682` (complètes) | `941,428,684` | `810.694` |
+| `edges_res11_cache` (`shared_routing/`, `INFRA 50`) | `3,063` | `520,456,162` | `2,063.491` |
+| `macro_edges_res9_cache` (`shared_routing/`, `INFRA 50`) | `3,063` | `16,049,948` | `77.336` |
+| `transit_probes_res9_cache` (`profiles/`, `INFRA 55`) | `3,063` | `129,607` | `4.767` |
+| `shared_isochrones` + `transit_isochrones` (`INFRA 40/45`, ex-isochrones unifiés pré-V3) | `2,682 / 2,682` (complètes) | `941,428,684` | `810.694` |
 
 ---
 
@@ -208,8 +208,8 @@ La validation autonome historique pré-V3 du corridor 5 pays **`benelux_fr_de`**
 | **Triplet `(release, dataset, toi)`** | `release=2026-10-21.0`, `dataset=benelux_border_corridor`, `toi=benelux_fr_de` (`BE \| FR \| NL \| LU \| DE`, `EPSG:3035`) |
 | **Empreintes `lineage_v1`** | `drop_date=2026-11-26`, `profile=benelux_fr_de__gtfs_peak`, `tiles_hash=dae097261af7ed04`, `gtfs_bundle_hash=8badb9008e84bdf4`, `valhalla_graph_hash=c17ca88bd0faea82`, `cache_res6_hash=a109260a42cb5652` |
 | **Empreinte Spatiale** | **`2,682` tuiles `H3 Res 6`**, `552,839` parents `H3 Res 9`, **`17,207,871` aimants `H3 Res 12`** (`17,206,262` lignes TT Matrix Stage `38`) |
-| **Durée & Volumes Clés (Warm)** | **`5,205.11 s`** (`1 h 26 m 45 s` total / `5,186.55 s` télémétrie) — Stage `35` : `511.88 s` (`470.15M` rows, `1,728.7 MB`) ; Stage `37` : `422.58 s` (**`1,451.64M` rows**, `4,921.0 MB`) ; Stage `38` : `742.53 s` (`17.21M` rows, `979.0 MB`) ; Stage `52` : `214.91 s` (`34.42M` rows, `348.2 MB`) ; Total capsule `30,442.5 MB` |
-| **Télémétrie RAM / Spill** | Pic `geo-etl` : `58,642.5 MB` (Stage `38`, combiné `~97.4 GB`) ; Stage `37` streaming `O(1)` : **`9,913.9 MB`** ; Spill disque max : `10,805.16 MB` (Stage `36`) & `9,508.17 MB` (Stage `19`) |
+| **Durée & Volumes Clés (Warm)** | **`5,205.11 s`** (`1 h 26 m 45 s` total / `5,186.55 s` télémétrie) — anciens stages routage/sondes migrés en `INFRA 50/55` (`511.88 s`, `470.15M` rows, `1,728.7 MB`) ; Stage `37` : `422.58 s` (**`1,451.64M` rows**, `4,921.0 MB`) ; Stage `38` : `742.53 s` (`17.21M` rows, `979.0 MB`) ; Stage `52` : `214.91 s` (`34.42M` rows, `348.2 MB`) ; Total capsule `30,442.5 MB` |
+| **Télémétrie RAM / Spill** | Pic `geo-etl` : `58,642.5 MB` (Stage `38`, combiné `~97.4 GB`) ; Stage `37` streaming `O(1)` : **`9,913.9 MB`** ; Spill disque max : `10,805.16 MB` (anciens stages routage/sondes migrés en `INFRA 50/55`) & `9,508.17 MB` (ancien stage morphologie migré en `OVERTURE 50`) |
 | **Matrice Crescendo & Dashboard** | **`4 / 12 DONE`** (`P1_A1`, `P2_A1`, `P2_A2`, `P3_A1`) dans `data/metrics/crescendo_matrix.{parquet,report.md}` et `data/metrics/metrics_charts.html` (`43 KB`, `0` URL externe) |
 
 ### Prévisions Recalibrées (`make metrics-forecast toi=benelux_fr_de`, `150` runs) & Forensics Stage 52

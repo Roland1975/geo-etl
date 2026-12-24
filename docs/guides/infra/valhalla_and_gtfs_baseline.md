@@ -4,7 +4,7 @@
 
 Source: [https://data.gtfs.be](https://data.gtfs.be)
 
-Valhalla `3.5.1` compiles a routable multimodal graph combining the OpenStreetMap road network (`belgium.osm.pbf` or merged cross-border bundles via `config/csv/osm_sources_cfg.csv`) and multi-country public transit schedules (GTFS: `STIB`, `TEC`, `De Lijn`, `SNCB`, plus cross-border operators such as `Mobiliteit_LU` under profile `benelux_fr_de__gtfs_peak` / `BE_CROSSBORDER_HALO`). The full infrastructure lifecycle is orchestrated by the sovereign **`INFRA` DAG** (`9` stages: `00, 05, 10, 20, 30, 40, 45, 50, 55`, **`infra_v3`** disk layout & **`h3_res6_v3`** cache, tri-fingerprint `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, multi-operator versioned GTFS catalog with explicit non-silent fallback, immutable revision history `manifests/revisions/REV_*.json`, zero-downtime `make infra-promote` / $O(1)$ `make infra-rollback`, and Fail-Fast `INFRA -> ISO` pre-flight contract enabling `0`-HTTP `ISO` runs). For deep internal invariants, see [Guide 24 — Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/infra/referentiel_implementation_valhalla_3_5_et_gtfs.md) and for full cross-border activation (`benelux_fr_de`, `EPSG:3035`), see [Guide 26 — Activation Multi-Pays Transfrontalière](docs/guides/infra/activation_multi_pays_transfrontaliere.md).
+Valhalla `3.5.1` compiles a routable multimodal graph combining the OpenStreetMap road network (`belgium.osm.pbf` or merged cross-border bundles via `config/csv/osm_sources_cfg.csv`) and multi-country public transit schedules (GTFS: `13` active operators `BE/LU/FR/NL/DE` under profile `benelux_fr_de__gtfs_peak` / `benelux_fr_de__gtfs_offpeak`). The full infrastructure lifecycle is orchestrated by the sovereign **`INFRA` DAG** (`9` stages: `00, 05, 10, 20, 30, 40, 45, 50, 55`, **`infra_v3`** disk layout & **`h3_res6_v3`** cache, tri-fingerprint `gtfs_bundle_hash` / `tiles_hash` / `profile_id`, multi-operator versioned GTFS catalog with explicit non-silent fallback, immutable revision history `manifests/revisions/REV_*.json`, zero-downtime `make infra-promote` / $O(1)$ `make infra-rollback`, and Fail-Fast `INFRA -> ISO` pre-flight contract enabling `0`-HTTP `ISO` runs). For deep internal invariants, see [Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/infra/referentiel_implementation_valhalla_3_5_et_gtfs.md) and for full cross-border activation (`benelux_fr_de`, `EPSG:3035`), see [Activation Multi-Pays Transfrontalière](docs/guides/infra/activation_multi_pays_transfrontaliere.md).
 
 ---
 
@@ -15,17 +15,17 @@ The routing tier runs two identical Valhalla `3.5.1` HTTP servers in parallel be
 
 | Service | Host Port | Internal URL | Image | Runtime & Memory Tuning |
 | :--- | :---: | :--- | :--- | :--- |
-| **`valhalla`** | `8002:8002` | `http://valhalla:8002` | `ghcr.io/gis-ops/docker-valhalla/valhalla:latest` (`3.5.1`) | `user: "1000:1000"`, `mem_limit: 16g`, `VALHALLA_CONCURRENCY=12`, runtime `jq` patch (`/custom_files/valhalla.json -> /tmp/valhalla_runtime.json`, `thor.clear_reserved_memory=true`, `mjolnir.max_cache_size=536870912`), `ulimits.nofile = 1048576`, `MALLOC_ARENA_MAX=2`, `GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072` |
-| **`valhalla-2`** | `8003:8002` | `http://valhalla-2:8002` | `ghcr.io/gis-ops/docker-valhalla/valhalla:latest` (`3.5.1`) | `user: "1000:1000"`, `mem_limit: 16g`, `VALHALLA_CONCURRENCY=12`, runtime `jq` patch (`/custom_files/valhalla.json -> /tmp/valhalla_runtime.json`, `thor.clear_reserved_memory=true`, `mjolnir.max_cache_size=536870912`), `ulimits.nofile = 1048576`, `MALLOC_ARENA_MAX=2`, `GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072` |
+| **`valhalla`** | `8002:8002` | `http://valhalla:8002` | `ghcr.io/gis-ops/docker-valhalla/valhalla:latest` (`3.5.1`) | `user: "1000:1000"`, `mem_limit: 20g`, `VALHALLA_CONCURRENCY=14` (Dual-Valhalla `2x14`), runtime `jq` patch (`/custom_files/valhalla.json -> /tmp/valhalla_runtime.json`, `thor.clear_reserved_memory=true`, `mjolnir.max_cache_size=2147483648`), `ulimits.nofile = 1048576`, `MALLOC_ARENA_MAX=4`, `GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072` |
+| **`valhalla-2`** | `8003:8002` | `http://valhalla-2:8002` | `ghcr.io/gis-ops/docker-valhalla/valhalla:latest` (`3.5.1`) | `user: "1000:1000"`, `mem_limit: 20g`, `VALHALLA_CONCURRENCY=14` (Dual-Valhalla `2x14`), runtime `jq` patch (`/custom_files/valhalla.json -> /tmp/valhalla_runtime.json`, `thor.clear_reserved_memory=true`, `mjolnir.max_cache_size=2147483648`), `ulimits.nofile = 1048576`, `MALLOC_ARENA_MAX=4`, `GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072` |
 
 ### Strict Separation: Immutable Inputs `data/in/` (`:ro`) vs Compiled Artifacts `data/infra/` (`infra_v3`)
-Zero `.log` files are ever written at the `data/` root; all execution logs live inside DAG-partitioned Time Capsules (`data/runs/infra/INFRA_*/` and `data/runs/iso/ISO_*/`):
+Zero `.log` files are ever written at the `data/` root; all execution logs live inside DAG-partitioned Time Capsules (`data/runs/infra/INFRA_*/`, `data/runs/iso/ISO_*/`, `data/runs/overture/OVERTURE_*/`, `data/runs/exports/EXP_*/`):
 
 ```text
-IMMUTABLE RAW INPUTS (READ-ONLY :ro) & CSV SSOT (25 tables)
+IMMUTABLE RAW INPUTS (READ-ONLY :ro) & CSV SSOT (28 CSV tables)
   data/in/osm/<osm_release>/*.osm.pbf                           ──► /osm:ro (mono-PBF or osmium merge -> data/infra/osm_merged/<osm_release>/<osm_bundle_id>.osm.pbf)
   data/in/gtfs/<operator_release_tag|fallback_release_tag>/...  ──► /gtfs_feeds:ro
-  config/csv/osm_sources_cfg.csv (9 cols) + gtfs_sources_cfg.csv (19 cols) + gtfs_prune_polygons_cfg.csv (7 cols) + gtfs_profiles_cfg.csv (13 cols)
+  config/csv/osm_sources_cfg.csv (9 cols) + gtfs_sources_cfg.csv (19 cols) + gtfs_prune_polygons_cfg.csv (7 cols) + gtfs_profiles_cfg.csv (13 cols) + valhalla_routing_profiles_cfg.csv (17 cols)
         │
         ▼
 DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/infra/INFRA_<TS>_<osm>_<profile>_<toi>/)
@@ -53,15 +53,20 @@ DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/i
   ├──► [30] infra_swap_and_healthcheck  (fcntl.flock exclusive lock + atomic swap + rollback)
   │      └─► data/infra/valhalla_tiles/active -> <tiles_hash>   (atomic symlink, Dual-Valhalla 8002/8003 OK)
   │
-  └──► [40] infra_build_isochrones_res9  (fcntl.flock cache write lock + incremental H3 Res 6 tiles + atomic manifest publish)
-         ├─► data/infra/valhalla_cache/<osm_bundle_id>__<tiles_hash>/                       (cache_layout="h3_res6_v2")
-         │     ├── edges_res11_cache/<15-hex>__edges_res11__<tiles_hash8>.parquet           (shared non-transit Stage 35 cache [REG-VAL-11])
-         │     ├── macro_edges_res9_cache/<15-hex>__macro_edges_res9__<tiles_hash8>.parquet (shared non-transit Stage 36 cache [REG-VAL-11])
-         │     ├── cache_manifest.json                                                      (schema_version="infra_v3", cache_layout="h3_res6_v2")
+  ├──► [40/45] infra_build_isochrones_res9 & infra_build_transit_isochrones (incremental H3 Res 6 pyramids, h3_res6_v3)
+  ├──► [50]    infra_build_routing_pillars (shared sparse Res 11 & macro Res 9 matrix pillars, h3_res6_v3)
+  └──► [55]    infra_build_transit_probes (multimodal /route probes outside iso60 + atomic manifest publish)
+         ├─► data/infra/valhalla_cache/<osm_bundle_id>__<osm_graph_hash>/                   (cache_layout="h3_res6_v3")
+         │     ├── shared_isochrones/<15-hex>__shared_isochrones__<osm_hash8>.parquet       (road-only INFRA 40 pyramid [REG-VAL-12])
+         │     ├── shared_routing/
+         │     │     ├── edges_res11_cache/<15-hex>__edges_res11__<osm_hash8>.parquet       (shared non-transit INFRA 50 pillars [REG-VAL-11])
+         │     │     └── macro_edges_res9_cache/<15-hex>__macro_edges_res9__<osm_hash8>.parquet (shared macro INFRA 50 pillars [REG-VAL-11])
+         │     ├── cache_manifest.json                                                      (schema_version="infra_v3", cache_layout="h3_res6_v3")
          │     └── profiles/<profile_id>__<gtfs_bundle_hash>/
-         │           ├── transit_probes_res9_cache/<15-hex>__transit_probes_res9__<gtfs_hash8>.parquet (profile-isolated Stage 36 /route probes)
-         │           ├── valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet      (profile-isolated Res 9 isochrones [REG-VAL-12])
-         │           └── profile_cache_manifest.json                                        (cache_layout="h3_res6_v2", tiles complete/partial)
+         │           ├── transit_isochrones/<15-hex>__transit_isochrones__<gtfs_hash8>.parquet (profile-isolated INFRA 45 transit pyramid [REG-VAL-12])
+         │           ├── transit_probes_res9_cache/<15-hex>__transit_probes_res9__<gtfs_hash8>.parquet (profile-isolated INFRA 55 /route probes)
+         │           ├── infra_targets/                                                     (profile-scoped transit NMS & infra target snapshots)
+         │           └── profile_cache_manifest.json                                        (cache_layout="h3_res6_v3", tiles complete/partial)
          └─► data/infra/manifests/
                ├── revisions/REV_<TS>_<profile_id>_<tiles_hash>.json    (append-only immutable history)
                ├── profiles/<profile_id>.json                           (latest compiled snapshot per profile)
@@ -80,7 +85,7 @@ DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/i
 ### Tri-Fingerprint `infra_v3` (Zero `path`, Zero `mtime`, Intra-Day Graph Reuse)
 1. **`gtfs_bundle_hash`** (`compute_gtfs_bundle_fingerprint()` in `core/utils/execution/exec_gtfs_profiles.py`): deterministic 16-hex hash of `transit_reference_date`, `prune_polygon_scope`, `polygon_wkt_sha256`, `gtfs_min_stops_per_trip`, `calendar_patch_window`, `stop_times_window`, CSV hashes (`gtfs_sources_cfg.csv`, `gtfs_route_types_cfg.csv`), and sorted `operators_resolved` (`feed_sha256`, `resolved_release_tag`, `used_fallback`). **`transit_reference_time` is strictly excluded** when `stop_times_window == "ALL_DAY"`.
 2. **`tiles_hash` (alias `graph_hash`)** (`compute_valhalla_graph_fingerprint()` in `core/utils/execution/exec_valhalla_cache.py`): deterministic 16-hex hash of `osm_release`, `osm_pbf` size & head/tail `sample_sha256`, `gtfs_bundle_hash`, `valhalla_cache_schema_version`, `mjolnir_max_cache_size`, `valhalla_workarounds`, and `valhalla_routing_profiles_cfg.csv`. Two intra-day profiles sharing the same date and `ALL_DAY` window (e.g. `weekday_peak_0800` and `weekday_offpeak_1400`) produce the **exact same `tiles_hash`** — enabling **0 Valhalla recompilation** and **0 Docker restart** when switching profiles!
-3. **`profile_id`** (`config/csv/gtfs_profiles_cfg.csv`, `13` cols, FK `prune_polygon_scope -> config/csv/gtfs_prune_polygons_cfg.csv`): isolates temporal artifacts (`transit_probes_res9_cache/<15-hex>__transit_probes_res9__<gtfs_hash8>.parquet`, `valhalla_isochrones_res9/<15-hex>__isochrones_res9__<gtfs_hash8>.parquet`, `profile_cache_manifest.json`) under `data/infra/valhalla_cache/<osm_bundle_id>__<tiles_hash>/profiles/<profile_id>__<gtfs_bundle_hash>/` while mutualizing non-transit road caches (`edges_res11_cache/`, `macro_edges_res9_cache/`) at `<osm_bundle_id>__<tiles_hash>/`.
+3. **`profile_id`** (`config/csv/gtfs_profiles_cfg.csv`, `13` cols, FK `prune_polygon_scope -> config/csv/gtfs_prune_polygons_cfg.csv`): isolates temporal artifacts (`transit_isochrones/`, `transit_probes_res9_cache/`, `infra_targets/`, `profile_cache_manifest.json`) under `data/infra/valhalla_cache/<osm_bundle_id>__<osm_graph_hash>/profiles/<profile_id>__<gtfs_bundle_hash>/` while mutualizing non-transit road caches (`shared_isochrones/`, `shared_routing/{edges_res11_cache,macro_edges_res9_cache}/`) at `<osm_bundle_id>__<osm_graph_hash>/` (`cache_layout = "h3_res6_v3"`).
 
 ### Multi-Operator Multi-Version Catalog & Traced Non-Silent Fallback (`core/utils/execution/exec_gtfs_catalog.py`)
 `config/csv/gtfs_sources_cfg.csv` (`19` columns) declares per-operator `operator_release_tag`, `fallback_release_tag`, `valid_from`, `valid_to`, and `prune_polygon_scope`. `GtfsCatalogMixin.resolve_operator_gtfs_source()` validates structural feed quality (`stops.txt`, `routes.txt`, `trips.txt`, `stop_times.txt`, `calendar*.txt`, date coverage, minimum stop count) on the primary release tag; if invalid or missing, it falls back **explicitly** to `fallback_release_tag` (`used_fallback = True`, `WARNING` logged and persisted in `gtfs_patched_manifest.json["operators_resolved"]`). If both fail, it raises a tagged Fail-Fast error (`[REG-GTFS-01] [GLOBAL-ARC-27]`).
@@ -93,8 +98,8 @@ DAG INFRA (make infra-activate profile=<profile_id> && make infra -> data/runs/i
 5. **`30` — `infra_swap_and_healthcheck` (`core/logic_infra_swap_and_healthcheck.py`)**: acquires exclusive `fcntl.flock` (`core/utils/execution/exec_infra_locks.py`), swaps `data/infra/valhalla_tiles/active -> <tiles_hash>`, recreates `valhalla` & `valhalla-2` only if needed, and runs blocking multimodal health probes (`/transit_available` + `/route` `multimodal` using `resolve_active_gtfs_profile`, `[REG-VAL-06]`), auto-rolling back on failure.
 6. **`40` — `infra_build_isochrones_res9` (`core/logic_infra_build_isochrones_res9.py`)**: builds or reuses road-only (`walk`, `bike`, `auto`) isochrone pyramid `h3_res6_v3` partitions (`shared_isochrones`, `[REG-VAL-12]`) under `valhalla_cache_write_lock`.
 7. **`45` — `infra_build_transit_isochrones` (`core/logic_infra_build_transit_isochrones.py`)**: builds or reuses profile-scoped `transit` isochrone pyramid `h3_res6_v3` partitions (`transit_isochrones`, `[REG-VAL-12]`).
-8. **`50` — `infra_build_routing_pillars` (`core/logic_infra_build_routing_pillars.py`)**: compiles sparse `Res 11` and macro `Res 9` Valhalla matrix pillars (`edges_res11_cache`, `macro_edges_res9_cache`) in `h3_res6_v3` (`wave=64..128`, `pillars_memory_limit_gb=32`, inter-wave `DROP TABLE`) and defers manifest publication to Stage `55`.
-9. **`55` — `infra_build_transit_probes` (`core/logic_infra_build_transit_probes.py`)**: runs `/route` `multimodal` probes (`transit_probes_res9_cache`, outside `iso60`, `tt <= 7200s`, `ratio <= 50x`) on a fresh DuckDB connection (`wave=64`, `32GB`) and atomically publishes `revisions/REV_*.json`, `profiles/<profile_id>.json`, and `infra_manifest.json`.
+8. **`50` — `infra_build_routing_pillars` (`core/logic_infra_build_routing_pillars.py`)**: compiles sparse `Res 11` and macro `Res 9` Valhalla matrix pillars (`edges_res11_cache`, `macro_edges_res9_cache`) in `h3_res6_v3` (`valhalla_io_workers = 28`, `valhalla_timeout_sec = 45`, `h3_res6_wave_size = 64`, `pillars_memory_limit_gb = 44`, inter-wave `DROP TABLE`) and defers manifest publication to Stage `55`.
+9. **`55` — `infra_build_transit_probes` (`core/logic_infra_build_transit_probes.py`)**: runs `/route` `multimodal` probes (`transit_probes_res9_cache`, outside `iso60`, `tt <= 7200s`, `ratio <= 50x`) on a fresh DuckDB connection (`valhalla_io_workers = 28`, `valhalla_timeout_sec = 45`, `h3_res6_wave_size = 64`, `probes_memory_limit_gb = 16`) and atomically publishes `revisions/REV_*.json`, `profiles/<profile_id>.json`, and `infra_manifest.json`.
 
 ### Physical Overture `standard_gauge` Rail Replacement (`[REG-DL-01]`, `[REG-DL-02]`)
 In DAG `ISO` Stage `15` (`enrich_gtfs_layer_res12`), `hygiene_rule_enum = GTFS_STANDARD_GAUGE_RAIL_REPLACE` (`core/sql/enrich_gtfs_layer_res12/01_gtfs_snapping_and_nuisances.sql`) purges coarse GTFS rail chords for operators with `rail_fallback_mode = OVERTURE_STANDARD_GAUGE` and injects physical Overture `transportation_segment` tracks (`subtype = 'rail'`, `class = 'standard_gauge'`) within a BBOX halo around the active TOI.
@@ -119,7 +124,7 @@ make infra-status
 make infra-cache-status toi=brussels
 make infra-check
 
-# 2. Lossless disk migrations (infra_v2 -> infra_v3, monolithic -> h3_res6_v1, O(1) h3_res6_v1 -> h3_res6_v2 via os.replace())
+# 2. Lossless disk migrations (legacy infra layouts -> infra_v3 partitioned H3 Res 6 cache via os.replace())
 make infra-migrate to_h3_res6=1 dry_run=1
 make infra-migrate to_h3_res6=1
 make infra-migrate to_h3_res6_v2=1 dry_run=1
@@ -159,14 +164,19 @@ make valhalla-restart && make infra-status
 
 ---
 
-## 4. *N*-DAG Extension Pattern: Adding a Future 3rd Acquisition DAG `OVERTURE_*` (`[GLOBAL-ARC-52]`)
+## 4. Live `4`-DAG / `29`-Stage Registry & Generic *N*-DAG Extension Pattern (`[GLOBAL-ARC-52]`)
 
-The Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% configuration-driven. Adding a 3rd sovereign DAG (e.g. `OVERTURE_*`) requires **zero code modification** to `main.py`, `config/settings.py`, `core/utils/dag/dag_dispatcher_runner.py`, `tools/audit_workspace.py`, `tools/inspect_capsule.py`, `tools/generate_docs.py`, or `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py`:
+The Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% configuration-driven and operates **`4` sovereign DAGs / `29` stages** declared in `config/ini/global_dags.ini` (`[dags].registry = ["iso", "infra", "overture", "exports"]`):
+- **`overture`** (`9` stages `00..60`, `config/ini/overture_dag.ini`, `engine_profile = overture_aggressive`, `requires_*_preflight = false`),
+- **`infra`** (`9` stages `00..55`, `config/ini/infra_dag.ini`, `engine_profile = infra_aggressive`, `requires_overture_preflight = true`, `requires_footprint_preflight = true`),
+- **`iso`** (`7` stages `15..52`, `config/ini/global_dags.ini`, `engine_profile = iso_aggressive`, `requires_infra_preflight = true`, `requires_overture_preflight = true`, `requires_footprint_preflight = true`),
+- **`exports`** (`4` stages `10..40`, `config/ini/exports_dag.ini`, `engine_profile = exports_aggressive`, `requires_iso_parent_preflight = true`).
 
-1. **Register the DAG in `config/ini/global_dags.ini`**: append `"overture"` to `[dags].registry` and add `[dags.overture]` (`prefix`, `order_key`, `run_id_fields`, `requires_infra_preflight = false`).
-2. **Declare the stage order in `overture_dag.ini`** (`config/ini/<dag>_dag.ini`) + one `config/ini/<stage_id>.ini` per stage.
-3. **Implement stages & SSOT contracts**: `core/logic_<stage_id>.py`, `executors/exec_<stage_id>.py`, `config/contracts/contract_<stage_id>.yaml`, and `docs/ssot/yaml/pipeline/<stage_id>.yaml` with `dag: "overture"`.
-4. **Expose DevEx shortcuts (`makefiles/01_dag_overture.mk`)**: `make overture` / `make overture-activate`.
+Adding any further sovereign DAG (`<dag_id>`) follows the exact same generic *N*-DAG pattern with **zero code modification** to `main.py`, `config/settings.py`, `core/utils/dag/dag_dispatcher_runner.py`, `tools/audit_workspace.py`, `tools/inspect_capsule.py`, `tools/generate_docs.py`, or `tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py`:
+1. **Register the DAG in `config/ini/global_dags.ini`**: append `"<dag_id>"` to `[dags].registry` and declare `[dags.<dag_id>]` (`prefix`, `order_key`, `run_id_fields`, `engine_profile = <dag_id>_aggressive`, and `requires_*_preflight` flags).
+2. **Declare the stage order in `config/ini/<dag_id>_dag.ini`** + one `config/ini/<stage_id>.ini` per stage.
+3. **Implement stages & SSOT contracts**: `core/logic_<stage_id>.py`, `executors/exec_<stage_id>.py`, `config/contracts/contract_<stage_id>.yaml`, and `docs/ssot/yaml/pipeline/<stage_id>.yaml` with `dag: "<dag_id>"`.
+4. **Expose DevEx shortcuts (`makefiles/*.mk`)**: `make <dag_id>` / `make <dag_id>-activate`.
 
 ---
 
@@ -174,9 +184,9 @@ The Multi-DAG registry (`core/utils/dag/dag_registry.py`) is 100% configuration-
 
 | Symptom / Error | Probable Cause | Solution |
 | :--- | :--- | :--- |
-| `[GLOBAL-ARC-14]` `infra_manifest.json` `infra_v3` mismatch (`tiles_hash`/`gtfs_bundle_hash`/`active_gtfs_profile`) | Active `ISO` profile or CSV/OSM/GTFS state differs from `infra_manifest.json`. | Run `make infra-status`. If the target profile is already compiled, run `make infra-promote profile=<id>`; otherwise run `make infra-activate stages="0-40" toi=<toi> profile=<id> && make infra`. |
+| `[GLOBAL-ARC-14]` `infra_manifest.json` `infra_v3` mismatch (`tiles_hash`/`gtfs_bundle_hash`/`active_gtfs_profile`) | Active `ISO` profile or CSV/OSM/GTFS state differs from `infra_manifest.json`. | Run `make infra-status`. If the target profile is already compiled, run `make infra-promote profile=<id>`; otherwise run `make infra-activate stages="0-55" toi=<toi> profile=<id> && make infra`. |
 | `[REG-GTFS-01]` Operator GTFS feed missing/invalid | Both `operator_release_tag` and `fallback_release_tag` failed quality checks. | Check `data/in/gtfs/<tag>/<folder_name>` and `config/csv/gtfs_sources_cfg.csv` (`valid_from`/`valid_to`). |
-| `SIGSEGV` (`exit 139`) in `TransitBuilder::Build` | Isolated GTFS stop `> 500 m` from a Level `2` pedestrian edge. | Stage `20` (`infra_build_valhalla_graph`) automatically applies the temporary `/tmp/vbt` patch (`offset 2705487`, `-4789`). See Guide `24`. |
+| `SIGSEGV` (`exit 139`) in `TransitBuilder::Build` | Isolated GTFS stop `> 500 m` from a Level `2` pedestrian edge. | Stage `20` (`infra_build_valhalla_graph`) automatically applies the temporary `/tmp/vbt` patch (`offset 2705487`, `-4789`). See [Référentiel d'Implémentation Valhalla 3.5.1 & GTFS](docs/guides/infra/referentiel_implementation_valhalla_3_5_et_gtfs.md). |
 | `istransit: false` or `/route` `multimodal` `HTTP 400` | Level `3` transit tiles disconnected or unhealthy container after swap. | Stage `30` (`infra_swap_and_healthcheck`) and `make infra-promote` automatically roll back `active` on failure; inspect with `make infra-status` and `make capsule-inspect dag=infra`. |
-| `ValueError: [GLOBAL-CFG-2] [TOOL-DEVEX-05]` Spatial truncation guard | Selected Overture `dataset` (+ its halo) does not cover 100% of `toi + halo_buffer_km` in `make iso-activate` (`--dag iso`). | Pass a covering `dataset` (e.g. `dataset=arlon_luxembourg`, `dataset=benelux_border_corridor` or `dataset=belgium`) or omit `dataset=` to auto-deduce it. See Guide `26`. |
-| Dual-Valhalla anonymous RAM retention (`> 14 GB` / container) or stale runtime config | Valhalla `3.5.1` retains `~550 MB/worker` of `EdgeLabel` buffers when `thor.clear_reserved_memory=false` or runs with `nproc` workers (`32`). | Ensure `docker-compose.yml` uses the `jq` runtime patch (`/tmp/valhalla_runtime.json`, `VALHALLA_CONCURRENCY=12`, `mem_limit: 16g`) and run `make valhalla-restart && make infra-status` (preserves `:ro` tiles and `tiles_hash`). |
+| `ValueError: [GLOBAL-CFG-2] [TOOL-DEVEX-05]` Spatial truncation guard | Selected Overture `dataset` (+ its halo) does not cover 100% of `toi + halo_buffer_km` in `make iso-activate` (`--dag iso`). | Pass a covering `dataset` (e.g. `dataset=arlon_luxembourg`, `dataset=benelux_border_corridor` or `dataset=belgium`) or omit `dataset=` to auto-deduce it. See [Activation Multi-Pays Transfrontalière](docs/guides/infra/activation_multi_pays_transfrontaliere.md). |
+| Dual-Valhalla anonymous RAM retention (`> 18 GB` / container) or stale runtime config | Valhalla `3.5.1` retains `~550 MB/worker` of `EdgeLabel` buffers when `thor.clear_reserved_memory=false` or runs with `nproc` workers (`32`). | Ensure `docker-compose.yml` uses the `jq` runtime patch (`/tmp/valhalla_runtime.json`, `VALHALLA_CONCURRENCY=14`, `mem_limit: 20g`, `MALLOC_ARENA_MAX=4`, `mjolnir.max_cache_size=2147483648`) and run `make valhalla-restart && make infra-status` (preserves `:ro` tiles and `tiles_hash`). |
