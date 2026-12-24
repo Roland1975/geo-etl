@@ -9,7 +9,7 @@
 - **Frontières explicites (`3` blocs `[GLOBAL-ARC-31]`)** : Périmètre strictement confiné à `docs/guides/` côté `geo-etl` (`workspace_targets` dans `config/agent_harness_contract.yaml` avec `forbidden_git_prefixes: ["modules/", "orchestrator/"]`), distinct des blocs isolés `modules/isfyou-builder/docs/` (catalogue miroir `001..005_*.md`, prompts, specs) et `orchestrator/docs/` (incluant `orchestrator/docs/CUTOVER_RUNBOOK.md`, prompts, specs) ; l'audit contrôle l'alignement des guides `geo-etl` sur les `3` blocs **sans sortir de `docs/guides/`**. Diagnostic pur sans auto-spawn : les plans de remédiation par catégorie relèvent des missions `om-plan` `019`..`023`.
 
 ## Faits & Mesures
-- **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make audit-workspace && make audit-dead-refs scope=docs/guides exclude_tests_only=1`.
+- **Sonde CLI composite unique (1 appel)** : `git status --short && make budget && make audit-workspace && make audit-dead-refs scope=all exclude_tests_only=1`.
 - **Critère d'arrêt fermé** : Inventorier les `6` catégories de `docs/guides/`, croiser avec `tmp/repo_tree.txt`, `config/agent_harness_contract.yaml`, `make audit-workspace` et `DocCoherenceAuditorMixin` (`tools/mixins/audit_workspace/mixin_doc_coherence_auditor.py`), puis produire le diagnostic synthétique dans `${STEP_DIR}/final_report.md` en passe unique monophase `READ_ONLY` (`[SKIP RUN MONOPHASE]`, `0` `AUTO_PLAN_MANIFEST`, `0` auto-spawn).
 
 ## Rapports Sources
@@ -23,7 +23,7 @@
 1. **Matrice de Couverture Dynamique `docs/guides/` vs Vérité Disque `HEAD`** :
    - Mesurer la couverture de chaque catégorie (`docs/guides/{infra,theory,ssot_csv,pipeline_iso,qa_and_exports,devex_batch}/*.md`) face à la topologie disque vivante (`config/ini/global_dags.ini`, `config/ini/*_dag.ini`, `docs/ssot/yaml/pipeline/*.yaml`, `config/csv/*_cfg.csv`, `config/contracts/*.yaml`, `docs/ssot/yaml/specs/**/*.yaml`, `makefiles/*.mk`) ; identifier les zones sous-documentées ou redondantes.
 2. **Fraîcheur Factuelle, `3` Blocs, Nouveautés `HEAD` & Liens Cassés (`make audit-workspace`, `make audit-dead-refs`)** :
-   - Contrôler les références vers `core/`, `tools/`, `config/`, `tests/` et `docs/guides/` via `make audit-workspace` (`DocCoherenceAuditorMixin`) et `make audit-dead-refs scope=docs/guides exclude_tests_only=1`, puis vérifier explicitement la fraîcheur des guides `geo-etl` sur :
+   - Contrôler les références vers `core/`, `tools/`, `config/`, `tests/` et `docs/guides/` via `make audit-workspace` (`DocCoherenceAuditorMixin`) et `make audit-dead-refs scope=all exclude_tests_only=1`, puis vérifier explicitement la fraîcheur des guides `geo-etl` sur :
      - la **frontière architecture `3` blocs `[GLOBAL-ARC-31]`** (`workspace_targets` dans `config/agent_harness_contract.yaml` : `geo-etl` vs `modules/isfyou-builder/docs/` et `orchestrator/docs/` incluant `orchestrator/docs/CUTOVER_RUNBOOK.md`, sans sortir de `docs/guides/`) ;
      - les **patch releases `vX.XX.YY` & export commun `[TOOL-DEVEX-14]`** (`origin_dag`, `change_reason`, `PATCH_{EXPORTS,ISO,INFRA,OVERTURE}`, `make common-export`, `tools/export_common_release.py`, `tools/manage_pins.py`, `core/utils/dag/pin_resolver.py`, `data/pins/v*/release.json`) ;
      - la **publication SSOT versionnée `[TOOL-DEVEX-17]`** (`make ssot-publish`, `data/ssot/`, `tools/publish_ssot.py`, `ssot_publication_contract`, `tools/mixins/batch_scheduler/mixin_batch_ssot_publish.py`) ;
