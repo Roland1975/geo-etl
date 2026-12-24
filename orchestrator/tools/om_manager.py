@@ -9,11 +9,11 @@ import sys
 from typing import Any, Dict, List, Optional
 
 from tools.base_tool import BaseCLITool, resolve_orchestrator_root, resolve_repo_root
-from tools.mixins.batch_scheduler.mixin_batch_target_scope import DEFAULT_TARGET_NAME, BatchTargetScopeMixin
-from tools.mixins.om_manager import OM_MODE_SPECS, OmLinterMixin, OmScaffoldMixin
+from tools.mixins.batch_scheduler.mixin_batch_target_scope import BatchTargetScopeMixin
+from tools.mixins.om_manager import OM_MODE_SPECS, OmBlockPolicyMixin, OmLinterMixin, OmScaffoldMixin
 
 
-class OmManagerTool(OmScaffoldMixin, OmLinterMixin, BaseCLITool):
+class OmManagerTool(OmScaffoldMixin, OmLinterMixin, OmBlockPolicyMixin, BaseCLITool):
     """[ORCH-BATCH-01] Scaffolds, assembles, and lints flat OM missions across read/plan/write modes."""
 
     def __init__(
@@ -59,6 +59,7 @@ class OmManagerTool(OmScaffoldMixin, OmLinterMixin, BaseCLITool):
                 raise FileNotFoundError(
                     f"[ORCH-BATCH-01] Target root directory does not exist: '{eff_root.as_posix()}'."
                 )
+            self.target_spec: Dict[str, Any] = t_spec
             self.target_name: str = str(t_spec["name"])
         else:
             eff_root = Path(root_dir).resolve() if root_dir is not None else repo_p
@@ -66,7 +67,18 @@ class OmManagerTool(OmScaffoldMixin, OmLinterMixin, BaseCLITool):
                 raise FileNotFoundError(
                     f"[ORCH-BATCH-01] Root directory does not exist: '{eff_root.as_posix()}'."
                 )
-            self.target_name = DEFAULT_TARGET_NAME
+            catalog = BatchTargetScopeMixin.load_workspace_targets(repo_p, orchestrator_root=orch_p)
+            def_name = str(catalog["default_target"])
+            matched_name: Optional[str] = None
+            for cand_name, cand_entry in catalog["targets"].items():
+                if (repo_p / str(cand_entry["root_rel"])).resolve() == eff_root:
+                    if cand_name != def_name or matched_name is None:
+                        matched_name = cand_name
+                        if cand_name != def_name:
+                            break
+            t_spec = BatchTargetScopeMixin.resolve_target_spec(repo_p, target_ref=matched_name, orchestrator_root=orch_p)
+            self.target_spec = t_spec
+            self.target_name = str(t_spec["name"])
 
         super().__init__(orchestrator_root=orch_p, repo_root=repo_p, config=config, ssot_dir=ssot_dir)
         self.root_dir = eff_root

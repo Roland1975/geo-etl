@@ -6,12 +6,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
-from tools.mixins.om_manager import (
-    OM_CANONICAL_SECTIONS,
-    OM_GENERIC_STRICT_MAX_ID,
-    OM_STRICT_MIN_ID,
-    OM_TEMPLATE_MARKER_RE,
-)
+from tools.mixins.om_manager import OM_GENERIC_STRICT_MAX_ID, OM_STRICT_MIN_ID, OM_TEMPLATE_MARKER_RE
 
 _OM_FILE_ID_RE = re.compile(r"^(\d{3})_")
 _L2_MODE_RE = re.compile(r"\[(READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT)\]")
@@ -19,12 +14,9 @@ _L3_MODE_RE = re.compile(r"^<!--\s*MODE:\s*(READ_ONLY_PLAN|READ_ONLY|WRITE_COMMI
 _L3_STRICT_RE = re.compile(r"^<!-- MODE: (READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT) \| MUTATIONS: (FORBIDDEN|ALLOWED) \| DELIVERABLE: final_report\.md -->$")
 _H2_HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-_TODO_PLACEHOLDER_RE = re.compile(r"\b(?:TODO|TBD|FIXME|XXX)\b")
-_ELLIPSIS_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?\.\.\.\s*$", re.MULTILINE)
 _ANGLE_PLACEHOLDER_RE = re.compile(r"<([A-Za-zÀ-ÿ][^<>\n]{0,80})>")
 _ALLOWED_CLI_ANGLES = frozenset({"<new_run_id>", "<ref_run_id>", "<RUN_ID>", "<BATCH_ID>", "<STEP_DIR>", "<dag>", "<stage_id>"})
 EXCLUDED_NANO_SENTINELS = ("uccle_churchill", "uccle_commune", "colfontaine_commune")
-_NANO_SENTINEL_RE = re.compile(r"(?<![a-z0-9])(uccle_churchill|uccle_commune|colfontaine_commune)(?![a-z0-9])", re.IGNORECASE)
 _NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A(?:\s*\([^)\n]*\))?\.?$", re.IGNORECASE)
 _REPORT_PATH_RE = re.compile(r"((?:data/batches|docs/missions|tmp)/[^\s`'\"\)\],;]+\.(?:md|txt|yaml|json|parquet))")
 _PENDING_BATCH_REPORT_RE = re.compile(
@@ -36,13 +28,7 @@ _TPL_TO_MODE = {"om_read": "READ_ONLY", "om_plan": "READ_ONLY_PLAN", "om_write":
 class OmLinterMixin:
     """[ORCH-BATCH-01] Orthogonal mixin providing OM Fail-Fast linting, target resolution, and report formatting."""
 
-    def lint_mission_text(
-        self: Any,
-        rel_path: str,
-        text: str,
-        preflight: bool = False,
-        spawn_depth: int = 0,
-    ) -> List[str]:
+    def lint_mission_text(self: Any, rel_path: str, text: str, preflight: bool = False, spawn_depth: int = 0) -> List[str]:
         issues: List[str] = []
         lines = text.splitlines()
         m_id = _OM_FILE_ID_RE.match(Path(rel_path).name)
@@ -72,14 +58,8 @@ class OmLinterMixin:
         if tpl_name is not None and eff_mode is not None and _TPL_TO_MODE[tpl_name] != eff_mode:
             issues.append(f"inconsistent OM_TEMPLATE '{tpl_name}' for mode '{eff_mode}' (expected '{_TPL_TO_MODE[tpl_name]}')")
 
-        run_strict = (
-            (not preflight)
-            or (tpl_name is not None)
-            or (
-                int(spawn_depth) == 0
-                and mission_id is not None
-                and (mission_id <= OM_GENERIC_STRICT_MAX_ID or mission_id >= OM_STRICT_MIN_ID)
-            )
+        run_strict = (not preflight) or (tpl_name is not None) or (
+            int(spawn_depth) == 0 and mission_id is not None and (mission_id <= OM_GENERIC_STRICT_MAX_ID or mission_id >= OM_STRICT_MIN_ID)
         )
         if not run_strict:
             return issues
@@ -98,11 +78,14 @@ class OmLinterMixin:
         if _L3_STRICT_RE.match(l3_line) is None:
             issues.append("invalid L3 mode header (expected '<!-- MODE: <MODE> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->')")
 
+        policy = self.load_block_om_policy(tpl_name)
+        expected_sections: Tuple[str, ...] = tuple(policy["sections"])
+        masked_lines = _HTML_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text).splitlines()
         found_order: List[str] = []
-        sec_lines: Dict[str, List[str]] = {}
+        sec_lines: Dict[str, List[Tuple[int, str]]] = {}
         dup_secs: List[str] = []
         cur_sec: Optional[str] = None
-        for ln in lines:
+        for line_no, ln in enumerate(masked_lines, start=1):
             hm = _H2_HEADING_RE.match(ln.strip())
             if hm is not None:
                 sec = hm.group(1).strip()
@@ -113,34 +96,24 @@ class OmLinterMixin:
                     found_order.append(sec)
                 cur_sec = sec
             elif cur_sec is not None:
-                sec_lines[cur_sec].append(ln)
+                sec_lines[cur_sec].append((line_no, ln))
 
         if dup_secs:
             issues.append(f"duplicate section(s): {sorted(set(dup_secs))}")
-        missing_secs = [s for s in OM_CANONICAL_SECTIONS if s not in sec_lines]
+        missing_secs = [s for s in expected_sections if s not in sec_lines]
         if missing_secs:
             issues.append(f"missing required section(s): {missing_secs}")
-        seen_canonical = [s for s in found_order if s in OM_CANONICAL_SECTIONS]
-        if not missing_secs and seen_canonical != list(OM_CANONICAL_SECTIONS):
-            issues.append(f"canonical sections out of order (got {seen_canonical}, expected {list(OM_CANONICAL_SECTIONS)})")
-        for sec in OM_CANONICAL_SECTIONS:
-            if sec in sec_lines:
-                cleaned = _HTML_COMMENT_RE.sub("", "\n".join(sec_lines[sec]))
-                if not any(s_ln.strip() for s_ln in cleaned.splitlines()):
-                    issues.append(f"empty section '## {sec}'")
+        seen_canonical = [s for s in found_order if s in expected_sections]
+        if not missing_secs and seen_canonical != list(expected_sections):
+            issues.append(f"canonical sections out of order (got {seen_canonical}, expected {list(expected_sections)})")
+        for sec in expected_sections:
+            if sec in sec_lines and not any(s_ln.strip() for _, s_ln in sec_lines[sec]):
+                issues.append(f"empty section '## {sec}'")
 
-        no_html = _HTML_COMMENT_RE.sub("", text)
-        kw_hits = sorted(set(_TODO_PLACEHOLDER_RE.findall(no_html)))
-        if kw_hits:
-            issues.append(f"unresolved placeholder keyword(s): {kw_hits}")
-        if _ELLIPSIS_LINE_RE.search(no_html):
-            issues.append("unresolved ellipsis placeholder line ('...')")
-        bad_angles = sorted({f"<{m.group(1)}>" for m in _ANGLE_PLACEHOLDER_RE.finditer(no_html) if f"<{m.group(1)}>" not in _ALLOWED_CLI_ANGLES})
-        if bad_angles:
-            issues.append(f"unresolved angle placeholder(s): {bad_angles[:5]}")
+        issues.extend(self.lint_placeholders(text))
 
         if "Rapports Sources" in sec_lines:
-            rs_clean = _HTML_COMMENT_RE.sub("", "\n".join(sec_lines["Rapports Sources"])).strip()
+            rs_clean = "\n".join(s_ln for _, s_ln in sec_lines["Rapports Sources"]).strip()
             if rs_clean and not _NA_ONLY_RE.match(rs_clean):
                 orch_root = getattr(self, "orchestrator_root", self.root_dir)
                 repo_root = getattr(self, "repo_root", None)
@@ -175,10 +148,7 @@ class OmLinterMixin:
                         suffix = f" (terminal batch status: {q_status})" if (m_pend is not None and q_status is not None and q_status not in ("QUEUED", "RUNNING") and (target_rp.parent.is_dir() or not bool((q_row or {}).get("materialized", True)))) else ""
                         issues.append(f"missing source report on disk: '{rp}'{suffix}")
         if "Validation" in sec_lines:
-            val_clean = _HTML_COMMENT_RE.sub("", "\n".join(sec_lines["Validation"]))
-            nano_hits = sorted({m.group(1).lower() for m in _NANO_SENTINEL_RE.finditer(val_clean)})
-            if nano_hits:
-                issues.append(f"excluded nano-sentinel(s) in '## Validation': {nano_hits} (use brussels_ring2_res6 / westhoek_rural_ring1_res6)")
+            issues.extend(self.lint_validation_section(sec_lines["Validation"], policy))
         return issues
 
     def lint_mission_file(self: Any, mission_path: Path, preflight: bool = False, spawn_depth: int = 0) -> List[str]:

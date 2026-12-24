@@ -116,22 +116,22 @@ class OmScaffoldMixin:
         return results
 
     @staticmethod
-    def parse_body_sections(raw_text: str) -> Dict[str, str]:
+    def parse_body_sections(raw_text: str, expected_sections: Tuple[str, ...] = OM_CANONICAL_SECTIONS) -> Dict[str, str]:
         sections: Dict[str, List[str]] = {}
         current: Optional[str] = None
         for line in raw_text.splitlines():
             m = _H2_HEADING_RE.match(line.strip())
             if m is not None:
                 sec_name = m.group(1).strip()
-                if sec_name not in OM_CANONICAL_SECTIONS:
-                    raise ValueError(f"[ORCH-BATCH-01] Unknown mission section '## {sec_name}'. Allowed: {list(OM_CANONICAL_SECTIONS)}.")
+                if sec_name not in expected_sections:
+                    raise ValueError(f"[ORCH-BATCH-01] Unknown mission section '## {sec_name}'. Allowed: {list(expected_sections)}.")
                 if sec_name in sections:
                     raise ValueError(f"[ORCH-BATCH-01] Duplicate mission section '## {sec_name}'.")
                 sections[sec_name] = []
                 current = sec_name
             elif current is not None:
                 sections[current].append(line)
-        missing = [s for s in OM_CANONICAL_SECTIONS if s not in sections]
+        missing = [s for s in expected_sections if s not in sections]
         if missing:
             raise ValueError(f"[ORCH-BATCH-01] Missing canonical mission section(s): {missing}.")
         return {k: "\n".join(v).strip() for k, v in sections.items()}
@@ -175,48 +175,42 @@ class OmScaffoldMixin:
         orch_root = getattr(self, "orchestrator_root", self.root_dir)
         repo_root = getattr(self, "repo_root", None)
         is_skeleton = body_path is None
+        tpl_path, _ = self.resolve_block_prompt_template(spec["template_file"])
+        policy = self.load_block_om_policy(spec["template_name"])
+        expected_sections: Tuple[str, ...] = tuple(policy["sections"])
         if body_path is not None:
             search_bases = tuple(dict.fromkeys(b for b in (self.root_dir, repo_root, orch_root) if b is not None))
             resolved_body = body_path if body_path.is_absolute() else next((c for c in (*(b / body_path for b in search_bases), body_path) if c.is_file()), body_path)
             if not resolved_body.is_file():
                 raise FileNotFoundError(f"[ORCH-BATCH-01] Mission body file not found: {body_path}")
-            sections = self.parse_body_sections(resolved_body.read_text(encoding="utf-8"))
+            sections = self.parse_body_sections(resolved_body.read_text(encoding="utf-8"), expected_sections=expected_sections)
         else:
-            tpl_name = spec["template_file"]
-            if self.ssot_dir is not None:
-                cands = (self.ssot_dir.parent / "prompts" / tpl_name,) if (self.ssot_dir.name == "ssot" and self.ssot_dir.parent.name == "docs") else (self.ssot_dir / "docs/prompts" / tpl_name, self.ssot_dir / "prompts" / tpl_name, self.ssot_dir / tpl_name)
-                tpl_path = next((p for p in cands if p.is_file()), None)
-                if tpl_path is None:
-                    raise FileNotFoundError(f"[ORCH-BATCH-01] OM template not found in explicit ssot_dir '{self.ssot_dir}': {tpl_name}")
-            else:
-                tpl_cands = (self.root_dir / "docs/prompts" / tpl_name, orch_root / "docs/prompts" / tpl_name, Path(__file__).resolve().parents[3] / "docs/prompts" / tpl_name)
-                tpl_path = next((p for p in tpl_cands if p.is_file()), tpl_cands[-1])
-                if not tpl_path.is_file():
-                    raise FileNotFoundError(f"[ORCH-BATCH-01] OM template not found: docs/prompts/{tpl_name}")
-            sections = self.parse_body_sections(tpl_path.read_text(encoding="utf-8"))
+            sections = self.parse_body_sections(tpl_path.read_text(encoding="utf-8"), expected_sections=expected_sections)
 
         anchor_line = f"- **Date** : {today_str} | **Branche** : `{git_branch}` | **HEAD** : `{git_head}`"
-        ctx_body = sections["Contexte"].strip()
-        sections["Contexte"] = ctx_body if (ctx_body and _DATE_ANCHOR_RE.search(ctx_body)) else (f"{anchor_line}\n{ctx_body}" if ctx_body else anchor_line)
+        if "Contexte" in sections:
+            ctx_body = sections["Contexte"].strip()
+            sections["Contexte"] = ctx_body if (ctx_body and _DATE_ANCHOR_RE.search(ctx_body)) else (f"{anchor_line}\n{ctx_body}" if ctx_body else anchor_line)
+        if "Rapports Sources" in sections:
+            rs_body = sections["Rapports Sources"].strip()
+            if reports:
+                rep_lines = [f"- `{r['report_path']}` ({r['lot']}, `{r['batch_id']}`)" + (" (en cours / en file)" if r["status"] == "PENDING" else "") for r in reports]
+                kept_txt = "\n".join(ln for ln in rs_body.splitlines() if not _NA_ONLY_RE.match(ln.strip())).strip()
+                extra = [ln for ln, r in zip(rep_lines, reports) if r["report_path"] not in kept_txt]
+                sections["Rapports Sources"] = "\n".join(p for p in (kept_txt, "\n".join(extra)) if p)
+            elif not rs_body:
+                sections["Rapports Sources"] = "- N/A"
+        if "Validation" in sections:
+            val_cmd = str(policy.get("default_validation") or "").strip() or spec["default_validation"]
+            if policy["forbids_git"] and re.search(r"(?<![A-Za-z0-9_./-])git\s+", val_cmd):
+                t_spec = getattr(self, "target_spec", None)
+                val_cmd = "make help" if clean_mode in ("read", "plan") else (str(t_spec["qa_command"]) if isinstance(t_spec, dict) and t_spec.get("qa_command") else "make check-q")
+            val_body = sections["Validation"].strip()
+            norm_v, req_parts = re.sub(r"\bpython3\b", "python", val_body), [p.strip() for p in re.sub(r"\bpython3\b", "python", val_cmd).split("&&") if p.strip()]
+            if val_cmd and not all(part in norm_v for part in req_parts):
+                sections["Validation"] = f"{val_body}\n- `{val_cmd}`" if val_body else f"- `{val_cmd}`"
 
-        rs_body = sections["Rapports Sources"].strip()
-        if reports:
-            rep_lines = [f"- `{r['report_path']}` ({r['lot']}, `{r['batch_id']}`)" + (" (en cours / en file)" if r["status"] == "PENDING" else "") for r in reports]
-            kept = [ln for ln in rs_body.splitlines() if not _NA_ONLY_RE.match(ln.strip())]
-            kept_txt = "\n".join(kept).strip()
-            extra = [ln for ln, r in zip(rep_lines, reports) if r["report_path"] not in kept_txt]
-            sections["Rapports Sources"] = "\n".join([p for p in (kept_txt, "\n".join(extra)) if p])
-        elif not rs_body:
-            sections["Rapports Sources"] = "- N/A"
-
-        val_cmd = spec["default_validation"]
-        val_body = sections["Validation"].strip()
-        norm_v = re.sub(r"\bpython3\b", "python", val_body)
-        req_parts = [p.strip() for p in re.sub(r"\bpython3\b", "python", val_cmd).split("&&") if p.strip()]
-        if not all(part in norm_v for part in req_parts):
-            sections["Validation"] = (f"{val_body}\n- `{val_cmd}`" if val_body else f"- `{val_cmd}`")
-
-        blocks = ["\n".join(header_lines)] + [f"## {sec}\n{sections[sec].strip()}" for sec in OM_CANONICAL_SECTIONS]
+        blocks = ["\n".join(header_lines)] + [f"## {sec}\n{sections[sec].strip()}" for sec in expected_sections]
         rendered = "\n\n".join(blocks) + "\n"
         issues = self.lint_mission_text(rel_path, rendered, preflight=False)
         if not is_skeleton and issues:

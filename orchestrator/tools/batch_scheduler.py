@@ -101,7 +101,7 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
         eff_to, eff_ito = (AgySettingsMixin.resolve_batch_timeout("max", override=timeout) if timeout is not None else None), (AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout) if idle_timeout is not None else None)
         c_inv_m, _, c_run_m, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
         queue, target_runs = self.resolve_mission_queue(ids_str, target_root=t_root), (self.resolve_target_runs(runs_str, target_spec=t_spec) if t_spec["supports_etl_replay"] else [])
-        om_linter = OmManagerTool(root_dir=t_root, ssot_dir=self.ssot_dir, orchestrator_root=self.orchestrator_root, repo_root=self.repo_root)
+        om_linter = OmManagerTool(root_dir=t_root, ssot_dir=self.ssot_dir, target=t_spec["name"], orchestrator_root=self.orchestrator_root, repo_root=self.repo_root)
         for _, _, _, src_path in queue: om_linter.lint_mission_file(src_path, preflight=True, spawn_depth=int(spawn_depth))
         enq_paths, enq_sha = self.snapshot_enqueued_missions(queue)
         mission_ids = ",".join(s for _, s, _, _ in queue)

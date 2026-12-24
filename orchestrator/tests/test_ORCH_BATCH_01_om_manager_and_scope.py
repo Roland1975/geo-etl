@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from tools.base_tool import resolve_orchestrator_root
-from tools.batch_scheduler import main as batch_main
+from tools.batch_scheduler import BatchSchedulerTool, main as batch_main
 from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, BatchTargetScopeMixin
 from tools.om_manager import OmManagerTool
 
@@ -167,17 +167,47 @@ def test_om_linter_headers_sections_placeholders_nano_and_reports(tmp_path: Path
     )
     assert any("out of order" in m for m in linter.lint_mission_text(rel, out_of_order))
 
-    # Placeholders (TODO, ..., <bad_var>) vs allowed CLI angle <new_run_id>, plus excluded nano-sentinel
+    # Double notation accepted ({release_id}, <release_id>, <build_id>, <new_run_id>) -> 0 placeholder issues
+    ok_vars = _valid_om_text(
+        rel,
+        extra_body="- Sync `{release_id}`, `<release_id>`, `<build_id>`, `<new_run_id>`, `<RUN_ID>`.",
+    )
+    assert linter.lint_mission_text(rel, ok_vars) == []
+
+    # Fail-Fast rejection with L<n>: line numbers on keywords, ellipsis, unfilled angles, and excluded nano-sentinel
     bad_ph = _valid_om_text(
         rel,
-        extra_body="- TODO fix <bad_placeholder>\n...",
+        extra_body="- TODO à compléter <Titre> <id> <path/to/file> <bad placeholder>\n...",
         validation_body="- `make iso-activate toi=uccle_churchill` `<new_run_id>`",
     )
     ph_issues = " | ".join(linter.lint_mission_text(rel, bad_ph))
-    assert "unresolved placeholder keyword" in ph_issues
-    assert "ellipsis" in ph_issues
-    assert "<bad_placeholder>" in ph_issues and "<new_run_id>" not in ph_issues
-    assert "uccle_churchill" in ph_issues
+    for tok in ("L16: unresolved placeholder keyword", "TODO", "à compléter", "L17: unresolved ellipsis", "<Titre>", "<id>", "<path/to/file>", "<bad placeholder>", "L23: excluded nano-sentinel", "uccle_churchill"):
+        assert tok in ph_issues, f"Missing expected lint token '{tok}' in: {ph_issues}"
+    assert "<new_run_id>" not in ph_issues
+
+    # Multi-block policy: isfyou-builder rejects git & ETL, orchestrator rejects ETL (allows git), geo-etl rejects nano
+    mb_repo, mb_orch, mb_bld = tmp_path / "mb", tmp_path / "mb/orchestrator", tmp_path / "mb/modules/isfyou-builder"
+    (mb_orch / "config").mkdir(parents=True); (mb_orch / "docs/missions").mkdir(parents=True); (mb_bld / "docs/prompts").mkdir(parents=True); (mb_bld / "docs/missions").mkdir(parents=True)
+    shutil.copy2(ORCH_ROOT / "config/agent_harness_contract.yaml", mb_orch / "config/agent_harness_contract.yaml")
+    shutil.copytree(ORCH_ROOT / "docs/prompts", mb_orch / "docs/prompts")
+    (mb_bld / "docs/prompts/om_write.txt").write_text((ORCH_ROOT / "docs/prompts/om_write.txt").read_text(encoding="utf-8").replace("`0` accès/mutation AWS", "`0` commande `git`, `0` accès AWS"), encoding="utf-8")
+    bld_linter = OmManagerTool(target="isfyou-builder", orchestrator_root=mb_orch, repo_root=mb_repo)
+    bld_issues = " | ".join(bld_linter.lint_mission_text(rel, _valid_om_text(rel, validation_body="- `git status --short` && `make etl`")))
+    assert "forbidden git command" in bld_issues and "forbidden ETL command 'make etl'" in bld_issues
+    orch_linter = OmManagerTool(target="orchestrator", orchestrator_root=mb_orch, repo_root=mb_repo)
+    assert orch_linter.lint_mission_text(rel, _valid_om_text(rel, validation_body="- `git -C /app status -sb` && `make check-q`")) == []
+    assert any("forbidden ETL command 'make etl'" in m for m in orch_linter.lint_mission_text(rel, _valid_om_text(rel, validation_body="- `make etl`")))
+
+    # JIT 0XX ID fallback: unique rename OK, duplicate & dir drift Fail-Fast
+    sched = BatchSchedulerTool(orchestrator_root=mb_orch, repo_root=mb_repo)
+    (mb_orch / "docs/missions/050_new_slug.md").write_text(_valid_om_text("docs/missions/050_new_slug.md", om_id="050"), encoding="utf-8")
+    row_jit = {**_queue_row("b0003-lot12.0__orchestrator__20261223_191000", 12, "QUEUED", "050", "orchestrator/docs/missions/050_old_slug.md"), "launch_command": 'target="orchestrator"'}
+    assert sched.validate_and_resolve_dequeue_missions(row_jit)[0][2] == "new_slug"
+    with pytest.raises(ValueError, match="mission_path_drift_at_dequeue"):
+        sched.validate_and_resolve_dequeue_missions({**row_jit, "enqueued_paths": "docs/missions/050_old_slug.md"})
+    (mb_orch / "docs/missions/050_dup_slug.md").write_text(_valid_om_text("docs/missions/050_dup_slug.md", om_id="050"), encoding="utf-8")
+    with pytest.raises(ValueError, match="mission_path_drift_at_dequeue"):
+        sched.validate_and_resolve_dequeue_missions(row_jit)
 
     # Source reports: QUEUED pending allowed, FAILED/missing rejected
     rep_pending = _valid_om_text(rel, reports_body="- `data/batches/b0001-lot10.0__orchestrator__20261223_190000/01__050_ok/final_report.md`")

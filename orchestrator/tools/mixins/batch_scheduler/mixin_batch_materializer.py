@@ -21,7 +21,6 @@ DEQUEUE_GUARD_ERROR_CODES = ("missing_mission_at_dequeue", "mission_path_drift_a
 OM_TARGETS_START_MARKER = "<!-- >>> [OM_TARGETS_START] -->"
 OM_TARGETS_END_MARKER = "<!-- <<< [OM_TARGETS_END] -->"
 _LAUNCH_KV_RE = re.compile(r'\b(runs|effort|timeout|idle_timeout|target|om_targets)="([^"]*)"')
-_OM_FILE_RE = re.compile(r"^(\d{3})_([a-z0-9_]+)\.md$")
 
 
 class BatchMaterializerMixin:
@@ -51,23 +50,7 @@ class BatchMaterializerMixin:
         t_spec = self.resolve_target_spec(repo_root, target_ref=ov["target"], orchestrator_root=orch_root)
         t_root = Path(t_spec["root_dir"])
         if ov["om_targets"] is not None:
-            if hasattr(self, "resolve_om_targets"):
-                self.resolve_om_targets(ov["om_targets"], target_root=t_root)
-            else:
-                raw_parts = str(ov["om_targets"]).split(",")
-                seen_omt: set[str] = set()
-                m_dir = t_root / "docs/missions"
-                for raw_t in raw_parts:
-                    tok = raw_t.strip()
-                    if not tok or not tok.isdigit() or not (1 <= int(tok) <= 49):
-                        raise ValueError(f"[ORCH-BATCH-01] Invalid om_targets token '{raw_t}' (expected 001..049 digits).")
-                    sid = f"{int(tok):03d}"
-                    if sid in seen_omt:
-                        raise ValueError(f"[ORCH-BATCH-01] Duplicate om_targets ID '{sid}'.")
-                    seen_omt.add(sid)
-                    hits = [p for p in sorted(m_dir.glob(f"{sid}_*.md")) if p.is_file() and _OM_FILE_RE.match(p.name)] if m_dir.is_dir() else []
-                    if len(hits) != 1:
-                        raise ValueError(f"[ORCH-BATCH-01] Expected exactly 1 generic OM for '{sid}' in {m_dir.as_posix()}, found {len(hits)}.")
+            self.resolve_om_targets(ov["om_targets"], target_root=t_root)
         try:
             queue: List[Tuple[str, str, str, Path]] = self.resolve_mission_queue(ids_str, target_root=t_root)
         except (FileNotFoundError, ValueError) as exc:
@@ -76,13 +59,24 @@ class BatchMaterializerMixin:
             raise ValueError(f"[ORCH-BATCH-01] mission_path_drift_at_dequeue: {exc}") from exc
         if enq_paths and len(enq_paths) != len(queue):
             raise ValueError(f"[ORCH-BATCH-01] mission_path_drift_at_dequeue: expected {len(enq_paths)} mission(s), resolved {len(queue)}.")
-        om_linter = OmManagerTool(root_dir=t_root, ssot_dir=self.ssot_dir, orchestrator_root=orch_root, repo_root=repo_root)
+        om_linter = OmManagerTool(root_dir=t_root, ssot_dir=self.ssot_dir, target=t_spec["name"], orchestrator_root=orch_root, repo_root=repo_root)
         root_res = repo_root.resolve()
+        expected_m_dir = (t_root / "docs/missions").resolve()
         for idx, (_, src_id, _, src_path) in enumerate(queue):
             p_res = src_path.resolve()
             cur_rel = p_res.relative_to(root_res).as_posix() if p_res.is_relative_to(root_res) else f"docs/missions/{src_path.name}"
             if idx < len(enq_paths) and enq_paths[idx] != cur_rel:
-                raise ValueError(f"[ORCH-BATCH-01] mission_path_drift_at_dequeue: mission {src_id} drifted from '{enq_paths[idx]}' to '{cur_rel}'.")
+                enq_p, cur_p = Path(enq_paths[idx]), Path(cur_rel)
+                can_jit_fallback = (
+                    enq_p.parent == cur_p.parent
+                    and (repo_root / enq_p).resolve().parent == expected_m_dir
+                    and enq_p.name.startswith(f"{src_id}_")
+                    and cur_p.name.startswith(f"{src_id}_")
+                    and not (repo_root / enq_p).exists()
+                )
+                if not can_jit_fallback:
+                    raise ValueError(f"[ORCH-BATCH-01] mission_path_drift_at_dequeue: mission {src_id} drifted from '{enq_paths[idx]}' to '{cur_rel}'.")
+                print(f"🔄 [JIT ID FALLBACK] Mission {src_id} resolved by unique prefix ({enq_paths[idx]} -> {cur_rel})")
             try:
                 om_linter.lint_mission_file(src_path, preflight=True, spawn_depth=spawn_depth)
             except (ValueError, FileNotFoundError) as exc:
@@ -133,25 +127,9 @@ class BatchMaterializerMixin:
         ov = self._parse_launch_overrides(launch_cmd)
         t_spec = self.resolve_target_spec(repo_root, target_ref=ov["target"], orchestrator_root=orch_root)
         t_root = Path(t_spec["root_dir"])
-        resolved_om_targets: List[Tuple[str, str, Path]] = []
-        if ov["om_targets"] is not None:
-            if hasattr(self, "resolve_om_targets"):
-                resolved_om_targets = self.resolve_om_targets(ov["om_targets"], target_root=t_root)
-            else:
-                seen_omt: set[str] = set()
-                m_dir = t_root / "docs/missions"
-                for raw_t in str(ov["om_targets"]).split(","):
-                    tok = raw_t.strip()
-                    if not tok or not tok.isdigit() or not (1 <= int(tok) <= 49):
-                        raise ValueError(f"[ORCH-BATCH-01] Invalid om_targets token '{raw_t}' (expected 001..049 digits).")
-                    sid = f"{int(tok):03d}"
-                    if sid in seen_omt:
-                        raise ValueError(f"[ORCH-BATCH-01] Duplicate om_targets ID '{sid}'.")
-                    seen_omt.add(sid)
-                    hits = [p for p in sorted(m_dir.glob(f"{sid}_*.md")) if p.is_file() and _OM_FILE_RE.match(p.name)] if m_dir.is_dir() else []
-                    if len(hits) != 1 or (mm := _OM_FILE_RE.match(hits[0].name)) is None:
-                        raise ValueError(f"[ORCH-BATCH-01] Expected exactly 1 generic OM for '{sid}' in {m_dir.as_posix()}, found {len(hits)}.")
-                    resolved_om_targets.append((sid, mm.group(2), hits[0]))
+        resolved_om_targets: List[Tuple[str, str, Path]] = (
+            self.resolve_om_targets(ov["om_targets"], target_root=t_root) if ov["om_targets"] is not None else []
+        )
         queue = self.validate_and_resolve_dequeue_missions(q_row) if validate_dequeue else self.resolve_mission_queue(str(q_row["mission_ids"]), target_root=t_root)
         c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(None, str(q_row.get("inv_model") or ""), str(q_row.get("run_model") or ""), ov["effort"])
         target_runs = self.resolve_target_runs(ov["runs_str"], target_spec=t_spec) if t_spec["supports_etl_replay"] else []

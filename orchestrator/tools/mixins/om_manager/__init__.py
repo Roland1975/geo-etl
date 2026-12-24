@@ -40,16 +40,24 @@ OM_TEMPLATE_MARKER_RE = re.compile(r"^<!--\s*OM_TEMPLATE:\s*(om_(?:read|plan|wri
 OM_GENERIC_STRICT_MAX_ID = 49
 OM_STRICT_MIN_ID = 344
 
+from tools.mixins.om_manager.mixin_om_block_policy import (
+    FORBIDDEN_PLACEHOLDER_KEYWORDS,
+    UNFILLED_ANGLE_TOKENS,
+    OmBlockPolicyMixin,
+)
 from tools.mixins.om_manager.mixin_om_linter import OmLinterMixin
 from tools.mixins.om_manager.mixin_om_scaffold import OmScaffoldMixin
 
 __all__ = [
+    "FORBIDDEN_PLACEHOLDER_KEYWORDS",
     "OM_CANONICAL_SECTIONS",
     "OM_GENERIC_STRICT_MAX_ID",
     "OM_MODE_SPECS",
     "OM_SLUG_RE",
     "OM_STRICT_MIN_ID",
     "OM_TEMPLATE_MARKER_RE",
+    "UNFILLED_ANGLE_TOKENS",
+    "OmBlockPolicyMixin",
     "OmLinterMixin",
     "OmScaffoldMixin",
 ]
