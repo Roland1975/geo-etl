@@ -23,7 +23,7 @@ specifications:
       3) Confinement IP et garde-fous AST/fractales/isolation : 0 import cross-périmètre
       (executors, geo_etl, modules.*), 0 mutation sys.path, 0 fichier Parquet hors data/,
       0 aws-cli/boto3/git, 0 sortie legacy hors périmètre, en-têtes 1L et plafonds fractals.
-    implementation: "AGENTS.md, meta_prompt.yaml, config/settings.py, core/base_builder.py, core/mixins/builder_sources/mixin_builder_sources.py"
+    implementation: "AGENTS.md, meta_prompt.yaml, config/settings.py, core/base_builder.py, core/mixins/builder_sources/mixin_builder_sources.py, core/mixins/builder_sources/source_validators.py"
     test_binding:
       - "test_BUILDER_ARCH_01_config_and_sources.py"
       - "test_BUILDER_ARCH_01_isolation_and_ast_guards.py"
