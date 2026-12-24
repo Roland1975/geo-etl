@@ -63,6 +63,8 @@ csv_sovereignty:
     - {src_csv: wide_daas_kpis_cfg.csv, src_col: routing_mode, tgt_csv: valhalla_routing_profiles_cfg.csv, tgt_col: mode, extra: ["NONE", "local", "pedestrian_vs_auto", "transit_vs_auto", "pedestrian_vs_transit"], label: "wide_daas_kpis_cfg.routing_mode -> valhalla_routing_profiles_cfg"}
     - {src_csv: perimeters_toi_cfg.csv, src_col: default_gtfs_profile, tgt_csv: gtfs_profiles_cfg.csv, tgt_col: profile_id, extra: [], label: "perimeters_toi_cfg.default_gtfs_profile -> gtfs_profiles_cfg"}
     - {src_csv: perimeters_toi_cfg.csv, src_col: osm_bundle_id, tgt_csv: osm_sources_cfg.csv, tgt_col: osm_bundle_id, extra: [], label: "perimeters_toi_cfg.osm_bundle_id -> osm_sources_cfg"}
+    - {src_csv: commercial_portal_routing_cfg.csv, src_col: territory_slug, tgt_csv: commercial_territories_cfg.csv, tgt_col: territory_slug, extra: [], label: "commercial_portal_routing_cfg.territory_slug -> commercial_territories_cfg"}
+    - {src_csv: commercial_portal_routing_cfg.csv, src_col: sample_territory_slug, tgt_csv: commercial_territories_cfg.csv, tgt_col: territory_slug, extra: [], label: "commercial_portal_routing_cfg.sample_territory_slug -> commercial_territories_cfg"}
 
   enum_rules:
     - {csv: street_lexical_rules_cfg.csv, col: rule_kind, allowed: ["PREFIX", "SUFFIX", "STOPWORD", "POSTCODE_CLEAN_RE", "HOUSE_NUM_STRIP_RE", "HOUSE_NUM_EXTRACT_RE", "BILINGUAL_SPLIT_SEP"], to_upper: false, msg: "invalid rule_kind values"}
@@ -71,9 +73,22 @@ csv_sovereignty:
     - {csv: perimeters_toi_cfg.csv, col: metric_crs, allowed: "ALLOWED_METRIC_CRS", to_upper: false, msg: "invalid metric_crs values"}
     - {csv: perimeters_toi_cfg.csv, col: scale_order, allowed: ["1", "2", "3", "4", "5", "6"], to_upper: false, msg: "invalid scale_order values"}
     - {csv: school_holidays_cfg.csv, col: holiday_kind, allowed: ["PUBLIC_HOLIDAY", "SCHOOL_HOLIDAY"], to_upper: false, msg: "invalid holiday_kind values"}
+    - {csv: commercial_territories_cfg.csv, col: category, allowed: ["CORRIDOR", "NATIONAL", "CROSSBORDER_BASIN", "FREE_SAMPLE"], to_upper: false, msg: "invalid category values"}
+    - {csv: commercial_territories_cfg.csv, col: coverage_completeness, allowed: ["FULL_NATIONAL", "BORDER_CORRIDOR", "FREE_SAMPLE"], to_upper: false, msg: "invalid coverage_completeness values"}
+    - {csv: commercial_territories_cfg.csv, col: country_iso2, allowed: ["*", "BE", "LU"], to_upper: false, msg: "invalid commercial country_iso2 values"}
+    - {csv: commercial_portal_routing_cfg.csv, col: target_portal, allowed: ["snowflake", "datarade", "databricks", "carto"], to_upper: false, msg: "invalid target_portal values"}
+    - {csv: commercial_portal_routing_cfg.csv, col: exposure_mode, allowed: ["PUBLIC_LISTING", "PRIVATE_OFFER", "FREE_SAMPLE", "BYOC_TEMPLATE"], to_upper: false, msg: "invalid exposure_mode values"}
+    - {csv: commercial_columns_cfg.csv, col: block_id, allowed: ["B1_SPINE", "B2_LOCAL", "B3_MAGNETS", "B4_N1_N2_N3", "B5_GTFS_PEAK_TT"], to_upper: false, msg: "invalid block_id values"}
+    - {csv: commercial_columns_cfg.csv, col: tier_min, allowed: ["DISCOVERY", "PRO", "ENTERPRISE"], to_upper: false, msg: "invalid tier_min values"}
+    - {csv: commercial_columns_cfg.csv, col: source_table, allowed: ["super_magnet_index", "ov_division_lookup", "ov_origin_res12_to_res11_map", "res12_tt_matrix", "wide_feature_count_res12", "wide_feature_bool_res12", "magnet_pyramid_scores_res12", "elected_nms_poles_res11", "DERIVED_SPINE"], to_upper: false, msg: "invalid source_table values"}
+    - {csv: commercial_columns_cfg.csv, col: public_dtype, allowed: ["BIGINT", "INTEGER", "FLOAT", "DOUBLE", "BOOLEAN", "VARCHAR"], to_upper: true, msg: "invalid public_dtype values"}
+    - {csv: commercial_columns_cfg.csv, col: license_tag, allowed: ["CDLA_2_0", "ODBL_1_0", "GTFS"], to_upper: false, msg: "invalid license_tag values"}
+    - {csv: commercial_columns_cfg.csv, col: qa_policy, allowed: ["res12_standard", "res12_clean_analytics", "rollup_bi_res9_res8", "companion_ref"], to_upper: false, msg: "invalid qa_policy values"}
 
   bool_rules:
     - {csv: targets_0d_hygiene_cfg.csv, cols: ["allow_explicit_brand", "guard_in_tt_matrix", "guard_in_wide_res12"], msg: "invalid boolean value"}
+    - {csv: commercial_territories_cfg.csv, cols: ["include_unknown_admin"], msg: "invalid boolean value"}
+    - {csv: commercial_portal_routing_cfg.csv, cols: ["allow_mcd_eu"], msg: "invalid boolean value"}
 
   fk_traceability_cols:
     brands_affluence_cfg.csv:

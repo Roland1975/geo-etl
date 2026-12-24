@@ -8,13 +8,13 @@ import yaml
 _DEFAULT_CSV_RULES_CACHE: Optional[Tuple[Dict[str, List[str]], Dict[str, List[str]], Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...], Tuple[Tuple[str, str, Set[str], bool, str], ...], Tuple[Tuple[str, Tuple[str, ...], str], ...], Dict[str, Set[str]]]] = None
 _SQL_KW = {"WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "GROUP", "ORDER", "QUALIFY", "UNION", "SET", "LIMIT"}
 _CSV_DICT_VARS = {"row_cfg", "cfg_row", "schema_cfg", "cfg_rows", "r_cfg", "raw_row", "rows_by_pk"}
-_CSV_LOADERS = {"load_cfg_csv_to_temp_table", "DictReader", "load_ssot_csv_rows", "load_gtfs_sources_cfg", "load_gtfs_route_types_cfg", "load_gtfs_profiles_cfg", "load_gtfs_prune_polygons_cfg", "load_valhalla_routing_profiles_csv", "load_school_holidays_cfg", "resolve_toi_context", "load_perimeter_spec", "resolve_active_gtfs_profile", "resolve_toi_active_operators"}
+_CSV_LOADERS = {"load_cfg_csv_to_temp_table", "DictReader", "load_ssot_csv_rows", "load_gtfs_sources_cfg", "load_gtfs_route_types_cfg", "load_gtfs_profiles_cfg", "load_gtfs_prune_polygons_cfg", "load_valhalla_routing_profiles_csv", "load_school_holidays_cfg", "resolve_toi_context", "load_perimeter_spec", "resolve_active_gtfs_profile", "resolve_toi_active_operators", "load_commercial_territories_cfg", "load_commercial_portal_routing_cfg", "load_commercial_columns_cfg", "validate_commercial_exports_catalog"}
 _UNIVERSAL_CSV_COLS = {"contract_ref", "code_entrypoint", "country_iso2", "enabled"}
 _SQL_STR_HINT_RE = re.compile(r"\b(?:SELECT|FROM|JOIN|WHERE|TRIM|CAST|GROUP\s+BY|ORDER\s+BY)\b", re.IGNORECASE)
 
 
 class CsvSovereigntyAuditorMixin:
-    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 25-CSV FK graph & AST/SQL silent-fallback audit."""
+    """[GLOBAL-ARC-30] & [GLOBAL-ARC-31] Scoped CSV column coverage, 28-CSV FK graph & AST/SQL silent-fallback audit."""
 
     @staticmethod
     def _load_csv_sovereignty_rules(root_dir: Optional[Path] = None, rules_path: Optional[Path] = None) -> Tuple[Dict[str, List[str]], Dict[str, List[str]], Tuple[Tuple[str, str, str, str, Tuple[str, ...], str], ...], Tuple[Tuple[str, str, Set[str], bool, str], ...], Tuple[Tuple[str, Tuple[str, ...], str], ...], Dict[str, Set[str]]]:
@@ -161,6 +161,7 @@ class CsvSovereigntyAuditorMixin:
             for pf in sorted((root_dir / base).rglob("*.py")) if (root_dir / base).is_dir() else []:
                 if "tools/mixins/audit_workspace" in (rel := pf.relative_to(root_dir).as_posix()): continue
                 tree, csv_vars = ast.parse(pf.read_text(encoding="utf-8", errors="replace"), filename=rel), set(_CSV_DICT_VARS)
+                if_test_ids = {id(n.test) for n in ast.walk(tree) if isinstance(n, ast.If)}
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
                         fn = node.value.func.attr if isinstance(node.value.func, ast.Attribute) else (node.value.func.id if isinstance(node.value.func, ast.Name) else "")
@@ -173,7 +174,7 @@ class CsvSovereigntyAuditorMixin:
                         if r_name in csv_vars or r_name == "_STRATUM_TO_LEVEL_ID": issues.append(f"{rel}:{node.lineno}: forbidden .{node.func.attr}() on CSV dict '{r_name}'")
                     elif isinstance(node, ast.IfExp) and isinstance(node.test, ast.Compare) and any(isinstance(op, ast.In) for op in node.test.ops) and any(isinstance(c, ast.Name) and c.id in csv_vars for c in node.test.comparators): issues.append(f"{rel}:{node.lineno}: forbidden silent IfExp fallback on CSV dict")
                     elif isinstance(node, ast.Assign) and node.targets and all(isinstance(t, ast.Name) and t.id == "_" for t in node.targets) and any(isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name) and sub.value.id in csv_vars for sub in ast.walk(node.value)): issues.append(f"{rel}:{node.lineno}: forbidden throwaway '_ = ...' read on CSV dict")
-                    elif isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) >= 2:
+                    elif isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) >= 2 and id(node) not in if_test_ids:
                         lhs = node.values[0]
                         sub = lhs.func.value if (isinstance(lhs, ast.Call) and isinstance(lhs.func, ast.Attribute) and lhs.func.attr == "strip" and isinstance(lhs.func.value, ast.Subscript)) else (lhs if isinstance(lhs, ast.Subscript) else None)
                         if sub is not None and isinstance(sub.value, ast.Name) and sub.value.id in csv_vars: issues.append(f"{rel}:{node.lineno}: forbidden silent fallback '{sub.value.id}[...] or ...'")

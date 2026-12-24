@@ -151,7 +151,7 @@ class StemAstAuditorMixin:
         if not any((root_dir / "config/ini" / n).exists() for n in ("global_dags.ini", "00_global.ini")) or not (root_dir / "Makefile").exists():
             return []
         from config.settings import load_config
-        from core.utils.utils_dag_routing import get_all_dag_stage_ids, resolve_stage_ini_path
+        from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags, resolve_stage_ini_path
         from core.utils.utils_logging_cli import resolve_ssot_dir
 
         issues: List[str] = []
@@ -165,9 +165,9 @@ class StemAstAuditorMixin:
         valid_perims = set(dag_ids) | {"GLOBAL", "CONFIG", "TESTS", "DEVEX", "INFRA"}
         pf_y = yaml.safe_load((pipe_dir / "pre_flight.yaml").read_text(encoding="utf-8")) or {} if (pipe_dir / "pre_flight.yaml").exists() else {}
         pf_keys = {str(ko.get("key", "")).strip() for st in pf_y.get("steps", []) for ko in st.get("ini_keys", []) if isinstance(ko, dict)}
-        infra_dag_ini = "infra_dag.ini" if (root_dir / "config/ini/infra_dag.ini").exists() else "00_infra_dag.ini"
-        if "infra_dag.execution_order" not in pf_keys:
-            issues.append(f"{infra_dag_ini} -> key 'infra_dag.execution_order' missing from pre_flight.yaml")
+        for d_name in list_registered_dags(cfg):
+            if (ok := str(get_dag_spec(cfg, d_name)["order_key"])) not in pf_keys:
+                issues.append(f"dags.{d_name} -> key '{ok}' missing from pre_flight.yaml")
         for sid in dag_ids:
             sid_ini = resolve_stage_ini_path(cfg, sid, root_dir / "config/ini").name
             yf = pipe_dir / f"{sid}.yaml"
@@ -181,6 +181,7 @@ class StemAstAuditorMixin:
                     continue
                 if k not in y_keys:
                     issues.append(f"{sid_ini} -> key '{k}' missing from {yf.name}")
+            issues.extend(f"{yf.name} -> ghost key '{yk}' missing from INI" for yk in sorted(y_keys) if "[" not in yk and "]" not in yk and yk not in cfg and not any(ck.startswith(f"{yk}.") for ck in cfg.keys()))
         req_keys, spec_ids = {"id", "perimeters", "title", "description", "implementation", "test_binding"}, set()
         for sf in sorted(specs_dir.rglob("*.yaml")):
             if sf.name == "00_document.yaml":
@@ -193,7 +194,7 @@ class StemAstAuditorMixin:
                 bad_p = sorted({str(p).strip() for p in sp.get("perimeters", [])} - valid_perims)
                 if bad_p:
                     issues.append(f"{sf.name} [{sp_id}]: invalid perimeters {bad_p}")
-        for base in ("config", "core", "executors", "tools", "tests", f"{ssot_rel}/yaml", "docs/guides", "docs/missions"):
+        for base in ("config", "core", "executors", "tools", "tests", f"{ssot_rel}/yaml", "docs/guides", "docs/architecture", "docs/missions"):
             bp = root_dir / base
             if bp.exists():
                 for f in sorted(bp.rglob("*")):

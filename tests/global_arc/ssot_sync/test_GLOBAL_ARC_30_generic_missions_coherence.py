@@ -63,7 +63,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             encoding="utf-8",
         )
         (sim_ok / "docs/guides/devex_batch/valid_guide.md").write_text(
-            "# docs/guides/devex_batch/valid_guide.md\nExempt devex_batch guide (2x12, pillars_memory_limit_gb=32, telemetry_heartbeats.parquet 29).\n",
+            "# docs/guides/devex_batch/valid_guide.md\nValid devex_batch guide (2x14, pillars_memory_limit_gb=44, telemetry_heartbeats.parquet 33).\n",
             encoding="utf-8",
         )
         (sim_ok / "docs/missions/001_plan_medium_valid.md").write_text(

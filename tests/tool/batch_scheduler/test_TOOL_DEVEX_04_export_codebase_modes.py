@@ -51,7 +51,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
             export_codebase(ver, include_all=True, tree_only=True, out_path=str(tree_out))
         tree_txt = tree_out.read_text(encoding="utf-8")
         assert tree_txt.splitlines()[1] == "GEO ETL REPOSITORY TREE EXPORT" and "— BUILD:" not in tree_txt and "— VERSION:" not in tree_txt
-        assert all(tok in tree_txt for tok in ("[PROJECT DIRECTORY TREE]", "FORMAT: <filepath> [NL/MAXL!NEAR | def=N/MAX]", f"docs/{ver}/yaml/", "config/contracts/", "config/csv/", "core/engine.py [", "class ExportCodebaseTool(", "def execute(", "creates=[", "params=[", "spec_id=", "contracts=[", "stage_id=", "sections=[", "rows=", "cols(", "tests/", "def test_", "targets=[", "config/ini/iso_compute_tt_matrix_res12.ini ["))
+        assert all(tok in tree_txt for tok in ("[PROJECT DIRECTORY TREE]", "FORMAT: <filepath> [NL/MAXL!NEAR | def=N/MAX]", f"docs/{ver}/yaml/", "docs/architecture/COMMERCIAL_EXPORTS_CHARTER.md ", "config/contracts/", "config/csv/", "core/engine.py [", "class ExportCodebaseTool(", "def execute(", "creates=[", "params=[", "spec_id=", "contracts=[", "stage_id=", "sections=[", "rows=", "cols(", "tests/", "def test_", "targets=[", "config/ini/iso_compute_tt_matrix_res12.ini ["))
         ini_dep_lines = [ln for ln in tree_txt.splitlines() if ln.startswith("config/ini/") and "depends_on=[" in ln]
         expected_stage_inis = len(get_all_dag_stage_ids(self.get_prod_config()))
         assert len(ini_dep_lines) == expected_stage_inis, f"Expected {expected_stage_inis} stage INIs with depends_on=, got {len(ini_dep_lines)}"
@@ -155,12 +155,14 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
             "makefiles/00_helpers.mk": "# makefiles/00_helpers.mk\n" + "".join(f"t{i}:\n\t@true\n" for i in range(10)),
             "core/utils/utils_demo.py": "# core/utils/utils_demo.py\n__all__ = [\"alpha\", \"beta\", \"gamma\", \"delta\"]\n",
             "core/mixins/demo/__init__.py": "# core/mixins/demo/__init__.py\n__all__ = [\"DemoMixin\"]\n",
+            "docs/architecture/ARCH_DOC.md": "# docs/architecture/ARCH_DOC.md\nArchitecture charter.\n",
+            "docs/architecture/ignored.txt": "ignored\n",
             "tools/sample_tool.py": "# tools/stale_name.py\ndef run_demo() -> int:\n    return 1\n",
         }
         for rel_f, content in ext_files.items():
             (ext_repo / rel_f).parent.mkdir(parents=True, exist_ok=True); (ext_repo / rel_f).write_text(content, encoding="utf-8")
         phys_ext = get_physical_files("ssot", root_dir=ext_repo)
-        assert "tools/sample_tool.py" in phys_ext and "core/mixins/demo/__init__.py" not in phys_ext and "core/engine.py" not in phys_ext and collect_filtered_files("ssot", include_all=True, root_dir=ext_repo)[0] == phys_ext
+        assert "tools/sample_tool.py" in phys_ext and "docs/architecture/ARCH_DOC.md" in phys_ext and "docs/architecture/ignored.txt" not in phys_ext and "core/mixins/demo/__init__.py" not in phys_ext and "core/engine.py" not in phys_ext and collect_filtered_files("ssot", include_all=True, root_dir=ext_repo)[0] == phys_ext
         assert ExportCodebaseTool._resolve_fractal_ceilings(root_dir=ext_repo)["TOOL"] == 200 and ExportCodebaseTool._resolve_fractal_ceilings(root_dir=ext_cwd) == _DEFAULT_FRACTAL_CEILINGS
         api_tree_path = export_codebase(include_all=True, tree_only=True, root_dir=ext_repo)
         assert api_tree_path == ext_repo / "tmp/repo_tree.txt" and (ext_repo / "tools/sample_tool.py").read_text(encoding="utf-8").startswith("# tools/sample_tool.py\n")
@@ -174,7 +176,13 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         p_cwd = subprocess.run([sys.executable, script_p, "--all", "--tree-only", "--out", cli_out_cwd.as_posix()], cwd=ext_repo.as_posix(), env=clean_env, capture_output=True, text=True)
         assert p_root.returncode == 0 and p_cwd.returncode == 0 and cli_out_root.read_bytes() == cli_out_cwd.read_bytes() == api_tree_path.read_bytes()
         ext_tree_txt = api_tree_path.read_text(encoding="utf-8"); ext_lines = ext_tree_txt.splitlines()
-        assert "/app" not in ext_tree_txt and "core/engine.py" not in ext_tree_txt and "core/mixins/demo/__init__.py" not in ext_tree_txt
+        assert "/app" not in ext_tree_txt and "core/engine.py" not in ext_tree_txt and "core/mixins/demo/__init__.py" not in ext_tree_txt and "docs/architecture/ARCH_DOC.md " in ext_tree_txt and "docs/architecture/ignored.txt" not in ext_tree_txt
+        good_arch = ext_repo / "docs/architecture/ARCH_DOC.md"
+        assert AuditWorkspaceTool.collect_line_and_header_issues(ext_repo, [], 350, 120, 300, 250, 60, 45)[2] == [] and AuditWorkspaceTool.collect_targeted_line_and_header_issues(ext_repo, [good_arch], _DEFAULT_FRACTAL_CEILINGS)[1] == []
+        bad_arch = ext_repo / "docs/architecture/bad_arch.md"
+        bad_arch.write_text("# docs/architecture/wrong.md\nBad header.\n", encoding="utf-8")
+        assert any("docs/architecture/bad_arch.md" in e for e in AuditWorkspaceTool.collect_line_and_header_issues(ext_repo, [], 350, 120, 300, 250, 60, 45)[2]) and any("docs/architecture/bad_arch.md" in e for e in AuditWorkspaceTool.collect_targeted_line_and_header_issues(ext_repo, [bad_arch], _DEFAULT_FRACTAL_CEILINGS)[1])
+        bad_arch.unlink()
         c_demo, m_demo = next(ln for ln in ext_lines if ln.startswith("config/contracts/contract_demo.yaml ")), next(ln for ln in ext_lines if ln.startswith("makefiles/00_helpers.mk "))
         s_demo, u_demo = next(ln for ln in ext_lines if ln.startswith("tools/sample_tool.py ")), next(ln for ln in ext_lines if ln.startswith("core/utils/utils_demo.py "))
         assert "contracts=[" in c_demo and ",+2]" in c_demo and "targets=[" in m_demo and ",+2]" in m_demo and "/200L" in s_demo and "[2/350L | def=0/0]" in u_demo and "exports" not in u_demo

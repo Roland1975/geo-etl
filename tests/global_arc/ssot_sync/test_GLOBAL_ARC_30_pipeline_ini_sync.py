@@ -11,6 +11,7 @@ from config.settings import load_config, resolve_ini_file_path
 from core.utils.utils_dag_routing import get_all_dag_stage_ids, get_dag_spec, list_registered_dags, resolve_stage_ini_path
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
+from tools.mixins.audit_workspace.mixin_stem_ast_auditor import StemAstAuditorMixin
 
 
 class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
@@ -131,9 +132,9 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 if short_k not in code_blob: topo_and_routing_errors.append(f"Orphan INI key never read in code: '{k}'")
 
         pf_keys = yaml_keys_by_stage.get("pre_flight", set())
-        for cands, order_key in ((("infra_dag.ini", "00_infra_dag.ini"), "infra_dag.execution_order"), (("overture_dag.ini", "00_overture_dag.ini"), "overture_dag.execution_order")):
-            dag_ini = next((n for n in cands if (ini_dir / n).is_file()), cands[0])
-            if order_key not in pf_keys: missing_ini_keys.append(f"{dag_ini} -> '{order_key}' missing from pre_flight.yaml")
+        for d_name in list_registered_dags(cfg):
+            if (order_key := str(get_dag_spec(cfg, d_name)["order_key"])) not in pf_keys:
+                missing_ini_keys.append(f"dags.{d_name} -> '{order_key}' missing from pre_flight.yaml")
         cur_sec, global_dags_ini = "", ini_dir / ("global_dags.ini" if (ini_dir / "global_dags.ini").is_file() else "00_global.ini")
         for ln in global_dags_ini.read_text(encoding="utf-8").splitlines():
             s = ln.strip()
@@ -206,3 +207,27 @@ class TestGlobalArc30PipelineIniSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         assert resolve_ini_file_path(sim_ini, "legacy_stage", dag_name="iso").name == "legacy_stage.ini"
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"):
             resolve_ini_file_path(sim_ini, "  ")
+
+        sim_7l = self.tmp_path / "sim_7layers"
+        for sub in ("config/ini", "docs/ssot/yaml/pipeline", "docs/ssot/yaml/specs/global_arc"):
+            (sim_7l / sub).mkdir(parents=True, exist_ok=True)
+        (sim_7l / "Makefile").write_text("# Makefile\n", encoding="utf-8")
+        (sim_7l / "config/ini/global_dags.ini").write_text(
+            "; config/ini/global_dags.ini\n[dags]\nregistry = [\"iso\", \"exports\"]\ndefault_dag = iso\n"
+            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = [\"toi\"]\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = false\nrequires_iso_parent_preflight = false\n"
+            "[dags.exports]\nprefix = EXP\norder_key = exports_dag.execution_order\nrun_id_fields = [\"toi\"]\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = false\nrequires_iso_parent_preflight = false\n"
+            "[dag]\nexecution_order = [{\"idx\": \"00\", \"id\": \"s_iso\"}]\n[exports_dag]\nexecution_order = [{\"idx\": \"00\", \"id\": \"s_exp\"}]\n",
+            encoding="utf-8",
+        )
+        (sim_7l / "config/ini/iso_s_iso.ini").write_text("; config/ini/iso_s_iso.ini\n[s_iso]\nenabled = true\ndepends_on = []\nval = 1\n", encoding="utf-8")
+        (sim_7l / "config/ini/s_exp.ini").write_text("; config/ini/s_exp.ini\n[s_exp]\nenabled = true\ndepends_on = [\"s_iso\"]\nload_s_iso_current_run = true\n", encoding="utf-8")
+        (sim_7l / "docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_01.yaml").write_text("# sp\nspecifications:\n  - {id: 'GLOBAL-ARC-01', perimeters: ['GLOBAL'], title: 'T', description: 'D', implementation: 'I', test_binding: 't.py'}\n", encoding="utf-8")
+        pf_y_path, iso_y, exp_y = sim_7l / "docs/ssot/yaml/pipeline/pre_flight.yaml", sim_7l / "docs/ssot/yaml/pipeline/s_iso.yaml", sim_7l / "docs/ssot/yaml/pipeline/s_exp.yaml"
+        pf_y_path.write_text("# pf\nsteps:\n  - id: pre_flight\n    ini_keys:\n      - {key: 'dag.execution_order'}\n", encoding="utf-8")
+        iso_y.write_text("# iso\nsteps:\n  - id: s_iso\n    ini_keys:\n      - {key: 's_iso.enabled'}\n      - {key: 's_iso.depends_on'}\n      - {key: 's_iso.val'}\n      - {key: 's_iso.ghost_key'}\n", encoding="utf-8")
+        exp_y.write_text("# exp\nsteps:\n  - id: s_exp\n    ini_keys:\n      - {key: 's_exp.enabled'}\n      - {key: 's_exp.depends_on'}\n      - {key: 's_exp.load_[dep]_current_run'}\n", encoding="utf-8")
+        errs_7l = StemAstAuditorMixin.collect_ssot_7layers_alignment_issues(sim_7l)
+        assert any("exports_dag.execution_order" in e and "pre_flight.yaml" in e for e in errs_7l) and any("s_iso.yaml -> ghost key 's_iso.ghost_key' missing from INI" in e for e in errs_7l) and not any("load_[dep]_current_run" in e for e in errs_7l)
+        pf_y_path.write_text("# pf\nsteps:\n  - id: pre_flight\n    ini_keys:\n      - {key: 'dag.execution_order'}\n      - {key: 'exports_dag.execution_order'}\n", encoding="utf-8")
+        iso_y.write_text("# iso\nsteps:\n  - id: s_iso\n    ini_keys:\n      - {key: 's_iso.enabled'}\n      - {key: 's_iso.depends_on'}\n      - {key: 's_iso.val'}\n", encoding="utf-8")
+        assert StemAstAuditorMixin.collect_ssot_7layers_alignment_issues(sim_7l) == []

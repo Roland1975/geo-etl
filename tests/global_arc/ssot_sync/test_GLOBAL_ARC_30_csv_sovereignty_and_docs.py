@@ -7,7 +7,7 @@ import pytest
 from core.base_processor import BaseProcessor
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
-from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovereigntyAuditorMixin
+from tools.mixins.audit_workspace.mixin_csv_sovereignty_auditor import CsvSovereigntyAuditorMixin, _CSV_LOADERS
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin, _GUIDE_STALE_EXEMPT_CATEGORIES
 
 
@@ -176,9 +176,9 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-30\]"):
             CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(ext_c, rules_path=ext_c / "bad_csv_rules.yaml")
 
-        # 9) Cleaned docs/guides/ stale-token CI guard (5 cleaned categories enforced, devex_batch & README exempt)
-        assert _GUIDE_STALE_EXEMPT_CATEGORIES == frozenset({"devex_batch"})
-        cleaned_cats = ("infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports")
+        # 9) Cleaned docs/guides/ stale-token CI guard (6/6 categories enforced, README exempt) & docs/architecture/*.md coherence
+        assert _GUIDE_STALE_EXEMPT_CATEGORIES == frozenset()
+        cleaned_cats = ("infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports", "devex_batch")
         modern_guide = (
             "28 CSV, 4 DAGs, 2x14, VALHALLA_CONCURRENCY=14, mem_limit: 20g, valhalla_io_workers=28, "
             "pillars_memory_limit_gb=44, probes_memory_limit_gb=16, 44GB, TEST <= 300L, 33-column, "
@@ -197,7 +197,7 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         sim_guide_ok = _write_tree(self.tmp_path / "sim_guide_ok", {
             "Makefile": "check-q:\n\techo ok\n",
             "README.md": "25 CSV, 25-CSV, 3 DAGs, 16g, 32GB.\n",
-            "docs/guides/devex_batch/exempt_guide.md": stale_bare + stale_bt,
+            "docs/architecture/good_arch.md": "# docs/architecture/good_arch.md\nRun `make check-q`.\n",
             **{f"docs/guides/{cat}/modern_guide.md": modern_guide for cat in cleaned_cats},
         })
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_guide_ok) == []
@@ -205,10 +205,12 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
             "Makefile": "check-q:\n\techo ok\n",
             "docs/guides/infra/cli_flag_ok.md": "to_h3_res6_v2=1 and `to_h3_res6_v2=1`.\n",
             "docs/guides/theory/stale_bt_only.md": stale_bt,
+            "docs/architecture/bad_arch.md": "# docs/architecture/bad_arch.md\nSee docs/v1.62/ and `make ghost-target`.\n",
             **{f"docs/guides/{cat}/stale_guide.md": stale_bare + stale_bt for cat in cleaned_cats},
         })
         g_errs = DocCoherenceAuditorMixin.collect_doc_coherence_issues(sim_guide_bad)
         assert not any("cli_flag_ok.md" in e for e in g_errs), f"False positive on CLI flag: {g_errs}"
+        assert any("docs/architecture/bad_arch.md" in e and "docs/v1.62/" in e for e in g_errs) and any("docs/architecture/bad_arch.md" in e and "make ghost-target" in e for e in g_errs)
         for cat in cleaned_cats:
             cat_errs = [e for e in g_errs if f"docs/guides/{cat}/stale_guide.md: stale cleaned-guide token" in e]
             for tok in ("25 CSV", "`25-CSV", "`25` CSV", "3 DAGs", "`3` DAGs", "registre 3-DAG", "2x12", "VALHALLA_CONCURRENCY=12", "mem_limit 16g", "mem_limit: 16g", "16g", "valhalla_io_workers=24", "pillars_memory_limit_gb=32", "probes_memory_limit_gb=32", "32GB", "`32 GB", "TEST <= 250L", "29-column", "telemetry_heartbeats 29 col", "telemetry_heartbeats.parquet` (`29", "h3_res6_v1", "h3_res6_v2"):
@@ -216,3 +218,17 @@ class TestGlobalArc30CsvSovereigntyAndDocs(SsotSyncSuiteMixin, BaseGeoETLTest):
         bt_errs = [e for e in g_errs if "docs/guides/theory/stale_bt_only.md: stale cleaned-guide token" in e]
         for tok in ("`25-CSV", "`25` CSV", "`3` DAGs", "2x12", "16g", "`32 GB", "TEST <= 250L", "telemetry_heartbeats.parquet` (`29", "h3_res6_v2"):
             assert any(f"'{tok}'" in e for e in bt_errs), f"Missing backtick '{tok}' in {bt_errs}"
+
+        # 10) Commercial CSV declarative rules (FK/enums/booleans), commercial _CSV_LOADERS & ast.If.test exemption
+        assert {"load_commercial_territories_cfg", "load_commercial_portal_routing_cfg", "load_commercial_columns_cfg", "validate_commercial_exports_catalog"}.issubset(_CSV_LOADERS)
+        sim_comm = _write_tree(self.tmp_path / "sim_comm", {
+            "config/csv/commercial_territories_cfg.csv": "territory_slug,category,coverage_completeness,country_iso2,include_unknown_admin,enabled,contract_ref,code_entrypoint\nbe_bad,BAD_CAT,BAD_COV,DE,maybe,true,NONE,NONE\n",
+            "config/csv/commercial_portal_routing_cfg.csv": "route_id,territory_slug,sample_territory_slug,target_portal,exposure_mode,allow_mcd_eu,enabled,contract_ref,code_entrypoint\nr1,ghost_t,ghost_s,bad_portal,BAD_MODE,maybe,true,NONE,NONE\n",
+            "config/csv/commercial_columns_cfg.csv": "col_name,block_id,tier_min,source_table,public_dtype,license_tag,qa_policy,enabled,contract_ref,code_entrypoint\nc1,BAD_BLK,BAD_TIER,ghost_tbl,UINT16,BAD_LIC,bad_qa,true,NONE,NONE\n",
+            "core/comm_probe.py": 'def p():\n    routes = load_commercial_portal_routing_cfg()\n    for r in routes.values():\n        if r["allow_mcd_eu"] or r["x"] != 1:\n            v = r["x"] or "fb"\n            w = r.get("x", "")\n            if (r["x"] or "fb") == "a":\n                return v, w\n',
+        })
+        comm_errs = CsvSovereigntyAuditorMixin.collect_csv_column_coverage_and_fk_issues(sim_comm)
+        for tok in ("FK violation commercial_portal_routing_cfg.territory_slug", "FK violation commercial_portal_routing_cfg.sample_territory_slug", "invalid category values", "invalid coverage_completeness values", "invalid commercial country_iso2 values", "invalid target_portal values", "invalid exposure_mode values", "invalid block_id values", "invalid tier_min values", "invalid source_table values", "invalid public_dtype values", "invalid license_tag values", "invalid qa_policy values", "commercial_territories_cfg.csv: invalid boolean value", "commercial_portal_routing_cfg.csv: invalid boolean value"):
+            assert any(tok in e for e in comm_errs), f"Missing commercial CSV check '{tok}' in {comm_errs}"
+        comm_fb = CsvSovereigntyAuditorMixin.collect_csv_silent_fallback_issues(sim_comm)
+        assert len(comm_fb) == 3 and not any(":4:" in e for e in comm_fb) and all(any(f":{ln}:" in e for e in comm_fb) for ln in (5, 6, 7)), f"Got {comm_fb}"

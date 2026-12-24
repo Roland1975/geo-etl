@@ -2,13 +2,13 @@
 
 import re
 from pathlib import Path
-from typing import Dict, List, Set
+from typing import Dict, FrozenSet, List, Set
 
 from tools.mixins.om_manager import OM_TEMPLATE_MARKER_RE
 from tools.om_manager import OmManagerTool
 
 _FORBIDDEN_DOC_REFS = ("tools/run_patches.py", "tools/night_auditor.py", "tools/run_om_agy.py", "config/nights_missions", "make night-audit", "export_table_to_parquet", "make agy-inv", "make agy-run", "make agy-tail", "make agy-stop", "make batch-migrate-lots", "make update-paths", "update_paths", "tmp/agy_logs/", "tmp/audit_report_", "[cite:", "17-Stage", "GEO_SANDBOX_TEST_GUIDE.md", "AGY_BATCH_DEBUGGING_AND_RECOVERY.md")
-_EXPLICIT_REPO_PATH_RE = re.compile(r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh)|docs/guides/[a-zA-Z0-9_/-]+\.md)\b")
+_EXPLICIT_REPO_PATH_RE = re.compile(r"(?<![a-zA-Z0-9_./-])((?:core|executors|tools|config|tests)/[a-zA-Z0-9_/-]+\.(?:py|sql|yaml|ini|csv|sh)|docs/(?:guides|architecture)/[a-zA-Z0-9_/-]+\.md)\b")
 _OBSOLETE_VER_RE, _VERSIONED_DOCS_PATH_RE, _BANNED_OFF_RE = re.compile(r"\bv1\.(?:5\d|60|61|62)\b"), re.compile(r"docs/v\d+\.\d+/"), re.compile(r"(?:`OFF`|\"OFF\"|'OFF'|OFF\|OFF)")
 _OBSOLETE_COUNT_RE = re.compile(
     r"(?:\b(?:23/23|23\s+CSV|26(?:[\s-]+|/26\s+)CSV|FK\s+26/26|25\s+guides?|26\s+guides?|01\.\.25|21\s+(?:Stages?|[ée]tapes?)|30\s+(?:stages?|[ée]tapes?)\s+multi-DAG|(?:14|19)\s+(?:stages?|[ée]tapes?)\s+ISO|21\s+dossiers?\s+SQL|0\s+NEAR|TEST\s*<=\s*212L?|90\s+specs?)\b"
@@ -30,7 +30,7 @@ _AGENTS_MD_MAX_BYTES = 8000
 _STRUCTURED_MISSION_NAME_RE = re.compile(r"^(\d{3})_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
 _FILENAME_MODE_MAP = {"read": "READ_ONLY", "plan": "READ_ONLY_PLAN", "write": "WRITE_COMMIT"}
 _GUIDE_CATEGORIES = frozenset({"infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports", "devex_batch"})
-_GUIDE_STALE_EXEMPT_CATEGORIES = frozenset({"devex_batch"})
+_GUIDE_STALE_EXEMPT_CATEGORIES: FrozenSet[str] = frozenset()
 _GUIDE_SNAKE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*\.md$")
 _GUIDE_STALE_RE = re.compile(
     r"(?:(?:^|(?<=[\s`(/'\"-]))`?25`?(?:[\s-]+|/25\s+)CSV\b"
@@ -109,7 +109,7 @@ class DocCoherenceAuditorMixin:
         check_disk = (root_dir / "Makefile").is_file()
         mk_targets = cls._collect_makefile_targets(root_dir) if check_disk else set()
         issues: List[str] = []
-        targets = [root_dir / p for p in ("meta_prompt.yaml", "AGENTS.md", "README.md", "docs/ssot/prompt_initio.txt") if (root_dir / p).is_file()] + [f for sub, pat in (("docs/prompts", "*.txt"), ("docs/guides", "*.md"), ("docs/ssot/yaml", "*.yaml")) if (root_dir / sub).is_dir() for f in sorted((root_dir / sub).rglob(pat))]
+        targets = [root_dir / p for p in ("meta_prompt.yaml", "AGENTS.md", "README.md", "docs/ssot/prompt_initio.txt") if (root_dir / p).is_file()] + [f for sub, pat in (("docs/prompts", "*.txt"), ("docs/guides", "*.md"), ("docs/architecture", "*.md"), ("docs/ssot/yaml", "*.yaml")) if (root_dir / sub).is_dir() for f in sorted((root_dir / sub).rglob(pat))]
         for tf in targets:
             rel, txt = tf.relative_to(root_dir).as_posix(), tf.read_text(encoding="utf-8", errors="replace")
             parts = tf.relative_to(root_dir).parts

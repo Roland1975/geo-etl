@@ -8,6 +8,7 @@ import yaml
 
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.ssot_sync.mixin_ssot_sync import SsotSyncSuiteMixin
+from tools.mixins.audit_workspace.mixin_stem_ast_auditor import StemAstAuditorMixin
 
 
 class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
@@ -73,7 +74,7 @@ class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
         referenced_tags: Set[str] = set()
         unknown_tags: List[str] = []
         pipeline_dir = self.latest_pipeline_dir()
-        for base in (Path("config"), Path("core"), Path("executors"), Path("tools"), Path("tests"), pipeline_dir, Path("docs/guides")):
+        for base in (Path("config"), Path("core"), Path("executors"), Path("tools"), Path("tests"), pipeline_dir, Path("docs/guides"), Path("docs/architecture")):
             if not base.exists():
                 continue
             for f in sorted(base.rglob("*")):
@@ -93,3 +94,24 @@ class TestGlobalArc30TestBindingSync(SsotSyncSuiteMixin, BaseGeoETLTest):
                 f"orphans={orphan_tests}, missing_impls={missing_impls}, "
                 f"unknown_tags={unknown_tags}, unreferenced_specs={unreferenced_specs}"
             )
+
+        sim_arch = self.tmp_path / "sim_arch_tags"
+        for sub in ("config/ini", "docs/ssot/yaml/pipeline", "docs/ssot/yaml/specs/reg", "docs/architecture"):
+            (sim_arch / sub).mkdir(parents=True, exist_ok=True)
+        (sim_arch / "Makefile").write_text("# Makefile\n", encoding="utf-8")
+        (sim_arch / "config/ini/global_dags.ini").write_text(
+            "; config/ini/global_dags.ini\n[dags]\nregistry = [\"iso\"]\ndefault_dag = iso\n"
+            "[dags.iso]\nprefix = ISO\norder_key = dag.execution_order\nrun_id_fields = [\"toi\"]\nrequires_infra_preflight = false\nrequires_overture_preflight = false\nrequires_footprint_preflight = false\nrequires_iso_parent_preflight = false\n"
+            "[dag]\nexecution_order = []\n",
+            encoding="utf-8",
+        )
+        (sim_arch / "docs/ssot/yaml/pipeline/pre_flight.yaml").write_text("# pf\nsteps:\n  - id: pre_flight\n    ini_keys:\n      - {key: 'dag.execution_order'}\n", encoding="utf-8")
+        (sim_arch / "docs/ssot/yaml/specs/reg/REG_EXP_04.yaml").write_text("# sp\nspecifications:\n  - {id: 'REG-EXP-04', perimeters: ['GLOBAL'], title: 'T', description: 'D', implementation: 'I', test_binding: 't.py'}\n", encoding="utf-8")
+        (sim_arch / "docs/architecture/good_charter.md").write_text("# docs/architecture/good_charter.md\nDeclared [REG-EXP-04].\n", encoding="utf-8")
+        bad_tag = "[" + "REG-EXP-" + "99]"
+        bad_ch = sim_arch / "docs/architecture/bad_charter.md"
+        bad_ch.write_text(f"# docs/architecture/bad_charter.md\nUnknown {bad_tag}.\n", encoding="utf-8")
+        arch_errs = StemAstAuditorMixin.collect_ssot_7layers_alignment_issues(sim_arch)
+        assert any("docs/architecture/bad_charter.md" in e and bad_tag in e for e in arch_errs) and not any("good_charter.md" in e for e in arch_errs)
+        bad_ch.unlink()
+        assert StemAstAuditorMixin.collect_ssot_7layers_alignment_issues(sim_arch) == []
