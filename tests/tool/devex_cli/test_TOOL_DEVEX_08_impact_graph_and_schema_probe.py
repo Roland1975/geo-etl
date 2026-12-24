@@ -186,6 +186,26 @@ class TestToolDevex08ImpactGraphAndSchemaProbe(DevexCliSuiteMixin, BaseGeoETLTes
         assert res_wide["bytes"] <= 4096 and len(res_wide["data_parquets"][0]["columns"]) == 32
         assert "[PROBE TARGET]\n  - run=" in out_wide and "[DATA PARQUETS]\n  - wide_feature_bool_res12.parquet" in out_wide and "more cols)" in out_wide
 
+        with contextlib.redirect_stdout(io.StringIO()):
+            res_num31 = probe.execute(stage_id="31", runs_base_dir=runs_root)
+            res_num52 = probe.execute(stage_id="52", run_override=iso_run.name, runs_base_dir=runs_root)
+            res_num40 = probe.execute(stage_id="40", dag_name="infra", runs_base_dir=runs_root)
+            res_num040 = probe.execute(stage_id="040", dag_name="infra", runs_base_dir=runs_root)
+        assert res_num31["stage_id"] == "prep_targets_0d_point" and res_num31["dag"] == "iso" and res_num31["data_parquets"] == res_iso["data_parquets"]
+        assert res_num52["stage_id"] == "build_wide_feature_table_res12" and res_num52["dag"] == "iso" and res_num52["data_parquets"] == res_wide["data_parquets"]
+        assert res_num40["stage_id"] == res_num040["stage_id"] == "infra_build_isochrones_res9" and res_num40["dag"] == res_num040["dag"] == "infra"
+        assert res_num40["data_parquets"] == res_num040["data_parquets"] == res_inf["data_parquets"]
+        assert probe._resolve_stage_id_and_dag("05", None) == ("infra_prep_gtfs", "infra")
+        with pytest.raises(FileNotFoundError, match=r"\[TOOL-DEVEX-08\].*infra_prep_gtfs"):
+            probe.execute(stage_id="05", runs_base_dir=runs_root)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\].*Ambiguous numeric stage '40'") as exc_amb:
+            probe.execute(stage_id="40", runs_base_dir=runs_root)
+        assert all(tok in str(exc_amb.value) for tok in ("infra:infra_build_isochrones_res9", "overture:overture_profile_territory_rules", "exports:exp_validate_sandbox_and_publish"))
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            probe.execute(stage_id="999", runs_base_dir=runs_root)
+        with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-08\]"):
+            probe.execute(stage_id="999", dag_name="iso", runs_base_dir=runs_root)
+
         dry_imp = subprocess.run(["make", "-n", "impact", "target=tools/check_qa.py"], cwd=str(repo_root), capture_output=True, text=True, check=True)
         assert "tools/impact_graph.py" in dry_imp.stdout and "--target" in dry_imp.stdout
         dry_prb = subprocess.run(["make", "-n", "schema-probe", "dag=infra", "stage=infra_build_isochrones_res9"], cwd=str(repo_root), capture_output=True, text=True, check=True)

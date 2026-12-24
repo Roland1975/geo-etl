@@ -11,6 +11,7 @@ from core.utils.utils_dag_routing import (
     get_all_dag_stage_ids,
     get_dag_spec,
     get_stage_dir_name,
+    list_registered_dags,
     resolve_stage_dag,
 )
 from tools.base_tool import BaseCLITool
@@ -48,16 +49,7 @@ class SchemaProbeTool(BaseCLITool):
             row_m = conn.execute(q_meta).fetchone() or (0, 0, "NONE")
             desc_rows = conn.execute(f"DESCRIBE SELECT * FROM read_parquet('{p_sql}') LIMIT 0").fetchall()
             cols = [(str(r[0]), str(r[1])) for r in desc_rows]
-            results.append(
-                {
-                    "file": pq_path.name,
-                    "rows": int(row_m[1]),
-                    "row_groups": int(row_m[0]),
-                    "size_mb": size_mb,
-                    "codec": str(row_m[2]),
-                    "columns": cols,
-                }
-            )
+            results.append({"file": pq_path.name, "rows": int(row_m[1]), "row_groups": int(row_m[0]), "size_mb": size_mb, "codec": str(row_m[2]), "columns": cols})
         return results
 
     @staticmethod
@@ -72,14 +64,7 @@ class SchemaProbeTool(BaseCLITool):
             cur = conn.execute(f"SELECT * FROM read_parquet('{p_sql}') LIMIT 5")
             cols = [str(d[0]) for d in (cur.description or [])]
             sample_rows = [tuple(r) for r in cur.fetchall()]
-            results.append(
-                {
-                    "file": f"reports/{pq_path.name}",
-                    "rows": int(cnt_row[0]),
-                    "columns": cols,
-                    "sample_rows": sample_rows,
-                }
-            )
+            results.append({"file": f"reports/{pq_path.name}", "rows": int(cnt_row[0]), "columns": cols, "sample_rows": sample_rows})
         return results
 
     @staticmethod
@@ -101,6 +86,38 @@ class SchemaProbeTool(BaseCLITool):
                     alerts.append(f"reports/{tf.name}: {_MULTI_WS_RE.sub(' ', ln.strip())}")
         return report_files, alerts
 
+    def _resolve_stage_id_and_dag(self, stage_id: str, clean_dag: Optional[str]) -> Tuple[str, str]:
+        clean_stage = stage_id.strip()
+        if clean_dag:
+            order = get_dag_spec(self.config, clean_dag)["execution_order"]
+            if clean_stage.isdigit():
+                target_idx = int(clean_stage)
+                for entry in order:
+                    if isinstance(entry, dict) and "idx" in entry and "id" in entry and int(entry["idx"]) == target_idx:
+                        return str(entry["id"]), clean_dag
+                raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] Unknown DAG stage: '{stage_id}'.")
+            known_ids = {s if isinstance(s, str) else str(s["id"]) for s in order}
+            if clean_stage not in known_ids:
+                raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] Unknown DAG stage: '{stage_id}'.")
+            return clean_stage, clean_dag
+        if clean_stage.isdigit():
+            target_idx = int(clean_stage)
+            matches: List[Tuple[str, str]] = [
+                (d_name, str(entry["id"]))
+                for d_name in list_registered_dags(self.config)
+                for entry in get_dag_spec(self.config, d_name)["execution_order"]
+                if isinstance(entry, dict) and "idx" in entry and "id" in entry and int(entry["idx"]) == target_idx
+            ]
+            if len(matches) == 1:
+                return matches[0][1], matches[0][0]
+            if len(matches) > 1:
+                cand = ", ".join(f"{d}:{s}" for d, s in matches)
+                raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] Ambiguous numeric stage '{stage_id}' across DAGs ({cand}); specify dag=.")
+            raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] Unknown DAG stage: '{stage_id}'.")
+        if clean_stage not in get_all_dag_stage_ids(self.config):
+            raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] Unknown DAG stage: '{stage_id}'.")
+        return clean_stage, resolve_stage_dag(self.config, clean_stage)
+
     def execute(
         self,
         stage_id: str,
@@ -113,16 +130,8 @@ class SchemaProbeTool(BaseCLITool):
             raise ValueError("[TOOL-DEVEX-08] [GLOBAL-ARC-27] Stage argument must be non-empty.")
         if max_bytes < 256:
             raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] max_bytes must be >= 256, got {max_bytes}.")
-        clean_stage = stage_id.strip()
         clean_dag = dag_name.strip() if (dag_name and dag_name.strip()) else None
-        known_ids = (
-            {s if isinstance(s, str) else str(s["id"]) for s in get_dag_spec(self.config, clean_dag)["execution_order"]}
-            if clean_dag
-            else get_all_dag_stage_ids(self.config)
-        )
-        if clean_stage not in known_ids:
-            raise ValueError(f"[TOOL-DEVEX-08] [GLOBAL-ARC-27] Unknown DAG stage: '{stage_id}'.")
-        stage_dag = clean_dag or resolve_stage_dag(self.config, clean_stage)
+        clean_stage, stage_dag = self._resolve_stage_id_and_dag(stage_id, clean_dag)
         run_dir = InspectCapsuleTool(root_dir=self.root_dir, config=self.config).resolve_run_dir(
             run_override=run_override,
             runs_base_dir=runs_base_dir,
@@ -167,25 +176,17 @@ class SchemaProbeTool(BaseCLITool):
         report, truncated = SsotImpactResolverMixin.format_bounded_impact_report(sections, max_bytes=max_bytes)
         print(report)
         return {
-            "run_dir": run_dir,
-            "stage_dir": stage_dir,
-            "stage_id": clean_stage,
-            "dag": stage_dag,
-            "data_parquets": data_pqs,
-            "audit_parquets": audit_pqs,
-            "report_files": rep_files,
-            "alerts": alerts,
-            "report": report,
-            "bytes": len(report.encode("utf-8")),
-            "truncated": truncated,
+            "run_dir": run_dir, "stage_dir": stage_dir, "stage_id": clean_stage, "dag": stage_dag,
+            "data_parquets": data_pqs, "audit_parquets": audit_pqs, "report_files": rep_files,
+            "alerts": alerts, "report": report, "bytes": len(report.encode("utf-8")), "truncated": truncated,
         }
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     parser = argparse.ArgumentParser(description="Read-only Parquet metadata/schema & stage audit probe (<= 4096 B).")
-    parser.add_argument("--stage", type=str, required=True, help="Target DAG stage_id (ISO, INFRA, or OVERTURE).")
+    parser.add_argument("--stage", type=str, required=True, help="Target DAG stage_id or numeric stage index (ISO, INFRA, OVERTURE, or EXPORTS).")
     parser.add_argument("--run", type=str, default=None, help="Optional Time Capsule run directory or name.")
-    parser.add_argument("--dag", type=str, default=None, help="Optional DAG name override (iso|infra|overture).")
+    parser.add_argument("--dag", type=str, default=None, help="Optional DAG name override (iso|infra|overture|exports).")
     parser.add_argument("--max-bytes", type=int, default=4096, help="Maximum UTF-8 output bytes (default: 4096).")
     args = parser.parse_args(argv)
     SchemaProbeTool().execute(stage_id=args.stage, run_override=args.run, dag_name=args.dag, max_bytes=args.max_bytes)

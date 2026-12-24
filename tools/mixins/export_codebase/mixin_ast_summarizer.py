@@ -11,12 +11,12 @@ _TAG_RE = re.compile(r"\[(?:(?:GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+|[A-Z]{2,}-[A-Z0-
 _CONTRACT_GETTER_RE = re.compile(r"^get_[a-z0-9_]+_contract$")
 _UTILS_FACADE_RE = re.compile(r"^core/utils/utils_[a-z0-9_]+\.py$")
 _MAX_FREE_FUNCS = 8
-_MAX_EXPORTS_INLINE = 3
-_EXPORTS_HEAD = 2
-_MAX_BASES_INLINE = 3
-_BASES_HEAD = 2
-_MAX_CLASS_METHODS = 8
-_MAX_INLINE_AST_LINE = 235
+_MAX_EXPORTS_INLINE = 2
+_EXPORTS_HEAD = 1
+_MAX_BASES_INLINE = 2
+_BASES_HEAD = 1
+_MAX_CLASS_METHODS = 6
+_MAX_INLINE_AST_LINE = 220
 
 
 class ExportAstSummarizerMixin:
@@ -34,10 +34,19 @@ class ExportAstSummarizerMixin:
             t_nodes = [m for m in c0.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name.startswith("test_")]
             if t_nodes:
                 stem = fpath.stem
-                t_defs = [
-                    f"+{m.name[len(stem) + 1:]}" if m.name.startswith(f"{stem}_") else f"def {m.name}"
-                    for m in t_nodes if m.name != stem
-                ]
+                sp_t = stem.split("_")
+                t_defs: List[str] = []
+                for tm in t_nodes:
+                    if tm.name == stem:
+                        continue
+                    if tm.name.startswith(f"{stem}_"):
+                        t_defs.append(f"+{tm.name[len(stem) + 1:]}")
+                        continue
+                    mn_t = tm.name.split("_")
+                    k = 0
+                    while k < len(sp_t) and k < len(mn_t) and sp_t[k] == mn_t[k]:
+                        k += 1
+                    t_defs.append(f"~{'_'.join(mn_t[k:])}" if 4 <= k < len(mn_t) else f"def {tm.name}")
                 return [f"{head_prefix}{tags_s} - {';'.join(t_defs)}"] if t_defs else [f"{head_prefix}{tags_s}"]
             bases0 = f"({','.join(ast.unparse(b) for b in c0.bases)})" if c0.bases else ""
             return [f"{head_prefix}{tags_s} - class {c0.name}{bases0}"]
@@ -68,6 +77,11 @@ class ExportAstSummarizerMixin:
                     args_l = [a.arg for a in (m.args.posonlyargs + m.args.args + m.args.kwonlyargs) if a.arg not in ("self", "cls")]
                     is_getter = (not isinstance(m, ast.AsyncFunctionDef)) and bool(_CONTRACT_GETTER_RE.match(m.name)) and (not args_l or args_l == ["metric_crs"])
                     m_entries.append((m, args_l, is_getter))
+            if len(m_entries) > 1:
+                m_entries = [e for e in m_entries if e[0].name != "__init__"]
+            pub_entries = [e for e in m_entries if not e[0].name.startswith("_")]
+            if pub_entries:
+                m_entries = [e for e in m_entries if not (e[0].name.startswith("_") and not e[0].name.startswith("__"))]
             n_getters = sum(1 for _, _, g in m_entries if g)
             eff_count = (len(m_entries) - n_getters + 1) if n_getters >= 3 else len(m_entries)
             m_sigs: List[str] = []

@@ -60,10 +60,10 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         s50_line = next(ln for ln in tree_txt.splitlines() if ln.startswith("core/sql/overture_build_morphology_store/02a_ov_snapping_and_3d.sql "))
         assert "cols(24)=[" in rt_line and ",+18]" in rt_line and "cols(24)=[" in pyr_line and ",+18]" in pyr_line and "params=[" in s50_line and "creates=[" in s50_line
         t_lines, tree_bytes = tree_out.read_text(encoding="utf-8").splitlines(keepends=True), len(tree_txt.encode("utf-8"))
-        assert len(t_lines) <= 1380 and tree_bytes <= 192000
+        assert len(t_lines) <= 1380 and tree_bytes <= 192000 and tree_bytes <= 176000
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
-            assert slice_bytes < 36000, f"Slice L{st + 1}..{st + 200} exceeded 36000 B: {slice_bytes} B"
+            assert slice_bytes < 36000 and slice_bytes < 32000, f"Slice L{st + 1}..{st + 200} exceeded 32000 B: {slice_bytes} B"
         assert ExportAstSummarizerMixin in ExportCodebaseTool.__mro__ and ExportStructuredSummarizerMixin in ExportCodebaseTool.__mro__
         t_plain = tree_txt.splitlines()
         pcv_line = next(ln for ln in t_plain if "class ParquetContractValidator" in ln)
@@ -77,6 +77,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert "exports(" not in uex_line and "exports=[" not in uex_line and "exports(" in uex_pkg_line and ",+" in uex_pkg_line and "exports(" in usp_line and ",+" in usp_line
         tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/iso_compute_tt_matrix_res12.ini "))
         assert "depends_on=[" in tt_ini_line and "sections=[" not in tt_ini_line
+        tt_keys_part = tt_ini_line.split("keys=[", 1)[1]
+        assert all(bp not in tt_keys_part for bp in ("enabled", "executor", "depends_on"))
         sp07_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml "))
         spv11_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/reg/REG_VAL_11.yaml "))
         assert ",+" in sp07_line and sp07_line.endswith("]") and sp07_line.split("test_binding=[", 1)[1].count(",") == 1
@@ -138,6 +140,24 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         ssot_sp = ExportCodebaseTool.summarize_repo_file_ast("docs/ssot/yaml/specs/tool/MOCK_SPEC.yaml", ceilings, root_dir=self.tmp_path)[0]
         ssot_pl = ExportCodebaseTool.summarize_repo_file_ast("docs/ssot/yaml/pipeline/mock_stage.yaml", ceilings, root_dir=self.tmp_path)[0]
         assert "[5/45L]" in ssot_sp and "spec_id=TOOL-MOCK-01" in ssot_sp and "test_binding=[test_mock.py]" in ssot_sp and ",+" not in ssot_sp and "stage_id=mock_stage" in ssot_pl
+        assert "perimeters=" not in ssot_sp and " p=" not in ssot_sp and "qa_role=mock" in ssot_pl
+        (self.tmp_path / "docs/ssot/yaml/specs/tool/MOCK_SPEC2.yaml").write_text("# docs/ssot/yaml/specs/tool/MOCK_SPEC2.yaml\nspecifications:\n  - id: \"TOOL-MOCK-02\"\n    perimeters: [\"DEVEX\", \"GLOBAL\"]\n    test_binding: \"test_mock.py\"\n", encoding="utf-8")
+        (self.tmp_path / "docs/ssot/yaml/pipeline/mock_same.yaml").write_text("# docs/ssot/yaml/pipeline/mock_same.yaml\nsteps:\n  - id: \"mock_same\"\n    qa_role: \"mock_same\"\n    ini_keys: []\n", encoding="utf-8")
+        (self.tmp_path / "config/ini").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "config/ini/mock_stage.ini").write_text("; config/ini/mock_stage.ini\n[mock_stage]\nenabled = true\nexecutor = exec_mock\ndepends_on = [\"s0\"]\nalpha = 1\nbeta = 2\ngamma = 3\ndelta = 4\n", encoding="utf-8")
+        (self.tmp_path / "docs/missions").mkdir(parents=True, exist_ok=True)
+        (self.tmp_path / "docs/missions/049_demo.md").write_text("<!-- MODE: WRITE_COMMIT -->\n# Mission 049 [WRITE_COMMIT] — A very long descriptive mission title exceeding thirty nine chars\n", encoding="utf-8")
+        (self.tmp_path / "tools/demo_cls.py").write_text("# tools/demo_cls.py\nclass PubCls:\n    def __init__(self) -> None: pass\n    def _helper(self) -> None: pass\n    def run(self, x: int) -> int: return x\nclass PrivOnly:\n    def __init__(self) -> None: pass\n    def _only_priv(self) -> None: pass\n", encoding="utf-8")
+        (self.tmp_path / "tests/test_TOOL_MOCK_01_alpha_beta.py").write_text("# tests/test_TOOL_MOCK_01_alpha_beta.py\nclass T:\n    def test_TOOL_MOCK_01_gamma_delta(self) -> None: pass\n", encoding="utf-8")
+        ssot_sp2 = ExportCodebaseTool.summarize_repo_file_ast("docs/ssot/yaml/specs/tool/MOCK_SPEC2.yaml", ceilings, root_dir=self.tmp_path)[0]
+        ssot_pl_same = ExportCodebaseTool.summarize_repo_file_ast("docs/ssot/yaml/pipeline/mock_same.yaml", ceilings, root_dir=self.tmp_path)[0]
+        ini_sum = ExportCodebaseTool.summarize_repo_file_ast("config/ini/mock_stage.ini", ceilings, root_dir=self.tmp_path)[0]
+        md_sum = ExportCodebaseTool.summarize_repo_file_ast("docs/missions/049_demo.md", ceilings, root_dir=self.tmp_path)[0]
+        cls_sum = "\n".join(ExportCodebaseTool.summarize_repo_file_ast("tools/demo_cls.py", ceilings, root_dir=self.tmp_path))
+        tst_sum = ExportCodebaseTool.summarize_repo_file_ast("tests/test_TOOL_MOCK_01_alpha_beta.py", ceilings, root_dir=self.tmp_path)[0]
+        assert " p=2 " in ssot_sp2 and "qa_role=" not in ssot_pl_same and "keys=[alpha,beta,gamma,+1]" in ini_sum
+        assert "[WRITE_COMMIT] — A very long descriptive mission titl..." in md_sum and "Mission 049" not in md_sum
+        assert "class PubCls: def run(1)" in cls_sum and "__init__" not in cls_sum and "_helper" not in cls_sum and "class PrivOnly: def _only_priv()" in cls_sum and "- ~gamma_delta" in tst_sum
         tool_specs = sorted(Path(f"docs/{ver}/yaml/specs/tool").glob("TOOL_*.yaml"))
         assert tool_specs and all(sp.stat().st_size < 46080 for sp in tool_specs) and Path(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml").stat().st_size <= 28000
 

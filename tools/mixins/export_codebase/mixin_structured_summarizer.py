@@ -7,11 +7,13 @@ import yaml
 
 _SQL_CREATE_RE = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?(?:TABLE|VIEW|MACRO)\s+(?:IF\s+NOT\s+EXISTS\s+)?(\{[a-zA-Z0-9_]+\}|[a-zA-Z0-9_.]+)", re.IGNORECASE)
 _MISSION_MODE_RE = re.compile(r"^\s*<!--\s*MODE:\s*(READ_ONLY_PLAN|READ_ONLY|WRITE_COMMIT)\b", re.MULTILINE)
+_MISSION_H1_PFX_RE = re.compile(r"^Mission\s+\d+\s*(?:\[[A-Z_]+\]\s*)?[—–-]\s*")
 _J2_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_.]*)")
 _SH_VAR_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]+)=", re.MULTILINE)
-_MAX_SQL_CREATES = 3
-_MAX_SQL_PARAMS = 3
-_MAX_INI_KEYS = 4
+_STAGE_INI_BOILERPLATE = ("enabled", "executor", "depends_on")
+_MAX_SQL_CREATES = 2
+_MAX_SQL_PARAMS = 1
+_MAX_INI_KEYS = 3
 _MAX_CSV_COLS = 6
 _MAX_SPEC_BINDINGS = 1
 _MAX_CONTRACTS_INLINE = 4
@@ -47,7 +49,8 @@ class ExportStructuredSummarizerMixin:
                     prms = len(sp["perimeters"]) if "perimeters" in sp and isinstance(sp["perimeters"], list) else 0
                     tb = [t.strip() for t in str(sp["test_binding"] if "test_binding" in sp else "").split(",") if t.strip()]
                     tb_s = ",".join(tb[:_MAX_SPEC_BINDINGS]) + (f",+{len(tb) - _MAX_SPEC_BINDINGS}" if len(tb) > _MAX_SPEC_BINDINGS else "")
-                    return [f"{head_prefix} spec_id={sid} perimeters={prms} test_binding=[{tb_s}]"]
+                    p_s = f" p={prms}" if prms != 1 else ""
+                    return [f"{head_prefix} spec_id={sid}{p_s} test_binding=[{tb_s}]"]
                 if rel_path.startswith("config/contracts/"):
                     c_list = y_doc["contracts"] if "contracts" in y_doc and isinstance(y_doc["contracts"], list) else []
                     ex = str(c_list[0]["executor"]) if c_list and "executor" in c_list[0] else "-"
@@ -68,7 +71,8 @@ class ExportStructuredSummarizerMixin:
                     st = y_doc["steps"][0]
                     stid, qar = (st["id"] if "id" in st else "-"), (st["qa_role"] if "qa_role" in st else "-")
                     inik = len(st["ini_keys"]) if "ini_keys" in st and isinstance(st["ini_keys"], list) else 0
-                    return [f"{head_prefix} stage_id={stid} qa_role={qar} ini_keys={inik}"]
+                    qar_s = "" if qar == stid else f" qa_role={qar}"
+                    return [f"{head_prefix} stage_id={stid}{qar_s} ini_keys={inik}"]
                 doc_d = y_doc["document"] if "document" in y_doc and isinstance(y_doc["document"], dict) else {}
                 summary = str(doc_d["title"]).strip() if "title" in doc_d else f"keys=[{', '.join(str(k) for k in y_doc.keys())}]"
                 return [f"{head_prefix}{tags_s} — {summary}"]
@@ -81,6 +85,8 @@ class ExportStructuredSummarizerMixin:
             loads_cnt = sum(1 for k in all_keys if k.startswith("load_") and k.endswith("_current_run"))
             keys = [k for k in all_keys if not (k.startswith("load_") and k.endswith("_current_run"))]
             dep_m = re.search(r"^\s*depends_on\s*=\s*(\[[^\]]*\])", raw_txt, flags=re.MULTILINE | re.DOTALL)
+            if dep_m:
+                keys = [k for k in keys if k not in _STAGE_INI_BOILERPLATE]
             dep_s = (" depends_on=" + re.sub(r'["\s]+', "", dep_m.group(1))) if dep_m else ""
             loads_s = f" loads={loads_cnt}" if loads_cnt else ""
             sec_s = "" if secs in ([fpath.stem], [fpath.stem.removeprefix("iso_")], [fpath.stem.removeprefix("common_")]) else f" sections=[{','.join(secs)}]"
@@ -101,7 +107,8 @@ class ExportStructuredSummarizerMixin:
             return [f"{head_prefix}{tags_s} vars=[{','.join(sorted(set(_J2_VAR_RE.findall(raw_txt))))}]"]
         if rel_path.endswith(".md"):
             heads = [h for ln in lines if re.match(r"^#\s+\S", ln) and (h := re.sub(r"^#+\s*", "", ln).strip()) != rel_path]
-            title = (heads[0][:45] + "...") if heads and len(heads[0]) > 48 else (heads[0] if heads else "")
+            h0 = _MISSION_H1_PFX_RE.sub("", heads[0]).strip() if (heads and rel_path.startswith("docs/missions/")) else (heads[0] if heads else "")
+            title = (h0[:36] + "...") if len(h0) > 39 else h0
             mode_m = _MISSION_MODE_RE.search(raw_txt) if rel_path.startswith("docs/missions/") else None
             mode_s = f" [{mode_m.group(1)}]" if mode_m else ""
             return [f"{head_prefix}{tags_s}{mode_s} — {title}" if title else f"{head_prefix}{tags_s}{mode_s}"]
