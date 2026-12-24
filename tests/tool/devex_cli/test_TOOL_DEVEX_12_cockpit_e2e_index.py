@@ -203,5 +203,5 @@ class TestToolDevex12CockpitE2eIndex(DevexCliSuiteMixin, BaseGeoETLTest):
         assert sum(len(v) for v in CockpitE2eIngestionMixin.resolve_canonical_stage_order({}).values()) == 25
         assert CockpitE2eIngestionMixin.resolve_canonical_stage_order({"dag.execution_order": '[{"idx": 52, "id": "b"}, {"idx": 15, "id": "a"}]'})["iso"] == [(15, "a"), (52, "b")]
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"): CockpitE2eIndexerMixin.load_e2e_metrics_sources(ws, {"global.metrics_dir": ""})
-        with pytest.raises(KeyError): CockpitE2eIngestionMixin.load_stage_metrics_by_run(ws, {})
+        with pytest.raises(KeyError, match=r"global\.metrics_dir"): CockpitE2eIngestionMixin.load_stage_metrics_by_run(ws, {})
         with pytest.raises(ValueError, match=r"\[GLOBAL-ARC-25\]"): CockpitE2eIngestionMixin.load_stage_metrics_by_run(ws, {"global.metrics_dir": ""})

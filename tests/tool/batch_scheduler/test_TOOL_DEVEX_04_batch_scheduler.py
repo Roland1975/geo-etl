@@ -207,7 +207,7 @@ class TestToolDevex04BatchScheduler(BaseGeoETLTest):
         while not child_pid_f.is_file() and time.monotonic() - t_sig < 5.0: time.sleep(0.05)
         assert child_pid_f.is_file(); child_pid = int(child_pid_f.read_text(encoding="utf-8").strip())
         r_proc.send_signal(signal.SIGTERM); assert r_proc.wait(timeout=5) == 143
-        with pytest.raises(OSError): os.kill(child_pid, 0)
+        with pytest.raises(ProcessLookupError, match=r"No such process"): os.kill(child_pid, 0)
         # [GLOBAL-ARC-31] BL-2: BatchRunsMixin decoupled CSV perimeter slugs & Overture active release cascade
         bl2_root = self.tmp_path / "bl2_decoupled_repo"
         (bl2_root / "config/csv").mkdir(parents=True, exist_ok=True)

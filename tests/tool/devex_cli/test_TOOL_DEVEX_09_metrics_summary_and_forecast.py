@@ -158,8 +158,8 @@ class TestToolDevex09MetricsSummaryAndForecast(DevexCliSuiteMixin, BaseGeoETLTes
 
         # 7. Fail-Fast validation errors [TOOL-DEVEX-09] & [OPS-TIMEOUT-GUARD]
         assert not hasattr(mixin_metrics_forecaster, "DEFAULT_BATCH_MAX_TIMEOUT_SEC")
-        with pytest.raises(TypeError): tool.estimate_scenario_costs("full_rebuild", 10, res_sum["summary"])  # type: ignore[call-arg]
-        with pytest.raises(TypeError): tool.build_four_scenarios_matrix(10, res_sum["summary"])  # type: ignore[call-arg]
+        with pytest.raises(TypeError, match=r"max_timeout_sec"): tool.estimate_scenario_costs("full_rebuild", 10, res_sum["summary"])  # type: ignore[call-arg]
+        with pytest.raises(TypeError, match=r"max_timeout_sec"): tool.build_four_scenarios_matrix(10, res_sum["summary"])  # type: ignore[call-arg]
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\].*\[GLOBAL-ARC-25\]"): tool.render_metrics_forecast({"tiles_count": 10, "scope_label": "explicit_tiles(10)"}, [], res_sum["summary"])
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"): tool.execute(mode="summary", dag_filter="invalid_dag")
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-09\]"): tool.execute(mode="forecast", tiles_override=0)

@@ -3,14 +3,16 @@
 import json
 import os
 from pathlib import Path
+import time
+from types import SimpleNamespace
 from typing import Any, Dict
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import pytest
 
-from config.settings import load_config
 from core.logic_infra_build_isochrones_res9 import InfraBuildIsochronesRes9Processor
 from core.logic_infra_build_valhalla_graph import InfraBuildValhallaGraphProcessor
 from core.logic_infra_swap_and_healthcheck import InfraSwapAndHealthcheckProcessor
+import core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap as swap_mod
 from core.parquet_contracts import ParquetContractValidator
 from core.utils.execution.exec_valhalla_h3_partitions import compute_required_h3_res6
 from core.utils.execution.exec_valhalla_v3_layout import (
@@ -32,7 +34,7 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
 
     def test_REG_VAL_10_infra_dag_contracts_locks_swap_rollback_and_fallback(self) -> None:
         # 1) Real INI multi-DAG registration & 9 canonical INFRA stages
-        prod_cfg = load_config(apply_override=False)
+        prod_cfg = self.get_prod_config()
         assert "infra" in list_registered_dags(prod_cfg) and "iso" in list_registered_dags(prod_cfg)
         infra_spec = get_dag_spec(prod_cfg, "infra")
         infra_ids = [str(e["id"]) for e in infra_spec["execution_order"]]
@@ -126,10 +128,12 @@ class TestRegVal10InfraDagAndAtomicSwap(BaseValhallaTest):
                 swap_proc.process_swap_and_healthcheck(run_dir, swap_out)
         assert os.readlink(active_link) == prev_hash, "Failed swap must roll back active symlink to prev_hash"
 
+        orig_sleep = time.sleep
         with patch(
             "core.logic_infra_swap_and_healthcheck.check_valhalla_multimodal_health",
             side_effect=[RuntimeError("[REG-VAL-06] boot"), {"prereqs_ok": True, "endpoints": {"http://valhalla:8002": {"istransit": True, "multimodal_time_s": 420.0}}}],
-        ) as mock_hc, patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.time.sleep"):
+        ) as mock_hc, patch.object(swap_mod, "time", SimpleNamespace(monotonic=time.monotonic, time_ns=time.time_ns, sleep=Mock())):
+            assert time.sleep is orig_sleep
             cfg_retry = dict(cfg, **{"infra_swap_and_healthcheck.health_wait_max_sec": 5})
             swap_res = InfraSwapAndHealthcheckProcessor(self.db, config=cfg_retry).process_swap_and_healthcheck(run_dir, swap_out)
             assert mock_hc.call_count == 2 and all(c.kwargs.get("quiet_errors") is True for c in mock_hc.call_args_list)

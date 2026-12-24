@@ -2,8 +2,9 @@
 
 import io, itertools, os, pty, sys, time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import List, Set
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 import pyarrow.parquet as pq, pytest
 
 from tests.base_test import BaseGeoETLTest
@@ -12,6 +13,7 @@ from tools.agy_run import _is_mission_deliverable_ready, clean_ansi, detect_late
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.batch_scheduler import BatchPtyHealingMixin, PTY_STARTUP_STALL_MARKER
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import _CHILD_WORKLOAD_RE
+import tools.mixins.batch_scheduler.mixin_batch_pty_healing as pty_heal_mod
 
 
 class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
@@ -142,8 +144,11 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
         read_budgets: List[float] = []; usage_budgets: List[float] = []
         def _rec(dst: List[float], val: float, ret: str) -> str: dst.append(val); return ret
         m_proc = MagicMock(pid=8888, poll=MagicMock(return_value=None), wait=MagicMock(return_value=0))
+        orig_monotonic, orig_sleep, orig_time = time.monotonic, time.sleep, time.time
         mono_it = itertools.chain([100.0, 100.0, 102.0, 104.0, 109.5, 109.5, 109.8, 109.9], itertools.repeat(109.9))
-        with patch.object(agy_run_mod.pty, "openpty", return_value=(991, 992)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", side_effect=[False, True]), patch.object(agy_run_mod.time, "sleep"), patch("time.monotonic", side_effect=lambda: next(mono_it)), patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=lambda *a, **kw: _rec(read_budgets, float(a[3]), "")), patch.object(agy_run_mod, "_capture_and_close_usage", side_effect=lambda *a, **kw: _rec(usage_budgets, float(a[3]), "ok")):
+        fake_time = SimpleNamespace(monotonic=lambda: next(mono_it), sleep=Mock(), time=orig_time)
+        with patch.object(agy_run_mod.pty, "openpty", return_value=(991, 992)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", side_effect=[False, True]), patch.object(agy_run_mod, "time", fake_time), patch.object(pty_heal_mod, "time", fake_time), patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=lambda *a, **kw: _rec(read_budgets, float(a[3]), "")), patch.object(agy_run_mod, "_capture_and_close_usage", side_effect=lambda *a, **kw: _rec(usage_budgets, float(a[3]), "ok")):
+            assert time.monotonic is orig_monotonic and time.sleep is orig_sleep
             log5 = run_pty_session("run", "om_budget", root_dir=sim_root, agy_cmd=None, max_timeout=10.0, log_file=cap5 / "run_thinking.log", raw_log_file=cap5 / "run_raw.log", prompt_file=cap5 / "prompt_initio.txt", report_file=cap5 / "final_report.md")
         assert read_budgets == [10.0, 6.0, 1.0] and usage_budgets == [8.0, 1.0] and all(b <= 10.0 for b in (*read_budgets, *usage_budgets))
         assert "python tools/sync_headers.py && make tree && make budget && make check-q" in log5.read_text(encoding="utf-8")
@@ -177,12 +182,14 @@ class TestToolDevex07PtySelfHealing(BaseGeoETLTest):
         (cap6 / "prompt_initio.txt").write_text("<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n", encoding="utf-8")
         (cap6 / "draft.md").write_text("<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED -->\n", encoding="utf-8")
         ro_draft = sim_root / "explicit_ro_plan_draft.md"; ro_draft.write_text("<!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN -->\n", encoding="utf-8")
-        with patch.object(agy_run_mod.pty, "openpty", return_value=(993, 994)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", side_effect=[False, True]), patch.object(agy_run_mod.time, "sleep"), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="ok"), patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=["", "", TimeoutError(f"[TOOL-DEVEX-07] {PTY_STARTUP_STALL_MARKER} cont stall")]):
+        with patch.object(agy_run_mod.pty, "openpty", return_value=(993, 994)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", side_effect=[False, True]), patch.object(agy_run_mod, "time", SimpleNamespace(monotonic=orig_monotonic, sleep=Mock(), time=orig_time)), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="ok"), patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=["", "", TimeoutError(f"[TOOL-DEVEX-07] {PTY_STARTUP_STALL_MARKER} cont stall")]):
+            assert time.sleep is orig_sleep
             log6 = run_pty_session("run", "om_cont_guard", draft_file=ro_draft, root_dir=sim_root, agy_cmd=None, max_timeout=30.0, log_file=cap6 / "run_thinking.log", raw_log_file=cap6 / "run_raw.log", prompt_file=cap6 / "prompt_initio.txt", report_file=cap6 / "final_report.md")
         log6_txt = log6.read_text(encoding="utf-8")
         assert all(tok in log6_txt for tok in ("=== [PROMPT CONSOLIDÉ ENVOYÉ] ===", "[BATCH SELF-HEALING] [TOOL-DEVEX-07] Non-destructive AUTO-CONTINUATION #1/3 stall", "--- [USAGE FIN] ---", "[TÉLÉMÉTRIE FIN]", "MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN"))
         assert list(cap6.glob("*.aborted_attempt*.log")) == []
-        with patch.object(agy_run_mod.pty, "openpty", return_value=(995, 996)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", return_value=False), patch.object(agy_run_mod.time, "sleep"), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="ok"), patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=["", "", TimeoutError("[TOOL-DEVEX-04] idle cont timeout")]):
+        with patch.object(agy_run_mod.pty, "openpty", return_value=(995, 996)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", return_value=False), patch.object(agy_run_mod, "time", SimpleNamespace(monotonic=orig_monotonic, sleep=Mock(), time=orig_time)), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="ok"), patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=["", "", TimeoutError("[TOOL-DEVEX-04] idle cont timeout")]):
+            assert time.sleep is orig_sleep
             with pytest.raises(TimeoutError, match=r"\[TOOL-DEVEX-07\] Non-startup phase timeout.*AUTO-CONTINUATION timeout"):
                 run_pty_session("run", "om_cont_err", root_dir=sim_root, agy_cmd=None, max_timeout=30.0, log_file=cap6 / "err_thinking.log", raw_log_file=cap6 / "err_raw.log", prompt_file=cap6 / "prompt_initio.txt", report_file=cap6 / "final_report.md")
         assert list(cap6.glob("*.aborted_attempt*.log")) == [] and "=== [PROMPT CONSOLIDÉ ENVOYÉ] ===" in (cap6 / "err_thinking.log").read_text(encoding="utf-8")

@@ -150,7 +150,7 @@ class TestToolDevex07HierarchicalLotsAndMigration(BaseGeoETLTest):
         assert len(meta_lines) <= 240 and "LOT_CONTEXT.md" in meta_cfg["batch_capsule_anatomy"]["context_discovery_file"] and "migration_cmd" not in meta_cfg["batch_capsule_anatomy"]
         assert "LOT_CONTEXT.md" in (repo_root / "docs/prompts/inv.txt").read_text(encoding="utf-8") and "LOT_CONTEXT.md" in (repo_root / "docs/prompts/run.txt").read_text(encoding="utf-8")
         assert not hasattr(tool, "migrate_lots_to_point_zero")
-        with pytest.raises(SystemExit) as exc_mig:
+        with pytest.raises(SystemExit, match=r"^2$") as exc_mig:
             batch_main(["migrate-lots"])
         assert exc_mig.value.code != 0
         iso_env = _isolated_batch_env(e2e_root)

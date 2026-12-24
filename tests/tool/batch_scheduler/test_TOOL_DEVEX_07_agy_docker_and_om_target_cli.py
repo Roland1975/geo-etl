@@ -193,7 +193,7 @@ class TestToolDevex07AgyDockerAndOmTargetCli(BaseGeoETLTest):
             def _raise_sigterm(*_a: Any, **_kw: Any) -> str:
                 os.kill(os.getpid(), signal.SIGTERM); return ""
             with patch.object(agy_run_mod, "_read_until_prompt_ready", side_effect=_raise_sigterm):
-                with pytest.raises(SystemExit) as sysexc:
+                with pytest.raises(SystemExit, match=rf"^{128 + signal.SIGTERM}$") as sysexc:
                     agy_run_mod.run_pty_session("run", "mod_demo", root_dir=mod_root, orchestrator_root=sim_root, prompt_file=Path(f"{step_rel}/prompt_initio.txt"), log_file=Path(f"{step_rel}/run_thinking.log"), raw_log_file=Path(f"{step_rel}/run_raw.log"), docker_container="isfyou-builder-box", max_startup_retries=1)
             assert sysexc.value.code == 128 + signal.SIGTERM and m_clean_c.call_count == 4
 

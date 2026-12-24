@@ -3,7 +3,8 @@
 
 import itertools, json, os, subprocess, time
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock, patch
 import yaml
 
 from tests.base_test import BaseGeoETLTest
@@ -12,6 +13,7 @@ import tools.agy_run as agy_run_mod
 from tools.agy_run import _is_mission_deliverable_ready, run_pty_session
 from tools.batch_scheduler import BatchSchedulerTool
 from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
+import tools.mixins.batch_scheduler.mixin_batch_pty_healing as pty_heal_mod
 
 
 class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
@@ -92,8 +94,11 @@ class TestToolDevex07MonophaseOmRead(BaseGeoETLTest):
             cc.mkdir(parents=True, exist_ok=True)
             (cc / "draft.md").write_text(hdr_c + "# Draft\n", encoding="utf-8")
             m_proc = MagicMock(pid=7777, poll=MagicMock(return_value=None), wait=MagicMock(return_value=0))
+            orig_monotonic, orig_sleep, orig_time = time.monotonic, time.sleep, time.time
             mono_it = itertools.chain([10.0, 10.0, 11.0, 12.0, 13.0, 14.0], itertools.repeat(14.0))
-            with patch.object(agy_run_mod.pty, "openpty", return_value=(991, 992)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", side_effect=[False, True]), patch.object(agy_run_mod.time, "sleep"), patch("time.monotonic", side_effect=lambda: next(mono_it)), patch.object(agy_run_mod, "_read_until_prompt_ready", return_value=""), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="ok"):
+            fake_time = SimpleNamespace(monotonic=lambda: next(mono_it), sleep=Mock(), time=orig_time)
+            with patch.object(agy_run_mod.pty, "openpty", return_value=(991, 992)), patch.object(agy_run_mod.fcntl, "ioctl"), patch.object(agy_run_mod.os, "close"), patch.object(agy_run_mod.os, "killpg"), patch.object(agy_run_mod, "sync_repo_tree"), patch.object(agy_run_mod, "_write_all"), patch.object(agy_run_mod, "resolve_agy_bin", return_value="agy"), patch.object(agy_run_mod.subprocess, "Popen", return_value=m_proc), patch.object(agy_run_mod, "_is_mission_deliverable_ready", side_effect=[False, True]), patch.object(agy_run_mod, "time", fake_time), patch.object(pty_heal_mod, "time", fake_time), patch.object(agy_run_mod, "_read_until_prompt_ready", return_value=""), patch.object(agy_run_mod, "_capture_and_close_usage", return_value="ok"):
+                assert time.monotonic is orig_monotonic and time.sleep is orig_sleep
                 out_log = run_pty_session("inv", slug_c, draft_file=cc / "draft.md", root_dir=sim_root, agy_cmd=None, max_timeout=30.0, log_file=cc / "inv_thinking.log", raw_log_file=cc / "inv_raw.log", prompt_file=cc / "prompt_initio.txt", report_file=cc / "final_report.md")
             cont_body = out_log.read_text(encoding="utf-8").split("--- [AUTO-CONTINUATION #1/3] ---", 1)[1]
             assert all(s in cont_body for s in exp_subs) and forb_sub not in cont_body

@@ -166,7 +166,7 @@ class TestToolDevex13ReproduceHooksAndCockpit(BaseGeoETLTest):
         # 6. Fail-Fast refresh_after_promote & SSOT synchronization
         with pytest.raises(ValueError, match=r"\[TOOL-DEVEX-13\] \[GLOBAL-ARC-27\]"):
             ReproduceScriptTool.refresh_after_promote(ws_cfg, ws, dag_name="iso", promote_result={})
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match=r"global\.output_base_dir"):
             ReproduceScriptTool.refresh_after_promote({}, ws, dag_name="overture", promote_result={})
         assert ReproduceScriptTool.refresh_after_promote(ws_cfg, ws, dag_name="infra", promote_result={"profile_id": "no_match"}) == []
 

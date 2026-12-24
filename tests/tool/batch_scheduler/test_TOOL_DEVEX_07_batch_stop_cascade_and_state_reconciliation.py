@@ -174,7 +174,7 @@ class TestToolDevex07BatchStopCascadeAndStateReconciliation(BaseGeoETLTest):
             assert tool.stop_active_batch() == w_proc40.pid
             w_proc40.wait(timeout=5); time.sleep(0.1)
             for dead_pid in (w_proc40.pid, p2_id, p3_id):
-                with pytest.raises(OSError): os.kill(dead_pid, 0)
+                with pytest.raises(ProcessLookupError, match=r"No such process"): os.kill(dead_pid, 0)
             # 9. Non-SIGTERM crash reconciliation: target_status="FAILED" preserves PENDING + run_worker_loop cleans batch.pid
             b_crash = sim_root / "data/batches/ISO_20261127_120000_lot41.0"; b_crash.mkdir(parents=True)
             tool.write_state_parquet_atomic(b_crash, [

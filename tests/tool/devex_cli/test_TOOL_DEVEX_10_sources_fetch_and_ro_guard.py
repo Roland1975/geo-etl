@@ -9,14 +9,16 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 from typing import Any, Dict, List
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest, yaml
 
 from tests.base_test import BaseGeoETLTest
 from tools.discover_sources import DiscoverSourcesTool
+import tools.mixins.discover_sources.mixin_sources_fetch as fetch_mod
 from tools.mixins.prepare_infra_sources.mixin_infra_sources_osm import InfraSourcesOsmMixin
 from tools.mixins.prepare_infra_sources.mixin_infra_sources_status import InfraSourcesStatusMixin
 
@@ -133,7 +135,9 @@ class TestToolDevex10SourcesFetchAndRoGuard(BaseGeoETLTest):
                 return SimpleNamespace(status_code=200, iter_content=lambda chunk_size=1: [fr_osm_bytes[:50], fr_osm_bytes[50:]], close=lambda: None)
             return SimpleNamespace(status_code=200, iter_content=lambda chunk_size=1: [be_gtfs_bytes], close=lambda: None)
 
-        with patch("requests.get", side_effect=_fake_requests_get), patch("time.sleep") as mock_sleep:
+        orig_monotonic, orig_sleep, mock_sleep = time.monotonic, time.sleep, Mock()
+        with patch("requests.get", side_effect=_fake_requests_get), patch.object(fetch_mod, "time", SimpleNamespace(monotonic=orig_monotonic, sleep=mock_sleep)):
+            assert time.sleep is orig_sleep and fetch_mod.time is not time
             res1 = tool.fetch_sources_from_manifest(cfg, repo_root, target_drop=None)
         assert res1["target_drop_id"] == "2026-12-02" and fr_attempts["n"] == 3 and mock_sleep.call_count == 2
         assert captured_ua and all(ua == catalog_ua for ua in captured_ua)
