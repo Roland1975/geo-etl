@@ -1,16 +1,23 @@
 # tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py
 """[ORCH-AGY-01] Orthogonal Antigravity CLI JSON /usage capture and conversations hygiene mixin."""
 
-import json, math, os, re, subprocess, time
+import json, math, re, subprocess, time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from tools.agy_hygiene_helpers import (
+    DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD,
+    DEFAULT_BRAIN_ORPHAN_MIN_AGE_HOURS,
+    DEFAULT_BRAIN_ORPHAN_WARN_THRESHOLD,
+    _AGY_BRAIN_DIR_ENV,
+    inspect_brain_store_dirs,
+    is_worker_pid_alive,
+    prune_orphan_brain_dirs,
+)
 from tools.agy_run_helpers import build_isolated_agy_env
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 DEFAULT_CONVERSATIONS_KEEP_RECENT: int = 100
-DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD: int = 250
-_AGY_BRAIN_DIR_ENV: str = "AGY_BRAIN_DIR"
 _PII_ACCOUNT_RE = re.compile(r"^\s*account\s*:", re.IGNORECASE)
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _MODELS_QUOTA_RE = re.compile(r"Models\s*&\s*Quota", re.IGNORECASE)
@@ -105,8 +112,10 @@ class AgyUsageHygieneMixin:
     def run_conversations_hygiene(
         agy_bin: Optional[str] = None, keep_recent: int = DEFAULT_CONVERSATIONS_KEEP_RECENT,
         compact: bool = False, dry_run: bool = False, timeout_s: float = 120.0,
+        prune_orphan_brains: bool = False, min_age_hours: Optional[float] = None,
+        brain_dir: Optional[Path] = None, active_worker_pid: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """[ORCH-AGY-01] Run bounded 'agy conversations clean' (and optional 'compact') in an AWS-isolated environment."""
+        """[ORCH-AGY-01] Run bounded 'agy conversations clean' (and optional 'compact'/orphan prune) in an AWS-isolated environment."""
         if isinstance(keep_recent, bool) or not isinstance(keep_recent, int) or keep_recent < 1:
             raise ValueError(f"[ORCH-AGY-01] keep_recent must be an integer >= 1, got {keep_recent!r}.")
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or not math.isfinite(float(timeout_s)) or float(timeout_s) <= 0.0:
@@ -117,7 +126,12 @@ class AgyUsageHygieneMixin:
             cmds.append([bin_p, "conversations", "compact", "--dry-run"] if dry_run else [bin_p, "conversations", "compact", "--yes", "--delete-backups"])
         base: Dict[str, Any] = {"keep_recent": int(keep_recent), "compact": bool(compact), "dry_run": bool(dry_run), "commands": cmds}
         if dry_run:
-            return {**base, "status": "DRY_RUN", "supported": True, "returncode": 0, "stdout": "", "stderr": "", "message": f"[ORCH-AGY-01] Dry-run preview: {len(cmds)} conversation hygiene command(s) ready."}
+            orphan_res = prune_orphan_brain_dirs(brain_dir=brain_dir, min_age_hours=min_age_hours, dry_run=True, active_worker_pid=active_worker_pid) if prune_orphan_brains else None
+            return {**base, "status": "DRY_RUN", "supported": True, "returncode": 0, "stdout": "", "stderr": "", "orphan_prune": orphan_res, "message": f"[ORCH-AGY-01] Dry-run preview: {len(cmds)} conversation hygiene command(s) ready."}
+        if prune_orphan_brains:
+            if is_worker_pid_alive(active_worker_pid):
+                raise RuntimeError(f"[ORCH-AGY-01] Fail-Fast: Refusing to prune orphan brain dirs while batch worker PID={active_worker_pid} is alive; re-run with --dry-run or after worker completion.")
+            prune_orphan_brain_dirs(brain_dir=brain_dir, min_age_hours=min_age_hours, dry_run=True, active_worker_pid=active_worker_pid)
         hyg_env = {**build_isolated_agy_env(), "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
         out_chunks: List[str] = []
         err_chunks: List[str] = []
@@ -136,53 +150,18 @@ class AgyUsageHygieneMixin:
                     return {
                         **base, "status": "UNSUPPORTED_AGY_VERSION", "supported": False,
                         "returncode": int(res.returncode), "stdout": "\n".join(out_chunks), "stderr": "\n".join(err_chunks),
+                        "orphan_prune": None,
                         "message": "[ORCH-AGY-01] Installed agy CLI does not support 'agy conversations' subcommands (requires agy >= 1.5.15).",
                     }
                 raise RuntimeError(f"[ORCH-AGY-01] Conversation hygiene command '{' '.join(cmd)}' failed (rc={res.returncode}): {combined or 'no output'}")
-        return {**base, "status": "OK", "supported": True, "returncode": 0, "stdout": "\n".join(out_chunks), "stderr": "\n".join(err_chunks), "message": f"[ORCH-AGY-01] Executed {len(cmds)} conversation hygiene command(s) successfully."}
+        orphan_res = prune_orphan_brain_dirs(brain_dir=brain_dir, min_age_hours=min_age_hours, dry_run=False, active_worker_pid=active_worker_pid) if prune_orphan_brains else None
+        return {**base, "status": "OK", "supported": True, "returncode": 0, "stdout": "\n".join(out_chunks), "stderr": "\n".join(err_chunks), "orphan_prune": orphan_res, "message": f"[ORCH-AGY-01] Executed {len(cmds)} conversation hygiene command(s) successfully."}
 
     @staticmethod
     def inspect_brain_store_hygiene(
-        brain_dir: Optional[Path] = None, warn_threshold: int = DEFAULT_BRAIN_HYGIENE_WARN_THRESHOLD,
+        brain_dir: Optional[Path] = None,
+        warn_threshold: Optional[int] = None,
+        orphan_warn_threshold: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """[ORCH-AGY-01] Count AGY conversations in O(1) os.scandir() and emit a PII-free warning."""
-        if isinstance(warn_threshold, bool) or not isinstance(warn_threshold, int) or warn_threshold < 1:
-            raise ValueError(f"[ORCH-AGY-01] warn_threshold must be an integer >= 1, got {warn_threshold!r}.")
-        base_brain = brain_dir if brain_dir is not None else (
-            Path(env_b) if (env_b := os.environ.get(_AGY_BRAIN_DIR_ENV, "").strip()) else Path.home() / ".gemini/antigravity-cli/brain"
-        )
-        conv_dir = base_brain.parent / "conversations"
-        brain_dirs_count = 0
-        try:
-            with os.scandir(base_brain) as it:
-                for entry in it:
-                    try:
-                        if entry.is_dir(follow_symlinks=False):
-                            brain_dirs_count += 1
-                    except OSError:
-                        continue
-        except OSError:
-            brain_dirs_count = 0
-        if conv_dir.is_dir():
-            count_scope, conversations_count = "conversations_db", 0
-            try:
-                with os.scandir(conv_dir) as it:
-                    for entry in it:
-                        try:
-                            if entry.name.endswith(".db") and entry.is_file(follow_symlinks=False):
-                                conversations_count += 1
-                        except OSError:
-                            continue
-            except OSError:
-                conversations_count = 0
-            orphan_brain_dirs = max(0, brain_dirs_count - conversations_count)
-        else:
-            count_scope, conversations_count, orphan_brain_dirs = "brain_dirs", brain_dirs_count, 0
-        needs_clean = conversations_count > warn_threshold
-        warning = f"🧹 [BRAIN HYGIENE] {conversations_count} AGY convs (>{warn_threshold}); run: make batch-agy-clean" if needs_clean else None
-        return {
-            "brain_dir": base_brain.as_posix(), "conversations_dir": conv_dir.as_posix(),
-            "count_scope": count_scope, "conversations_count": conversations_count,
-            "brain_dirs_count": brain_dirs_count, "orphan_brain_dirs": orphan_brain_dirs,
-            "warn_threshold": int(warn_threshold), "needs_clean": needs_clean, "warning": warning,
-        }
+        """[ORCH-AGY-01] Count AGY conversations and set-exact orphan brain dirs in O(1) os.scandir() and emit a PII-free warning."""
+        return inspect_brain_store_dirs(brain_dir=brain_dir, warn_threshold=warn_threshold, orphan_warn_threshold=orphan_warn_threshold)

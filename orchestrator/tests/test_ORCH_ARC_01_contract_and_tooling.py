@@ -203,7 +203,7 @@ def test_makefile_targets_wired_without_inline_snippets() -> None:
     probes = (
         (["make", "-n", "batch-plan", "ids=001", "target=orchestrator", "om_targets=001,002"], ('tools/batch_scheduler.py plan --ids "001"', '--target "orchestrator"', '--om-targets "001,002"', "--bg")),
         (["make", "-n", "om-read", "slug=sample_audit", "target=orchestrator", "dryrun=1"], ('SLUG="sample_audit"', 'tools/om_manager.py read --slug "$SLUG"', '--target "orchestrator"', "--dryrun")),
-        (["make", "-n", "batch-agy-clean", "keep_recent=50", "dry_run=1"], ("tools/batch_scheduler.py agy-clean", '--keep-recent "50"', "--dry-run")),
+        (["make", "-n", "batch-agy-clean", "keep_recent=50", "dry_run=1", "prune_orphans=1", "min_age_hours=48"], ("tools/batch_scheduler.py agy-clean", '--keep-recent "50"', "--dry-run", "--prune-orphan-brains", '--min-age-hours "48"')),
         (["make", "-n", "batch-status", "lot=334.5"], ("tools/batch_scheduler.py status", '--lot "334.5"')),
     )
     for cmd, expected_tokens in probes:

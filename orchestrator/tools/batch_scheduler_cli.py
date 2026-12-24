@@ -106,6 +106,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_cln.add_argument("--keep-recent", default=DEFAULT_CONVERSATIONS_KEEP_RECENT, type=int)
     p_cln.add_argument("--compact", action="store_true")
     p_cln.add_argument("--dry-run", action="store_true")
+    p_cln.add_argument("--prune-orphan-brains", action="store_true")
+    p_cln.add_argument("--min-age-hours", default=None, type=float)
+    p_cln.add_argument("--brain-dir", default=None, type=str)
 
     p_cs = sub.add_parser("check-scope")
     p_cs.add_argument("--target", default=DEFAULT_TARGET_NAME, type=str)
@@ -183,9 +186,15 @@ def run_cli(argv: Optional[List[str]] = None, tool_cls: Optional[Type[Any]] = No
         print(f"✅ [SCOPE OK] target={t_spec['name']} ({len(dirty)} dirty file(s))")
         return 0
     if args.cmd == "agy-clean":
-        r = tool.run_conversations_hygiene(keep_recent=args.keep_recent, compact=args.compact, dry_run=args.dry_run)
+        r = tool.run_conversations_hygiene(
+            keep_recent=args.keep_recent, compact=args.compact, dry_run=args.dry_run,
+            prune_orphan_brains=args.prune_orphan_brains, min_age_hours=args.min_age_hours,
+            brain_dir=Path(args.brain_dir) if args.brain_dir else None, active_worker_pid=tool.get_active_worker_pid(),
+        )
         detail = f"{r['message']} | cmds={'; '.join(' '.join(c) for c in r['commands'])}" if r["dry_run"] else (f"{r['message']} | stdout={r['stdout']}" if r["stdout"] else str(r["message"]))
         print(f"🧹 [AGY-CLEAN] status={r['status']} | keep_recent={r['keep_recent']} | compact={r['compact']} | dry_run={r['dry_run']} | {detail}")
+        if isinstance((op := r.get("orphan_prune")), dict):
+            print(f"🧹 [ORPHAN-PRUNE] status={op['status']} | candidates={op['candidates_count']} | pruned={op['pruned_count']} | skipped_recent={op['skipped_recent']} | blocked_by_active_worker={op['blocked_by_active_worker']}")
         return 0
     tool.update_step_state(Path(args.batch_dir), args.seq, args.status, exit_code=args.exit_code, commit_sha=args.commit_sha)
     return 0

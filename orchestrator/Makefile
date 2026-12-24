@@ -34,7 +34,7 @@ help:
 	@echo "  make batch-cancel lot=...  Cancel QUEUED batch lot(s) [lot=|id=]"
 	@echo "  make batch-archive lot=... Archive non-RUNNING batch lot(s) [lot=|id= dry_run=1]"
 	@echo "  make batch-export-reports  Export batch status and final reports [lot=|id= out=|output=]"
-	@echo "  make batch-agy-clean       Clean old AGY conversations [keep_recent= compact=1 dry_run=1]"
+	@echo "  make batch-agy-clean       Clean old AGY conversations [keep_recent= compact=1 dry_run=1 prune_orphans=1 min_age_hours=]"
 
 mypy:
 	@PYTHONPATH=$(CURDIR) $(PYTHON) -m mypy --config-file mypy.ini config tools tests
@@ -171,4 +171,6 @@ batch-agy-clean:
 	@PYTHONPATH=$(CURDIR) $(PYTHON) tools/batch_scheduler.py agy-clean \
 		$(if $(filter command line,$(origin keep_recent)),--keep-recent "$(keep_recent)",) \
 		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin compact)),$(compact),)),--compact,) \
-		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,)
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin dry_run)),$(dry_run),)),--dry-run,) \
+		$(if $(filter 1 true TRUE yes,$(if $(filter command line,$(origin prune_orphans)),$(prune_orphans),)),--prune-orphan-brains,) \
+		$(if $(filter command line,$(origin min_age_hours)),--min-age-hours "$(min_age_hours)",)

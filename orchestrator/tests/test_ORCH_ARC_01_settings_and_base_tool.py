@@ -72,6 +72,9 @@ def test_load_config_anchoring_real_ini_and_errors(
     assert loaded["batch.max_self_heal_attempts"] == 2
     assert loaded["batch.self_heal_timeout_sec"] == 900.0
     assert loaded["batch.max_auto_resume"] == 1
+    assert loaded["batch.brain_conversations_warn_threshold"] == 250 and type(loaded["batch.brain_conversations_warn_threshold"]) is int
+    assert loaded["batch.brain_orphan_warn_threshold"] == 200 and type(loaded["batch.brain_orphan_warn_threshold"]) is int
+    assert loaded["batch.brain_orphan_min_age_hours"] == 24.0 and type(loaded["batch.brain_orphan_min_age_hours"]) is float
     assert loaded["fractal_limits.max_lines_prod"] == 350
     assert loaded["fractal_limits.max_lines_tools"] == 250
     assert loaded["fractal_limits.max_lines_test"] == 300
