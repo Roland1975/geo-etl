@@ -2,9 +2,11 @@
 
 from pathlib import Path
 import re
+import subprocess
 import yaml
 
 from tests.base_test import BaseGeoETLTest
+from tests.tool.devex_cli.mixin_batch_env_helpers import _isolated_batch_env
 from tools.mixins.audit_workspace.mixin_doc_coherence_auditor import DocCoherenceAuditorMixin
 
 
@@ -49,9 +51,10 @@ class TestToolDevex07AwsCliAndAgyIsolation(BaseGeoETLTest):
         assert ssot_pub["auto_publish_on_lot_done"] is True and ssot_pub["pin_symlink_active"] is False
         assert len(ssot_pub["consumer_pin_schema"]["required_fields"]) == 8
 
-        # 3) makefiles/05_batch.mk (11 batch-*) & makefiles/00_helpers.mk (4 om-*) orchestrator delegation
+        # 3) makefiles/05_batch.mk (11 batch-*) & makefiles/00_helpers.mk (4 om-*) orchestrator delegation + make -n proof
+        legacy_script_re = re.compile(r"(?<!orchestrator/)tools/(?:agy_run|batch_scheduler|batch_spawn_plan|om_manager|batch_heal_helpers)\.py")
         mk_batch = (repo_root / "makefiles/05_batch.mk").read_text(encoding="utf-8")
-        assert "python3 tools/batch_scheduler.py" not in mk_batch
+        assert legacy_script_re.search(mk_batch) is None
         phony_match = re.search(r"^\.PHONY:\s*(.+)$", mk_batch, re.MULTILINE)
         assert phony_match is not None
         batch_targets = phony_match.group(1).split()
@@ -62,11 +65,29 @@ class TestToolDevex07AwsCliAndAgyIsolation(BaseGeoETLTest):
             assert "PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py" in batch_recipes[tgt], f"Target {tgt} missing orchestrator delegation"
 
         mk_helpers = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8")
-        assert "python3 tools/om_manager.py" not in mk_helpers
+        assert legacy_script_re.search(mk_helpers) is None
         helper_sections = re.split(r"(?m)^([a-z0-9_-]+):\s*$", mk_helpers)
         helper_recipes = {helper_sections[i]: helper_sections[i + 1] for i in range(1, len(helper_sections) - 1, 2)}
         for om_tgt in ("om-read", "om-plan", "om-write", "om-lint"):
             assert "PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/om_manager.py" in helper_recipes[om_tgt], f"Target {om_tgt} missing orchestrator delegation"
+
+        iso_env = _isolated_batch_env(self.tmp_path)
+        exp_batch_cmd = f"PYTHONPATH={repo_root}/orchestrator python3 orchestrator/tools/batch_scheduler.py"
+        exp_om_cmd = f"PYTHONPATH={repo_root}/orchestrator python3 orchestrator/tools/om_manager.py"
+        for plan_cmd, exp_sub in (
+            (["make", "-n", "batch-plan", "ids=001"], f"{exp_batch_cmd} plan"),
+            (["make", "-n", "batch-plan", "resume=1", "lot=1.0"], f"{exp_batch_cmd} resume"),
+        ):
+            res = subprocess.run(plan_cmd, cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+            assert exp_sub in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected make -n output for {plan_cmd}: {res.stdout}"
+        for tgt in (t for t in batch_targets if t != "batch-plan"):
+            res = subprocess.run(["make", "-n", tgt, "lot=1.0", "status=DONE"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+            assert exp_batch_cmd in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected make -n output for {tgt}: {res.stdout}"
+            if tgt == "batch-tail":
+                assert f"{exp_batch_cmd} resolve-log" in res.stdout and f"{exp_batch_cmd} status" in res.stdout
+        for om_tgt in ("om-read", "om-plan", "om-write", "om-lint"):
+            res = subprocess.run(["make", "-n", om_tgt, "slug=demo", "id=001"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+            assert exp_om_cmd in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected make -n output for {om_tgt}: {res.stdout}"
 
         # 4) Runbook docs/guides/devex_batch/agy_batch_debugging_and_recovery.md governance tokens
         guide_txt = (repo_root / "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md").read_text(encoding="utf-8")
