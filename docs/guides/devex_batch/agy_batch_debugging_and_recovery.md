@@ -2,9 +2,7 @@
 
 # Guide Opérationnel — Diagnostic, Déblocage et Reprise des Batches AGY
 
-Ce runbook décrit la procédure complète d'observation, de triage, de déblocage chirurgical et de reprise des lots autonomes `agy` orchestrés par `tools/batch_scheduler.py` et `tools/agy_run.py` dans le conteneur `geo-etl` (`[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-09]`, `[TOOL-DEVEX-10]`, `[TOOL-DEVEX-16]`, `[GLOBAL-ARC-46]`).
-
----
+Ce runbook décrit la procédure complète d'observation, de triage, de déblocage chirurgical et de reprise des lots autonomes `agy` dont les commandes `batch-*` et `om-*` sont déléguées vers le bloc autonome `orchestrator/` (`orchestrator/tools/batch_scheduler.py` et `orchestrator/tools/agy_run.py`) dans le conteneur `geo-etl` (`[GLOBAL-ARC-31]`, `[GLOBAL-ARC-46]`, `[TOOL-DEVEX-04]`, `[TOOL-DEVEX-07]`, `[TOOL-DEVEX-09]`, `[TOOL-DEVEX-10]`, `[TOOL-DEVEX-16]`, `[TOOL-DEVEX-17]`).
 
 ## 1. Enjeux Opérationnels & Retour d'Expérience (`lot159.2` -> `lot160.0`)
 
@@ -21,18 +19,16 @@ Lorsqu'un lot autonome semble « au repos » (`CPU < 3 %`, `run_thinking.log` si
 - **Durcissement (`lot160.0`, commit `8452caa5`)** : `tools/mixins/discover_sources/mixin_sources_fetch.py` applique désormais `_MAX_CONNECT_TIMEOUT_SEC = 15.0`, `_MAX_READ_TIMEOUT_SEC = 45.0`, `raw_sock.settimeout(r_to)`, un garde-fou d'inactivité inter-chunks, `3` retries à backoff exponentiel, la purge atomique des orphelins `.<target>.tmp.*` avant écriture et en `try/finally`, ainsi qu'un log de progression tous les `50 MB` ou `20s` (`[TOOL-DEVEX-10]`, `[GLOBAL-ARC-32]`).
 - **Risque résiduel** : un gel silencieux reste possible sur d'autres workloads longs (conteneurs DooD `osmium` ou `valhalla_build_tiles`, requêtes HTTP tierces, contention de verrou `fcntl.flock`, ou stall TUI/PTY d'`agy`).
 
----
-
 ## 2. Architecture d'Exécution & Chaîne de Processus (`PGID` / PTY / DooD)
 
-### Hiérarchie réelle des processus dans `geo-etl`
+### Hiérarchie réelle des processus dans `geo-etl` (délégation `orchestrator/`)
 ```text
-make batch-plan ids="..."                          [CLI utilisateur — s'arrête dès l'enfilement]
- └─ python3 tools/batch_scheduler.py worker        [PGID 1, start_new_session=True]
+make batch-plan ids="..."                          [makefiles/05_batch.mk -> PYTHONPATH=$(CURDIR)/orchestrator]
+ └─ python3 orchestrator/tools/batch_scheduler.py worker   [PGID 1, start_new_session=True]
      │  écrit: data/batches/batch_active.pid, batch_worker.log | verrou: batch_worker.lock
      └─ bash data/batches/<BATCH_ID>/run_batch.sh  [PGID 2, BATCH_SUPERVISED=1]
          │  écrit: <BATCH_DIR>/batch.pid, batch_master.log
-         └─ python3 tools/agy_run.py inv|run       [PTY 200x220, install_sighup_shield()]
+         └─ python3 orchestrator/tools/agy_run.py inv|run  [PTY 200x220, install_sighup_shield()]
              │  UNIQUE écrivain de inv_thinking.log / run_thinking.log (+ *_raw.log)
              └─ /usr/local/bin/agy --dangerously-skip-permissions  [PGID 3, start_new_session=True]
                  └─ bash -c "<commande outil>"     [Sous-tâche / background task]
@@ -43,20 +39,20 @@ make batch-plan ids="..."                          [CLI utilisateur — s'arrêt
 ```
 
 ### Anatomie des fichiers d'état (Parquet ZSTD atomiques) & verrous POSIX `fcntl.flock`
-Le scheduler n'utilise **ni SQLite ni JSON mutable** pour sa file : toute persistance est **Parquet ZSTD atomique** (écriture `.tmp.<PID>` + `os.replace`) protégée par `fcntl.flock` (`[TOOL-DEVEX-07]`, `[GLOBAL-ARC-52]`) :
+Le scheduler n'utilise **ni SQLite ni JSON mutable** pour sa file : toute persistance est **Parquet ZSTD atomique** (écriture `.tmp.<PID>` + `os.replace`) protégée par `fcntl.flock` (`[TOOL-DEVEX-07]`, `[GLOBAL-ARC-52]`). Les dossiers capsules sous `data/batches/` assurent la **compatibilité duale** entre le format courant multi-cibles `bXXXX-lotY.Z__{target}__{YYYYMMDD_HHMMSS}` et le format historique `ISO_YYYYMMDD_HHMMSS_lotN[.M]` :
 
 | Artefact / Verrou | Rôle exact | Producteur / Garde-fou |
 | :--- | :--- | :--- |
 | `data/batches/batch_queue.parquet` (`29` col.) | File globale des lots (`QUEUED`, `RUNNING`, `DONE`, `FAILED`, `ABORTED`, `CANCELLED`, `ARCHIVED`), `queue_rank`, `build_id`, `commit_sha`, métadonnées JIT (`enqueued_paths`, `enqueued_sha256`, `materialized`, `parent_report`, `parent_seq`) | `tools/mixins/batch_scheduler/mixin_batch_queue.py` sous `data/batches/batch_queue.lock` |
-| `data/batches/<BATCH_ID>/batch_state.parquet` (`13` col.) | État par mission (`PENDING`, `RUNNING_INV`, `RUNNING_RUN`, `DONE`, `FAILED`, `ABORTED`, `exit_code`, `duration_s`, `commit_sha`) | `tools/batch_scheduler.py` (`write_state_parquet_atomic`) |
+| `data/batches/<BATCH_ID>/batch_state.parquet` (`13` col.) | État par mission (`PENDING`, `RUNNING_INV`, `RUNNING_RUN`, `DONE`, `FAILED`, `ABORTED`, `exit_code`, `duration_s`, `commit_sha`) ; compatible `bXXXX-lotY.Z__{target}__{YYYYMMDD_HHMMSS}` & `ISO_YYYYMMDD_HHMMSS_lotN[.M]` | `orchestrator/tools/batch_scheduler.py` (`write_state_parquet_atomic`) |
 | `data/batches/<BATCH_ID>/batch_plan.yaml` & `batch_plan_command.txt` | Métadonnées figées du lot (`inv_model`, `run_model`, `timeout`, `idle_timeout`) et commande canonique de rejeu (matérialisés à `t1` au dépilage JIT) | `tools/mixins/batch_scheduler/mixin_batch_materializer.py` (`materialize_batch`) |
-| `data/batches/<BATCH_ID>/LOT_CONTEXT.md` | Fiche O(1) d'auto-découverte (`batch_id`, `build_id`, `lot<N>.<M>`, `spawn_depth`, `parent_batch_id`, `parent_report`, table missions) | `tools/mixins/batch_scheduler/mixin_batch_hierarchy.py` |
+| `data/batches/<BATCH_ID>/LOT_CONTEXT.md` | Fiche O(1) d'auto-découverte (`batch_id`, `build_id`, `lot<N>.<M>`, `spawn_depth`, `parent_batch_id`, `parent_report`, `target`, table missions) | `tools/mixins/batch_scheduler/mixin_batch_hierarchy.py` |
 | `data/batches/batch_active.pid` & `<BATCH_DIR>/batch.pid` | PID du worker superviseur (propriété exclusive `BatchWorkerMixin`) et PID de `run_batch.sh` | `tools/mixins/batch_scheduler/mixin_batch_worker.py` |
 | `data/batches/batch_worker.lock` & `batch_spawn.lock` | Verrous exclusifs mono-worker et d'idempotence auto-spawn `(parent_batch_id, seq)` | `tools/mixins/batch_scheduler/mixin_batch_worker.py`, `mixin_batch_auto_spawn.py` |
-| `<BATCH_DIR>/self_heal_events.jsonl` & `<STEP_DIR>/heal_attempt<k>.log` | Journal atomique JSONL (`fcntl.flock`) des passes `[AUTO-HEAL TIER-1]` / `[AUTO-HEAL TIER-2]` et journaux isolés Tier-2 (respect absolu du Single-Writer sur `run_thinking.log`) | `tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py`, `tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py` |
+| `<STEP_DIR>/kv_telemetry.json` | Sidecar atomique de télémétrie KV-cache par phase (`inv`/`run`) : `kv_src` (`agy_transcript` ou repli `proxy_pfx`), `kv_hit_pct`, `cached_tok`, `uncached_tok`, `output_tok`, `pfx_hash`, `pfx_ratio_pct` | `tools/mixins/batch_scheduler/mixin_batch_kv_telemetry.py` |
+| `<STEP_DIR>/resume_context.md` | Contexte diagnostique KV-safe (`<= 2 500` car.) persisté avant troncature des logs pour Couche 3 Auto-Resume / `make batch-resume` (suffixe terminal `BATCH_RESUME=1`, purgé à `rc == 0`) | `tools/mixins/batch_scheduler/mixin_batch_resume_recovery.py` |
+| `<BATCH_DIR>/self_heal_events.jsonl` & `<STEP_DIR>/heal_attempt<k>.log` | Journal atomique JSONL (`fcntl.flock`) des passes `[AUTO-HEAL TIER-1]` / `[AUTO-HEAL TIER-2]` / Couche 3 (`tier=3`) et journaux isolés Tier-2 (respect absolu du Single-Writer sur `run_thinking.log`) | `tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py`, `tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py` |
 | `.infra_swap.lock`, `.cache_write.lock`, `.overture_swap.lock` | Verrous `fcntl.flock` protégeant les swaps atomiques `data/infra/`, le cache Valhalla H3 Res 6 et `data/in/overture/` | `core/utils/execution/exec_infra_locks.py`, `core/utils/execution/exec_overture_locks.py` |
-
----
 
 ## 3. Matrice de Triage : Distinguer les 4 États d'un Lot Apparent « Au Repos »
 
@@ -82,7 +78,7 @@ Avant d'intervenir sur un **État 3**, vérifier que les garde-fous intégrés n
 - **Redaction déterministe des secrets AWS (`[TOOL-DEVEX-07]`)** : `redact_aws_secrets()` masque automatiquement les clés `AKIA`/`ASIA` (`[REDACTED_AWS_ACCESS_KEY_ID]`) et les affectations `aws_secret_access_key`/`aws_session_token` (`[REDACTED_AWS_SECRET]`) dans `_emit_dual()` (avant écriture dans `log_f`, `raw_f` et `stdout`) ainsi que sur le flux PTY brut `raw_handle` dans `_read_until_prompt_ready()`.
 
 ### 3.2 Self-Healing Multi-Niveaux & Couche 3 Auto-Resume Worker `1×` (`[TOOL-DEVEX-16]`)
-Lorsque `run_batch.sh` détecte un exit prématuré sur `phase=run`, `phase=qa` (`WRITE_COMMIT`) ou `phase=spawn` (`READ_ONLY_PLAN`/`READ_ONLY`), il délègue automatiquement à `python3 tools/batch_scheduler.py heal` (`BatchExitClassifierMixin` + `BatchSelfHealRunnerMixin`), puis le superviseur `BatchWorkerMixin` applique la Couche 3 Auto-Resume (`BatchResumeRecoveryMixin`) :
+Lorsque `run_batch.sh` détecte un exit prématuré sur `phase=run`, `phase=qa` (`WRITE_COMMIT`) ou `phase=spawn` (`READ_ONLY_PLAN`/`READ_ONLY`), il délègue automatiquement à `orchestrator/tools/batch_scheduler.py heal` (`makefiles/05_batch.mk` ; `BatchExitClassifierMixin` + `BatchSelfHealRunnerMixin`), puis le superviseur `BatchWorkerMixin` applique la Couche 3 Auto-Resume (`BatchResumeRecoveryMixin`) :
 - **Taxonomie fermée `EXIT_CATEGORIES`** :
   - `fatal` (`tier=0`, `0` retry) : garde anti-récursion `BATCH_SELF_HEAL_ACTIVE=1`, `git status --porcelain` non vide en `READ_ONLY`/`READ_ONLY_PLAN` (Fail-Fast absolu sans auto-heal), signaux d'arrêt (`-15`, `130`, `137`, `143`), dépassement `max_timeout_sec`/`idle_timeout_sec` hors startup, `max_spawn_depth` dépassé ou quota épuisé.
   - `recoverable_deterministic` (`[AUTO-HEAL TIER-1]`, `0` appel LLM) : assainissement atomique des placeholders chevrons (`{var}` / `${VAR}`) et sections canoniques OM manquantes/vides (`tools/mixins/batch_scheduler/mixin_batch_exit_classifier.py`, câblé aussi dans `tools/batch_spawn_plan.py`), ou resynchronisation `sync_all_headers` + `sync_repo_tree` en dérive QA mécanique.
@@ -95,131 +91,67 @@ Lorsque `run_batch.sh` détecte un exit prématuré sur `phase=run`, `phase=qa` 
 - **Observabilité JSONL & `make batch-status`** : chaque passe ajoute une ligne atomique (`fcntl.flock` + `fsync`) dans `<BATCH_DIR>/self_heal_events.jsonl` (`ts_brussels`, `seq`, `phase`, `mode`, `tier` `1`/`2`/`3`, `category`, `reason`, `action`, `attempt`, `max_attempts`, `duration_s`, `verdict`, `changes`). `make batch-status` (`tools/mixins/batch_scheduler/mixin_batch_control.py`) affiche alors sous `[BATCH DETAIL]` la ligne synthétique `🔧 [SELF-HEAL] lot<major>.<minor>: T1=<ok>/<tot> T2=<ok>/<tot>[ AR=<ok>/<tot>] (<verdict>)` (segment `AR=` conditionnel si `tier == 3`) sans modifier `BATCH_QUEUE_SCHEMA` (`29` col.) ni `BATCH_STATE_SCHEMA` (`13` col.).
 - **Tuning INI Fail-Fast (`config/ini/global_dags.ini` `[batch]`)** : `max_self_heal_attempts = 2` (`0` désactive Tier-2), `self_heal_timeout_sec = 900.0` (surcharge `AGY_SELF_HEAL_TIMEOUT` ou `--timeout`) et `max_auto_resume = 1` (`0` désactive Couche 3 ; surcharge `AGY_MAX_AUTO_RESUME`).
 
----
-
 ## 4. Arsenal Complet de Diagnostic (Supervision, Noyau Linux, Réseau & DooD)
 
 ### 4.1 Supervision Live Status, Scheduler & Logs de Capsule
 ```bash
-# Sonde live unifiée lecture seule (multi-tableaux ASCII SUMMARY/PLAN vertical/ACTIVE <= 48 L / 6 KB par défaut, hôte tuxedo2 /proc + conteneur geo-etl)
-# Détecte en direct RUNNING_HEAL (Tier-2), RUNNING_AUTO_RESUME (Couche 3) et applique le garde-fou 99% spawn
+# Sonde live unifiée lecture seule (SUMMARY/PLAN vertical/ACTIVE <= 48 L / 6 KB par défaut, RUNNING_HEAL/AR + cap 99% spawn)
 make status
 make status lot=286.2
 make status run=ISO_20261220T110152_2026-11-18.0_benelux_border_corridor_arlon_luxembourg
 make status compact=1  # Rendu compact 4 blocs legacy (<= 16 L, <= 2 KB)
 make status json=1     # Payload JSON structuré complet
-
-# Vue synthétique de la file (10 derniers lots, colonne RANK, LOT, STATUS, DURATION_M, EXIT)
-make batch-status
-make batch-status lot=161
-
-# Suivi temps réel du journal maître du lot actif (ou d'un lot ciblé)
-make batch-tail
-make batch-tail lot=161.0
-
-# Export consolidé des rapports finaux d'un ou plusieurs lots
+# File, suivi temps réel, export rapports & artefacts capsule active
+make batch-status && make batch-status lot=161
+make batch-tail   && make batch-tail lot=161.0
 make batch-export-reports lot=161
-
-# Lecture ciblée des artefacts de la capsule active (ex. depuis l'hôte ou dans geo-etl)
-cat data/batches/<BATCH_ID>/LOT_CONTEXT.md
-tail -n 80 data/batches/batch_worker.log
-tail -n 100 data/batches/<BATCH_ID>/batch_master.log
-tail -n 100 data/batches/<BATCH_ID>/<SEQ>__<ID>_<SLUG>/run_thinking.log
-tail -n 100 data/batches/<BATCH_ID>/<SEQ>__<ID>_<SLUG>/run_raw.log
+cat data/batches/<BATCH_ID>/LOT_CONTEXT.md && tail -n 80 data/batches/batch_worker.log
+tail -n 100 data/batches/<BATCH_ID>/batch_master.log data/batches/<BATCH_ID>/<SEQ>__<ID>_<SLUG>/run_{thinking,raw}.log
 ```
+**Architecture & sondes vérifiées de `make status` (`tools/live_status.py`, `[TOOL-DEVEX-09]` / `[TOOL-DEVEX-16]` / `[GLOBAL-ARC-46]`)** :
+- **Architecture découplée AST** : `tools/live_status.py` assemble `5` micro-mixins orthogonaux sous `tools/mixins/live_status/` (`tools/mixins/live_status/mixin_proc_and_batch_probe.py`, `tools/mixins/live_status/mixin_etl_telemetry_probe.py`, `tools/mixins/live_status/mixin_command_resolver.py`, `tools/mixins/live_status/mixin_eta_and_renderer.py`, `tools/mixins/live_status/mixin_ascii_renderer.py`) avec **`0` import `batch_scheduler`**, `0` écriture disque et `0` dépendance `psutil`/`sqlite3`/DuckDB.
+- **Plafonds de rendu garantis** : mode par défaut `SUMMARY` / `PLAN` vertical / `ACTIVE` borné à **`<= 48 L / 6 144 B`** (`6 KB`), vs `compact=1` (`--compact`) borné à **`<= 16 L / 2 048 B`** (`2 KB`, `4` blocs `LOT`/`GLOBAL`/`PLAN`/`ACTIVE`).
+- **Sondes télémétrie & ETA** : lecture `pyarrow` de `telemetry_heartbeats.parquet` et `telemetry_events.parquet`, ventilation spill `duckdb_spill_mb` / `app_chunks_mb` (`SPILL (DDB/CHK)`), accélérateur SHM optionnel `/dev/shm/geo_etl_docker_stats.json` (frais si `< 5 s`, tag `SHM`), détection automatique INFRA `cold`/`warm` + high-water mark monotone des vagues S50 (`edges_res11` / `macro_edges_res9`) et S55 (`Probes`), cap `99%` pendant `RUNNING_HEAL` / `RUNNING_AUTO_RESUME` / `RUNNING_SPAWN`, et isolation stricte `run=` (`run_only`, sans contaminer le batch actif).
 
 ### 4.2 Inspection Noyau Linux (`/proc`), Disque, Verrous & Réseau
 ```bash
-# 1. Arbre complet des processus avec PID, PPID, PGID, état, durée (s), CPU/RAM et fonction noyau (wchan)
-ps -ef --forest
+ps -ef --forest                                                        # Arbre processus complet
 ps -eo pid,ppid,pgid,stat,etimes,pcpu,pmem,wchan:24,args --sort=start_time
-
-# 2. Descripteurs de fichiers ouverts par le PID suspect (repérer .tmp.<PID>, sockets, pipes)
-ls -l /proc/<PID>/fd
-
-# 3. Preuve objective de progression I/O : comparer 2 relevés à 15 s d'intervalle
-cat /proc/<PID>/io && sleep 15 && cat /proc/<PID>/io
-
-# 4. État noyau précis (ex. tcp_recvmsg, futex_wait_queue, flock_lock_inode_wait, pipe_read)
-cat /proc/<PID>/wchan
-grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|voluntary_ctxt_switches|nonvoluntary_ctxt_switches):' /proc/<PID>/status
-
-# 5. Sockets TCP actives (vérifier Recv-Q / Send-Q et pair distant)
-ss -tpn
-
-# 6. Vérifier la croissance réelle d'un fichier partiel ou du spill DuckDB
-stat -c '%s %y %n' <chemin_fichier_tmp>
-ls -lh data/temp_spill/
-
-# 7. Détecter une contention de verrou POSIX fcntl.flock (batch_*.lock, .infra_swap.lock, .overture_swap.lock)
-lslocks 2>/dev/null || cat /proc/locks
+ls -l /proc/<PID>/fd                                                   # FD ouverts (.tmp.<PID>, sockets, pipes)
+cat /proc/<PID>/io && sleep 15 && cat /proc/<PID>/io                   # Preuve progression I/O sur 15 s
+cat /proc/<PID>/wchan && grep -E '^(Name|State|Pid|PPid|Threads|VmRSS|.*ctxt_switches):' /proc/<PID>/status
+ss -tpn && stat -c '%s %y %n' <chemin_fichier_tmp> && ls -lh data/temp_spill/
+lslocks 2>/dev/null || cat /proc/locks                                 # Contention fcntl.flock
 ```
 
 ### 4.3 Contrôle Docker & Conteneurs DooD (`osmium`, `valhalla_build_tiles`)
 ```bash
-# Inventaire de tous les conteneurs (incluant DooD éphémères lancés via docker.sock)
-docker ps -a --format 'table {{.ID}}\t{{.Image}}\t{{.Status}}\t{{.Names}}'
-
-# Instantané CPU / RAM / Net I/O / Block I/O des 3 services principaux (+ tout conteneur DooD actif)
-docker stats --no-stream geo-etl valhalla valhalla-2
-
-# Journaux d'un conteneur principal ou d'un conteneur DooD éphémère bloqué
-docker logs --tail 100 <container_id_or_name>
-
-# Santé des profils INFRA et des serveurs Valhalla
-make infra-status
-make infra-check
+docker ps -a --format 'table {{.ID}}\t{{.Image}}\t{{.Status}}\t{{.Names}}'  # Inclut DooD éphémères
+docker stats --no-stream geo-etl valhalla valhalla-2                       # Instantané CPU/RAM/IO
+docker logs --tail 100 <container_id_or_name>                              # Journaux conteneur/DooD
+make infra-status && make infra-check                                      # Santé INFRA & Valhalla
 ```
 
----
-
 ## 5. Protocole Chirurgical de Déblocage d'un Enfant Bloqué (Sans Casser `agy`)
-
-Appliquer **uniquement** pour un **État 2** confirmé (sous-processus feuille bloqué, session `agy` saine en attente).
-
-### Checklist en 4 étapes strictes
-1. **Isoler le PID feuille exact** : via `ps -ef --forest`, repérer le processus feuille enfant du shell d'`agy` (ex. `python3 tools/discover_sources.py --fetch ...`).
-   - **INTERDICTION ABSOLUE** de cibler le PID `1` du conteneur, `tools/batch_scheduler.py worker`, `run_batch.sh`, `tools/agy_run.py` ou `/usr/local/bin/agy`.
-2. **Confirmer l'immobilité sur `30–60 s`** :
-   - `rchar`/`wchar`/`write_bytes` dans `/proc/<PID>/io` strictement constants ;
-   - taille du fichier `.<cible>.tmp.<PID>` (identifié via `ls -l /proc/<PID>/fd`) figée à l'octet près ;
-   - `ss -tpn` immobile ou conteneur DooD à `0.00 %` CPU / `0 B` Block I/O dans `docker stats`.
-3. **Tuer chirurgicalement le seul enfant bloqué** :
+Appliquer **uniquement** pour un **État 2** confirmé (sous-processus feuille bloqué, session `agy` saine en attente) :
+1. **Isoler le PID feuille exact** (`ps -ef --forest`, ex. `python3 tools/discover_sources.py --fetch ...`). **INTERDICTION ABSOLUE** de cibler PID `1`, `batch_scheduler.py worker`, `run_batch.sh`, `agy_run.py` ou `/usr/local/bin/agy`.
+2. **Confirmer l'immobilité sur `30–60 s`** : `/proc/<PID>/io` (`rchar`/`wchar`/`write_bytes`) constants, taille de `.<cible>.tmp.<PID>` (via `/proc/<PID>/fd`) figée à l'octet près, `ss -tpn` immobile ou DooD à `0.00 %` CPU / `0 B` Block I/O dans `docker stats`.
+3. **Tuer chirurgicalement le seul enfant bloqué & purger son `.tmp.<PID>`** (ne **jamais** supprimer les fichiers déjà promus et validés) :
    ```bash
-   # Cas A : sous-processus local dans geo-etl
-   kill -9 <PID_ENFANT>
-
-   # Cas B : conteneur DooD éphémère bloqué (ex. osmium ou valhalla_build_tiles)
-   docker rm -f <DOOD_CONTAINER_ID>
-   ```
-4. **Purger uniquement le fichier temporaire partiel associé** :
-   ```bash
-   # Exemple : ne supprimer QUE le .tmp.<PID> du fichier interrompu
+   kill -9 <PID_ENFANT>                          # Cas A : sous-processus local dans geo-etl
+   docker rm -f <DOOD_CONTAINER_ID>              # Cas B : conteneur DooD bloqué (osmium / valhalla_build_tiles)
    rm -f <dossier>/.<nom_fichier_cible>.tmp.<PID_ENFANT>
    ```
-   Ne **jamais** supprimer les fichiers déjà promus et validés dans le dossier cible (ils seront réutilisés en `ALREADY_FETCHED` ou ré-exploités par idempotence).
-
-### Mécanisme exact de réveil réactif d'`agy`
-1. `kill -9 <PID_ENFANT>` termine le sous-processus avec le code retour **`137`** (`128 + 9`).
-2. Le shell parent géré par `agy` récupère immédiatement `Command exited with code 137`.
-3. Le sous-processus disparaît de `/proc`, ce qui libère aussi le watchdog `/proc` de `tools/agy_run.py`.
-4. Le harness `agy` injecte la notification de fin de tâche (avec `exit code 137`) dans le tour de raisonnement suivant.
-5. `agy` constate l'interruption réseau/subprocess et relance la commande de manière idempotente (les artefacts déjà validés par MD5/SHA-256 ou manifeste sont sautés automatiquement).
-
----
+- **Mécanisme de réveil réactif d'`agy`** : `kill -9` renvoie **`exit code 137`** (`128 + 9`) au shell parent, libère `/proc` (et le watchdog de `agy_run.py`), injecte la notification dans le tour suivant d'`agy`, qui relance la commande de manière idempotente (artefacts validés par MD5/SHA-256 ou manifeste sautés automatiquement).
 
 ## 6. Procédures d'Escalade & Récupération Propre (`agy_run.py` / `batch_scheduler.py`)
-
-Si la session `agy` elle-même est figée (**État 3**) ou si l'utilisateur souhaite interrompre proprement le lot en cours :
+Si la session `agy` elle-même est figée (**État 3**) ou pour interrompre proprement le lot en cours :
 
 ### 6.1 Arrêt propre privilégié : `make batch-stop`
 ```bash
-# Arrêter le worker actif et le lot RUNNING en cours (cascade QUEUED -> CANCELLED sur sa famille)
-make batch-stop
-
-# Cibler uniquement une famille ou un sous-lot précis (protège tout worker tiers non propriétaire)
-make batch-stop lot=161
-make batch-stop lot=161.1
+make batch-stop              # Arrête le worker actif + lot RUNNING (cascade QUEUED -> CANCELLED)
+make batch-stop lot=161      # Cible une famille précise (protège tout worker tiers non propriétaire)
+make batch-stop lot=161.1    # Cible un sous-lot précis
 ```
 **Protocole anti-deadlock en 3 phases (`tools/mixins/batch_scheduler/mixin_batch_control.py`)** :
 1. **Phase 1 (sous `batch_queue.lock`)** : lecture de `batch_queue.parquet`, résolution de la famille ciblée et vérification de propriété `active_pid`, puis libération immédiate `LOCK_UN`.
@@ -228,54 +160,33 @@ make batch-stop lot=161.1
 
 ### 6.2 Inspection post-incident & assainissement avant reprise
 ```bash
-# 1. Vérifier l'état de la file et du lot arrêté
-make batch-status
-
-# 2. Vérifier l'arbre Git (DOIT être propre avant tout nouveau lot ; en mode batch-resume / resume=1, inspecter les edits partiels et resume_context.md)
-git status -sb
-git diff --stat
-
-# 3. Vérifier l'absence de PID résiduel ou de conteneur DooD orphelin
+make batch-status && git status -sb && git diff --stat                 # File + arbre Git (propre avant nouveau lot)
 ls -la data/batches/batch_active.pid 2>/dev/null || echo "OK: no active PID file"
-docker ps -a
-
-# 4. Optionnel : purger tmp/.check_qa_stamp.json (préserve tmp/repo_tree.txt)
-make clean
+docker ps -a && make clean                                             # Vérifier DooD + purger stamp QA (préserve repo_tree)
 ```
 > **Note** : si `batch_active.pid` contient un PID mort (crash brutal hors `make batch-stop`), un simple `make batch-stop` le réconcilie automatiquement (`error_reason = stale_pid_reconciled`) sans tuer de processus tiers.
 
 ### 6.3 Reprise (`make batch-resume` / `resume=1`), Contexte Diagnostique & Administration de la File
 ```bash
-# Commande canonique ergonomique (unifiée avec make batch-plan resume=1) :
-# reprend le dernier lot FAILED/ABORTED (ou ciblé), saute DONE ([SKIP DONE]),
-# réutilise prompt_initio.txt ([REUSE BRIEF]) et injecte <STEP_DIR>/resume_context.md (KV-safe)
+# Reprise ergonomique (unifiée avec make batch-plan resume=1) : saute DONE ([SKIP DONE]), réutilise prompt_initio.txt ([REUSE BRIEF]) & injecte resume_context.md (KV-safe)
 make batch-resume
 make batch-resume lot=161.0
-
-# Forcer une ré-investigation complète (phase INV + phase RUN) ou exécution avant-plan
-make batch-resume lot=161.0 reinv=1 bg=0
-
-# Surcharger les timeouts ou modèles pour le lot repris (scopé strictement au 1er tour use_ov)
+make batch-resume lot=161.0 reinv=1 bg=0                               # Force INV+RUN ou avant-plan
 make batch-resume lot=161.0 timeout=43200 idle_timeout=3600 run_model=gemini-4-neon-medium
-
-# Alias rétro-compatible strictement équivalent :
-make batch-plan resume=1 lot=161.0
-
-# Workflow lot correctif sans casser l'ordre QUEUED :
-# - Pendant qu'un lot N.1 tourne (RUNNING) : insérer avant N.2 via head=1 ou after=N.1
-make batch-plan ids="296" head=1             # Insertion prioritaire en tête de file QUEUED
-make batch-plan ids="296" after=161.1        # Insertion immédiatement après le lot 161.1
-# - Si le lot N.1 est FAILED et le worker IDLE : replacer N.1 en QUEUED puis insérer le correctif en tête
+make batch-plan resume=1 lot=161.0                                     # Alias rétro-compatible équivalent
+# Options multi-cibles / JIT & lots correctifs (délégation makefiles/05_batch.mk -> orchestrator/tools/batch_scheduler.py)
+make batch-plan ids="050" target=isfyou-builder                        # Cible workspace (geo-etl|isfyou-builder|orchestrator)
+make batch-plan ids="006" target=orchestrator bg=0
+make batch-plan ids="018" om_targets="001,014" no_start=1              # Filtre OM cibles + enfilement sans démarrage worker
+make batch-plan ids="296" head=1                                       # Insertion prioritaire en tête de file QUEUED
+make batch-plan ids="296" after=161.1                                  # Insertion immédiatement après le lot 161.1
 make batch-update lot=161.1 status=QUEUED && make batch-plan ids="296" head=1
-
 # Administration de file (sélecteur unifié 1-à-N : N, N.M, A-B, N,)
 make batch-cancel lot=162.1                  # Annule un lot QUEUED (+ descendants) et affiche REPLAY COMMAND
 make batch-update lot=161.0 status=FAILED    # Corrige un statut (supporte ARCHIVED avec déplacement physique)
 make batch-delete lot=162.1                  # Supprime un lot non actif après affichage REPLAY COMMAND
 make batch-archive lot=155-160 dry_run=1     # Prévisualise l'archivage vers data/batches/_archive/ (+ gzip *_raw.log)
 ```
-
----
 
 ## 7. Astuces Internes d'`agy`, du Scheduler (`INV` vs `RUN`) & Matrice d'Idempotence
 
@@ -292,8 +203,12 @@ make batch-archive lot=155-160 dry_run=1     # Prévisualise l'archivage vers da
   - Self-healing post-exit (`[TOOL-DEVEX-16]`) : en cas d'échec `run`, `qa` ou `spawn`, `run_batch.sh` appelle `tools/batch_scheduler.py heal` (journalisé dans `self_heal_events.jsonl` et `heal_attempt<k>.log`, résumé dans `make batch-status`), tout en maintenant un Fail-Fast absolu sans auto-heal sur le garde `READ_ONLY` Git dirty.
 - **Mode monophase `om-read` / `om-plan` (`[SKIP RUN MONOPHASE]`)** : branche `IS_READ_ONLY=1` dans `tools/mixins/batch_scheduler/mixin_batch_runs.py` (`BATCH_INV_MODEL`, `docs/prompts/inv_read.txt` / `docs/prompts/inv_plan.txt`, `--report-file final_report.md`, journal unique `inv_thinking.log` Single-Writer, saut `RUN`, `git status --porcelain` vide, `COMMIT_SHA=READ_ONLY|READ_ONLY_PLAN`, auto-spawn `tools/batch_spawn_plan.py` en `READ_ONLY_PLAN`, self-healing `[TOOL-DEVEX-16]` préservant `BATCH_INV_MODEL`/`INV_EFFORT_ARGS`).
 - **Relevé `/usage` JSON `agy 1.5.30` (`0` PII, deadline cumulé unique)** : `AgyUsageHygieneMixin.capture_usage_json()` (`tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py`, `agy usage --output-format json`, repli `-p /usage`, repli PTY interactif dans `tools/agy_run.py`) applique un deadline wall-clock cumulé unique (`deadline = time.monotonic() + eff_to`, coupure si `rem_to < 0.5s`) afin que la somme des deux sondes ne dépasse jamais `eff_to`, avec variables `AGY_CLI_HIDE_ACCOUNT_INFO=1`, `AGY_CLI_DISABLE_LATEX=1`, `AGY_CLI_DISABLE_AUTO_UPDATE=1` (`docker-compose.yml`) et sortie `Quota Summary (JSON)`.
-- **Hygiène du stockage conversations (`make batch-agy-clean`)** : `make batch-agy-clean [keep_recent=100] [compact=1] [dry_run=1]` (`tools/batch_scheduler.py agy-clean` -> `run_conversations_hygiene()`), `conversations clean --keep-recent <N> --dry-run|--yes` + `conversations compact --dry-run` (prévisualisation `dry_run=1`) vs `--yes --delete-backups` (exécution réelle `dry_run=0`), dégradation propre `UNSUPPORTED_AGY_VERSION` si `< 1.5.15`. Routine de maintenance périodique recommandée dès que `~/.gemini/antigravity-cli/conversations` dépasse `100` entrées : exécuter `make batch-agy-clean keep_recent=100 compact=1 dry_run=1` puis `make batch-agy-clean keep_recent=100 compact=1`.
-- **Matérialisation JIT (`t0` léger -> `t1` au dépilage)** : `plan_batch(..., materialize=False)` par défaut enfile une ligne légère (`materialized=False`, `enqueued_paths`, `enqueued_sha256`, `parent_report`, `parent_seq`) dans `batch_queue.parquet` (`29` col.) sans créer de dossier capsule à `t0`. Au dépilage `t1`, `BatchMaterializerMixin.materialize_batch()` (`tools/mixins/batch_scheduler/mixin_batch_materializer.py`) recharge les OM depuis `HEAD` (log `🔄 [JIT REFRESH]` si SHA-256 mis à jour) et applique `3` gardes Fail-Fast non-bloquants (`missing_mission_at_dequeue`, `mission_path_drift_at_dequeue`, `om_lint_failed_at_dequeue` -> passage `FAILED`, `exit_code=1`, `0` capsule créée, puis le worker poursuit sur le lot `QUEUED` suivant). Avant matérialisation, `make batch-status` affiche `⏳ [JIT QUEUED|FAILED]` sous `[BATCH DETAIL]` et `make batch-tail` renvoie une erreur `[TOOL-DEVEX-07]` explicite indiquant que `batch_master.log` n'est pas encore créé.
+- **Hygiène du stockage conversations & Brain (`make batch-agy-clean`)** : `make batch-agy-clean [keep_recent=100] [compact=1] [dry_run=1]` (`orchestrator/tools/batch_scheduler.py agy-clean` -> `run_conversations_hygiene()`), `conversations clean --keep-recent <N> --dry-run|--yes` + `conversations compact --dry-run` (prévisualisation `dry_run=1`) vs `--yes --delete-backups` (exécution réelle `dry_run=0`), dégradation propre `UNSUPPORTED_AGY_VERSION` si `< 1.5.15`. `make batch-status` exécute `inspect_brain_store_hygiene()` (comptage O(1) `os.scandir` sur `conversations/*.db` et dossiers orphelins `brain/`) et affiche le pied d'alerte **`🧹 [BRAIN HYGIENE]`** dès le seuil **`250`**. Pour purger les dossiers `brain/` orphelins côté orchestrateur (avec garde Fail-Fast si un worker est actif), exécuter `make -C /app/orchestrator batch-agy-clean prune_orphans=1 [min_age_hours=...] [dry_run=1]`.
+- **Matérialisation JIT (`t0` léger -> `t1` au dépilage)** : `plan_batch(..., materialize=False)` par défaut enfile une ligne légère (`materialized=False`, `enqueued_paths`, `enqueued_sha256`, `parent_report`, `parent_seq`) dans `batch_queue.parquet` (`29` col.) sans créer de dossier capsule à `t0`. Au dépilage `t1`, `BatchMaterializerMixin.materialize_batch()` (`tools/mixins/batch_scheduler/mixin_batch_materializer.py`) recharge les OM depuis `HEAD` (log `🔄 [JIT REFRESH]` si SHA-256 mis à jour) et applique `3` gardes Fail-Fast non-bloquants (`missing_mission_at_dequeue`, `mission_path_drift_at_dequeue`, `om_lint_failed_at_dequeue` -> passage `FAILED`, `exit_code=1`, `0` capsule créée, puis le worker poursuit sur le lot `QUEUED` suivant). Avant matérialisation, `make batch-status` affiche `⏳ [JIT QUEUED|FAILED]` sous `[BATCH DETAIL]` et `make batch-tail` renvoie une erreur `[TOOL-DEVEX-07]` explicite indiquant que `batch_master.log` n'est pas encore créé (cycle complet détaillé en §11).
+
+### 7.1bis Télémétrie `KV%`, `PASSES` & `EST_TOK` (`[TOOL-DEVEX-07]`, `[TOOL-DEVEX-17]`)
+- **`KV%` (`<STEP_DIR>/kv_telemetry.json`, `BatchKvTelemetryMixin`, `tools/mixins/batch_scheduler/mixin_batch_kv_telemetry.py`)** : `compute_prefix_fingerprint()` calcule `(pfx_hash = sha256[:8], pfx_ratio_pct)` sur le préfixe statique avant `\n- BUILD=` (cible `> 85 %`) ; `extract_transcript_kv_stats()` corrèle `transcript_full.jsonl` / `transcript.jsonl` (`USER_INPUT` -> `PLANNER_RESPONSE` : `cached_tok` / `uncached_tok` / `output_tok`, `0` PII) pour produire `src=agy_transcript`, avec repli transparent `src=proxy_pfx` (`KV%=PFX`) ; `summarize_batch_kv_telemetry()` affiche la colonne `KV%` et le pied `⚡ [KV CACHE]` dans `make batch-status` et `make batch-export-reports`.
+- **`PASSES` & `EST_TOK` (`BatchTelemetryMixin`, `tools/mixins/batch_scheduler/mixin_batch_telemetry.py`)** : `PASSES` compte les puces `Ran` uniques (hors préambule prompt et pied `--- [USAGE FIN] ---`) et `EST_TOK = chars // 4` agrège `inv_thinking.log`, `run_thinking.log` et `heal_attempt*.log`.
 
 ### 7.2 Matrice d'Idempotence & Reprise Incrémentale du Pipeline
 | Brique / Commande | Mécanisme d'idempotence & reprise | Artefact de contrôle / Commande utile |
@@ -304,8 +219,6 @@ make batch-archive lot=155-160 dry_run=1     # Prévisualise l'archivage vers da
 | **`infra_build_isochrones_res9`** (`core/logic_infra_build_isochrones_res9.py`) | Reprise incrémentale par **partition H3 Res 6** sous `data/infra/valhalla_cache/...` (`h3_res6_v3/` : `shared_isochrones/` & `profiles/.../transit_isochrones/`) : seules les tuiles `missing` sont calculées | `make infra-cache-status`, `make infra-cache-purge` (`[REG-VAL-12]`) |
 | **`make etl` / `make iso`** (`main.py`, `tools/toggle_aliases.py`) | Reprise granulaire par plage de stages (`make iso-activate stages="15-52"`, `make infra-activate`, `make overture-activate`) via résolution automatique des stages amont (`0` appel HTTP Valhalla en ISO — consommation hors-ligne du cache `h3_res6_v3/` produit par INFRA `S40`/`S45`/`S50`/`S55`) | `make capsule-inspect [run=...] [compare=...]` (`[GLOBAL-ARC-46]`) |
 
----
-
 ## 8. Bonnes Pratiques de Découpage des Missions & Gestion des Quotas
 
 1. **Granulométrie `< 30 min` par commande bloquante** : découper les opérations longues en étapes idempotentes distinctes (`make sources-fetch` -> `make infra-prepare` -> `make infra-activate stages="0-30" && make infra` -> `make infra-activate stages="40" && make infra` -> `make iso` par palier TOI crescendo) afin de rester sous les seuils d'inactivité et de capitaliser chaque checkpoint disque.
@@ -315,35 +228,38 @@ make batch-archive lot=155-160 dry_run=1     # Prévisualise l'archivage vers da
    - Conserver le découplage mono-modèle par phase (`inv_model=gemini-4-neon-high` pour l'investigation architecturale, `run_model=gemini-4-neon-medium` pour l'exécution chirurgicale) afin de préserver le KV-Cache et l'enveloppe de quota (`[TOOL-DEVEX-04]`).
    - Pour les runs lourds Palier 3 (`benelux_fr_de`, ~`1h35` warm / ~`6h35` cold `[TOOL-DEVEX-09]`), vérifier ou ajuster explicitement `timeout=` et `idle_timeout=` dès `make batch-plan`.
 
----
+### 8.1 Matrice Normative `dag_replay_matrix` & Double Sentinelle (`[TOOL-DEVEX-17]`, `[GLOBAL-DEF-TOI]`)
+Déclarée dans `config/agent_harness_contract.yaml` (`dag_replay_matrix`), cette matrice gouverne le rejeu ETL minimal sans cross-DAG inutile :
+
+| Scope (`dag_replay_matrix`) | Rejeu ETL | Pré-hook Valhalla | Validation canonique & règle cross-DAG |
+| :--- | :--- | :--- | :--- |
+| **`DEVEX_ONLY`** | `0` ETL (`false`) | Aucun | `make check-q` (`tools/`, `tests/`, `docs/`, `makefiles/`, contrats DevEx ; `0` fichier pipeline) |
+| **`MODULE_ONLY`** | `0` ETL (`false`) | Aucun | `make check-q` dans le module cible (`modules/`, `0` cross-DAG) |
+| **`EXPORTS_ONLY`** | `exports` seul (`true`) | Aucun | `make exp-activate && make exports` (ou `make exp-docs`), `0` cross-DAG |
+| **`INFRA_ONLY`** | `infra` (`true`) | `make valhalla-restart` | `make infra-activate && make infra` sur double sentinelle, `0` cross-DAG |
+| **`ISO_ONLY`** | `iso` (`true`) | `make valhalla-stop` | `make iso-activate && make etl && make capsule-inspect` sur double sentinelle, `0` cross-DAG |
+| **`OVERTURE_ONLY`** | `overture` (`true`) | `make valhalla-stop` | `make overture-activate && make overture` sur double sentinelle, `0` cross-DAG |
+| **`CORRIDOR_FULL`** | `iso` complet (`true`) | `make valhalla-stop` | `benelux_fr_de` (`make iso-activate && make etl && make capsule-inspect compare=...`), **demande explicite opérateur requise** |
+
+- **Double sentinelle canonique (`142` tuiles H3 Res 6, `0` chevauchement, dataset `benelux_border_corridor`)** : `brussels_ring2_res6` (`82` tuiles, métropole BE FR/NL, `4` opérateurs GTFS) + `westhoek_rural_ring1_res6` (`60` tuiles, rural transfrontalier BE/FR NL/FR, `10` opérateurs GTFS).
+- **Interdiction stricte des nano-sentinelles** (`uccle_churchill`, `uccle_commune`, `colfontaine_commune`, `excluded_nano_sentinels`) et **réserve `benelux_fr_de` (`2 682` tuiles)** aux benchmarks, scale-up, certification `[GLOBAL-ARC-50]` et releases commerciales (`AGENTS.md`).
 
 ## 9. Publication SSOT Versionnée (`data/ssot/{build_id}/`) & Contrat Consommateur Externe
 
 ### 9.1 Gouvernance SSOT Maître (`geo-etl`) vs Consommateur Externe
 - **SSOT maître unique (`geo-etl`)** : le harnais agentique, les templates de prompts et les spécifications normatives sont publiés sous forme de snapshots **immuables** dans `data/ssot/{build_id}/` (`[TOOL-DEVEX-17]`, `[GLOBAL-ARC-31]`).
 - **SSOT local par dépôt consommateur** : un dépôt externe peut héberger ses propres missions (`docs/missions/`) et règles (`--rules-path` vers un `config/audit_rules.yaml` dédié) tout en consommant un snapshot maître en lecture seule via `--root-dir` + `--ssot-dir` (ou `GEO_ETL_SSOT_DIR`).
-- **Immuabilité stricte** : aucun outil CLI (`tools/batch_scheduler.py`, `tools/agy_run.py`, `tools/om_manager.py`) n'écrit ni ne mute le répertoire `ssot_dir` ; tout actif manquant dans un `ssot_dir` explicite déclenche un `FileNotFoundError` Fail-Fast (`[TOOL-DEVEX-07]` / `[GLOBAL-ARC-31]`, `0` repli silencieux vers `/app`).
+- **Immuabilité stricte & ancrage `tools/publish_ssot.py`** : aucun outil CLI (`orchestrator/tools/batch_scheduler.py`, `orchestrator/tools/agy_run.py`, `orchestrator/tools/om_manager.py`) n'écrit ni ne mute le répertoire `ssot_dir` ; tout actif manquant dans un `ssot_dir` explicite déclenche un `FileNotFoundError` Fail-Fast (`[TOOL-DEVEX-07]` / `[GLOBAL-ARC-31]`, `0` repli silencieux vers `/app`). Post-cutover, `tools/publish_ssot.py` **reste dans `geo-etl`** et est invoqué par `orchestrator/` exclusivement via le hook CLI déclaratif `ssot_publish_command` (`orchestrator/docs/CUTOVER_RUNBOOK.md`).
 
 ### 9.2 Publication Manuelle (`make ssot-publish`) & Hook Automatique Post-Lot
 ```bash
-# Prévisualiser puis publier un snapshot (scope=full par défaut, ou scope=portable)
-make ssot-publish dry_run=1
-make ssot-publish scope=full
-make ssot-publish scope=portable
-
-# Lister les snapshots publiés (table ASCII triée du plus récent au plus ancien)
-make ssot-publish list=1
-
-# Vérifier l'intégrité complète (0 orphelin, 0 symlink, SHA-256 par fichier + bundle_sha256)
-make ssot-publish verify=b703-lot306.2
-make ssot-publish verify=b703-lot306.2 expected_sha256=<bundle_sha256>
-make ssot-publish verify=b703-lot306.2 pin_file=/chemin/externe/.ssot-pin.json
-
-# Générer ou mettre à jour le fichier d'épinglage consommateur .ssot-pin.json
-make ssot-publish verify=b703-lot306.2 write_pin=/chemin/externe/.ssot-pin.json
+make ssot-publish dry_run=1 && make ssot-publish scope=full && make ssot-publish scope=portable  # Prévisualiser / publier
+make ssot-publish list=1                                                                         # Lister snapshots
+make ssot-publish verify=b703-lot306.2 [expected_sha256=<sha256>] [pin_file=/chemin/.ssot-pin.json]
+make ssot-publish verify=b703-lot306.2 write_pin=/chemin/externe/.ssot-pin.json                  # Générer/MAJ pin
 ```
 - **Précédence `build_id` & indexation (`tools/publish_ssot.py`, `tools/mixins/publish_ssot/mixin_ssot_index_and_verify.py`)** : garde arbre Git propre, précédence `--build-id` > préfixe `bN-lotX.Y` du sujet `HEAD` > `GEO_ETL_BUILD_ID` (sans lecture `batch_queue.parquet`), reconstruction atomique de `data/ssot/INDEX.md` et **`0` symlink mutable `active`** (idempotence `already_published`, rejet Fail-Fast sur divergence).
-- **Hook automatique post-lot (`tools/mixins/batch_scheduler/mixin_batch_ssot_publish.py`)** : câblé dans `BatchWorkerMixin.run_worker_loop()` (`tools/mixins/batch_scheduler/mixin_batch_worker.py`) après `sync_queue_commit_sha()`. Capture `pre_lot_head` pré-lot, agrège le diff `pre_lot_head..HEAD` (`1` seule publication finale sur lots multi-missions `K>1`), filtre selon `ssot_publication_contract` dans `config/agent_harness_contract.yaml` (exclut `READ_ONLY`, `READ_ONLY_PLAN`, `NO_CHANGES`, commits non-SSOT, arbre dirty ou lot `FAILED`), reste non-bloquant sur un lot `DONE` et supporte l'opt-out `BATCH_AUTO_PUBLISH_SSOT=0`.
+- **Hook automatique post-lot (`tools/mixins/batch_scheduler/mixin_batch_ssot_publish.py`)** : câblé dans `BatchWorkerMixin.run_worker_loop()` (`tools/mixins/batch_scheduler/mixin_batch_worker.py`) après `sync_queue_commit_sha()` ; côté `orchestrator/`, la publication passe exclusivement par le hook CLI déclaratif `ssot_publish_command` pointant vers `tools/publish_ssot.py` dans `geo-etl` (`orchestrator/docs/CUTOVER_RUNBOOK.md`). Capture `pre_lot_head` pré-lot, agrège le diff `pre_lot_head..HEAD` (`1` seule publication finale sur lots multi-missions `K>1`), filtre selon `ssot_publication_contract` dans `config/agent_harness_contract.yaml` (exclut `READ_ONLY`, `READ_ONLY_PLAN`, `NO_CHANGES`, commits non-SSOT, arbre dirty ou lot `FAILED`), reste non-bloquant sur un lot `DONE` et supporte l'opt-out `BATCH_AUTO_PUBLISH_SSOT=0`.
 
 ### 9.3 Scopes `full` vs `portable` & Workflow Consommateur Externe
 | Scope | Classes incluses (`scope_class`) | Usage cible |
@@ -358,31 +274,50 @@ Workflow type côté dépôt consommateur :
 
 ### 9.4 Isolation Git, Audits Code & Protection Disque (`make datalake-clean`)
 - **Git & audits code** : `data/ssot/` est gitignoré (`.gitignore`) et exclu des scans code/headers/arbre (`tools/audit_fractal.py`, `tools/sync_headers.py`, `tools/export_codebase.py`).
-- **Protection disque absolue** : `data/ssot/` est strictement hors périmètre de `make datalake-clean` (`tools/mixins/clean_datalake/mixin_clean_scanner.py`), y compris avec `apply=1 include_archives=1` — aucun snapshot SSOT publié ne peut être purgé accidentellement par la maintenance du datalake.
+- **Protection disque absolue (`static_protected`)** : `make datalake-clean` (`tools/mixins/clean_datalake/mixin_clean_whitelist.py` & `tools/mixins/clean_datalake/mixin_clean_scanner.py`) protège statiquement `data/ssot/`, **`data/common/`** et **`data/isfyou-builder/`** (en plus des cartes/métriques et de la cascade transitive des pins), y compris avec `apply=1 include_archives=1` — aucun snapshot SSOT, export commun ni actif module ne peut être purgé accidentellement par la maintenance du datalake.
 
----
+## 10. Orchestration Multi-Cibles `3` Blocs (`1 lot = 1 cible`) & Cutover Strangler Fig
 
-## 10. Orchestration Multi-Cibles (`1 lot = 1 cible`) & Routage Conteneur Docker
-
-### 10.1 Contrat `workspace_targets` & Périmètre `MODULE_ONLY`
-- **Déclaration SSOT (`config/agent_harness_contract.yaml`)** : la section `workspace_targets` déclare `geo-etl` (défaut, `root_rel: "."`, `forbidden_git_prefixes: ["modules/"]`) et les modules autonomes tels que `isfyou-builder` (`root_rel: "modules/isfyou-builder"`, `allowed_git_prefixes: ["modules/isfyou-builder/"]`, `supports_etl_replay: false`) (`[TOOL-DEVEX-07]`).
+### 10.1 Contrat `workspace_targets` (`3` Blocs) & Périmètre `MODULE_ONLY`
+- **Déclaration SSOT (`config/agent_harness_contract.yaml`, `[GLOBAL-ARC-31]`, `[TOOL-DEVEX-07]`)** : la section `workspace_targets` déclare les **`3` cibles autonomes** du monorepo :
+  - **`geo-etl`** (défaut) : `root_rel: "."`, `forbidden_git_prefixes: ["modules/", "orchestrator/"]`, `docker_container: null`, `supports_etl_replay: true` ;
+  - **`isfyou-builder`** : `root_rel: "modules/isfyou-builder"`, `allowed_git_prefixes: ["modules/isfyou-builder/"]`, `docker_container: "isfyou-builder"`, `supports_etl_replay: false` ;
+  - **`orchestrator`** : `root_rel: "orchestrator"`, `allowed_git_prefixes: ["orchestrator/"]`, `docker_container: null`, `supports_etl_replay: false`.
 - **Périmètre `MODULE_ONLY` (`[TOOL-DEVEX-17]`)** : prioritaire sur les regex pipeline `geo-etl` (`requires_etl_replay: false`, `0` ETL, validation `qa_command` / `make check-q`) ; `BatchSsotPublishMixin.maybe_auto_publish_ssot()` (`tools/mixins/batch_scheduler/mixin_batch_ssot_publish.py`) saute systématiquement la publication SSOT (`reason='module_target'`) sur tout lot non-`geo-etl`.
-- **Auto-spawn cross-périmètres** : un plan parent `READ_ONLY_PLAN` peut enchaîner en Depth-First des sous-lots `geo-etl -> isfyou-builder -> geo-etl` (allocation d'ID par cible, prompts module avec repli orchestrateur, confinement strict par lot).
+- **Auto-spawn cross-périmètres** : un plan parent `READ_ONLY_PLAN` peut enchaîner en Depth-First des sous-lots `geo-etl -> isfyou-builder -> orchestrator -> geo-etl` (allocation d'ID par cible, prompts module avec repli orchestrateur, confinement strict par lot).
 
-### 10.2 Commandes Opérationnelles & Garde Pré-Commit
+### 10.2 Délégation Makefiles, Commandes Opérationnelles & Cutover Strangler Fig
+Les `11` cibles `batch-*` (`makefiles/05_batch.mk`) et les `4` cibles `om-*` (`makefiles/00_helpers.mk`) délèguent vers `orchestrator/` via `PYTHONPATH=$(CURDIR)/orchestrator`. Pour la bascule Strangler Fig, le retrait du harnais racine et le rollback déterministe, voir **`orchestrator/docs/CUTOVER_RUNBOOK.md`** (`[ORCH-ARC-01]`, `[ORCH-BATCH-01]`, `[ORCH-AGY-01]`).
 ```bash
-# Créer, valider et planifier une mission ciblant un module (JIT)
-make om-plan slug=audit_module target=isfyou-builder
-make om-write slug=fix_module target=isfyou-builder
-make om-lint id=050 target=isfyou-builder
-make batch-plan ids="050" target=isfyou-builder
-
-# Vérifier le confinement Git de la cible avant commit ou diagnostic
-python3 tools/batch_scheduler.py check-scope --target isfyou-builder
-make batch-status
+make om-plan slug=audit_module target=isfyou-builder && make om-write slug=fix_module target=isfyou-builder
+make om-lint id=050 target=isfyou-builder && make batch-plan ids="050" target=isfyou-builder
+make batch-plan ids="006" target=orchestrator bg=0 && make batch-plan ids="018" om_targets="001,014" no_start=1
+PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py check-scope --target isfyou-builder
+PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py check-scope --target orchestrator && make batch-status
 ```
 
 ### 10.3 Routage Pré-Conteneur vs Conteneur Docker Actif & Self-Heal
-- **Mode pré-conteneur (`docker_container: null`)** : `tools/agy_run.py` et `run_batch.sh` exécutent AGY, la génération `make tree` cible et la QA module localement avec `cwd=target_root` et `PYTHONPATH` isolé (`build_isolated_agy_env()`, purge `AWS_*`).
+- **Mode pré-conteneur (`docker_container: null`)** : `orchestrator/tools/agy_run.py` et `run_batch.sh` exécutent AGY, la génération `make tree` cible et la QA module localement avec `cwd=target_root` et `PYTHONPATH` isolé (`build_isolated_agy_env()`, purge `AWS_*`).
 - **Mode conteneur actif (`docker_container: "<name>"`)** : `run_batch.sh` valide Fail-Fast `docker inspect` avant tout step, puis `AgyDockerExecMixin` (`tools/mixins/batch_scheduler/mixin_agy_docker_exec.py`) route AGY et `qa_command` via `docker exec` (purge `AWS_*`, marqueur `AGY_DOCKER_SESSION_ID`, cleanup déterministe `SIGTERM -> SIGKILL` anti-orphelins).
-- **Confinement & Self-Heal (`[TOOL-DEVEX-16]`)** : la QA cible est suivie de `python3 tools/batch_scheduler.py check-scope --target "${TARGET_NAME}"` avant `git add -A && git commit` ; en cas d'échec, le self-heal Tier-2 (`tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py`) route vers le conteneur ou `target_root`, et toute fuite hors périmètre déclenche `target_scope_confinement_breach` (`FATAL`).
+- **Confinement & Self-Heal (`[TOOL-DEVEX-16]`)** : la QA cible est suivie de `check-scope --target "${TARGET_NAME}"` avant `git add -A && git commit` ; en cas d'échec, le self-heal Tier-2 (`tools/mixins/batch_scheduler/mixin_batch_self_heal_runner.py`) route vers le conteneur ou `target_root`, et toute fuite hors périmètre déclenche `target_scope_confinement_breach` (`FATAL`).
+
+## 11. Fabrique d'Ordres de Mission (`om-*`) & Cycle de Vie JIT (`[TOOL-DEVEX-07]`)
+
+### 11.1 Commandes Opérateur (`makefiles/00_helpers.mk` -> `orchestrator/tools/om_manager.py`)
+```bash
+make om-read  slug=audit_s52_ram  [target=geo-etl] [body=tmp/body.md] [from_lot=176.1]       [title="..."] [dryrun=1]
+make om-plan  slug=plan_devex_cli [target=geo-etl] [body=tmp/body.md] [from_lot=176.1,177.0] [title="..."] [dryrun=1]
+make om-write slug=fix_s52_spill  [target=geo-etl] [body=tmp/body.md] [from_lot=178.0]       [title="..."] [dryrun=1]
+make om-lint [id=050] [lot=358.1] [target=isfyou-builder] [file=docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md]
+```
+- **Résolution prédictive `from_lot=`** : si le lot source est `QUEUED` ou `RUNNING`, `om_manager.py` pré-résout `final_report.md` et émet `⚠️ [PENDING_REPORT]` sans bloquer la création.
+
+### 11.2 Plages d'ID, Structure Canonique & Garde Fail-Fast `om-lint`
+- **Plages d'ID (`config/agent_harness_contract.yaml`)** : **`001..049`** = missions génériques suivies Git (`0XX_{read|plan|write}_{high|medium}_{slug}.md`, vérifiées par `DocCoherenceAuditorMixin`, `tools/mixins/audit_workspace/mixin_doc_coherence_auditor.py`) ; **`050..999`** = one-shot gitignorées allouées automatiquement par `allocate_next_om_id()` (`tools/mixins/om_manager/mixin_om_scaffold.py`).
+- **Structure canonique** : en-tête `4` lignes (`# docs/missions/<id>_<slug>.md`, `# Mission <id> [<MODE>] — <Titre>`, `<!-- MODE: ... | MUTATIONS: ... | DELIVERABLE: final_report.md -->`, `<!-- OM_TEMPLATE: om_<read|plan|write> -->`) + `6` sections dans l'ordre (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`).
+- **Garde Fail-Fast `om-lint` (`tools/mixins/om_manager/mixin_om_linter.py`)** : en `preflight=False` (statique) comme en `preflight=True` (pré-dépilage JIT), impose `0` placeholder (`TODO`, `...`, `<...>` hors CLI autorisés), la présence des rapports sources (ou statut `QUEUED`/`RUNNING` dans `batch_queue.parquet`) et l'interdiction des nano-sentinelles (`uccle_churchill`, `uccle_commune`, `colfontaine_commune`) dans `## Validation`.
+
+### 11.3 Cycle de Vie JIT Complet (`t0` Enfilement -> `t1` Matérialisation -> `3` Gardes)
+1. **Enfilement léger `t0` (`make batch-plan`)** : ligne légère dans `data/batches/batch_queue.parquet` (`29` col., `materialized=False`, `enqueued_paths`, `enqueued_sha256`, `parent_report`, `parent_seq`, **`0` capsule sur disque**).
+2. **Matérialisation `t1` au dépilage (`BatchMaterializerMixin.materialize_batch()`)** : rechargement des OM depuis `HEAD` (`🔄 [JIT REFRESH]` si SHA-256 mis à jour) puis création de la capsule (`batch_plan.yaml`, `LOT_CONTEXT.md`, `run_batch.sh`, `prompt_initio.txt`).
+3. **`3` gardes Fail-Fast non-bloquants** : `missing_mission_at_dequeue` (OM absent), `mission_path_drift_at_dequeue` (dérive de chemin) et `om_lint_failed_at_dequeue` (échec `om-lint` `preflight=True`) -> bascule en `FAILED` (`exit_code=1`), **`0` capsule créée**, et poursuite automatique sur le lot `QUEUED` suivant.

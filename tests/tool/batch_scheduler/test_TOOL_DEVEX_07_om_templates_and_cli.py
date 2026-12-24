@@ -205,7 +205,7 @@ class TestToolDevex07OmTemplatesAndCli(BaseGeoETLTest):
         assert cli_lot.returncode == 0 and "[OM-LINT OK]" in cli_lot.stdout and "docs/missions/348_mk_write_ok.md" in cli_lot.stdout
         for bad_args in (("om-lint", "lot=99999"), ("om-lint", "lot=998"), ("om-lint", "lot="), ("om-lint", "id="), ("om-lint", "file="), ("om-lint", "id=348", "lot=349"), ("om-lint", "file=docs/missions/348_mk_write_ok.md", "lot=348")):
             bad_res = run_isolated_make(repo_root, sim_root, bad_args, drop_env=("PYTHONPATH",), check=False)
-            assert bad_res.returncode != 0 and "[TOOL-DEVEX-07]" in bad_res.stderr, f"Expected Fail-Fast for {bad_args}, got rc={bad_res.returncode} err={bad_res.stderr}"
+            assert bad_res.returncode != 0 and any(t in bad_res.stderr for t in ("[ORCH-BATCH-01]", "[TOOL-DEVEX-07]")), f"Expected Fail-Fast for {bad_args}, got rc={bad_res.returncode} err={bad_res.stderr}"
         for env_ov in (None, {"lot": "348"}):
             mk_latest = run_isolated_make(repo_root, sim_root, ("om-lint",), env_overrides=env_ov, drop_env=("PYTHONPATH",), check=False)
             assert mk_latest.returncode != 0 and "[OM-LINT FAIL]" in mk_latest.stdout and "docs/missions/360_nano_guard.md" in mk_latest.stdout
