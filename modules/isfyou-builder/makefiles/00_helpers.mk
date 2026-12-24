@@ -1,7 +1,7 @@
 # makefiles/00_helpers.mk
 # [BUILDER-DEVEX-01] Autonomous container-native QA and helper targets (100% EN)
 
-.PHONY: help check-q mypy test clean
+.PHONY: help check-q mypy test tree clean
 
 # Purpose: Display grouped Makefile command reference for isfyou-builder
 help:
@@ -15,6 +15,7 @@ help:
 	@echo "  make mypy                          Run mypy static type analysis"
 	@echo "  make test [k=expr]                 Run pytest test suite"
 	@echo "  make check-q                       Run QA tollgate (mypy + pytest)"
+	@echo "  make tree                          Generate deterministic module tree into tmp/repo_tree.txt"
 	@echo "  make clean                         Remove Python, mypy and pytest caches (preserves staged artifacts)"
 
 # Purpose: Run mypy static type analysis across builder packages
@@ -31,6 +32,10 @@ test:
 
 # Purpose: Run combined QA tollgate (mypy + pytest)
 check-q: mypy test
+
+# Purpose: Generate deterministic module tree into tmp/repo_tree.txt
+tree:
+	@mkdir -p tmp && $(PYTHON) -c "import os; skip={'.git','__pycache__','.mypy_cache','.pytest_cache','tmp','dist','.venv'}; out=[]; [out.append(os.path.relpath(os.path.join(r,f),'.')) for r,ds,fs in os.walk('.') if ds.__setitem__(slice(None),sorted(d for d in ds if d not in skip)) is None for f in sorted(fs)]; open('tmp/repo_tree.txt','w',encoding='utf-8').write(chr(10).join(sorted(out))+chr(10)); print(f'✅ [TREE] tmp/repo_tree.txt ({len(out)} files)')"
 
 # Purpose: Clean Python, mypy and pytest caches without touching staged files
 clean:
