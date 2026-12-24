@@ -191,13 +191,13 @@ def test_generic_om_catalog_contract_and_governance_parity() -> None:
 
     agents_txt = (ORCH_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert len(agents_txt.encode("utf-8")) <= 8_000
-    for tok in ("`11` suites hermétiques", "`ORCH_BATCH_01.yaml` (`7` suites)", "docs/missions/001..006_*.md", "om_plan", "om_read"):
+    for tok in ("`12` suites hermétiques", "`ORCH_BATCH_01.yaml` (`7` suites)", "`ORCH_AGY_01.yaml` (`2` suites)", "docs/missions/001..006_*.md", "om_plan", "om_read"):
         assert tok in agents_txt, f"[ORCH-BATCH-01] Missing '{tok}' in AGENTS.md"
 
     mp_raw = (ORCH_ROOT / "meta_prompt.yaml").read_text(encoding="utf-8")
     assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 14_000
     mp_doc: Any = yaml.safe_load(mp_raw)
     assert mp_doc["paths"]["generic_om_catalog"] == "docs/missions/001..006_*.md"
-    assert "11 suites hermétiques" in mp_raw and "ORCH-BATCH-01 : 7" in mp_raw
+    assert "12 suites hermétiques" in mp_raw and "ORCH-BATCH-01 : 7" in mp_raw and "ORCH-AGY-01 : 2" in mp_raw
     role_txt = str(mp_doc["agent_harness_contract"]["role"])
     assert "001..006" in role_txt and "om_plan" in role_txt and "om_read" in role_txt

@@ -24,7 +24,7 @@ specifications:
       exécution docker exec multi-cible (docker_container non nul) et garde trustedWorkspaces /
       invite "Do you trust" pour prévenir tout blocage headless.
     implementation: >-
-      tools/agy_run.py, tools/mixins/batch_scheduler/mixin_agy_docker_exec.py,
+      tools/agy_run.py, tools/agy_hygiene_helpers.py, tools/mixins/batch_scheduler/mixin_agy_docker_exec.py,
       tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py,
       tools/mixins/batch_scheduler/mixin_agy_pty_filter.py,
       tools/mixins/batch_scheduler/mixin_agy_settings.py,
@@ -34,3 +34,4 @@ specifications:
       docs/ssot/prompt_initio.txt, docs/prompts/*.txt
     test_binding:
       - "test_ORCH_AGY_01_pty_aws_and_trust_guards.py"
+      - "test_ORCH_AGY_01_usage_and_brain_hygiene.py"

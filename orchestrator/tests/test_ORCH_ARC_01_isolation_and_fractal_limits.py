@@ -188,7 +188,7 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
     mp_doc: Any = yaml.safe_load(mp_raw)
     assert isinstance(mp_doc, dict) and {"document", "ai_directives", "ast_symbol_tree_guide", "cli_investigation_routing", "ssot_governance", "paths", "agent_harness_contract"}.issubset(mp_doc.keys())
     specs_dir = ORCH_ROOT / "docs/ssot/yaml/specs"
-    expected_counts: Dict[str, int] = {"ORCH-ARC-01": 3, "ORCH-AGY-01": 1, "ORCH-BATCH-01": 7}
+    expected_counts: Dict[str, int] = {"ORCH-ARC-01": 3, "ORCH-AGY-01": 2, "ORCH-BATCH-01": 7}
     known_spec_ids: Set[str] = set(); active_spec_ids: Set[str] = set(); active_bindings: Set[str] = set()
     for fname in ("00_document.yaml", "ORCH_ARC_01.yaml", "ORCH_BATCH_01.yaml", "ORCH_AGY_01.yaml"):
         sp = specs_dir / fname
@@ -212,7 +212,7 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
         assert active_bindings.isdisjoint(spec_tests), f"[ORCH-ARC-01] Overlapping test_binding in '{sid}'"
         active_spec_ids.add(sid); active_bindings.update(spec_tests)
     actual_tests = {p.name for p in (ORCH_ROOT / "tests").glob("test_*.py")}
-    assert len(actual_tests) == 11 and active_bindings == actual_tests
+    assert len(actual_tests) == 12 and active_bindings == actual_tests
     found_tags: Set[str] = {tag for rel in get_physical_files(ORCH_ROOT) for tag in _ORCH_TAG_RE.findall((ORCH_ROOT / rel).read_text(encoding="utf-8", errors="replace"))}
     assert found_tags <= known_spec_ids, f"[ORCH-ARC-01] Orphan tags found: {sorted(found_tags - known_spec_ids)}"
     assert active_spec_ids <= found_tags, f"[ORCH-ARC-01] Unreferenced active specs: {sorted(active_spec_ids - found_tags)}"
