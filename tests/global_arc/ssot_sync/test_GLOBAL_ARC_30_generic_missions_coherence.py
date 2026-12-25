@@ -31,6 +31,7 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         m016_txt = (root / "docs/missions/016_plan_medium_ergonomie_agents_outils_et_empreinte_tokens.md").read_text(encoding="utf-8")
         m017_txt = (root / "docs/missions/017_plan_medium_sante_infra_et_frontieres_multi_dag.md").read_text(encoding="utf-8")
         m018_txt = (root / "docs/missions/018_plan_high_synchronisation_missions_generiques.md").read_text(encoding="utf-8")
+        m025_txt = (root / "docs/missions/025_plan_high_quasi_e2e_cold_release_cycle.md").read_text(encoding="utf-8")
         assert all(tok in m001_txt for tok in ("hebdomadaire", "bilan net négatif", "audit-dead-refs", "HANDS_OFF_INI", "collect_ini_hygiene_issues"))
         assert all(tok in m003_txt for tok in ("HANDS_OFF_INI", "collect_ini_hygiene_issues", "VALHALLA_CONCURRENCY", "mem_limit", "max_memory_global"))
         assert all(tok in m014_txt for tok in ("VALHALLA_CONCURRENCY=14", "mem_limit=20g", "pillars_memory_limit_gb=44", "max_memory_global", "33"))
@@ -41,7 +42,11 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         assert "25/25" not in m018_txt and "001..025" not in m018_txt and "`001`..`025`" not in m018_txt
         assert all(tok in m018_txt for tok in (
             "GLOBAL-ARC-31", "workspace_targets", "forbidden_git_prefixes", "050..999", "vX.XX.YY", "origin_dag", "change_reason",
-            "catalog_version=", "make common-export", "make ssot-publish", "make status", "tools/live_status.py", "mission_path_drift_at_dequeue",
+            "catalog_version=", "make common-export", "make ssot-publish", "make status", "tools/live_status.py", "mission_path_drift_at_dequeue", "(e)", "Phase 5",
+        ))
+        assert all(tok in m025_txt for tok in (
+            "0..5", "infra_0_30_run_id", "Phase 5", "DEVEX_ONLY", "requires_etl_replay: false", "COMMIT_SHA=NO_CHANGES", "Pareto", "make metrics-summary", "make metrics-matrix", "telemetry_heartbeats.parquet",
+            "telemetry_events.parquet", "etl_ram_mb", "valhalla1_ram_mb", "valhalla2_ram_mb", "V_Imb", "rate_req_s", "[WARN-TMP-DIR-GROWTH]", "make sql-probe", "h3_res6_v3",
         ))
         assert len(OM_CANONICAL_SECTIONS) == 6
         for mf in generic_missions:
