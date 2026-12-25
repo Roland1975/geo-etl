@@ -230,3 +230,20 @@ def test_om_003_and_orch_agy_01_parity() -> None:
 
     agents_txt = (ORCH_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "tools/agy_run_helpers.py" in agents_txt, "[ORCH-BATCH-01] AGENTS.md must reference tools/agy_run_helpers.py"
+
+
+def test_om_005_and_orch_arc_01_parity() -> None:
+    """[ORCH-BATCH-01] Verifies OM 005 parity on 7 fractal categories, AST/homonym/cycle guards, and tooling."""
+    om_005_txt = (MISSIONS_DIR / "005_plan_medium_hygiene_ast_et_fractales.md").read_text(encoding="utf-8")
+    for tok in (
+        "PYTHON<=400L",
+        "tools/export_codebase.py",
+        "tools/sync_headers.py",
+        "tests/test_ORCH_ARC_01_contract_and_tooling.py",
+        "bare except",
+        "import relatif sortant d'`orchestrator/`",
+        "homonymes `core`, `config`, `tools`, `main`",
+        "standalone sans cycle",
+        "PYTHONPATH",
+    ):
+        assert tok in om_005_txt, f"[ORCH-BATCH-01] Missing '{tok}' in OM 005"
