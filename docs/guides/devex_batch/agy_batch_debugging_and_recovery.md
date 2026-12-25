@@ -177,7 +177,7 @@ make batch-plan resume=1 lot=161.0                                     # Alias r
 # Options multi-cibles / JIT & lots correctifs (délégation makefiles/05_batch.mk -> orchestrator/tools/batch_scheduler.py)
 make batch-plan ids="050" target=isfyou-builder                        # Cible workspace (geo-etl|isfyou-builder|orchestrator)
 make batch-plan ids="006" target=orchestrator bg=0
-make batch-plan ids="018" om_targets="001,014" no_start=1              # Filtre OM cibles + enfilement sans démarrage worker
+make batch-plan ids="018" om_targets="001,002" no_start=1              # Filtre OM cibles + enfilement sans démarrage worker
 make batch-plan ids="296" head=1                                       # Insertion prioritaire en tête de file QUEUED
 make batch-plan ids="296" after=161.1                                  # Insertion immédiatement après le lot 161.1
 make batch-update lot=161.1 status=QUEUED && make batch-plan ids="296" head=1
@@ -291,7 +291,7 @@ Les `11` cibles `batch-*` (`makefiles/05_batch.mk`) et les `4` cibles `om-*` (`m
 ```bash
 make om-plan slug=audit_module target=isfyou-builder && make om-write slug=fix_module target=isfyou-builder
 make om-lint id=050 target=isfyou-builder && make batch-plan ids="050" target=isfyou-builder
-make batch-plan ids="006" target=orchestrator bg=0 && make batch-plan ids="018" om_targets="001,014" no_start=1
+make batch-plan ids="006" target=orchestrator bg=0 && make batch-plan ids="018" om_targets="001,002" no_start=1
 PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py check-scope --target isfyou-builder
 PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py check-scope --target orchestrator && make batch-status
 ```
