@@ -15,13 +15,13 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         # 1) Real repository check: dynamic tracked generic catalog (001..049) with unique IDs and zero coherence/om-lint issues
         root = Path(".")
         generic_missions = sorted((root / "docs/missions").glob("0[0-4][0-9]_*.md"))
-        assert len(generic_missions) >= 24, f"Expected >=24 generic missions in 001..049, found {len(generic_missions)}"
+        assert len(generic_missions) >= 25, f"Expected >=25 generic missions in 001..049, found {len(generic_missions)}"
         ids = [mf.name[:3] for mf in generic_missions]
         assert len(ids) == len(set(ids)) and all(1 <= int(mid) <= 49 for mid in ids), f"Duplicate or out-of-range 001..049 IDs: {ids}"
         pat_001_049 = re.compile(r"^0(?:0[1-9]|[1-4][0-9])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
         assert all(pat_001_049.match(mf.name) for mf in generic_missions), f"Non-canonical 001..049 names: {[mf.name for mf in generic_missions]}"
         by_id = {mf.name[:3]: mf.name for mf in generic_missions}
-        assert by_id["001"] == "001_plan_high_synchronisation_missions_generiques.md" and by_id["002"] == "002_plan_medium_outillage_telemetrie_metriques_et_sondes.md" and by_id["006"] == "006_plan_medium_surface_cli_makefile_et_contrat_cqrs.md" and "014" not in by_id and by_id["018"] == "018_plan_medium_hygiene_dette_technique_et_fractales.md" and not any("_write_" in mf.name for mf in generic_missions)
+        assert by_id["001"] == "001_plan_high_synchronisation_missions_generiques.md" and by_id["002"] == "002_plan_medium_outillage_telemetrie_metriques_et_sondes.md" and by_id["006"] == "006_plan_medium_surface_cli_makefile_et_contrat_cqrs.md" and by_id["014"] == "014_plan_high_isolation_etancheite_monorepo.md" and by_id["018"] == "018_plan_medium_hygiene_dette_technique_et_fractales.md" and not any("_write_" in mf.name for mf in generic_missions)
         assert by_id["024"].startswith("024_read_") and by_id["025"] == "025_plan_high_quasi_e2e_cold_release_cycle.md"
         assert not any((root / p).exists() for p in ("docs/missions/018_plan_" + "medium_synchronisation_missions_generiques.md", "docs/missions/018_plan_" + "high_synchronisation_missions_generiques.md", "docs/missions/001_plan_" + "medium_hygiene_dette_technique_et_fractales.md", "docs/missions/006_write_" + "medium_surface_cli_makefile_et_contrat_cqrs.md", "docs/missions/014_" + "plan_high_resilience_memoire_duckdb_et_concurrence.md", "docs/missions/002_" + "plan_medium_performance_run_et_telemetrie.md"))
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
@@ -30,8 +30,10 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
             for k, fn in (
                 ("001", "001_plan_high_synchronisation_missions_generiques.md"), ("002", "002_plan_medium_outillage_telemetrie_metriques_et_sondes.md"),
                 ("003", "003_plan_medium_alignement_ssot_ast_et_cfg.md"), ("006", "006_plan_medium_surface_cli_makefile_et_contrat_cqrs.md"),
+                ("008", "008_plan_medium_regles_global_arc_socle_et_dags.md"), ("014", "014_plan_high_isolation_etancheite_monorepo.md"),
                 ("016", "016_plan_medium_ergonomie_agents_outils_et_empreinte_tokens.md"), ("017", "017_plan_medium_sante_infra_et_frontieres_multi_dag.md"),
-                ("018", "018_plan_medium_hygiene_dette_technique_et_fractales.md"), ("025", "025_plan_high_quasi_e2e_cold_release_cycle.md"),
+                ("018", "018_plan_medium_hygiene_dette_technique_et_fractales.md"), ("024", "024_read_medium_audit_couverture_et_fraicheur_guides.md"),
+                ("025", "025_plan_high_quasi_e2e_cold_release_cycle.md"),
             )
         }
         assert all(tok in m_txts["018"] for tok in ("hebdomadaire", "bilan net négatif", "audit-dead-refs", "HANDS_OFF_INI", "collect_ini_hygiene_issues"))
@@ -41,7 +43,9 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         assert all(tok in m_txts["017"] for tok in ("HANDS_OFF_INI", "make cockpit", "mixin_cockpit_e2e_indexer.py", "VALHALLA_CONCURRENCY", "mem_limit", "max_memory_global"))
         for mid in ("016", "001"):
             assert all(tok in m_txts[mid] for tok in ("AGENTS.md", "config/agent_harness_contract.yaml"))
-        assert all(tok in m_txts["001"] for tok in ("om_targets=", 'om_targets="all"', "1 lot = 1 cible", "0[0-4][0-9]_*.md", "025", "timeout=50400", "NO-GO", "14 000 B", "HANDS_OFF_INI", "make cockpit", "data/pins/v*/release.json", "modules/isfyou-builder/docs/missions/001..006_*.md", "orchestrator/docs/missions/001..006_*.md", "018_plan_medium_hygiene_dette_technique_et_fractales.md", "GLOBAL-ARC-31", "workspace_targets", "forbidden_git_prefixes", "050..999", "vX.XX.YY", "origin_dag", "change_reason", "catalog_version=", "make common-export", "make ssot-publish", "make status", "tools/live_status.py", "mission_path_drift_at_dequeue", "(e)", "Phase 5"))
+        assert all(tok in m_txts["014"] for tok in ("READ_ONLY_PLAN", "om_plan", "GLOBAL-ARC-31", "TOOL-DEVEX-07", "REG-EXP-04", "forbidden_git_prefixes", "test_GLOBAL_ARC_31_monorepo_modules_isolation.py", "test_GLOBAL_ARC_31_monorepo_orchestrator_isolation.py", "docker-compose.yml", "mixin_exp_sandbox_docker.py", "geo-sandbox", "makefiles/05_batch.mk", "025_plan_high_quasi_e2e_cold_release_cycle.md", "Phase 5", "002_plan_medium_outillage_telemetrie_metriques_et_sondes.md", "001..007_*.md", "DEVEX_ONLY"))
+        assert all("014_plan_high_isolation_etancheite_monorepo.md" in m_txts[mid] for mid in ("002", "008", "017", "024")) and "001..007_*.md" in m_txts["024"]
+        assert all(tok in m_txts["001"] for tok in ("om_targets=", 'om_targets="all"', "1 lot = 1 cible", "0[0-4][0-9]_*.md", "025", "timeout=50400", "NO-GO", "14 000 B", "HANDS_OFF_INI", "make cockpit", "data/pins/v*/release.json", "modules/isfyou-builder/docs/missions/001..007_*.md", "orchestrator/docs/missions/001..007_*.md", "014_plan_high_isolation_etancheite_monorepo.md", "018_plan_medium_hygiene_dette_technique_et_fractales.md", "GLOBAL-ARC-31", "workspace_targets", "forbidden_git_prefixes", "050..999", "vX.XX.YY", "origin_dag", "change_reason", "catalog_version=", "make common-export", "make ssot-publish", "make status", "tools/live_status.py", "mission_path_drift_at_dequeue", "(e)", "Phase 5"))
         assert "25/25" not in m_txts["001"] and "001..025" not in m_txts["001"] and "`001`..`025`" not in m_txts["001"] and "non câblé" not in m_txts["001"]
         assert all(tok in m_txts["025"] for tok in ("0..5", "infra_0_30_run_id", "Phase 5", "DEVEX_ONLY", "requires_etl_replay: false", "COMMIT_SHA=NO_CHANGES", "Pareto", "make metrics-summary", "make metrics-matrix", "telemetry_heartbeats.parquet", "telemetry_events.parquet", "etl_ram_mb", "valhalla1_ram_mb", "valhalla2_ram_mb", "V_Imb", "rate_req_s", "[WARN-TMP-DIR-GROWTH]", "make sql-probe", "h3_res6_v3"))
         assert len(OM_CANONICAL_SECTIONS) == 6
