@@ -6,7 +6,7 @@ specifications:
     parent_specs: ["TOOL-DEVEX-07", "TOOL-DEVEX-16", "TOOL-DEVEX-17"]
     title: "Runner PTY Headless agy_run, Isolation AWS, KV-Cache > 85 % & Watchdog Multi-Cible"
     description: >-
-      Spécification active encadrant le runner PTY non-interactif tools/agy_run.py et ses 7 mixins AGY/PTY/KV/Hygiene
+      Spécification active encadrant le runner PTY non-interactif tools/agy_run.py, tools/agy_run_helpers.py et ses 7 mixins AGY/PTY/KV/Hygiene
       dans orchestrator/ : 1) Isolation sécuritaire AWS stricte : build_isolated_agy_env() purge toute variable AWS_*
       de l'enfant et fixe AWS_SHARED_CREDENTIALS_FILE=/dev/null, AWS_CONFIG_FILE=/dev/null et
       AWS_EC2_METADATA_DISABLED=true sans muter os.environ ; isolation orch_py() (python3 -P) ; redact_aws_secrets()
@@ -18,7 +18,7 @@ specifications:
       (docker_container non nul), garde trustedWorkspaces / invite "Do you trust" et hygiène brain/ & keep_recent
       (tools/agy_hygiene_helpers.py, prune_orphans=1, min_age_hours=, garde worker actif).
     implementation: >-
-      tools/agy_run.py, tools/agy_hygiene_helpers.py, tools/mixins/batch_scheduler/mixin_agy_docker_exec.py,
+      tools/agy_run.py, tools/agy_run_helpers.py, tools/agy_hygiene_helpers.py, tools/mixins/batch_scheduler/mixin_agy_docker_exec.py,
       tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py, tools/mixins/batch_scheduler/mixin_agy_pty_filter.py,
       tools/mixins/batch_scheduler/mixin_agy_settings.py, tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py,
       tools/mixins/batch_scheduler/mixin_batch_kv_telemetry.py, tools/mixins/batch_scheduler/mixin_batch_pty_healing.py,

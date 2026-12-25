@@ -204,3 +204,29 @@ def test_generic_om_catalog_contract_and_governance_parity() -> None:
     assert "12 suites hermétiques" in mp_raw and "ORCH-BATCH-01 : 7" in mp_raw and "ORCH-AGY-01 : 2" in mp_raw
     role_txt = str(mp_doc["agent_harness_contract"]["role"])
     assert "001..006" in role_txt and "om_plan" in role_txt and "om_read" in role_txt
+
+
+def test_om_003_and_orch_agy_01_parity() -> None:
+    """[ORCH-BATCH-01] Verifies OM 003, ORCH_AGY_01.yaml, and AGENTS.md parity on agy_run_helpers and invariants."""
+    om_003_txt = (MISSIONS_DIR / "003_plan_medium_agy_run_isolation_aws_et_kv_cache.md").read_text(encoding="utf-8")
+    for tok in (
+        "tools/agy_run_helpers.py",
+        "tools/agy_hygiene_helpers.py",
+        "tools/batch_runs_script_renderer.py",
+        "config/ini/orchestrator.ini",
+        "tests/test_ORCH_BATCH_01_materializer_om_targets_and_5a.py",
+        "AgyDockerExecMixin",
+        "AGY_DOCKER_SESSION_ID",
+        "format_usage_summary",
+    ):
+        assert tok in om_003_txt, f"[ORCH-BATCH-01] Missing '{tok}' in OM 003"
+
+    agy_spec_raw = (ORCH_ROOT / "docs/ssot/yaml/specs/ORCH_AGY_01.yaml").read_text(encoding="utf-8")
+    assert len(agy_spec_raw.splitlines()) <= 45 and len(agy_spec_raw.encode("utf-8")) <= 24_576
+    agy_impl = str(yaml.safe_load(agy_spec_raw)["specifications"][0]["implementation"])
+    assert "tools/agy_run_helpers.py" in agy_impl and "tools/agy_hygiene_helpers.py" in agy_impl, (
+        "[ORCH-BATCH-01] ORCH_AGY_01.yaml implementation must reference agy_run_helpers.py and agy_hygiene_helpers.py"
+    )
+
+    agents_txt = (ORCH_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert "tools/agy_run_helpers.py" in agents_txt, "[ORCH-BATCH-01] AGENTS.md must reference tools/agy_run_helpers.py"
