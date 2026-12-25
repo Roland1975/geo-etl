@@ -1,4 +1,4 @@
-# tests/tool/batch_scheduler/test_TOOL_DEVEX_17_meta_prompt_ground_truth_parity.py
+# tests/tool/agent_governance/test_TOOL_DEVEX_17_meta_prompt_ground_truth_parity.py
 """[TOOL-DEVEX-17] [GLOBAL-ARC-42] [TOOL-DEVEX-04] [TOOL-DEVEX-07] Dynamic AST/SSOT parity lock between meta_prompt.yaml, docs/prompts/run.txt and runtime ground-truth configs."""
 
 import configparser

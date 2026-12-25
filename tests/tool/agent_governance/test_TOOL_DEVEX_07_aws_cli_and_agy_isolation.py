@@ -1,4 +1,4 @@
-# tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py
+# tests/tool/agent_governance/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py
 
 import ast
 import configparser

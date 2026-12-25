@@ -1,4 +1,4 @@
-# tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py
+# tests/tool/agent_governance/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py
 """[TOOL-DEVEX-17] Validates conservative meta_prompt.yaml deflation, TOOL_DEVEX_17 SSOT spec, KV-cache prompt prefix layout, and YAML_SPEC <= 24 KB watch."""
 
 import hashlib

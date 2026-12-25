@@ -1,4 +1,4 @@
-# tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
+# tests/tool/agent_governance/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py
 
 from pathlib import Path
 import subprocess
