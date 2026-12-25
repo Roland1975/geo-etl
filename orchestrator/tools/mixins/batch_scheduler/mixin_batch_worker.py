@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 import pyarrow.parquet as pq
 import yaml
 
+from tools.agy_run_helpers import build_isolated_agy_env
 from tools.base_tool import format_build_id, now_brussels, parse_build_seq
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
@@ -46,15 +47,14 @@ class BatchWorkerMixin:
         """[ORCH-BATCH-01] Spawns detached orchestrator worker process with isolated PYTHONPATH and --repo-root."""
         repo_root, orch_root = getattr(self, "repo_root", self.root_dir), getattr(self, "orchestrator_root", self.root_dir)
         batches_dir = repo_root / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
-        cmd: List[str] = [sys.executable, (orch_root / "tools/batch_scheduler.py").as_posix(), "--repo-root", str(repo_root), "--orchestrator-root", str(orch_root), "worker"]
+        cmd: List[str] = [sys.executable, "-P", (orch_root / "tools/batch_scheduler.py").as_posix(), "--repo-root", str(repo_root), "--orchestrator-root", str(orch_root), "worker"]
         for flag, val in (("--start-id", start_batch_id), ("--model", model), ("--effort", effort), ("--inv-model", inv_model), ("--run-model", run_model)):
             if val: cmd.extend([flag, val])
         if resume: cmd.append("--resume")
         if reinv: cmd.append("--reinv")
         if timeout is not None: cmd.extend(["--timeout", str(AgySettingsMixin.resolve_batch_timeout("max", override=timeout))])
         if idle_timeout is not None: cmd.extend(["--idle-timeout", str(AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout))])
-        env = {k: v for k, v in os.environ.items() if k not in _STRIP_MAKE_ENV_KEYS}
-        env["TZ"], env["PYTHONPATH"] = "Europe/Brussels", str(orch_root)
+        env = {k: v for k, v in build_isolated_agy_env(root_dir=orch_root).items() if k not in _STRIP_MAKE_ENV_KEYS}
         with open(batches_dir / "batch_worker.log", "a", encoding="utf-8") as log_f:
             proc = subprocess.Popen(cmd, cwd=str(repo_root), env=env, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, close_fds=True, start_new_session=True)
         (batches_dir / "batch_active.pid").write_text(f"{proc.pid}\n", encoding="utf-8")
@@ -131,7 +131,7 @@ class BatchWorkerMixin:
                     ar_err = str(cur_ar["error_reason"]) if cur_ar is not None else (prev_err or "batch_script_failed")
                     self.prepare_resume_context(batch_dir, {**target, "status": "FAILED" if is_auto_resume else prev_status}, attempt_label=ar_lbl, exit_code=ar_rc, error_reason=ar_err)
                 elif not is_resume: self.clear_resume_contexts(batch_dir)
-                env = {k: v for k, v in os.environ.items() if k not in _STRIP_MAKE_ENV_KEYS}
+                env = {k: v for k, v in build_isolated_agy_env().items() if k not in _STRIP_MAKE_ENV_KEYS}
                 env.update({"BATCH_SUPERVISED": "1", "BATCH_RESUME": "1" if is_resume else "0", "BATCH_REINV": "1" if is_reinv else "0", "BATCH_BUILD_ID": live_build_id, "GEO_ETL_BUILD_ID": live_build_id, "TZ": "Europe/Brussels"})
                 if is_auto_resume: env[AUTO_RESUME_ACTIVE_ENV] = "1"
                 if use_ov:

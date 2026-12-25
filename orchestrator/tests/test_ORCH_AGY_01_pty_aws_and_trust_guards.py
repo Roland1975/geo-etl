@@ -1,51 +1,26 @@
 # tests/test_ORCH_AGY_01_pty_aws_and_trust_guards.py
 """[ORCH-AGY-01] Hermetic tests for AGY AWS isolation, trustedWorkspaces, PTY guards, hooks, and Docker exec."""
 
-import io
-import json
-import os
+import io, json, os, pty, subprocess, time
 from pathlib import Path
-import pty
-import subprocess
-import time
 from typing import Any, Dict, List, Optional
-
 import pytest
 
-from tools.agy_run import (
-    PTY_WORKSPACE_TRUST_MARKER,
-    _emit_dual,
-    _read_until_prompt_ready,
-    _sync_target_repo_tree,
-    build_isolated_agy_env,
-    redact_aws_secrets,
-    verify_workspace_trusted,
-)
-from tools.mixins.batch_scheduler import (
-    AGY_DOCKER_SESSION_ENV,
-    DOCKER_EXEC_BASE_ENV,
-    PTY_STARTUP_STALL_MARKER,
-    AgyDockerExecMixin,
-    BatchPtyHealingMixin,
-)
+from tools.agy_run import PTY_WORKSPACE_TRUST_MARKER, _emit_dual, _read_until_prompt_ready, _sync_target_repo_tree, build_isolated_agy_env, redact_aws_secrets, verify_workspace_trusted
+from tools.mixins.batch_scheduler import AGY_DOCKER_SESSION_ENV, DOCKER_EXEC_BASE_ENV, PTY_STARTUP_STALL_MARKER, AgyDockerExecMixin, BatchPtyHealingMixin
 
 
 class _DummyProc:
     """Minimal Popen-compatible stub for controlled PTY stream tests."""
 
     def __init__(self, pid: int = 999999, rc: Optional[int] = None) -> None:
-        self.pid = pid
-        self._rc = rc
+        self.pid, self._rc = pid, rc
 
     def poll(self) -> Optional[int]:
         return self._rc
 
 
-def test_aws_env_isolation_and_secret_redaction(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_aws_env_isolation_and_secret_redaction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """[ORCH-AGY-01] Verifies case-insensitive AWS_* stripping, zero os.environ mutation, and dual redaction."""
     fake_akia, fake_asia = "AKIA" + "0123456789ABCDEF", "ASIA" + "FEDCBA9876543210"
     fake_secret, fake_token = "SyntheticSecretValue987654321", "SyntheticSessionTokenXYZ123"
@@ -75,14 +50,10 @@ def test_aws_env_isolation_and_secret_redaction(
         assert "[REDACTED_AWS_ACCESS_KEY_ID]" in stream_txt and "[REDACTED_AWS_SECRET]" in stream_txt
 
 
-def test_verify_workspace_trusted_preflight_guard(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_verify_workspace_trusted_preflight_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[ORCH-AGY-01] Verifies trustedWorkspaces acceptance and Fail-Fast rejections via explicit path and env var."""
-    ws = tmp_path / "workspace"
+    ws, settings = tmp_path / "workspace", tmp_path / "settings.json"
     ws.mkdir()
-    settings = tmp_path / "settings.json"
 
     with pytest.raises(RuntimeError, match=r"\[ORCH-AGY-01\].*\[TRUSTED_WORKSPACE_MISSING\]"):
         verify_workspace_trusted(ws, settings_path=settings)
@@ -108,10 +79,7 @@ def test_verify_workspace_trusted_preflight_guard(
     assert verify_workspace_trusted(ws / ".") == ws.resolve()
 
 
-def test_pty_trust_guard_redaction_and_self_healing(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_pty_trust_guard_redaction_and_self_healing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[ORCH-AGY-01] Verifies PTY trust modal rejection, raw secret redaction, payload sanitization, and stall retries."""
     assert BatchPtyHealingMixin.has_useful_pty_activity("Do you trust the files in this folder?") is False
     assert BatchPtyHealingMixin.has_useful_pty_activity("Thought for 1s: checking files") is True
@@ -172,10 +140,7 @@ def test_pty_trust_guard_redaction_and_self_healing(
     assert result == "recovered" and seen_rem == [60.0, 50.0] and (tmp_path / "run_raw.aborted_attempt1.log").is_file()
 
 
-def test_sync_target_repo_tree_hooks_and_docker_exec_cmd(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_sync_target_repo_tree_hooks_and_docker_exec_cmd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[ORCH-AGY-01] Verifies declarative _sync_target_repo_tree hooks and AWS-isolated build_docker_exec_agy_cmd."""
     subproc_calls: List[Dict[str, Any]] = []
 
@@ -209,13 +174,7 @@ def test_sync_target_repo_tree_hooks_and_docker_exec_cmd(
     # Docker container branch routes through AgyDockerExecMixin.run_container_command
     docker_calls: List[Dict[str, Any]] = []
 
-    def _fake_container(
-        container_name: str,
-        command: Any,
-        workdir: str = "/app",
-        extra_env: Any = None,
-        timeout_s: Optional[float] = None,
-    ) -> subprocess.CompletedProcess[str]:
+    def _fake_container(container_name: str, command: Any, workdir: str = "/app", extra_env: Any = None, timeout_s: Optional[float] = None) -> subprocess.CompletedProcess[str]:
         docker_calls.append({"container": container_name, "command": command, "workdir": workdir, "timeout_s": timeout_s})
         return subprocess.CompletedProcess(["docker"], 0, stdout="done", stderr="")
 
@@ -225,22 +184,40 @@ def test_sync_target_repo_tree_hooks_and_docker_exec_cmd(
 
     # build_docker_exec_agy_cmd strips AWS_* from extra_env and injects base env + session token
     cmd, token = AgyDockerExecMixin.build_docker_exec_agy_cmd(
-        "isfyou-builder",
-        ["agy", "--dangerously-skip-permissions"],
-        workdir="/app",
-        interactive_tty=True,
-        extra_env={
-            "AWS_SECRET_ACCESS_KEY": "must_be_dropped",
-            "aws_profile": "must_be_dropped",
-            "CUSTOM_FLAG": "1",
-        },
-        session_token="sess_01234567",
+        "isfyou-builder", ["agy", "--dangerously-skip-permissions"], workdir="/app", interactive_tty=True,
+        extra_env={"AWS_SECRET_ACCESS_KEY": "must_be_dropped", "aws_profile": "must_be_dropped", "CUSTOM_FLAG": "1"}, session_token="sess_01234567",
     )
-    assert token == "sess_01234567"
-    assert cmd[:5] == ["docker", "exec", "-it", "-w", "/app"]
+    assert token == "sess_01234567" and cmd[:5] == ["docker", "exec", "-it", "-w", "/app"]
     for base_k, base_v in DOCKER_EXEC_BASE_ENV:
         assert f"{base_k}={base_v}" in cmd
-    assert f"{AGY_DOCKER_SESSION_ENV}=sess_01234567" in cmd
-    assert "CUSTOM_FLAG=1" in cmd
-    assert not any("must_be_dropped" in item for item in cmd)
-    assert cmd[-3:] == ["isfyou-builder", "agy", "--dangerously-skip-permissions"]
+    assert f"{AGY_DOCKER_SESSION_ENV}=sess_01234567" in cmd and "CUSTOM_FLAG=1" in cmd
+    assert not any("must_be_dropped" in item for item in cmd) and cmd[-3:] == ["isfyou-builder", "agy", "--dangerously-skip-permissions"]
+
+
+def test_docker_exec_host_env_and_extra_env_aws_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[ORCH-AGY-01] Verifies build_isolated_agy_env() pinning across assert, cleanup, and run_container_command."""
+    expected_aws = {"AWS_SHARED_CREDENTIALS_FILE": "/dev/null", "AWS_CONFIG_FILE": "/dev/null", "AWS_EC2_METADATA_DISABLED": "true"}
+    for k, v in (("AWS_ACCESS_KEY_ID", "AKIA" + "4444555566667777"), ("aws_secret_access_key", "DropSec"), ("Aws_Session_Token", "DropTok")):
+        monkeypatch.setenv(k, v)
+    calls: List[Dict[str, Any]] = []
+
+    def _stub_run(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append({"cmd": cmd, "env": kwargs["env"]})
+        out = "true\n" if cmd[:2] == ["docker", "inspect"] else ("MATCHED=1 KILLED=0\n" if "AGY_DOCKER_SESSION_ID" in " ".join(cmd) else "ok\n")
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", _stub_run)
+    assert AgyDockerExecMixin.assert_container_running("isfyou-builder") == "isfyou-builder"
+    cln = AgyDockerExecMixin.cleanup_container_agy_process("isfyou-builder", "sess_01234567")
+    assert cln["ok"] is True and cln["matched_pids"] == 1
+    res = AgyDockerExecMixin.run_container_command(
+        "isfyou-builder", "echo ok",
+        extra_env={"AWS_SECRET_ACCESS_KEY": "drop1", "aws_profile": "drop2", "AWS_CONFIG_FILE": "/bad", "APP_ENV": "prod"},
+    )
+    assert res.returncode == 0 and len(calls) == 3
+    for call in calls:
+        assert {k: v for k, v in call["env"].items() if k.upper().startswith("AWS_")} == expected_aws
+    run_cmd = calls[2]["cmd"]
+    for base_k, base_v in DOCKER_EXEC_BASE_ENV:
+        assert f"{base_k}={base_v}" in run_cmd
+    assert "APP_ENV=prod" in run_cmd and not any(tok in item for item in run_cmd for tok in ("drop1", "drop2", "/bad"))

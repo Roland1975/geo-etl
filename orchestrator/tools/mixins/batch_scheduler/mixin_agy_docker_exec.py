@@ -1,8 +1,10 @@
 # tools/mixins/batch_scheduler/mixin_agy_docker_exec.py
 """[ORCH-AGY-01] Orthogonal Docker exec runner with AWS isolation and session-scoped cleanup."""
 
-import os, re, subprocess, uuid
+import re, subprocess, uuid
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
+
+from tools.agy_run_helpers import build_isolated_agy_env
 
 AGY_DOCKER_SESSION_ENV = "AGY_DOCKER_SESSION_ID"
 DOCKER_EXEC_BASE_ENV: Tuple[Tuple[str, str], ...] = (
@@ -46,7 +48,7 @@ class AgyDockerExecMixin:
             raise ValueError(f"[ORCH-AGY-01] Invalid Docker container name: {container_name!r}.")
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
             raise ValueError(f"[ORCH-AGY-01] timeout_s must be > 0, got {timeout_s!r}.")
-        host_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AWS_")}
+        host_env = build_isolated_agy_env()
         try:
             proc = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", container_name], env=host_env, capture_output=True, text=True, timeout=float(timeout_s), check=False)
         except subprocess.TimeoutExpired as exc:
@@ -108,7 +110,7 @@ class AgyDockerExecMixin:
             raise ValueError(f"[ORCH-AGY-01] Invalid session_token: {session_token!r}.")
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
             raise ValueError(f"[ORCH-AGY-01] timeout_s must be > 0, got {timeout_s!r}.")
-        host_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AWS_")}
+        host_env = build_isolated_agy_env()
         cmd = ["docker", "exec", "-i", container_name, "sh", "-c", _CLEANUP_SH_SCRIPT, "_", session_token]
         try:
             proc = subprocess.run(cmd, env=host_env, capture_output=True, text=True, timeout=float(timeout_s), check=False)
@@ -163,7 +165,7 @@ class AgyDockerExecMixin:
                 docker_cmd.extend(["-e", f"{raw_k}={val_str}"])
         docker_cmd.append(container_name)
         docker_cmd.extend(cmd_args)
-        host_env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AWS_")}
+        host_env = build_isolated_agy_env()
         try:
             return subprocess.run(docker_cmd, env=host_env, capture_output=True, text=True, timeout=float(timeout_s) if timeout_s is not None else None, check=False)
         except subprocess.TimeoutExpired as exc:

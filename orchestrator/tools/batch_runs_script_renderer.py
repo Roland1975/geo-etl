@@ -47,6 +47,8 @@ def render_run_batch_script_lines(
         "set -euo pipefail",
         "trap '' HUP PIPE",
         "unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL lot ids timeout idle_timeout target om_targets",
+        'for _aws_v in $(compgen -e || true); do case "${_aws_v^^}" in AWS_*) unset "${_aws_v}" ;; esac; done; unset _aws_v',
+        'export AWS_SHARED_CREDENTIALS_FILE="/dev/null" AWS_CONFIG_FILE="/dev/null" AWS_EC2_METADATA_DISABLED="true"',
         f"ORCH_ROOT={shlex.quote(orch_pos)}",
         f"ROOT_DIR={shlex.quote(root_pos)}",
         f'BATCH_DIR="{batch_pos}"',

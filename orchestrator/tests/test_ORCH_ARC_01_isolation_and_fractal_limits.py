@@ -1,9 +1,9 @@
 # tests/test_ORCH_ARC_01_isolation_and_fractal_limits.py
 """[ORCH-ARC-01] AST, fractal ceilings, governance, SSOT bijection, standalone import, and KV-cache guards."""
 
-import ast, json, os, re, subprocess, sys
+import ast, functools, json, os, re, subprocess, sys
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Set, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 import yaml
 
 from tools.base_tool import resolve_orchestrator_root
@@ -17,15 +17,13 @@ _BANNED_IMPORT_ROOTS: FrozenSet[str] = frozenset({"executors", "geo_etl", "modul
 _HOMONYM_ROOTS: FrozenSet[str] = frozenset({"core", "config", "tools", "main"})
 _SYS_PATH_MUTATORS: FrozenSet[str] = frozenset({"insert", "append", "extend", "pop", "remove", "clear"})
 _ORCH_TAG_RE, _INLINE_INI_COMMENT_RE, _STATIC_VAR_RE = re.compile(r"\[(ORCH-[A-Z0-9-]+)\]"), re.compile(r"\s[;#]"), re.compile(r"\{[A-Za-z0-9_]+\}")
+_FORBIDDEN_AWS_REF_RE = re.compile(r"(?i)(?:~/\.aws|\.aws/(?:credentials|config)|accessKeys\w*\.csv|\baws\s+(?:s3|s3api|sts|iam|ec2)\b)")
 _BANNED_ETL_TOKENS: Tuple[str, ...] = ("make iso-activate", "make etl", "make infra", "make overture", "make exports", "valhalla-stop", "valhalla-restart")
 _OM_SECTIONS: Tuple[str, ...] = ("## Contexte", "## Faits & Mesures", "## Rapports Sources", "## Objectif & Invariants", "## Pistes d'Exploration", "## Validation")
 _PROMPT_PLACEHOLDERS: Dict[str, Tuple[str, ...]] = {
-    "inv_read.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{DRAFT_CONTENT}"),
-    "inv_plan.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}", "{DRAFT_CONTENT}"),
-    "inv_write.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{DRAFT_CONTENT}"),
-    "run_read.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}"),
-    "run_plan.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}"),
-    "run_write.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}"),
+    "inv_read.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{DRAFT_CONTENT}"), "inv_write.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{DRAFT_CONTENT}"),
+    "inv_plan.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}", "{DRAFT_CONTENT}"), "run_read.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}"),
+    "run_plan.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}"), "run_write.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}"),
 }
 
 
@@ -45,10 +43,8 @@ def _is_sys_path_expr(node: ast.AST) -> bool:
 def _collect_tagged_vars(scope: ast.AST) -> Set[str]:
     tagged: Set[str] = set()
     for node in ast.walk(scope):
-        if isinstance(node, ast.Assign) and _ORCH_TAG_RE.search(ast.unparse(node.value)):
-            tagged.update(t.id for t in node.targets if isinstance(t, ast.Name))
-        elif isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name) and _ORCH_TAG_RE.search(ast.unparse(node.value)):
-            tagged.add(node.target.id)
+        if isinstance(node, ast.Assign) and _ORCH_TAG_RE.search(ast.unparse(node.value)): tagged.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name) and _ORCH_TAG_RE.search(ast.unparse(node.value)): tagged.add(node.target.id)
     return tagged
 
 
@@ -102,34 +98,85 @@ def test_ast_fail_fast_guards_in_config_and_tools() -> None:
     assert violations == [], f"[ORCH-ARC-01] Fail-Fast AST violations: {violations}"
 
 
+@functools.lru_cache(maxsize=64)
+def _pkg_exports(root: Path, module: str) -> Optional[FrozenSet[str]]:
+    init_p = root.joinpath(*module.split("."), "__init__.py")
+    if not init_p.is_file(): return None
+    exports: Set[str] = set()
+    for n in ast.parse(init_p.read_text(encoding="utf-8"), filename=init_p.as_posix()).body:
+        if isinstance(n, ast.Import): exports.update(a.asname or a.name.split(".", 1)[0] for a in n.names)
+        elif isinstance(n, ast.ImportFrom): exports.update(a.asname or a.name for a in n.names if a.name != "*")
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)): exports.add(n.name)
+        elif isinstance(n, ast.Assign): exports.update(t.id for t in n.targets if isinstance(t, ast.Name))
+        elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name): exports.add(n.target.id)
+    return frozenset(exports)
+
+
+def _audit_ast_isolation(src: str, rel: str, root: Path, *, is_prod: bool = False) -> List[str]:
+    violations, rel_pkg_parts = ([] if not (is_prod and (m := _FORBIDDEN_AWS_REF_RE.search(src))) else [f"{rel}: forbidden AWS ref '{m.group(0)}'"]), Path(rel).parts[:-1]
+    tree = ast.parse(src, filename=rel)
+    git_vars = {n.target.id for n in ast.walk(tree) if is_prod and isinstance(n, ast.For) and isinstance(n.target, ast.Name) and isinstance(n.iter, (ast.List, ast.Tuple)) and n.iter.elts and all(isinstance(e, (ast.List, ast.Tuple)) and e.elts and isinstance(e.elts[0], ast.Constant) and e.elts[0].value == "git" for e in n.iter.elts)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for al in node.names:
+                rp = al.name.split(".", 1)[0]
+                if rp in _BANNED_IMPORT_ROOTS: violations.append(f"{rel}:{node.lineno}: banned import '{al.name}'")
+                elif rp in _HOMONYM_ROOTS and not _has_local_module(root, al.name): violations.append(f"{rel}:{node.lineno}: missing local homonym '{al.name}'")
+        elif isinstance(node, ast.ImportFrom):
+            if node.level > 0:
+                if node.level > len(rel_pkg_parts): violations.append(f"{rel}:{node.lineno}: relative import level={node.level} escapes root")
+                continue
+            if not node.module: continue
+            names = {al.name for al in node.names}
+            if node.module == "sys" and ({"path", "*"} & names): violations.append(f"{rel}:{node.lineno}: forbidden sys.path import")
+            if node.module == "site" and ({"addsitedir", "*"} & names): violations.append(f"{rel}:{node.lineno}: forbidden site.addsitedir import")
+            rp = node.module.split(".", 1)[0]
+            if rp in _BANNED_IMPORT_ROOTS: violations.append(f"{rel}:{node.lineno}: banned import from '{node.module}'")
+            elif rp in _HOMONYM_ROOTS:
+                if not _has_local_module(root, node.module): violations.append(f"{rel}:{node.lineno}: missing local homonym '{node.module}'")
+                elif (exps := _pkg_exports(root, node.module)) is not None:
+                    for al in node.names:
+                        if al.name != "*" and not _has_local_module(root, f"{node.module}.{al.name}") and al.name not in exps:
+                            violations.append(f"{rel}:{node.lineno}: missing local homonym '{node.module}.{al.name}'")
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute) and node.func.attr in _SYS_PATH_MUTATORS and _is_sys_path_expr(node.func.value):
+                violations.append(f"{rel}:{node.lineno}: forbidden sys.path.{node.func.attr}")
+            elif (isinstance(node.func, ast.Name) and node.func.id == "addsitedir") or (isinstance(node.func, ast.Attribute) and node.func.attr == "addsitedir" and isinstance(node.func.value, ast.Name) and node.func.value.id == "site"):
+                violations.append(f"{rel}:{node.lineno}: forbidden site.addsitedir call")
+            elif (isinstance(node.func, ast.Name) and node.func.id in {"__import__", "import_module"}) or (isinstance(node.func, ast.Attribute) and node.func.attr == "import_module" and isinstance(node.func.value, ast.Name) and node.func.value.id == "importlib"):
+                arg0 = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "name"), None)
+                if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str) and arg0.value:
+                    dr = arg0.value.split(".", 1)[0]
+                    if dr in _BANNED_IMPORT_ROOTS: violations.append(f"{rel}:{node.lineno}: banned dynamic import '{arg0.value}'")
+                    elif dr in _HOMONYM_ROOTS and not _has_local_module(root, arg0.value): violations.append(f"{rel}:{node.lineno}: missing local homonym '{arg0.value}'")
+            elif is_prod and isinstance(node.func, ast.Attribute) and node.func.attr in {"run", "Popen"} and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess":
+                c_arg = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
+                is_git = (isinstance(c_arg, (ast.List, ast.Tuple)) and bool(c_arg.elts) and isinstance(c_arg.elts[0], ast.Constant) and c_arg.elts[0].value == "git") or (isinstance(c_arg, ast.Name) and c_arg.id in git_vars)
+                e_kw = next((kw.value for kw in node.keywords if kw.arg == "env"), None)
+                if not is_git and (e_kw is None or (isinstance(e_kw, ast.Constant) and e_kw.value is None)):
+                    violations.append(f"{rel}:{node.lineno}: subprocess.{node.func.attr} missing explicit env=")
+        elif isinstance(node, ast.Assign) and any(_is_sys_path_expr(t) for t in node.targets): violations.append(f"{rel}:{node.lineno}: forbidden sys.path assignment")
+        elif isinstance(node, ast.AugAssign) and _is_sys_path_expr(node.target): violations.append(f"{rel}:{node.lineno}: forbidden sys.path augmented assignment")
+    return violations
+
+
 def test_ast_isolation_homonyms_relative_imports_and_sys_path() -> None:
-    """[ORCH-ARC-01] Enforces Strangler Fig AST isolation, local homonyms, bounded relative imports, and zero sys.path mutation."""
+    """[ORCH-ARC-01] Enforces Strangler Fig AST isolation, dynamic/homonym/sys.path/site, AWS refs, and subprocess env=."""
     violations: List[str] = []
     for py_file in _iter_py_files(("config", "tools", "tests")):
-        rel_path = py_file.relative_to(ORCH_ROOT)
-        rel, rel_pkg_parts = rel_path.as_posix(), rel_path.parts[:-1]
-        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for al in node.names:
-                    root_pkg = al.name.split(".", 1)[0]
-                    if root_pkg in _BANNED_IMPORT_ROOTS: violations.append(f"{rel}:{node.lineno}: banned import '{al.name}'")
-                    elif root_pkg in _HOMONYM_ROOTS and not _has_local_module(ORCH_ROOT, al.name): violations.append(f"{rel}:{node.lineno}: missing local homonym '{al.name}'")
-            elif isinstance(node, ast.ImportFrom):
-                if node.level > 0:
-                    if node.level > len(rel_pkg_parts): violations.append(f"{rel}:{node.lineno}: relative import level={node.level} escapes root")
-                    continue
-                if not node.module: continue
-                root_pkg = node.module.split(".", 1)[0]
-                if root_pkg in _BANNED_IMPORT_ROOTS: violations.append(f"{rel}:{node.lineno}: banned import from '{node.module}'")
-                elif root_pkg in _HOMONYM_ROOTS and not _has_local_module(ORCH_ROOT, node.module): violations.append(f"{rel}:{node.lineno}: missing local homonym '{node.module}'")
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _SYS_PATH_MUTATORS and _is_sys_path_expr(node.func.value):
-                violations.append(f"{rel}:{node.lineno}: forbidden sys.path.{node.func.attr}")
-            elif isinstance(node, ast.Assign) and any(_is_sys_path_expr(t) for t in node.targets):
-                violations.append(f"{rel}:{node.lineno}: forbidden sys.path assignment")
-            elif isinstance(node, ast.AugAssign) and _is_sys_path_expr(node.target):
-                violations.append(f"{rel}:{node.lineno}: forbidden sys.path augmented assignment")
+        rel_p = py_file.relative_to(ORCH_ROOT)
+        violations.extend(_audit_ast_isolation(py_file.read_text(encoding="utf-8"), rel_p.as_posix(), ORCH_ROOT, is_prod=rel_p.parts[0] in {"config", "tools"}))
     assert violations == [], f"[ORCH-ARC-01] AST isolation violations: {violations}"
+    for snip, prod, tok in (
+        ("import importlib\nimportlib.import_module('boto3.session')", False, "banned dynamic import"), ("import_module('tools.missing_mod')", False, "missing local homonym"),
+        ("__import__(name='modules.isfyou')", False, "banned dynamic import"), ("from sys import path", False, "sys.path"),
+        ("from site import addsitedir\naddsitedir('/tmp')", False, "addsitedir"), ("import site\nsite.addsitedir('/tmp')", False, "addsitedir"),
+        ("def f():\n    from tools import publish_ssot", False, "tools.publish_ssot"), ("def f():\n    from tools import check_qa", False, "tools.check_qa"),
+        ("P = '~/.aws/credentials'", True, "AWS ref"), ("CMD = 'aws s3 ls'", True, "AWS ref"),
+        ("import subprocess\nsubprocess.run(['bash', 'x.sh'])", True, "missing explicit env="), ("import subprocess\nsubprocess.Popen(['echo', 'hi'], env=None)", True, "missing explicit env="),
+    ):
+        assert any(tok in v for v in _audit_ast_isolation(snip, "tools/probe.py", ORCH_ROOT, is_prod=prod)), f"Expected '{tok}' for: {snip}"
+    assert _audit_ast_isolation("import subprocess\nfor g in (['git', 'status'],):\n    subprocess.run(g)\n", "tools/ok.py", ORCH_ROOT, is_prod=True) == []
 
 
 def test_standalone_module_importability_without_cycles() -> None:
@@ -152,9 +199,7 @@ def test_standalone_module_importability_without_cycles() -> None:
 def test_governance_ceilings_and_ssot_orch_bijection() -> None:
     """[ORCH-ARC-01] Validates AGENTS.md/meta_prompt.yaml ceilings, 4 SSOT YAML specs, and ORCH-* tag/test bijection."""
     agents_raw = (ORCH_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    assert len(agents_raw.encode("utf-8")) <= 8_000
-    for kw in ("Strangler Fig", "repo_tree.txt", "orchestrator/", "AWS_*", "Single-Writer", "ORCH-ARC-01"):
-        assert kw in agents_raw, f"[ORCH-ARC-01] Missing '{kw}' in AGENTS.md"
+    assert len(agents_raw.encode("utf-8")) <= 8_000 and all(kw in agents_raw for kw in ("Strangler Fig", "repo_tree.txt", "orchestrator/", "AWS_*", "Single-Writer", "ORCH-ARC-01"))
     mp_raw = (ORCH_ROOT / "meta_prompt.yaml").read_text(encoding="utf-8")
     assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 14_000
     mp_doc: Any = yaml.safe_load(mp_raw)
@@ -175,41 +220,32 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
         spec: Dict[str, Any] = entries[0]
         sid, status, binding = str(spec["id"]), str(spec["status"]), spec["test_binding"]
         known_spec_ids.add(sid)
-        assert sid in expected_counts and status == "active", f"[ORCH-ARC-01] Spec '{sid}' must be active"
-        assert isinstance(binding, list) and len(binding) == expected_counts[sid]
+        assert sid in expected_counts and status == "active" and isinstance(binding, list) and len(binding) == expected_counts[sid]
         expected_prefix, spec_tests = f"test_{sid.replace('-', '_')}_", [str(b) for b in binding]
-        assert len(spec_tests) == len(set(spec_tests)) and all(t.startswith(expected_prefix) and t.endswith(".py") for t in spec_tests)
-        assert active_bindings.isdisjoint(spec_tests), f"[ORCH-ARC-01] Overlapping test_binding in '{sid}'"
+        assert len(spec_tests) == len(set(spec_tests)) and all(t.startswith(expected_prefix) and t.endswith(".py") for t in spec_tests) and active_bindings.isdisjoint(spec_tests)
         active_spec_ids.add(sid); active_bindings.update(spec_tests)
     actual_tests = {p.name for p in (ORCH_ROOT / "tests").glob("test_*.py")}
     assert len(actual_tests) == 12 and active_bindings == actual_tests
     found_tags: Set[str] = {tag for rel in get_physical_files(ORCH_ROOT) for tag in _ORCH_TAG_RE.findall((ORCH_ROOT / rel).read_text(encoding="utf-8", errors="replace"))}
-    assert found_tags <= known_spec_ids, f"[ORCH-ARC-01] Orphan tags found: {sorted(found_tags - known_spec_ids)}"
-    assert active_spec_ids <= found_tags, f"[ORCH-ARC-01] Unreferenced active specs: {sorted(active_spec_ids - found_tags)}"
+    assert found_tags <= known_spec_ids and active_spec_ids <= found_tags
 
 
 def test_prompt_initio_and_prompts_integrity_and_kv_cache() -> None:
     """[ORCH-ARC-01] Verifies prompt_initio markers, 3 OM templates, and 6 KV-cache (>85%) inv/run prompts."""
     pi_raw = (ORCH_ROOT / "docs/ssot/prompt_initio.txt").read_text(encoding="utf-8")
-    assert len(pi_raw.encode("utf-8")) < 2_500 and pi_raw.splitlines()[0] == "# docs/ssot/prompt_initio.txt"
     start_m, end_m = ">>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]", "<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]"
-    assert start_m in pi_raw and end_m in pi_raw and pi_raw.index(start_m) < pi_raw.index(end_m)
+    assert len(pi_raw.encode("utf-8")) < 2_500 and pi_raw.splitlines()[0] == "# docs/ssot/prompt_initio.txt" and start_m in pi_raw and end_m in pi_raw and pi_raw.index(start_m) < pi_raw.index(end_m)
     prompts_dir = ORCH_ROOT / "docs/prompts"
     for fname, mode, mut in (("om_read.txt", "READ_ONLY", "FORBIDDEN"), ("om_plan.txt", "READ_ONLY_PLAN", "FORBIDDEN"), ("om_write.txt", "WRITE_COMMIT", "ALLOWED")):
         raw = (prompts_dir / fname).read_text(encoding="utf-8")
-        assert len(raw.encode("utf-8")) < 2_500 and raw.splitlines()[:4] == [
-            "# docs/missions/<id>_<slug>.md", f"# Mission <id> [{mode}] — <Titre>",
-            f"<!-- MODE: {mode} | MUTATIONS: {mut} | DELIVERABLE: final_report.md -->", f"<!-- OM_TEMPLATE: {fname[:-4]} -->",
-        ]
+        assert len(raw.encode("utf-8")) < 2_500 and raw.splitlines()[:4] == ["# docs/missions/<id>_<slug>.md", f"# Mission <id> [{mode}] — <Titre>", f"<!-- MODE: {mode} | MUTATIONS: {mut} | DELIVERABLE: final_report.md -->", f"<!-- OM_TEMPLATE: {fname[:-4]} -->"]
         assert (positions := [raw.index(sec) for sec in _OM_SECTIONS]) == sorted(positions)
     for fname, req_vars in _PROMPT_PLACEHOLDERS.items():
         txt = (prompts_dir / fname).read_text(encoding="utf-8")
-        assert len(txt.encode("utf-8")) < 2_500 and txt.startswith("[TÉLÉMÉTRIE DÉBUT]")
-        for tok in ("START_TS", "END_TS", "[TÉLÉMÉTRIE FIN]", "Single-Writer", "tmp/repo_tree.txt", "orchestrator"): assert tok in txt, f"[ORCH-ARC-01] Missing token '{tok}' in {fname}"
-        for banned in _BANNED_ETL_TOKENS: assert banned not in txt.lower(), f"[ORCH-ARC-01] Banned ETL token '{banned}' in {fname}"
-        assert "\n- BUILD=" in txt, f"[ORCH-ARC-01] Missing '\\n- BUILD=' boundary in {fname}"
+        assert len(txt.encode("utf-8")) < 2_500 and txt.startswith("[TÉLÉMÉTRIE DÉBUT]") and "\n- BUILD=" in txt
+        assert all(tok in txt for tok in ("START_TS", "END_TS", "[TÉLÉMÉTRIE FIN]", "Single-Writer", "tmp/repo_tree.txt", "orchestrator"))
+        assert all(banned not in txt.lower() for banned in _BANNED_ETL_TOKENS)
         static_prefix, dynamic_suffix = txt.split("\n- BUILD=", 1)
-        assert _STATIC_VAR_RE.findall(static_prefix) == [], f"[ORCH-ARC-01] Variable leaked into static prefix of {fname}"
-        assert (len(static_prefix) / len(txt)) > 0.85, f"[ORCH-ARC-01] Static prefix ratio <= 0.85 in {fname}"
+        assert _STATIC_VAR_RE.findall(static_prefix) == [] and (len(static_prefix) / len(txt)) > 0.85
         full_dynamic = "- BUILD=" + dynamic_suffix
-        for var in req_vars: assert var in full_dynamic, f"[ORCH-ARC-01] Missing placeholder '{var}' in dynamic suffix of {fname}"
+        assert all(var in full_dynamic for var in req_vars)

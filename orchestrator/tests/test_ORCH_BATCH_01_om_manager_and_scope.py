@@ -1,14 +1,16 @@
 # tests/test_ORCH_BATCH_01_om_manager_and_scope.py
 """[ORCH-BATCH-01] Hermetic tests for OmManagerTool, OmLinterMixin, BatchTargetScopeMixin, and 5A check-scope."""
 
-import shutil, subprocess
+import json, os, shutil, subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest, yaml
 
 from tools.base_tool import resolve_orchestrator_root
+from tools.batch_runs_script_renderer import write_run_batch_script
 from tools.batch_scheduler import BatchSchedulerTool, main as batch_main
 from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, BatchTargetScopeMixin
 from tools.om_manager import OmManagerTool
@@ -217,3 +219,35 @@ def test_target_scope_validation_and_5a_check_scope_confinement(tmp_path: Path) 
     for fn in (lambda: BatchTargetScopeMixin.assert_git_scope_confinement(repo, t_orch, from_head=head_before), lambda: batch_main(check_argv)):
         with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\]"):
             fn()
+
+
+def test_worker_and_run_batch_script_aws_and_python_p_isolation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[ORCH-BATCH-01] Verifies python3 -P & AWS isolation in spawn_detached_worker, run_worker_loop, and run_batch.sh."""
+    expected_aws = {"AWS_SHARED_CREDENTIALS_FILE": "/dev/null", "AWS_CONFIG_FILE": "/dev/null", "AWS_EC2_METADATA_DISABLED": "true"}
+    for k, v in (("AWS_ACCESS_KEY_ID", "AKIA" + "1111222233334444"), ("aws_secret_access_key", "SyntheticSec"), ("Aws_Session_Token", "SyntheticTok"), ("MAKEFLAGS", "-j4")):
+        monkeypatch.setenv(k, v)
+    repo = tmp_path / "iso_repo"; repo.mkdir(); (repo / ".gitignore").write_text("data/\n", encoding="utf-8"); _init_git_repo(repo); orch = repo / "orchestrator"
+    tool = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo)
+    popen_calls: List[Dict[str, Any]] = []; real_popen = subprocess.Popen
+
+    def _fake_popen(cmd: List[str], **kw: Any) -> Any:
+        if not kw.get("start_new_session"): return real_popen(cmd, **kw)
+        popen_calls.append({"cmd": cmd, "kw": kw})
+        return SimpleNamespace(pid=4242, wait=lambda: 0, poll=lambda: 0)
+
+    monkeypatch.setattr(subprocess, "Popen", _fake_popen)
+    assert tool.spawn_detached_worker() == 4242
+    sp_cmd, sp_env = popen_calls[0]["cmd"], popen_calls[0]["kw"]["env"]
+    assert sp_cmd[1] == "-P" and "MAKEFLAGS" not in sp_env and sp_env["PYTHONPATH"] == str(orch.resolve())
+    assert {k: v for k, v in sp_env.items() if k.upper().startswith("AWS_")} == expected_aws and os.environ["AWS_ACCESS_KEY_ID"].startswith("AKIA") and os.environ["aws_secret_access_key"] == "SyntheticSec"
+    bid = "b0001-lot1.0__orchestrator__20261225_235000"; bdir = repo / "data/batches" / bid; bdir.mkdir(parents=True)
+    t_spec = BatchTargetScopeMixin.resolve_target_spec(repo, target_ref="orchestrator", orchestrator_root=orch)
+    script_p = write_run_batch_script(bdir, clean_ver="ssot", build_id="b0001-lot1.0", orch_pos=orch.as_posix(), root_pos=repo.as_posix(), batch_pos=bdir.as_posix(), ssot_pos=(orch / "docs/ssot").as_posix(), t_spec=t_spec, t_pypath=orch.as_posix(), c_inv_m="gemini-4-neon-high", c_run_m="gemini-4-neon-high", def_inv_eff="high", def_run_eff="high", def_to="600", def_ito="120", queue=[("01", "050", "demo", bdir / "01__050_demo/draft.md")])
+    _write_queue_parquet(repo / "data/batches", [{**_queue_row(bid, 1, "QUEUED", "050"), "materialized": True}])
+    assert tool.run_worker_loop() == 0
+    loop_env = popen_calls[1]["kw"]["env"]
+    assert popen_calls[1]["cmd"][0] == "bash" and "MAKEFLAGS" not in loop_env and {k: v for k, v in loop_env.items() if k.upper().startswith("AWS_")} == expected_aws
+    assert subprocess.run(["bash", "-n", str(script_p)], capture_output=True, text=True, check=False).returncode == 0
+    hdr = "\n".join(script_p.read_text(encoding="utf-8").splitlines()[:6])
+    probe = subprocess.run(["bash", "-c", hdr + '\npython3 -c "import json,os; print(json.dumps(dict(os.environ)))"'], env={**os.environ, "AWS_ACCESS_KEY_ID": "AKIA" + "9999888877776666", "aws_secret_access_key": "Leak1", "Aws_Session_Token": "Leak2"}, capture_output=True, text=True, check=True)
+    assert {k: v for k, v in json.loads(probe.stdout).items() if k.upper().startswith("AWS_")} == expected_aws
