@@ -21,9 +21,7 @@ class ProcAndBatchProbeMixin:
     def scan_proc_tree(proc_dir: Path) -> Dict[int, Dict[str, Any]]:
         """Scans numeric PID dirs under proc_dir (0 psutil, 0 AWS_* env reads) and classifies process kinds & flags."""
         if not proc_dir.is_dir(): return {}
-        try:
-            raw_up = (proc_dir / "uptime").read_text(encoding="utf-8", errors="replace").split()
-            uptime_s = float(raw_up[0]) if raw_up else 0.0
+        try: raw_up = (proc_dir / "uptime").read_text(encoding="utf-8", errors="replace").split(); uptime_s = float(raw_up[0]) if raw_up else 0.0
         except (OSError, ValueError): uptime_s = 0.0
         clk_tck = float(os.sysconf("SC_CLK_TCK")) if hasattr(os, "sysconf") else 100.0
         proc_map: Dict[int, Dict[str, Any]] = {}
@@ -40,22 +38,17 @@ class ProcAndBatchProbeMixin:
                 st = (entry / "stat").read_text(encoding="utf-8", errors="replace"); rp = st.rfind(")")
                 fields = st[rp + 2 :].split() if rp != -1 else []
                 if len(fields) > 19:
-                    ppid = int(fields[1])
-                    if uptime_s > 0.0 and clk_tck > 0.0: age_s = max(0.0, uptime_s - (float(fields[19]) / clk_tck))
+                    ppid = int(fields[1]); age_s = max(0.0, uptime_s - (float(fields[19]) / clk_tck)) if (uptime_s > 0.0 and clk_tck > 0.0) else 0.0
             except (OSError, ValueError, IndexError): pass
             ar_env, sh_env = False, False
-            try:
-                ep = (entry / "environ").read_bytes().split(b"\x00")
-                ar_env, sh_env = (b"BATCH_AUTO_RESUME_ACTIVE=1" in ep), (b"BATCH_SELF_HEAL_ACTIVE=1" in ep)
+            try: ep = (entry / "environ").read_bytes().split(b"\x00"); ar_env, sh_env = (b"BATCH_AUTO_RESUME_ACTIVE=1" in ep), (b"BATCH_SELF_HEAL_ACTIVE=1" in ep)
             except OSError: pass
             cmd = " ".join(argv)
             if "batch_spawn_plan.py" in cmd: kind = "spawn"
             elif "batch_scheduler.py" in cmd and " heal" in f" {cmd}": kind = "heal"
             elif "batch_scheduler.py" in cmd and " worker" in f" {cmd}": kind = "worker"
             elif "run_batch.sh" in cmd: kind = "run_batch"
-            elif "agy_run.py" in cmd:
-                is_inv = ("--phase" in argv and argv[argv.index("--phase") + 1 : argv.index("--phase") + 2] == ["inv"]) or "inv_thinking.log" in cmd
-                kind = "agy_inv" if is_inv else "agy_run"
+            elif "agy_run.py" in cmd: kind = "agy_inv" if (("--phase" in argv and argv[argv.index("--phase") + 1 : argv.index("--phase") + 2] == ["inv"]) or "inv_thinking.log" in cmd) else "agy_run"
             elif "reproduce_e2e" in cmd: kind = "reproduce_e2e"
             elif "main.py" in cmd and "--dag" in argv: kind = "etl_main"
             else: kind = "other"
@@ -85,7 +78,6 @@ class ProcAndBatchProbeMixin:
                 lc = str(r.get("launch_command") or "").lower()
                 om_dur["om-plan" if ("batch-plan" in lc or "om-plan" in lc) else ("om-read" if "om-read" in lc else "om-write")].append(float(r["duration_s"]))
         hist_om = {k: round(statistics.median(v), 2) for k, v in om_dur.items() if v}
-
         sel: Optional[Dict[str, Any]] = None
         if lot_filter:
             flt = str(lot_filter).strip(); nf = flt[3:] if flt.lower().startswith("lot") else flt
@@ -97,23 +89,18 @@ class ProcAndBatchProbeMixin:
             non_arch = [r for r in q_rows if str(r.get("status") or "").upper() not in ("ARCHIVED", "CANCELLED")]
             sel = running[-1] if running else (non_arch[-1] if non_arch else None)
         if sel is None: return {"found": False, "worker_pid": worker_pid, "worker_alive": worker_alive, "queued_count": queued_count, "hist_medians_by_om": hist_om, "launch_command": ""}
-
         bid, bpath = str(sel.get("batch_id") or ""), str(sel.get("batch_path") or "").strip()
         bdir = (root_dir / bpath) if bpath else (b_root / bid)
         if not bdir.is_dir() and (b_root / "_archive" / bid).is_dir(): bdir = b_root / "_archive" / bid
         bpid: Optional[int] = int(sel["pid"]) if sel.get("pid") and int(sel["pid"]) > 0 else None
-        try:
-            rp = (bdir / "batch.pid").read_text(encoding="utf-8", errors="replace").strip()
-            if rp.isdigit(): bpid = int(rp)
+        try: rp = (bdir / "batch.pid").read_text(encoding="utf-8", errors="replace").strip(); bpid = int(rp) if rp.isdigit() else bpid
         except OSError: pass
         bpid_alive = bool(bpid is not None and bpid in proc_map)
-        plan: Dict[str, Any] = {}
+        plan: Dict[str, Any] = {}; s_rows: List[Dict[str, Any]] = []; heal_evs: List[Dict[str, Any]] = []
         try: loaded = yaml.safe_load((bdir / "batch_plan.yaml").read_text(encoding="utf-8", errors="replace")); plan = loaded if isinstance(loaded, dict) else {}
         except (OSError, yaml.YAMLError): plan = {}
-        s_rows: List[Dict[str, Any]] = []
         try: s_rows = pq.read_table(bdir / "batch_state.parquet").to_pylist()
         except (OSError, pa.ArrowInvalid, ValueError): s_rows = []
-        heal_evs: List[Dict[str, Any]] = []
         try: heal_evs = [ev for ln in (bdir / "self_heal_events.jsonl").read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip() and isinstance((ev := json.loads(ln)), dict)]
         except (OSError, json.JSONDecodeError, ValueError): pass
         step = next((r for r in s_rows if str(r.get("status") or "").startswith("RUNNING")), s_rows[-1] if s_rows else None)
@@ -156,9 +143,8 @@ class ProcAndBatchProbeMixin:
         if dur_s <= 0.0 and bpid_alive and bpid is not None: dur_s = float(proc_map[bpid]["age_s"])
         if dur_s <= 0.0 and step is not None: dur_s = float(step.get("duration_s") or 0.0)
         return {
-            "found": True, "batch_id": bid, "lot": ln_i, "lot_minor": lm_i, "build_id": str(sel.get("build_id") or plan.get("build_id") or f"lot{ln_i}.{lm_i}"),
-            "queue_status": str(sel.get("status") or "UNKNOWN").upper(), "mode": mode, "om_type": om_t, "batch_dir": bdir, "step_dir": sdir,
-            "batch_pid": bpid, "batch_pid_alive": bpid_alive, "worker_pid": worker_pid, "worker_alive": worker_alive, "queued_count": queued_count,
+            "found": True, "batch_id": bid, "lot": ln_i, "lot_minor": lm_i, "build_id": str(sel.get("build_id") or plan.get("build_id") or f"lot{ln_i}.{lm_i}"), "queue_status": str(sel.get("status") or "UNKNOWN").upper(),
+            "mode": mode, "om_type": om_t, "batch_dir": bdir, "step_dir": sdir, "batch_pid": bpid, "batch_pid_alive": bpid_alive, "worker_pid": worker_pid, "worker_alive": worker_alive, "queued_count": queued_count,
             "active_step": step, "state_rows": s_rows, "heal_events": heal_evs, "passes": passes_s, "est_tok": tok_s, "log_hb_age_s": log_hb_age, "hist_medians_by_om": hist_om, "duration_s": round(dur_s, 2),
             "launch_command": str(sel.get("launch_command") or (step.get("launch_command") if isinstance(step, dict) else "") or "").strip(),
         }
@@ -167,8 +153,7 @@ class ProcAndBatchProbeMixin:
     def detect_live_deviations(batch_info: Mapping[str, Any], proc_map: Mapping[int, Dict[str, Any]], config: Mapping[str, Any]) -> Dict[str, Any]:
         """Detects active Tier-2 heal, spawn guard (99% cap), and Layer-3 auto_resume from /proc & batch artifacts."""
         max_heal, heal_to_s, max_ar, idle_to_s = int(config["batch.max_self_heal_attempts"]), float(config["batch.self_heal_timeout_sec"]), int(config["batch.max_auto_resume"]), float(config["batch.idle_timeout_sec"])
-        if not batch_info.get("found"):
-            return {"heal_active": False, "heal_phase": "", "heal_seq": "", "heal_attempt": 0, "heal_max": max_heal, "heal_elapsed_s": 0.0, "heal_timeout_s": heal_to_s, "idle_timeout_s": idle_to_s, "completed_heal_s": 0.0, "spawn_active": False, "auto_resume_active": False, "auto_resume_attempt": 0, "auto_resume_max": max_ar}
+        if not batch_info.get("found"): return {"heal_active": False, "heal_phase": "", "heal_seq": "", "heal_attempt": 0, "heal_max": max_heal, "heal_elapsed_s": 0.0, "heal_timeout_s": heal_to_s, "idle_timeout_s": idle_to_s, "completed_heal_s": 0.0, "spawn_active": False, "auto_resume_active": False, "auto_resume_attempt": 0, "auto_resume_max": max_ar}
         bdir_s, bpid = str(batch_info["batch_dir"]), batch_info.get("batch_pid")
         bdir_n, desc = Path(bdir_s).name, set()
         if isinstance(bpid, int) and bpid in proc_map:
@@ -183,8 +168,7 @@ class ProcAndBatchProbeMixin:
         h_act, h_ph, h_seq, h_el = (h_proc is not None), (str(h_proc["opts"].get("--phase") or "run").lower() if h_proc else ""), (str(h_proc["opts"].get("--seq") or "").strip() if h_proc else ""), (float(h_proc["age_s"]) if h_proc else 0.0)
         prior_t2 = sum(1 for e in h_evs if int(e.get("tier") or 0) == 2 and (not h_seq or str(e.get("seq") or "") == h_seq) and (not h_ph or str(e.get("phase") or "").lower() == h_ph))
         spawn_act = any(p["kind"] == "spawn" for p in rel_p) or (h_act and h_ph == "spawn")
-        sdir = batch_info.get("step_dir")
-        ar_act = bool(isinstance(sdir, Path) and (sdir / "resume_context.md").is_file()) or any(bool(p.get("auto_resume_env")) for p in rel_p)
+        sdir = batch_info.get("step_dir"); ar_act = bool(isinstance(sdir, Path) and (sdir / "resume_context.md").is_file()) or any(bool(p.get("auto_resume_env")) for p in rel_p)
         return {"heal_active": h_act, "heal_phase": h_ph, "heal_seq": h_seq, "heal_attempt": (prior_t2 + 1) if h_act else 0, "heal_max": max_heal, "heal_elapsed_s": round(h_el, 2), "heal_timeout_s": heal_to_s, "idle_timeout_s": idle_to_s, "completed_heal_s": comp_h, "spawn_active": spawn_act, "auto_resume_active": ar_act, "auto_resume_attempt": 1 if ar_act else 0, "auto_resume_max": max_ar}
 
     @staticmethod
@@ -193,15 +177,13 @@ class ProcAndBatchProbeMixin:
         e2e_p = next((p for p in proc_map.values() if p["kind"] == "reproduce_e2e"), None)
         sc: Optional[Path] = None
         if e2e_p is not None and e2e_p.get("e2e_script"):
-            cand = Path(str(e2e_p["e2e_script"]))
-            sc = cand if cand.is_file() else ((step_dir / cand.name) if (step_dir is not None and (step_dir / cand.name).is_file()) else None)
+            cand = Path(str(e2e_p["e2e_script"])); sc = cand if cand.is_file() else ((step_dir / cand.name) if (step_dir is not None and (step_dir / cand.name).is_file()) else None)
         if sc is None and step_dir is not None and (step_dir / "reproduce_e2e_forward.sh").is_file(): sc = step_dir / "reproduce_e2e_forward.sh"
         if sc is None or not sc.is_file(): return None
         try: vm = {m.group(1): m.group(2).strip() for m in _BASH_DEFAULT_RE.finditer(sc.read_text(encoding="utf-8", errors="replace"))}
         except OSError: return None
         return {
             "script_name": sc.name, "script_path": sc.as_posix(), "phases": [lbl for k, lbl in _E2E_FLAGS if vm.get(k, "0") == "1"],
-            "toi": vm.get("TOI", ""), "dataset": vm.get("DATASET", ""), "release": vm.get("RELEASE", ""), "profile": vm.get("PROFILE", ""),
-            "infra_stages_40_55": vm.get("INFRA_STAGES_40_55", "40-55"), "run_infra_promote": vm.get("RUN_INFRA_PROMOTE", "0") == "1",
-            "run_cockpit": vm.get("RUN_COCKPIT", "0") == "1", "pid": int(e2e_p["pid"]) if e2e_p is not None else None, "pid_alive": e2e_p is not None,
+            "toi": vm.get("TOI", ""), "dataset": vm.get("DATASET", ""), "release": vm.get("RELEASE", ""), "profile": vm.get("PROFILE", ""), "infra_stages_40_55": vm.get("INFRA_STAGES_40_55", "40-55"),
+            "run_infra_promote": vm.get("RUN_INFRA_PROMOTE", "0") == "1", "run_cockpit": vm.get("RUN_COCKPIT", "0") == "1", "pid": int(e2e_p["pid"]) if e2e_p is not None else None, "pid_alive": e2e_p is not None,
         }

@@ -86,10 +86,8 @@ class PublishSsotTool(SsotIndexAndVerifyMixin, BaseCLITool):
             raise FileNotFoundError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] Zero SSOT files collected for scope='{clean_scope}' under '{self.root_dir}'.")
         return filtered
 
-    def publish(
-        self, build_id: Optional[str] = None, scope: str = "full", output_dir: Optional[Path] = None,
-        batch_id: Optional[str] = None, dry_run: bool = False,
-    ) -> Dict[str, Any]:
+    def publish(self, build_id: Optional[str] = None, scope: str = "full", output_dir: Optional[Path] = None,
+                batch_id: Optional[str] = None, dry_run: bool = False) -> Dict[str, Any]:
         """[TOOL-DEVEX-17] [GLOBAL-ARC-27] Materializes or validates an immutable versioned SSOT snapshot and INDEX.md."""
         clean_scope = scope.strip().lower()
         prov = self.resolve_git_provenance(build_id=build_id, batch_id=batch_id)
@@ -97,11 +95,10 @@ class PublishSsotTool(SsotIndexAndVerifyMixin, BaseCLITool):
         files_meta: List[Dict[str, Any]] = [{"path": rp, "sha256": self.sha256_file(ap), "size_bytes": ap.stat().st_size, "scope_class": sc} for rp, ap, sc in collected]
         bundle_sha256 = hashlib.sha256("\n".join(f"{f['path']}:{f['sha256']}" for f in files_meta).encode("utf-8")).hexdigest()
         manifest: Dict[str, Any] = {
-            "schema_version": "1.0", "source_repo": "geo-etl", "source_scope": clean_scope, "build_id": prov["build_id"],
-            "lot_id": prov["lot_id"], "batch_id": prov["batch_id"], "git_commit": prov["git_commit"], "git_commit_short": prov["git_commit_short"],
-            "git_branch": prov["git_branch"], "git_dirty": prov["git_dirty"], "published_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "published_at_brussels": now_brussels().isoformat(timespec="seconds"), "file_count": len(files_meta),
-            "total_bytes": sum(int(f["size_bytes"]) for f in files_meta), "bundle_sha256": bundle_sha256, "files": files_meta,
+            "schema_version": "1.0", "source_repo": "geo-etl", "source_scope": clean_scope, "build_id": prov["build_id"], "lot_id": prov["lot_id"],
+            "batch_id": prov["batch_id"], "git_commit": prov["git_commit"], "git_commit_short": prov["git_commit_short"], "git_branch": prov["git_branch"],
+            "git_dirty": prov["git_dirty"], "published_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "published_at_brussels": now_brussels().isoformat(timespec="seconds"),
+            "file_count": len(files_meta), "total_bytes": sum(int(f["size_bytes"]) for f in files_meta), "bundle_sha256": bundle_sha256, "files": files_meta,
         }
         eff_out_dir = Path(output_dir) if output_dir is not None else (self.root_dir / "data/ssot")
         target_dir = eff_out_dir / prov["build_id"]
@@ -118,16 +115,13 @@ class PublishSsotTool(SsotIndexAndVerifyMixin, BaseCLITool):
             return {"status": "already_published", "target_dir": target_dir.as_posix(), "index_path": idx_path.as_posix(), "manifest": existing}
         if dry_run:
             return {"status": "dry_run", "target_dir": target_dir.as_posix(), "manifest": manifest}
-
         eff_out_dir.mkdir(parents=True, exist_ok=True)
         tmp_dir = eff_out_dir / f".{prov['build_id']}.tmp.{os.getpid()}"
         shutil.rmtree(tmp_dir, ignore_errors=True)
         try:
             tmp_dir.mkdir(parents=True, exist_ok=False)
             for rel_p, abs_p, _sc in collected:
-                dst = tmp_dir / rel_p
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(abs_p, dst)
+                dst = tmp_dir / rel_p; dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(abs_p, dst)
             self.atomic_write_json(tmp_dir / SSOT_MANIFEST_FILENAME, manifest, rule_tag="[TOOL-DEVEX-17]")
             os.replace(tmp_dir, target_dir)
         except Exception as exc:
@@ -136,21 +130,18 @@ class PublishSsotTool(SsotIndexAndVerifyMixin, BaseCLITool):
         idx_path = self.rebuild_ssot_index(eff_out_dir)
         return {"status": "published", "target_dir": target_dir.as_posix(), "index_path": idx_path.as_posix(), "manifest": manifest}
 
-    def execute(
-        self, build_id: Optional[str] = None, scope: str = "full", output_dir: Optional[Path] = None,
-        batch_id: Optional[str] = None, dry_run: bool = False, as_json: bool = False, list_snapshots: bool = False,
-        verify_target: Optional[str] = None, expected_sha256: Optional[str] = None, pin_file: Optional[Path] = None, write_pin: Optional[Path] = None,
-        limit: Optional[int] = None, show_all: bool = False,
-    ) -> int:
+    def execute(self, build_id: Optional[str] = None, scope: str = "full", output_dir: Optional[Path] = None, batch_id: Optional[str] = None,
+                dry_run: bool = False, as_json: bool = False, list_snapshots: bool = False, verify_target: Optional[str] = None,
+                expected_sha256: Optional[str] = None, pin_file: Optional[Path] = None, write_pin: Optional[Path] = None,
+                limit: Optional[int] = None, show_all: bool = False) -> int:
         """[TOOL-DEVEX-17] Dispatches publish, list, verify, and consumer-pin operations with concise or JSON output."""
-        if (expected_sha256 is not None or pin_file is not None) and verify_target is None:
-            raise ValueError("[TOOL-DEVEX-17] [GLOBAL-ARC-27] --expected-sha256 and --pin-file require --verify.")
-        if (limit is not None or show_all) and not list_snapshots:
-            raise ValueError("[TOOL-DEVEX-17] [GLOBAL-ARC-27] --limit and --all require --list.")
-        if list_snapshots and (verify_target is not None or write_pin is not None or dry_run):
-            raise ValueError("[TOOL-DEVEX-17] [GLOBAL-ARC-27] --list cannot be combined with --verify, --write-pin, or --dry-run.")
-        if dry_run and (verify_target is not None or write_pin is not None):
-            raise ValueError("[TOOL-DEVEX-17] [GLOBAL-ARC-27] --dry-run cannot be combined with --verify or --write-pin.")
+        for cond, msg in (
+            ((expected_sha256 is not None or pin_file is not None) and verify_target is None, "--expected-sha256 and --pin-file require --verify."),
+            ((limit is not None or show_all) and not list_snapshots, "--limit and --all require --list."),
+            (list_snapshots and (verify_target is not None or write_pin is not None or dry_run), "--list cannot be combined with --verify, --write-pin, or --dry-run."),
+            (dry_run and (verify_target is not None or write_pin is not None), "--dry-run cannot be combined with --verify or --write-pin."),
+        ):
+            if cond: raise ValueError(f"[TOOL-DEVEX-17] [GLOBAL-ARC-27] {msg}")
         eff_out = Path(output_dir) if output_dir is not None else (self.root_dir / "data/ssot")
         if list_snapshots:
             txt_buf: Optional[List[str]] = None if as_json else []
@@ -160,19 +151,16 @@ class PublishSsotTool(SsotIndexAndVerifyMixin, BaseCLITool):
         if verify_target is not None:
             snap_dir = Path(verify_target) if Path(verify_target).is_dir() else (eff_out / verify_target)
             res: Dict[str, Any] = self.verify_snapshot(snap_dir, expected_sha256=expected_sha256, pin_file=pin_file)
-            if write_pin is not None:
-                res["pin_path"], res["pin"] = Path(write_pin).as_posix(), self.write_consumer_pin(snap_dir, Path(write_pin))
+            if write_pin is not None: res["pin_path"], res["pin"] = Path(write_pin).as_posix(), self.write_consumer_pin(snap_dir, Path(write_pin))
             print(json.dumps(res, indent=2, sort_keys=True) if as_json else f"✅ [SSOT VERIFIED] {res['build_id']} ({res['source_scope']}, {res['file_count']} files, sha256={res['bundle_sha256'][:12]}) -> {res['snapshot_dir']}")
             return 0
         if write_pin is not None and build_id is not None and (eff_out / build_id).is_dir():
-            snap_dir = eff_out / build_id
-            pin_doc = self.write_consumer_pin(snap_dir, Path(write_pin))
+            snap_dir = eff_out / build_id; pin_doc = self.write_consumer_pin(snap_dir, Path(write_pin))
             res = {"status": "pinned", "target_dir": snap_dir.as_posix(), "pin_path": Path(write_pin).as_posix(), "pin": pin_doc}
             print(json.dumps(res, indent=2, sort_keys=True) if as_json else f"📌 [SSOT PINNED] {pin_doc['build_id']} ({pin_doc['source_scope']}, sha256={pin_doc['bundle_sha256'][:12]}) -> {res['pin_path']}")
             return 0
         res = self.publish(build_id=build_id, scope=scope, output_dir=eff_out, batch_id=batch_id, dry_run=dry_run)
-        if write_pin is not None:
-            res["pin_path"], res["pin"] = Path(write_pin).as_posix(), self.write_consumer_pin(Path(res["target_dir"]), Path(write_pin))
+        if write_pin is not None: res["pin_path"], res["pin"] = Path(write_pin).as_posix(), self.write_consumer_pin(Path(res["target_dir"]), Path(write_pin))
         m = res["manifest"]
         tag = {"published": "✅ [SSOT PUBLISHED]", "already_published": "⏭️ [SSOT ALREADY PUBLISHED]", "dry_run": "🧪 [SSOT DRY-RUN]"}[res["status"]]
         print(json.dumps(res, indent=2, sort_keys=True) if as_json else f"{tag} {m['build_id']} ({m['source_scope']}, {m['file_count']} files, {m['total_bytes']} B, sha256={m['bundle_sha256'][:12]}) -> {res['target_dir']}")
@@ -186,25 +174,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         ("--root-dir", "Repository root directory (default: geo-etl repo root)."), ("--batch-id", "Optional batch_id provenance (overrides GEO_ETL_BATCH_ID)."),
         ("--verify", "Verify snapshot directory or build_id."), ("--expected-sha256", "Expected bundle_sha256 (requires --verify)."),
         ("--pin-file", "Consumer .ssot-pin.json path to verify against (requires --verify)."), ("--write-pin", "Write verified consumer .ssot-pin.json to path."),
-    ):
-        p.add_argument(opt, type=str, default=None, help=hlp)
+    ): p.add_argument(opt, type=str, default=None, help=hlp)
     p.add_argument("--scope", type=str, default="full", help="SSOT scope to publish: full (default) or portable.")
-    p.add_argument("--list", dest="list_snapshots", action="store_true", help="List published SSOT snapshots.")
     p.add_argument("--limit", type=int, default=None, help="Maximum snapshots to display in text --list mode (default: 10).")
-    p.add_argument("--all", dest="show_all", action="store_true", help="Display all published snapshots in text --list mode (disable default 10-row cap).")
-    p.add_argument("--dry-run", action="store_true", help="Validate provenance and compute manifest without writing to disk.")
-    p.add_argument("--json", dest="as_json", action="store_true", help="Emit deterministic sorted-key JSON summary.")
+    for opt, dst, hlp in (
+        ("--list", "list_snapshots", "List published SSOT snapshots."), ("--all", "show_all", "Display all published snapshots in text --list mode (disable default 10-row cap)."),
+        ("--dry-run", "dry_run", "Validate provenance and compute manifest without writing to disk."), ("--json", "as_json", "Emit deterministic sorted-key JSON summary."),
+    ): p.add_argument(opt, dest=dst, action="store_true", help=hlp)
     a = p.parse_args(argv)
     try:
         return PublishSsotTool(root_dir=Path(a.root_dir) if a.root_dir else Path(__file__).resolve().parent.parent).execute(
-            build_id=a.build_id, scope=a.scope, output_dir=Path(a.output_dir) if a.output_dir else None, batch_id=a.batch_id,
-            dry_run=a.dry_run, as_json=a.as_json, list_snapshots=a.list_snapshots, verify_target=a.verify,
-            expected_sha256=a.expected_sha256, pin_file=Path(a.pin_file) if a.pin_file else None, write_pin=Path(a.write_pin) if a.write_pin else None,
-            limit=a.limit, show_all=a.show_all,
-        )
+            build_id=a.build_id, scope=a.scope, output_dir=Path(a.output_dir) if a.output_dir else None, batch_id=a.batch_id, dry_run=a.dry_run, as_json=a.as_json,
+            list_snapshots=a.list_snapshots, verify_target=a.verify, expected_sha256=a.expected_sha256,
+            pin_file=Path(a.pin_file) if a.pin_file else None, write_pin=Path(a.write_pin) if a.write_pin else None, limit=a.limit, show_all=a.show_all)
     except (ValueError, FileNotFoundError, FileExistsError, RuntimeError) as exc:
-        print(f"❌ {exc}", file=sys.stderr)
-        return 1
+        print(f"❌ {exc}", file=sys.stderr); return 1
 
 
 if __name__ == "__main__":
