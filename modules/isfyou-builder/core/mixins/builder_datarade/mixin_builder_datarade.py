@@ -154,6 +154,7 @@ class BuilderDataradeMixin:
                 datarade_dir, sm, out_dir, "free_sample", self.copy_file_clean, self.atomic_write_text,
                 "datarade_free_sample", parent_link_map=DATARADE_PARENT_LINK_MAP,
                 eula_target="../../legal/DIRECT_B2B_EULA_TEMPLATE.md", dst_rel_override=f"samples/{str(sm['slug']).strip()}",
+                strip_private_css=True,
             ))
             for sm in catalog["public_samples"]
         )
@@ -162,7 +163,9 @@ class BuilderDataradeMixin:
     def _audit_and_seal_datarade_kit(self: Any, upstream_ctx: Mapping[str, Any], out_dir: Path, counts: Mapping[str, int]) -> Dict[str, Any]:
         """3. Runs Fail-Fast IP/Parquet/S3-CLI guards across the staged kit and seals datarade_editorial_manifest.json."""
         files_entries: List[Dict[str, Any]] = []
-        for fpath in sorted(p for p in out_dir.rglob("*") if p.is_file()):
+        for fpath in sorted(out_dir.rglob("*")):
+            if fpath.is_dir() and not fpath.is_symlink():
+                continue
             rel = fpath.relative_to(out_dir).as_posix()
             if rel == "datarade_editorial_manifest.json":
                 continue
@@ -189,12 +192,14 @@ class BuilderDataradeMixin:
 
     def build_datarade_kit(self: Any, upstream_ctx: Mapping[str, Any]) -> Dict[str, Any]:
         """4. Orchestrates atomic staging, Fail-Fast audit, and promotion to dist/datarade/<release_id>_<build_id>/."""
-        datarade_root = self.resolve_path(str(self.config["paths.datarade_dist_dir"]))
+        datarade_root = self.assert_confined_output_dir(
+            self.resolve_path(str(self.config["paths.datarade_dist_dir"])),
+            "paths.datarade_dist_dir",
+        )
         release_id, build_id = str(upstream_ctx["release_id"]).strip(), str(upstream_ctx["build_id"]).strip()
         folder_name, pid = f"{release_id}_{build_id}", os.getpid()
-        target_dir, staging_dir, backup_dir = (
-            datarade_root / folder_name, datarade_root / f".{folder_name}.tmp.{pid}", datarade_root / f".{folder_name}.bak.{pid}",
-        )
+        target_dir = self.assert_confined_output_dir(datarade_root / folder_name, "datarade_target_dir")
+        staging_dir, backup_dir = datarade_root / f".{folder_name}.tmp.{pid}", datarade_root / f".{folder_name}.bak.{pid}"
         datarade_root.mkdir(parents=True, exist_ok=True)
         shutil.rmtree(staging_dir, ignore_errors=True)
         staging_dir.mkdir(parents=True, exist_ok=True)

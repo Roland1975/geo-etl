@@ -100,7 +100,18 @@ class PublishPublicTool(BaseCLITool):
             print(colorize(mode_msg, ANSI_BOLD_YELLOW))
 
         raw_dst = dst_override if dst_override else str(self.config["paths.site_out_dir"])
-        dst_dir = Path(raw_dst) if Path(raw_dst).is_absolute() else (self.root_dir / raw_dst).resolve()
+        dst_dir = (Path(raw_dst) if Path(raw_dst).is_absolute() else (self.root_dir / raw_dst)).resolve()
+        root_resolved = self.root_dir.resolve()
+        if (
+            dst_dir.is_relative_to(src_dir)
+            or src_dir.is_relative_to(dst_dir)
+            or dst_dir.is_relative_to(root_resolved)
+            or root_resolved.is_relative_to(dst_dir)
+        ):
+            raise ValueError(
+                f"[BUILDER-PUB-04] Destination directory '{dst_dir.as_posix()}' must not overlap "
+                f"source '{src_dir.as_posix()}' or module root '{root_resolved.as_posix()}'."
+            )
 
         audit = self.audit_public_dist(src_dir)
         if not dst_dir.is_dir():

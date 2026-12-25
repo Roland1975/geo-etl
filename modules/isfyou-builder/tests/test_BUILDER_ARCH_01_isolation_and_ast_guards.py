@@ -139,8 +139,10 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
     parquet_violations: List[str] = []
     legacy_violations: List[str] = []
     cli_violations: List[str] = []
+    isolation_violations: List[str] = []
     self_rel = Path(__file__).resolve().relative_to(agh.MODULE_ROOT).as_posix()
 
+    assert {"orchestrator", "docker", "s3fs", "aiobotocore"}.issubset(agh.FORBIDDEN_IMPORTS)
     assert not (agh.MODULE_ROOT / "core/mixins/builder_private").exists()
     for path in agh.iter_repo_files():
         rel = path.relative_to(agh.MODULE_ROOT).as_posix()
@@ -149,6 +151,8 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
         if path.suffix == ".py":
             tree = agh.parse_py_cached(path)
             multi_import_violations.extend(agh.find_multi_imports(tree, rel))
+            if rel.startswith(("config/", "core/", "tools/")):
+                isolation_violations.extend(agh.find_isolation_ast_violations(tree, rel))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     import_violations.extend(f"{rel}:{node.lineno} import {a.name}" for a in node.names if a.name.split(".")[0] in agh.FORBIDDEN_IMPORTS)
@@ -166,6 +170,8 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
             legacy_violations.extend(f"{rel} contains '{tok}'" for tok in agh.FORBIDDEN_LEGACY_TOKENS if tok in txt)
         if (rel.startswith(("config/", "core/", "tools/")) and path.suffix == ".py") or rel == "Makefile" or (rel.startswith("makefiles/") and path.suffix == ".mk"):
             cli_violations.extend(f"{rel} matches forbidden '{lbl}' CLI invocation" for lbl, pat in agh.FORBIDDEN_CLI_PATTERNS if pat.search(txt))
+        if rel == "Makefile" or (rel.startswith("makefiles/") and path.suffix == ".mk"):
+            isolation_violations.extend(f"FORBIDDEN_LITERAL {rel} contains {tok!r}" for tok in agh.FORBIDDEN_LITERAL_REFS if tok in txt)
 
     assert not import_violations, f"[BUILDER-ARCH-01] Forbidden imports: {import_violations}"
     assert not multi_import_violations, f"[BUILDER-ARCH-01] PEP-8 E401 multi-imports: {multi_import_violations}"
@@ -173,5 +179,41 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
     assert not parquet_violations, f"[BUILDER-ARCH-01] Parquet outside data/: {parquet_violations}"
     assert not legacy_violations, f"[BUILDER-ARCH-01] Legacy private tokens detected: {legacy_violations}"
     assert not cli_violations, f"[BUILDER-ARCH-01] Forbidden CLI invocations: {cli_violations}"
+    assert not isolation_violations, f"[BUILDER-ARCH-01] AST/Makefile isolation violations: {isolation_violations}"
     assert agh.find_multi_imports(ast.parse("import os, sys\n"), "<synth>")
     assert not agh.find_multi_imports(ast.parse("import os\nimport sys\n"), "<synth>")
+
+    # Synthetic positive and negative AST isolation probes across all guard classes
+    assert not agh.find_isolation_ast_violations(
+        ast.parse("import subprocess\nsubprocess.run(['rsync', '-av', 'a/', 'b/'], check=False)\n"),
+        "tools/publish_public.py",
+    )
+    assert not agh.find_isolation_ast_violations(
+        ast.parse("import os\nval = os.getenv('PATH') or os.environ.get('LANG', 'C')\n"),
+        "core/sample.py",
+    )
+    bad_probes = (
+        ("core/a.py", "import importlib\nimportlib.import_module('os')\n", "DYNAMIC_IMPORT"),
+        ("core/a.py", "from importlib import import_module\nimport_module('os')\n", "DYNAMIC_IMPORT"),
+        ("core/a.py", "__import__('os')\n", "DYNAMIC_IMPORT"),
+        ("core/a.py", "import builtins\nbuiltins.__import__('os')\n", "DYNAMIC_IMPORT"),
+        ("core/a.py", "import os\nos.system('id')\n", "FORBIDDEN_OS_EXEC"),
+        ("core/a.py", "import os\nos.popen('id')\n", "FORBIDDEN_OS_EXEC"),
+        ("core/a.py", "import os\nos.execvp('sh', ['sh'])\n", "FORBIDDEN_OS_EXEC"),
+        ("core/a.py", "import os\nos.spawnl(os.P_WAIT, '/bin/sh')\n", "FORBIDDEN_OS_EXEC"),
+        ("core/a.py", "from os import system\n", "FORBIDDEN_OS_EXEC"),
+        ("core/a.py", "import subprocess\nsubprocess.run(['rsync', '-av'], check=False)\n", "FORBIDDEN_SUBPROCESS"),
+        ("tools/publish_public.py", "import subprocess\nsubprocess.run(['rsync', '-av'], shell=True)\n", "FORBIDDEN_SHELL_TRUE"),
+        ("tools/publish_public.py", "import subprocess\nsubprocess.run(['git', 'status'])\n", "FORBIDDEN_EXEC_BINARY"),
+        ("tools/publish_public.py", "import subprocess\nsubprocess.run(('aws', 's3', 'ls'))\n", "FORBIDDEN_EXEC_BINARY"),
+        ("tools/publish_public.py", "import subprocess\nsubprocess.run('docker ps')\n", "FORBIDDEN_EXEC_BINARY"),
+        ("core/a.py", "import os\nos.getenv('AWS_ACCESS_KEY_ID')\n", "FORBIDDEN_AWS_ENV"),
+        ("core/a.py", "import os\nx = os.environ['AWS_SECRET_ACCESS_KEY']\n", "FORBIDDEN_AWS_ENV"),
+        ("core/a.py", "import os\nos.environ.get('AWS_PROFILE')\n", "FORBIDDEN_AWS_ENV"),
+        ("core/a.py", "import os\nos.environ.setdefault('AWS_REGION', 'eu-central-1')\n", "FORBIDDEN_AWS_ENV"),
+        ("core/a.py", "import os\nos.environ.pop('AWS_SESSION_TOKEN', None)\n", "FORBIDDEN_AWS_ENV"),
+        *tuple(("core/a.py", f"p = 'prefix_{tok}_suffix'\n", "FORBIDDEN_LITERAL") for tok in agh.FORBIDDEN_LITERAL_REFS),
+    )
+    for rel_probe, src_probe, expected_prefix in bad_probes:
+        hits = agh.find_isolation_ast_violations(ast.parse(src_probe), rel_probe)
+        assert any(h.startswith(expected_prefix) for h in hits), f"Expected {expected_prefix} for {rel_probe}: {src_probe!r}, got {hits}"

@@ -13,14 +13,17 @@ specifications:
       vert ANSI) uniquement sur opt-in explicite.
       2) Audit IP, contenu et liens strict pré-rsync (réutilisant les gardes canoniques et
       audit_public_tree de core/portal_guards.py) incluant les 3 datasets/<slug>/portal/index.html
-      dans REQUIRED_PUBLIC_FILES : 0 fichier Parquet/GeoParquet, 0 artefact dev/IDE/Docker/
-      Makefile/missions, 0 fuite privée, scan contenu texte (PRIVATE_OFFER, V1_PROPTECH..
-      V6_CROSSBORDER, AKIA/ASIA, eu-west-1, commandes CLI S3/AWS), 0 CRS legacy, 0 violet,
+      dans REQUIRED_PUBLIC_FILES : 0 fichier Parquet/GeoParquet, 0 lien symbolique (y compris
+      brisé), 0 artefact dev/IDE/Docker/Makefile/missions/.git/.aws/gouvernance/manifestes
+      internes, 0 fuite privée, scan contenu sur 12 extensions texte (HTML/CSS/JS/XML/SVG/TXT/MD
+      + JSON/CSV/GeoJSON/YAML/YML : PRIVATE_OFFER, V1_PROPTECH..V6_CROSSBORDER, AKIA/ASIA,
+      eu-west-1, CLI S3/AWS, .badge-private, chemins hôtes, secrets AWS), 0 CRS legacy, 0 violet,
       100 % des liens relatifs HTML résolus sans échappement hors dist/public/, et garde-fou
-      logo JPEG 100 % stdlib (parse_jpeg_dimensions et audit_public_logo supportant
-      SOF0/SOF1/SOF2 sur assets/img/logo.jpeg : <= 100 000 B, >= 360x100 px, ratio [3.4, 3.8],
-      rejet Fail-Fast [BUILDER-PUB-04] sur dépassement, sous-résolution, ratio ou corruption).
-      3) Synchronisation sens unique via rsync -av --delete --exclude='.git' vers ../isfyou-site.
+      logo JPEG 100 % stdlib (SOF0/SOF1/SOF2 sur assets/img/logo.jpeg : <= 100 000 B,
+      >= 360x100 px, ratio [3.4, 3.8]).
+      3) Garde-fou destination pré-rsync rejetant tout recouvrement dst_dir avec src_dir ou
+      root_dir ([BUILDER-PUB-04]), puis synchronisation sens unique rsync -av --delete
+      --exclude='.git' vers ../isfyou-site.
     implementation: "core/portal_guards.py, tools/publish_public.py, makefiles/02_publish.mk"
     test_binding:
       - "test_BUILDER_PUB_04_publish_and_ip_guard.py"

@@ -23,6 +23,23 @@ class BaseBuilder:
         cand = Path(str(raw_path).strip())
         return cand if cand.is_absolute() else (self.root_dir / cand)
 
+    def assert_confined_output_dir(self, out_dir: Path, label: str) -> Path:
+        resolved_out = Path(out_dir).resolve()
+        root_resolved = self.root_dir.resolve()
+        if resolved_out == root_resolved or not resolved_out.is_relative_to(root_resolved):
+            raise ValueError(
+                f"[BUILDER-ARCH-01] Output directory '{label}' must stay strictly inside module root "
+                f"'{root_resolved.as_posix()}': got '{resolved_out.as_posix()}'."
+            )
+        for key in ("sources.pins_root_dir", "sources.common_root_dir", "sources.ssot_root_dir", "paths.site_out_dir"):
+            prot = self.resolve_path(str(self.config[key])).resolve()
+            if resolved_out.is_relative_to(prot) or prot.is_relative_to(resolved_out):
+                raise ValueError(
+                    f"[BUILDER-ARCH-01] Output directory '{label}' ('{resolved_out.as_posix()}') "
+                    f"overlaps protected directory '{key}' ('{prot.as_posix()}')."
+                )
+        return resolved_out
+
     def assert_text_hygiene(self, content: str, label: str) -> None:
         if BANNED_CRS_RE.search(content):
             raise ValueError(

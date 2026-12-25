@@ -50,12 +50,18 @@ class BuilderPublicMixin:
                 break
 
         legal_entries: List[Dict[str, Any]] = []
+        out_resolved = out_dir.resolve()
         for doc in catalog["legal_documents"]:
             src_legal = datarade_dir / "legal" / str(doc["source_legal_filename"])
             if not src_legal.is_file():
                 raise FileNotFoundError(f"[BUILDER-SITE-02] Missing upstream legal file: '{src_legal.as_posix()}'.")
+            raw_rel = str(doc["datarade_raw_rel_path"]).strip()
+            raw_rel_p = Path(raw_rel)
+            dst_legal = (out_resolved / raw_rel_p).resolve()
+            if not raw_rel or raw_rel_p.is_absolute() or ".." in raw_rel_p.parts or not dst_legal.is_relative_to(out_resolved) or dst_legal == out_resolved:
+                raise ValueError(f"[BUILDER-BUILD-03] Unsafe datarade_raw_rel_path '{raw_rel}' for legal document.")
             raw_text = src_legal.read_text(encoding="utf-8")
-            self.atomic_write_text(out_dir / str(doc["datarade_raw_rel_path"]), raw_text, check_hygiene=True)
+            self.atomic_write_text(dst_legal, raw_text, check_hygiene=True)
             legal_entries.append({**doc, "raw_text": raw_text})
 
         return {"map_rel_by_slug": map_rel_by_slug, "samples_map_rel": samples_map_rel, "legal_entries": legal_entries}
@@ -135,6 +141,14 @@ class BuilderPublicMixin:
         rendered_pages: List[str] = []
         home_crumb = {"label": "Home", "href": "index.html"}
 
+        out_resolved = out_dir.resolve()
+        for lg in assets_info["legal_entries"]:
+            lg_rel = str(lg["html_page_rel_path"]).strip()
+            lg_p = Path(lg_rel)
+            lg_dst = (out_resolved / lg_p).resolve()
+            if not lg_rel or lg_p.is_absolute() or ".." in lg_p.parts or not lg_dst.is_relative_to(out_resolved) or lg_dst == out_resolved:
+                raise ValueError(f"[BUILDER-BUILD-03] Unsafe html_page_rel_path '{lg_rel}' for legal document.")
+
         page_jobs: List[Dict[str, Any]] = [
             {
                 "tpl": "index.html", "out": "index.html", "pfx": "", "nav": "home", "prio": "1.0", "extra": {}, "crumbs": [],
@@ -202,7 +216,10 @@ class BuilderPublicMixin:
 
     def build_public_site(self: Any, upstream_ctx: Mapping[str, Any]) -> Dict[str, Any]:
         """4. Rebuilds data/isfyou-builder/dist/public/ atomically from scratch with zero private artifacts."""
-        out_dir = self.resolve_path(str(self.config["paths.public_dist_dir"]))
+        out_dir = self.assert_confined_output_dir(
+            self.resolve_path(str(self.config["paths.public_dist_dir"])),
+            "paths.public_dist_dir",
+        )
         if out_dir.exists():
             shutil.rmtree(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)

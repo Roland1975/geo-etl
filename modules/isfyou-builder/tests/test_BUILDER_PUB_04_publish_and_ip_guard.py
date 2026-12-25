@@ -49,6 +49,12 @@ def test_BUILDER_PUB_04_publish_dry_run_apply_and_cli(
     with pytest.raises(FileNotFoundError, match=r"\[BUILDER-PUB-04\]"):
         pub_tool.execute(apply=False, dst_override=(ws.parent / "nonexistent_site_out").as_posix())
 
+    calls_before = len(seen_cmds)
+    for bad_dst in (_pub_dir, _pub_dir / "nested", _pub_dir.parent, ws, ws / "inside_root", ws.parent):
+        with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\]"):
+            pub_tool.execute(apply=False, dst_override=bad_dst.as_posix())
+    assert len(seen_cmds) == calls_before
+
 
 def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(
     public_built_workspace: Tuple[Path, Dict[str, Any], Path],
@@ -60,14 +66,29 @@ def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(
     with pytest.raises(FileNotFoundError, match=r"\[BUILDER-PUB-04\]"):
         pub_tool.audit_public_dist(ws / "missing_public_dist")
 
-    vscode_dir = pub_dir / ".vscode"
-    vscode_dir.mkdir(exist_ok=True)
-    try:
-        (vscode_dir / "settings.json").write_text("{}", encoding="utf-8")
-        with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*forbidden_dev_artifact"):
-            pub_tool.audit_public_dist(pub_dir)
-    finally:
-        shutil.rmtree(vscode_dir, ignore_errors=True)
+    for forb_rel in (
+        ".vscode/settings.json", ".git/HEAD", ".aws/config", "AGENTS.md", "meta_prompt.yaml",
+        "agent_harness_contract.yaml", "mypy.ini", "pytest.ini", "datarade_editorial_manifest.json",
+        "s3_upload_manifest.json", "ssot_manifest.json", "common_manifest.json", "release.json",
+    ):
+        probe_p = pub_dir / forb_rel
+        top_p = pub_dir / Path(forb_rel).parts[0]
+        probe_p.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            probe_p.write_text("x", encoding="utf-8")
+            with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*forbidden_dev_artifact"):
+                pub_tool.audit_public_dist(pub_dir)
+        finally:
+            shutil.rmtree(top_p, ignore_errors=True) if top_p.is_dir() else top_p.unlink(missing_ok=True)
+
+    for sym_name, sym_target in (("link_file.txt", pub_dir / "robots.txt"), ("broken_link.txt", pub_dir / "missing_target.txt")):
+        sym = pub_dir / sym_name
+        sym.symlink_to(sym_target)
+        try:
+            with pytest.raises(ValueError, match=rf"\[BUILDER-PUB-04\].*forbidden_symlink:{re.escape(sym_name)}"):
+                pub_tool.audit_public_dist(pub_dir)
+        finally:
+            sym.unlink(missing_ok=True)
 
     probe_cases: Tuple[Tuple[str, bytes, str], ...] = (
         ("leak.parquet", b"PAR1", r"forbidden_extension:leak\.parquet"),
@@ -137,7 +158,7 @@ def test_BUILDER_PUB_04_audit_only_mode_and_cli(
 def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(
     public_built_workspace: Tuple[Path, Dict[str, Any], Path],
 ) -> None:
-    """[BUILDER-PUB-04] Verifies text content leak scan across all 7 extensions and zero false positive on public copy."""
+    """[BUILDER-PUB-04] Verifies text content leak scan across all 12 extensions and zero false positive on public copy."""
     ws, cfg, pub_dir = public_built_workspace
     pub_tool = PublishPublicTool(root_dir=ws, config=cfg)
 
@@ -168,6 +189,17 @@ def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(
         ("scan_aws_cli_sync.md", "Run: aws s3 sync ./out s3://drop-bucket/\n", "forbidden_aws_cli_content"),
         ("scan_aws_cli_cp.txt", "Command: AWS S3 cp payload.bin s3://drop-bucket/\n", "forbidden_aws_cli_content"),
         ("scan_aws_cli_sts.js", "// aws sts get-caller-identity\n", "forbidden_aws_cli_content"),
+        ("scan_badge.css", ".badge-private { color: #F59E0B; }\n", "forbidden_private_badge_css"),
+        ("scan_host.json", '{"p": "/home/alice/secret"}\n', "forbidden_host_path_content"),
+        ("scan_host.csv", "col\n/Users/bob/export\n", "forbidden_host_path_content"),
+        ("scan_host.geojson", '{"note": "/datadisk/vol/data"}\n', "forbidden_host_path_content"),
+        ("scan_host.yaml", "out: /site_out/index.html\n", "forbidden_host_path_content"),
+        ("scan_win.yml", "win: C:\\secret\\file\n", "forbidden_host_path_content"),
+        ("scan_aws_cred.json", '{"f": ".aws/credentials"}\n', "forbidden_aws_secret_content"),
+        ("scan_aws_cfg.yaml", "cfg: .aws/config\n", "forbidden_aws_secret_content"),
+        ("scan_aws_csv.csv", "file\naccessKeys.csv\n", "forbidden_aws_secret_content"),
+        ("scan_aws_sec.yml", "k: aws_secret_access_key\n", "forbidden_aws_secret_content"),
+        ("scan_aws_tok.geojson", '{"k": "aws_session_token"}\n', "forbidden_aws_secret_content"),
     )
     for fname, payload, expected_code in cases:
         probe = pub_dir / fname

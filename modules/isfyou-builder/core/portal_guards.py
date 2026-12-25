@@ -23,23 +23,34 @@ from core.mini_portal_rewriter import (
 
 _VERTICAL_SKU_PAT = r"\bV[1-6]_(?:PROPTECH|RETAIL|MOBILITY|INSURANCE|INDUSTRY_LOGISTICS|LOGISTICS|CROSSBORDER)[A-Z0-9_]*\b"
 _AWS_CLI_PAT = r"\baws\s+(?:s3\s+(?:sync|cp|mv|rm|ls|mb|rb|presign|website)|s3api|sts|iam|configure)\b"
+_HOST_PATH_PAT = r"(?:/(?:home|Users|datadisk)/|(?<![A-Za-z0-9._-])/site_out(?:/|\b)|\b[A-Za-z]:\\)"
+_AWS_SECRET_PAT = r"\.aws[/\\](?:credentials|config)\b|\b(?:accessKeys|aws_access_key_id|aws_secret_access_key|aws_session_token)\b"
 CANONICAL_CONTENT_GUARDS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
     ("forbidden_private_offer_content", "PRIVATE_OFFER content", re.compile(r"\bPRIVATE_OFFER\b", re.IGNORECASE)),
     ("forbidden_vertical_sku_content", "private vertical SKU", re.compile(_VERTICAL_SKU_PAT, re.IGNORECASE)),
     ("forbidden_aws_key_content", "AWS key prefix", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z_]{4,}\b")),
     ("forbidden_legacy_s3_content", "legacy eu-west-1 S3 reference", re.compile(r"s3://geo-etl-commercial-eu-west-1|\beu-west-1\b", re.IGNORECASE)),
     ("forbidden_aws_cli_content", "S3 CLI command", re.compile(_AWS_CLI_PAT, re.IGNORECASE)),
+    ("forbidden_private_badge_css", "private badge CSS selector", re.compile(r"\.badge-private\b", re.IGNORECASE)),
+    ("forbidden_host_path_content", "host filesystem path", re.compile(_HOST_PATH_PAT)),
+    ("forbidden_aws_secret_content", "AWS credentials or secret token", re.compile(_AWS_SECRET_PAT, re.IGNORECASE)),
 )
 FORBIDDEN_CONTENT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple((code, pat) for code, _lbl, pat in CANONICAL_CONTENT_GUARDS)
 PUBLIC_FORBIDDEN_PARTS: Tuple[str, ...] = (
     ".vscode", ".devcontainer", ".dockerignore", "Dockerfile", "docker-compose.yml",
     "Makefile", "makefiles", "missions", "isfyou-site.txt", "portal_build.ini", ".env",
+    ".git", ".aws", "AGENTS.md", "meta_prompt.yaml", "agent_harness_contract.yaml",
+    "mypy.ini", "pytest.ini", "datarade_editorial_manifest.json", "s3_upload_manifest.json",
+    "ssot_manifest.json", "common_manifest.json", "release.json",
 )
 PUBLIC_FORBIDDEN_EXTS: Tuple[str, ...] = (".parquet", ".geoparquet", ".gpkg", ".gz", ".db", ".sqlite", ".pem", ".key")
 PUBLIC_FORBIDDEN_PRIVATE_TOKENS: Tuple[str, ...] = (
     "private", "v1_proptech", "v2_retail", "v3_mobility", "v4_insurance", "v5_logistics", "v6_crossborder",
 )
-PUBLIC_TEXT_SCAN_SUFFIXES: Tuple[str, ...] = (".html", ".css", ".js", ".xml", ".svg", ".txt", ".md")
+PUBLIC_TEXT_SCAN_SUFFIXES: Tuple[str, ...] = (
+    ".html", ".css", ".js", ".xml", ".svg", ".txt", ".md",
+    ".json", ".csv", ".geojson", ".yaml", ".yml",
+)
 DATARADE_TEXT_SCAN_SUFFIXES: Tuple[str, ...] = (".md", ".json", ".csv", ".geojson", ".html", ".txt", ".svg", ".css", ".js")
 GENERAL_ASSET_PREFIXES: Tuple[str, ...] = ("01_", "02_", "03_", "04_", "06_")
 
@@ -121,6 +132,8 @@ def validate_datarade_staged_file(fpath: Path, out_dir: Path, assert_hygiene: Ca
     """Validate path, extension, CRS/palette hygiene, and IP content of one staged Datarade file."""
     rel_path = fpath.relative_to(out_dir)
     rel = rel_path.as_posix()
+    if fpath.is_symlink():
+        raise ValueError(f"[BUILDER-BUILD-03] Forbidden symlink in Datarade kit: '{rel}'.")
     if fpath.suffix.lower() in (".parquet", ".geoparquet"):
         raise ValueError(f"[BUILDER-BUILD-03] Forbidden Parquet file in Datarade kit: '{rel}'.")
     if fpath.name == "s3_upload_manifest.json":
@@ -141,6 +154,9 @@ def audit_public_tree(src_dir: Path, required_files: Sequence[str], max_bytes: i
         rel_path = item.relative_to(src_dir)
         rel, parts_low = rel_path.as_posix(), {p.lower() for p in rel_path.parts}
         violations.extend(f"forbidden_dev_artifact:{rel}" for forb in PUBLIC_FORBIDDEN_PARTS if forb.lower() in parts_low)
+        if item.is_symlink():
+            violations.append(f"forbidden_symlink:{rel}")
+            continue
         if not item.is_file():
             continue
         files_checked += 1
