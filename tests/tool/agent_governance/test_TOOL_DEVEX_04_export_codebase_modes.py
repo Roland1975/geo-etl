@@ -63,7 +63,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert len(t_lines) <= 1380 and tree_bytes <= 192000 and tree_bytes <= 176000
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
-            assert slice_bytes < 36000 and slice_bytes < 32000, f"Slice L{st + 1}..{st + 200} exceeded 32000 B: {slice_bytes} B"
+            assert slice_bytes < 36000 and slice_bytes < 32000 and slice_bytes < 30000, f"Slice L{st + 1}..{st + 200} exceeded 30000 B: {slice_bytes} B"
         assert ExportAstSummarizerMixin in ExportCodebaseTool.__mro__ and ExportStructuredSummarizerMixin in ExportCodebaseTool.__mro__
         t_plain = tree_txt.splitlines()
         pcv_line = next(ln for ln in t_plain if "class ParquetContractValidator" in ln)
@@ -92,8 +92,8 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         bp_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql "))
         eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))
         assert "creates=[" in gtfs_sql_line and "creates=[]" not in gtfs_sql_line and "creates=[tmp_bp_res11_edges,{out_edges_table}]" in bp_sql_line and "creates=[]" not in bp_sql_line
-        assert "tags=[GLOBAL-ARC-1,10,23,25,27,42]" in eng_line and not any("tags=[" in ln for ln in t_plain if ln.startswith("tests/"))
-        assert all(any("tags=[" in ln for ln in t_plain if ln.startswith(pfx)) for pfx in ("config/", "core/", "executors/", "tools/", "main.py "))
+        assert "tags=[GLOBAL-ARC-1,10,23,25,27,42]" in eng_line and not any("tags=[" in ln for ln in t_plain if ln.startswith(("tests/", "core/sql/")) or "/mixins/" in ln.split(" ", 1)[0])
+        assert all(any("tags=[" in ln for ln in t_plain if ln.startswith(pfx)) for pfx in ("config/", "core/audit/", "core/udfs/", "core/utils/", "core/logic_", "executors/", "tools/", "main.py ", "makefiles/", "docker-compose.yml "))
         m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/007_plan_medium_agy_forensics_et_guardrails.md "))
         m01_line = next(ln for ln in t_plain if ln.startswith("docs/missions/001_plan_high_synchronisation_missions_generiques.md "))
         m06_line = next(ln for ln in t_plain if ln.startswith("docs/missions/006_plan_medium_surface_cli_makefile_et_contrat_cqrs.md "))
@@ -108,12 +108,12 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         ceilings = ExportCodebaseTool._resolve_fractal_ceilings()
         assert ceilings["TEST"] == 300
         for d_sub in ("tools", "tests", "core/sql/dummy"): (self.tmp_path / d_sub).mkdir(parents=True, exist_ok=True)
-        for rel_d, txt_d in (("tools/dummy_near.py", "# tools/dummy_near.py\n" + "x = 1\n" * 212), ("tools/dummy_ok.py", "# tools/dummy_ok.py\n" + "x = 1\n" * 211), ("tests/dummy_near.py", "# tests/dummy_near.py\n" + "x = 1\n" * 254), ("tests/dummy_ok.py", "# tests/dummy_ok.py\n" + "x = 1\n" * 253), ("core/sql/dummy/01_near.sql", "-- core/sql/dummy/01_near.sql\n" + "SELECT 1;\n" * 101)):
+        for rel_d, txt_d in (("tools/dummy_near.py", "# tools/dummy_near.py\n" + "x = 1\n" * 212), ("tools/dummy_ok.py", "# tools/dummy_ok.py\n" + "x = 1\n" * 211), ("tests/dummy_near.py", "# tests/dummy_near.py\n" + "x = 1\n" * 254), ("tests/dummy_ok.py", "# tests/dummy_ok.py\n" + "x = 1\n" * 253), ("core/sql/dummy/01_near.sql", "-- core/sql/dummy/01_near.sql\n-- [GLOBAL-ARC-10]\n" + "SELECT 1;\n" * 100)):
             (self.tmp_path / rel_d).write_text(txt_d, encoding="utf-8")
         near_py, ok_py = ExportCodebaseTool.summarize_repo_file_ast("tools/dummy_near.py", ceilings, root_dir=self.tmp_path)[0], ExportCodebaseTool.summarize_repo_file_ast("tools/dummy_ok.py", ceilings, root_dir=self.tmp_path)[0]
         near_tst, ok_tst = ExportCodebaseTool.summarize_repo_file_ast("tests/dummy_near.py", ceilings, root_dir=self.tmp_path)[0], ExportCodebaseTool.summarize_repo_file_ast("tests/dummy_ok.py", ceilings, root_dir=self.tmp_path)[0]
         near_sql = ExportCodebaseTool.summarize_repo_file_ast("core/sql/dummy/01_near.sql", ceilings, root_dir=self.tmp_path)[0]
-        assert "[213/250L!NEAR | def=0/-]" in near_py and "[212/250L | def=0/-]" in ok_py and "!NEAR" not in ok_py and "[255/300L!NEAR | def=0/-]" in near_tst and "[254/300L | def=0/-]" in ok_tst and "!NEAR" not in ok_tst and "[102/120L!NEAR]" in near_sql
+        assert "[213/250L!NEAR | def=0/-]" in near_py and "[212/250L | def=0/-]" in ok_py and "!NEAR" not in ok_py and "[255/300L!NEAR | def=0/-]" in near_tst and "[254/300L | def=0/-]" in ok_tst and "!NEAR" not in ok_tst and "[102/120L!NEAR]" in near_sql and "tags=[" not in near_sql
         assert "core/__init__.py [" not in tree_txt and "tools/mixins/export_codebase/__init__.py [" in tree_txt and "# core/engine.py\n" not in tree_txt and "VERSION ID:" not in tree_txt
         tpl_raw = Path(f"docs/{ver}/prompt_initio.txt").read_text(encoding="utf-8")
         assert len(tpl_raw.splitlines()) <= 35 and len(tpl_raw.encode("utf-8")) < 3500
@@ -227,9 +227,10 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert part_c["TOOL"] == 180 and part_c["PROD"] == 350 and part_c["YAML_SPEC"] == 45
         sw_tree = ast.parse((repo_root / "tools/mixins/export_codebase/mixin_section_writer.py").read_text(encoding="utf-8"))
         assert not any((isinstance(n, ast.ImportFrom) and n.module == "config.settings") or (isinstance(n, ast.Import) and any(a.name == "config.settings" for a in n.names)) for n in ast.walk(sw_tree))
-        (mod_repo / "pkg").mkdir(parents=True)
+        (mod_repo / "pkg/mixins").mkdir(parents=True)
         (mod_repo / "pkg/__init__.py").write_text("# pkg/__init__.py\n# [BUILDER-ARCH-01]\n", encoding="utf-8")
         (mod_repo / "pkg/builder.py").write_text("# pkg/builder.py\n# [BUILDER-ARCH-01] [BUILDER-SITE-02] [UTF-8] [ISO-8601]\ndef build_site() -> int:\n    return 1\n", encoding="utf-8")
+        (mod_repo / "pkg/mixins/mixin_demo.py").write_text("# pkg/mixins/mixin_demo.py\n# [BUILDER-ARCH-01]\nclass DemoMixin:\n    def run(self) -> int:\n        return 1\n", encoding="utf-8")
         mod_tree_lines = export_codebase(include_all=True, tree_only=True, root_dir=mod_repo).read_text(encoding="utf-8").splitlines()
-        init_ln, bldr_ln = next(ln for ln in mod_tree_lines if ln.startswith("pkg/__init__.py ")), next(ln for ln in mod_tree_lines if ln.startswith("pkg/builder.py "))
-        assert "tags=[BUILDER-ARCH-01]" in init_ln and "tags=[BUILDER-ARCH-01;BUILDER-SITE-02]" in bldr_ln and "UTF-8" not in bldr_ln and "ISO-8601" not in bldr_ln
+        init_ln, bldr_ln, mix_ln = next(ln for ln in mod_tree_lines if ln.startswith("pkg/__init__.py ")), next(ln for ln in mod_tree_lines if ln.startswith("pkg/builder.py ")), next(ln for ln in mod_tree_lines if ln.startswith("pkg/mixins/mixin_demo.py "))
+        assert "tags=[BUILDER-ARCH-01]" in init_ln and "tags=[BUILDER-ARCH-01;BUILDER-SITE-02]" in bldr_ln and "UTF-8" not in bldr_ln and "ISO-8601" not in bldr_ln and "tags=[" not in mix_ln and "class DemoMixin:" in mix_ln
