@@ -1,40 +1,25 @@
 # tests/test_BUILDER_SITE_02_public_render_and_samples.py
 
 from pathlib import Path
-import re
 from typing import Any, Dict, Tuple
-import xml.etree.ElementTree as ET
 import pytest
-import yaml
 
 from config.settings import load_config
 from core.logic_build_portal import PortalBuilderProcessor
 from core.mini_portal_rewriter import inject_mini_portal_seo
 from tests.mixin_builder_fixture import BuilderFixtureMixin
-from tools.publish_public import PublishPublicTool, REQUIRED_PUBLIC_FILES
-
-JINJA_PAGES: Tuple[str, ...] = (
-    "index.html",
-    "datasets/index.html",
-    "datasets/benelux-fr-de/index.html",
-    "datasets/belgium-national/index.html",
-    "datasets/luxembourg-greater-region/index.html",
-    "samples/index.html",
-    "legal/index.html",
-    "legal/attribution/index.html",
-    "legal/eula/index.html",
-    "legal/privacy/index.html",
+from tests.site_audit_helpers import (
+    assert_jinja_pages_a11y_and_seo,
+    assert_pro_full_mini_portals,
+    assert_public_logo_contract,
+    assert_sample_mini_portals,
+    assert_sitemap_css_catalog_and_mini_portals,
 )
-MAP_IMG_PAGES = {
-    "datasets/benelux-fr-de/index.html",
-    "datasets/belgium-national/index.html",
-    "datasets/luxembourg-greater-region/index.html",
-    "samples/index.html",
-}
+from tools.publish_public import PublishPublicTool, REQUIRED_PUBLIC_FILES
 
 
 def test_BUILDER_SITE_02_public_jinja_render_samples_and_legal(builder_workspace: Path) -> None:
-    """[BUILDER-SITE-02] Verifies EN multi-page Jinja2 build, rewritten sample portals, SEO files, and IP confinement."""
+    """[BUILDER-SITE-02] Verifies EN multi-page Jinja2 build, rewritten sample portals, SEO files, logo, and IP confinement."""
     cfg = load_config(builder_workspace)
     proc = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg)
     result = proc.run_build(target="public")
@@ -73,56 +58,9 @@ def test_BUILDER_SITE_02_public_jinja_render_samples_and_legal(builder_workspace
     assert '<div class="badge">Compliance · ATTRIBUTION</div>' in legal_idx and "13 official" not in legal_idx
     assert "13 official" not in (pub_dir / "legal/attribution/index.html").read_text(encoding="utf-8")
 
-    for slug, route_id in (("brussels-uccle", "dr_sample_brussels_free"), ("arlon-lux-border", "dr_sample_arlon_lux_border")):
-        s_root = pub_dir / "samples" / slug
-        sample_idx = (s_root / "index.html").read_text(encoding="utf-8")
-        assert '<html lang="en">' in sample_idx and "../../../style.css" not in sample_idx
-        assert "../../../../../data/" not in sample_idx and "../../../../../legal/" not in sample_idx
-        assert 'href="style.css"' in sample_idx and 'href="qa/sample_01_address_grid_res12.txt"' in sample_idx
-        assert f'src="assets/{route_id}_m1.svg"' in sample_idx and f'src="assets/{route_id}_m1_alt.svg"' in sample_idx
-        assert 'href="../../data/eula/DIRECT_B2B_EULA_TEMPLATE.md"' in sample_idx
-        assert 'href="../../index.html">Root</a>' in sample_idx and 'href="../index.html">Catalog</a>' in sample_idx
-        assert 'href="../index.html">Parent</a>' in sample_idx and 'href="../../../index.html"' not in sample_idx
-        assert '<a href="../../index.html">Home</a><span class="sep" aria-hidden="true">/</span><a href="../index.html">Free Samples</a>' in sample_idx
-        assert '<span class="crumb-current" aria-current="page">' in sample_idx
-        assert (s_root / "assets" / f"{route_id}_m1.svg").is_file() and (s_root / "assets" / f"{route_id}_m1_alt.svg").is_file()
-        assert (s_root / "qa" / "sample_01_address_grid_res12.txt").is_file()
-        table_html = (s_root / "sample_01_address_grid_res12.html").read_text(encoding="utf-8")
-        assert "../../../style.css" not in table_html and 'href="style.css"' in table_html
-        assert 'href="qa/sample_01_address_grid_res12.txt"' in table_html and '<a href="index.html">' in table_html
-
-    pro_checks = (
-        ("benelux-fr-de", "dr_corridor_public", "arlon-lux-border"),
-        ("belgium-national", "dr_be_public", "brussels-uccle"),
-        ("luxembourg-greater-region", "dr_lu_cb_public", "arlon-lux-border"),
-    )
-    for slug, route_id, expected_sample_slug in pro_checks:
-        assert f'href="datasets/{slug}/portal/index.html"' in index_html
-        assert f'href="../datasets/{slug}/portal/index.html"' in datasets_idx
-        detail_html = (pub_dir / "datasets" / slug / "index.html").read_text(encoding="utf-8")
-        assert "13 official" not in detail_html and f'href="../../datasets/{slug}/portal/index.html"' in detail_html
-        assert f'href="../../samples/{expected_sample_slug}/index.html">Try Free Sample (' in detail_html
-        detail_fig = detail_html.split('<figure class="map-frame">', 1)[1].split("</figure>", 1)[0]
-        assert 'width="1600" height="900"' in detail_fig and 'decoding="async"' in detail_fig
-        assert '<figcaption class="map-caption">' in detail_fig
-
-        p_root = pub_dir / "datasets" / slug / "portal"
-        pro_idx = (p_root / "index.html").read_text(encoding="utf-8")
-        assert '<html lang="en">' in pro_idx and "../../../style.css" not in pro_idx
-        assert "../../../../../data/" not in pro_idx and "../../../../../legal/" not in pro_idx
-        assert 'href="style.css"' in pro_idx and 'href="qa/pro_full_04_urban_poles_ref.txt"' in pro_idx
-        assert f'src="assets/{route_id}_m1.svg"' in pro_idx and f'src="assets/{route_id}_m1_alt.svg"' in pro_idx
-        assert 'href="../../../data/eula/DIRECT_B2B_EULA_TEMPLATE.md"' in pro_idx
-        assert 'href="../../../index.html">Root</a>' in pro_idx and 'href="../../index.html">Catalog</a>' in pro_idx
-        assert 'href="../index.html">Parent</a>' in pro_idx
-        assert '<a href="../../../index.html">Home</a><span class="sep" aria-hidden="true">/</span><a href="../../index.html">Datasets</a>' in pro_idx
-        assert '<span class="crumb-current" aria-current="page">Interactive Mini-Portal</span>' in pro_idx
-        assert (p_root / "assets" / f"{route_id}_m1.svg").is_file() and (p_root / "assets" / f"{route_id}_m1_alt.svg").is_file()
-        assert (p_root / "qa" / "pro_full_04_urban_poles_ref.txt").is_file()
-        pro_tbl = (p_root / "pro_full_04_urban_poles_ref.html").read_text(encoding="utf-8")
-        assert 'href="qa/pro_full_04_urban_poles_ref.txt"' in pro_tbl and "free_sample/FREE_SAMPLE/" not in pro_tbl
-        assert f'href="../../../samples/{expected_sample_slug}/index.html#sql-sample_m6"' in pro_tbl
-        assert '<a href="index.html">Interactive Mini-Portal</a>' in pro_tbl
+    assert_sample_mini_portals(pub_dir)
+    assert_pro_full_mini_portals(pub_dir, index_html, datasets_idx)
+    assert_public_logo_contract(pub_dir)
 
     assert list(pub_dir.rglob("*.parquet")) == []
     assert all("PRIVATE_OFFER" not in p.read_text(encoding="utf-8") for p in pub_dir.rglob("*.html"))
@@ -137,84 +75,11 @@ def test_BUILDER_SITE_02_public_jinja_render_samples_and_legal(builder_workspace
 def test_BUILDER_SITE_02_a11y_seo_sitemap_css_and_catalog_parity(
     public_built_workspace: Tuple[Path, Dict[str, Any], Path],
 ) -> None:
-    """[BUILDER-SITE-02] Verifies HTML5 landmarks, ARIA, img/link security, SEO/OG, XML sitemap, CSS, and catalog parity."""
+    """[BUILDER-SITE-02] Verifies HTML5 landmarks, ARIA, img/link security, SEO/OG, XML sitemap, CSS, logo, and catalog parity."""
     ws, cfg, pub_dir = public_built_workspace
-    for page_rel in JINJA_PAGES:
-        txt = (pub_dir / page_rel).read_text(encoding="utf-8")
-        assert '<html lang="en">' in txt and txt.endswith("\n"), page_rel
-        for landmark in ("<header", "</header>", "<nav", "</nav>", '<main id="main-content"', "</main>", "<footer", "</footer>"):
-            assert landmark in txt, f"{page_rel} missing {landmark}"
-        assert txt.count("<h1") == 1 and txt.count("</h1>") == 1, page_rel
-        assert 'aria-label="Primary navigation"' in txt and '<a class="skip-link" href="#main-content">' in txt, page_rel
-        if page_rel == "index.html":
-            assert txt.count('aria-current="page"') == 1
-        else:
-            assert 'aria-label="Breadcrumb"' in txt and '<span class="crumb-current" aria-current="page">' in txt
-            assert txt.count('aria-current="page"') == 2
-        imgs = re.findall(r"<img\b[^>]*>", txt)
-        assert len(imgs) >= (2 if page_rel in MAP_IMG_PAGES else 1), page_rel
-        for tag in imgs:
-            assert re.search(r'\balt="[^"]+"', tag), f"{page_rel} empty/missing alt: {tag}"
-            assert re.search(r'\bwidth="\d+"', tag) and re.search(r'\bheight="\d+"', tag), f"{page_rel} missing dims: {tag}"
-        ext_links = re.findall(r'<a\b[^>]*target="_blank"[^>]*>', txt)
-        assert any("https://www.linkedin.com/in/roland-civet/" in tag for tag in ext_links), page_rel
-        for tag in ext_links:
-            rel_m = re.search(r'\brel="([^"]+)"', tag)
-            assert rel_m is not None and {"noopener", "noreferrer"}.issubset(set(rel_m.group(1).split())), tag
-        assert re.search(r'\bclass="\s*"', txt) is None, page_rel
-        assert '<meta name="theme-color" content="#0B1120">' in txt
-        assert re.search(r'<meta name="description" content="[^"]+">', txt) is not None
-        assert re.search(r'<link rel="canonical" href="https://isfyou\.com/[^"]*">', txt) is not None
-        for meta_tok in ('property="og:type"', 'property="og:site_name"', 'property="og:title"', 'property="og:description"', 'property="og:url"', 'name="twitter:card"'):
-            assert meta_tok in txt, f"{page_rel} missing {meta_tok}"
-
-    sitemap_txt = (pub_dir / "sitemap.xml").read_text(encoding="utf-8")
-    assert sitemap_txt.endswith("\n")
-    ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
-    sm_root = ET.fromstring(sitemap_txt)
-    assert sm_root.tag == f"{ns}urlset"
-    url_nodes = sm_root.findall(f"{ns}url")
-    locs = [u.findtext(f"{ns}loc") or "" for u in url_nodes]
-    assert len(url_nodes) == 15 and len(set(locs)) == 15
-    assert all(loc.startswith("https://isfyou.com/") for loc in locs)
-    assert all(u.findtext(f"{ns}lastmod") == "2026-12-23" for u in url_nodes)
-    expected_locs = {
-        *(f"https://isfyou.com/{'' if p == 'index.html' else p.replace('index.html', '')}" for p in JINJA_PAGES),
-        *(f"https://isfyou.com/datasets/{s}/portal/" for s in ("benelux-fr-de", "belgium-national", "luxembourg-greater-region")),
-        *(f"https://isfyou.com/samples/{s}/" for s in ("brussels-uccle", "arlon-lux-border")),
-    }
-    assert set(locs) == expected_locs
-
-    css_txt = (pub_dir / "assets/css/site.css").read_text(encoding="utf-8")
-    for tok in ("#0B1120", "#22D3EE", ":focus-visible", "@media (max-width: 640px)", "@media (prefers-reduced-motion: reduce)"):
-        assert tok in css_txt
-    for violet_hex in ("#CC79A7", "#332288", "#882255"):
-        assert violet_hex not in css_txt.upper()
-
-    catalog = yaml.safe_load((ws / "config/site_public_catalog.yaml").read_text(encoding="utf-8"))
-    assert len(catalog["public_datasets"]) == 3 and all(d["sku_id"] == "PRO_FULL" for d in catalog["public_datasets"])
-    assert len(catalog["public_samples"]) == 2 and all(s["sku_id"] == "FREE_SAMPLE" for s in catalog["public_samples"])
-    assert len(catalog["legal_documents"]) == 3
-    ini_pub = [t.strip() for t in str(cfg["public_scope.allowed_public_territories"]).split(",") if t.strip()]
-    ini_smp = [t.strip() for t in str(cfg["public_scope.allowed_sample_territories"]).split(",") if t.strip()]
-    assert [d["territory_slug"] for d in catalog["public_datasets"]] == ini_pub
-    assert [s["territory_slug"] for s in catalog["public_samples"]] == ini_smp
-
-    mp_dirs = [*(pub_dir / "samples" / s for s in ("brussels-uccle", "arlon-lux-border")),
-               *(pub_dir / "datasets" / s / "portal" for s in ("benelux-fr-de", "belgium-national", "luxembourg-greater-region"))]
-    mp_htmls = sorted(p for d in mp_dirs for p in d.glob("*.html"))
-    assert len(mp_htmls) == 10
-    for hp in mp_htmls:
-        rel_p, htxt = hp.relative_to(pub_dir).as_posix(), hp.read_text(encoding="utf-8")
-        exp_canon = f"https://isfyou.com/{rel_p[:-10]}" if hp.name == "index.html" else f"https://isfyou.com/{rel_p}"
-        assert len(re.findall(r'<meta name="description" content="[^"]+">', htxt)) == 1, rel_p
-        assert htxt.count(f'<link rel="canonical" href="{exp_canon}">') == 1 and htxt.count('rel="canonical"') == 1, rel_p
-        if hp.name == "index.html":
-            assert exp_canon in expected_locs and exp_canon in locs
-    for d in mp_dirs:
-        mp_css = (d / "style.css").read_text(encoding="utf-8")
-        assert ".badge-private" not in mp_css and ".badge-public" in mp_css and ".badge-free_sample" in mp_css
-    assert ".badge-private" in (ws / "data/pins/v1.03.01/exports/release_v1.03.01/datarade/docs/portal/style.css").read_text(encoding="utf-8")
+    assert_jinja_pages_a11y_and_seo(pub_dir)
+    assert_sitemap_css_catalog_and_mini_portals(ws, cfg, pub_dir)
+    assert_public_logo_contract(pub_dir)
     once = inject_mini_portal_seo("<html><head></head></html>", "index.html", "index", Path("samples/x"), {"title": "X"}, "FREE_SAMPLE", "https://isfyou.com")
     assert inject_mini_portal_seo(once, "index.html", "index", Path("samples/x"), {"title": "X"}, "FREE_SAMPLE", "https://isfyou.com") == once
     with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*Missing </head>"):

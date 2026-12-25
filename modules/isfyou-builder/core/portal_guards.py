@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import re
+import struct
 from typing import Any, Callable, Dict, List, Mapping, Sequence, Set, Tuple
 
 from core.base_builder import BANNED_CRS_RE, BANNED_VIOLET_HEX_CODES
@@ -43,6 +44,70 @@ DATARADE_TEXT_SCAN_SUFFIXES: Tuple[str, ...] = (".md", ".json", ".csv", ".geojso
 GENERAL_ASSET_PREFIXES: Tuple[str, ...] = ("01_", "02_", "03_", "04_", "06_")
 
 HTML_LINK_RE = re.compile(r'(?:href|src)="([^"]+)"', re.IGNORECASE)
+LOGO_REL_PATH = "assets/img/logo.jpeg"
+LOGO_MAX_BYTES = 100_000
+LOGO_MIN_WIDTH = 360
+LOGO_MIN_HEIGHT = 100
+LOGO_MIN_RATIO = 3.4
+LOGO_MAX_RATIO = 3.8
+JPEG_SOF_MARKERS: Tuple[int, ...] = (0xC0, 0xC1, 0xC2)
+
+
+def parse_jpeg_dimensions(payload: bytes, source_label: str = LOGO_REL_PATH) -> Tuple[int, int]:
+    """Parse (width, height) from a JPEG SOF0/SOF1/SOF2 frame header using Python stdlib only."""
+    n = len(payload)
+    if n < 4 or payload[:2] != b"\xff\xd8":
+        raise ValueError(f"[BUILDER-PUB-04] Invalid JPEG header in '{source_label}': missing SOI marker.")
+    pos = 2
+    while pos < n:
+        if payload[pos] != 0xFF:
+            raise ValueError(f"[BUILDER-PUB-04] Invalid JPEG marker alignment in '{source_label}' at byte {pos}.")
+        while pos < n and payload[pos] == 0xFF:
+            pos += 1
+        if pos >= n:
+            break
+        marker = payload[pos]
+        pos += 1
+        if marker in (0xD9, 0xDA):
+            break
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            continue
+        if marker == 0x00 or pos + 2 > n:
+            raise ValueError(f"[BUILDER-PUB-04] Truncated or invalid JPEG marker 0x{marker:02X} in '{source_label}'.")
+        (seg_len,) = struct.unpack(">H", payload[pos : pos + 2])
+        if seg_len < 2 or pos + seg_len > n:
+            raise ValueError(f"[BUILDER-PUB-04] Invalid JPEG segment length ({seg_len}) in '{source_label}' for marker 0x{marker:02X}.")
+        if marker in JPEG_SOF_MARKERS:
+            if seg_len < 7:
+                raise ValueError(f"[BUILDER-PUB-04] Truncated JPEG SOF{marker - 0xC0} segment in '{source_label}' (len={seg_len}).")
+            height, width = struct.unpack(">HH", payload[pos + 3 : pos + 7])
+            if width <= 0 or height <= 0:
+                raise ValueError(f"[BUILDER-PUB-04] Non-positive JPEG dimensions ({width}x{height}) in '{source_label}'.")
+            return int(width), int(height)
+        pos += seg_len
+    raise ValueError(f"[BUILDER-PUB-04] No supported JPEG SOF0/SOF1/SOF2 marker found in '{source_label}'.")
+
+
+def audit_public_logo(src_dir: Path, logo_rel: str = LOGO_REL_PATH) -> List[str]:
+    """Audit public JPEG logo byte size, stdlib SOF0/SOF1/SOF2 dimensions, and aspect ratio."""
+    logo_path = src_dir / logo_rel
+    if not logo_path.is_file():
+        return [f"missing_logo:{logo_rel}"]
+    payload = logo_path.read_bytes()
+    violations: List[str] = []
+    if len(payload) > LOGO_MAX_BYTES:
+        violations.append(f"oversized_logo:{logo_rel} ({len(payload)} B > {LOGO_MAX_BYTES} B)")
+    try:
+        width, height = parse_jpeg_dimensions(payload, logo_rel)
+    except ValueError as exc:
+        violations.append(f"invalid_logo_jpeg:{logo_rel} ({exc})")
+        return violations
+    if width < LOGO_MIN_WIDTH or height < LOGO_MIN_HEIGHT:
+        violations.append(f"undersized_logo_dimensions:{logo_rel} ({width}x{height} < {LOGO_MIN_WIDTH}x{LOGO_MIN_HEIGHT})")
+    ratio = width / height
+    if not (LOGO_MIN_RATIO <= ratio <= LOGO_MAX_RATIO):
+        violations.append(f"invalid_logo_aspect_ratio:{logo_rel} ({ratio:.4f} outside [{LOGO_MIN_RATIO:.1f}, {LOGO_MAX_RATIO:.1f}])")
+    return violations
 
 
 def assert_datarade_content_clean(content: str, rel: str) -> None:
@@ -112,6 +177,8 @@ def audit_public_tree(src_dir: Path, required_files: Sequence[str], max_bytes: i
                 violations.append(f"escaped_link:{html_rel}->{ref}")
             elif not target.exists():
                 violations.append(f"broken_link:{html_rel}->{ref}")
+    if (src_dir / LOGO_REL_PATH).is_file():
+        violations.extend(audit_public_logo(src_dir))
     return violations, files_checked, len(html_files)
 
 

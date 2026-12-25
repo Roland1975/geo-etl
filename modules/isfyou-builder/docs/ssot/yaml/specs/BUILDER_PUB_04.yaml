@@ -16,7 +16,10 @@ specifications:
       dans REQUIRED_PUBLIC_FILES : 0 fichier Parquet/GeoParquet, 0 artefact dev/IDE/Docker/
       Makefile/missions, 0 fuite privée, scan contenu texte (PRIVATE_OFFER, V1_PROPTECH..
       V6_CROSSBORDER, AKIA/ASIA, eu-west-1, commandes CLI S3/AWS), 0 CRS legacy, 0 violet,
-      100 % des liens relatifs HTML résolus sans échappement hors dist/public/.
+      100 % des liens relatifs HTML résolus sans échappement hors dist/public/, et garde-fou
+      logo JPEG 100 % stdlib (parse_jpeg_dimensions et audit_public_logo supportant
+      SOF0/SOF1/SOF2 sur assets/img/logo.jpeg : <= 100 000 B, >= 360x100 px, ratio [3.4, 3.8],
+      rejet Fail-Fast [BUILDER-PUB-04] sur dépassement, sous-résolution, ratio ou corruption).
       3) Synchronisation sens unique via rsync -av --delete --exclude='.git' vers ../isfyou-site.
     implementation: "core/portal_guards.py, tools/publish_public.py, makefiles/02_publish.mk"
     test_binding:

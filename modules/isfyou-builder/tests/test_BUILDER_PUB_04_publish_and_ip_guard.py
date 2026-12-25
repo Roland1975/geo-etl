@@ -7,6 +7,8 @@ import subprocess
 from typing import Any, Dict, List, Tuple
 import pytest
 
+from core.portal_guards import LOGO_REL_PATH, audit_public_logo, parse_jpeg_dimensions
+from tests.site_audit_helpers import build_synthetic_jpeg
 from tools.publish_public import PublishPublicTool, main as publish_public_main
 
 
@@ -20,12 +22,7 @@ def test_BUILDER_PUB_04_publish_dry_run_apply_and_cli(
     dst_dir = ws.parent / "isfyou_site_out"
     seen_cmds: List[List[str]] = []
 
-    def fake_run(
-        cmd: List[str],
-        capture_output: bool = True,
-        text: bool = True,
-        check: bool = False,
-    ) -> subprocess.CompletedProcess[str]:
+    def fake_run(cmd: List[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         seen_cmds.append(list(cmd))
         return subprocess.CompletedProcess(cmd, 0, stdout="mock rsync ok\n", stderr="")
 
@@ -49,9 +46,8 @@ def test_BUILDER_PUB_04_publish_dry_run_apply_and_cli(
     assert rc == 0 and "apply=0" in out_cli and "\033[1;33m" in out_cli
     assert "--dry-run" in seen_cmds[-1] and "--exclude=.git" in seen_cmds[-1]
 
-    missing_dst = ws.parent / "nonexistent_site_out"
     with pytest.raises(FileNotFoundError, match=r"\[BUILDER-PUB-04\]"):
-        pub_tool.execute(apply=False, dst_override=missing_dst.as_posix())
+        pub_tool.execute(apply=False, dst_override=(ws.parent / "nonexistent_site_out").as_posix())
 
 
 def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(
@@ -92,7 +88,6 @@ def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(
                 pub_tool.audit_public_dist(pub_dir)
         finally:
             probe.unlink(missing_ok=True)
-
     assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
 
 
@@ -107,12 +102,7 @@ def test_BUILDER_PUB_04_audit_only_mode_and_cli(
     assert not missing_dst.exists()
     seen_cmds: List[List[str]] = []
 
-    def forbid_run(
-        cmd: List[str],
-        capture_output: bool = True,
-        text: bool = True,
-        check: bool = False,
-    ) -> subprocess.CompletedProcess[str]:
+    def forbid_run(cmd: List[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         seen_cmds.append(list(cmd))
         raise AssertionError(f"subprocess.run must not be called in audit_only mode: {cmd}")
 
@@ -123,22 +113,16 @@ def test_BUILDER_PUB_04_audit_only_mode_and_cli(
     out_audit = capsys.readouterr().out
     assert r_audit["apply"] == 0 and r_audit["audit_only"] is True and r_audit["mode"] == "AUDIT_ONLY"
     assert r_audit["dst_dir"] is None and r_audit["rsync_cmd"] == [] and r_audit["audit"]["status"] == "PASS"
-    assert "\033[1;36m" in out_audit and "\033[1;32m" in out_audit and "PASS" in out_audit
-    assert seen_cmds == []
+    assert "\033[1;36m" in out_audit and "\033[1;32m" in out_audit and "PASS" in out_audit and seen_cmds == []
 
-    rc = publish_public_main(
-        ["--audit-only", "--root-dir", ws.as_posix(), "--dst-dir", missing_dst.as_posix()]
-    )
+    rc = publish_public_main(["--audit-only", "--root-dir", ws.as_posix(), "--dst-dir", missing_dst.as_posix()])
     out_cli = capsys.readouterr().out
-    assert rc == 0 and "PASS" in out_cli and "\033[1;36m" in out_cli and "\033[1;32m" in out_cli
-    assert seen_cmds == []
+    assert rc == 0 and "PASS" in out_cli and "\033[1;36m" in out_cli and "\033[1;32m" in out_cli and seen_cmds == []
 
     with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\]"):
         pub_tool.execute(apply=True, audit_only=True, dst_override=missing_dst.as_posix())
-
-    missing_src = ws / "missing_public_src"
     with pytest.raises(FileNotFoundError, match=r"\[BUILDER-PUB-04\]"):
-        pub_tool.execute(audit_only=True, src_override=missing_src.as_posix(), dst_override=missing_dst.as_posix())
+        pub_tool.execute(audit_only=True, src_override=(ws / "missing_public_src").as_posix(), dst_override=missing_dst.as_posix())
 
     contaminated = pub_dir / "leak_probe.txt"
     contaminated.write_text("Leaked PRIVATE_OFFER pricing tier\n", encoding="utf-8")
@@ -157,22 +141,17 @@ def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(
     ws, cfg, pub_dir = public_built_workspace
     pub_tool = PublishPublicTool(root_dir=ws, config=cfg)
 
-    index_html = (pub_dir / "index.html").read_text(encoding="utf-8")
-    assert "Private vertical cuts available on request" in index_html
+    assert "Private vertical cuts available on request" in (pub_dir / "index.html").read_text(encoding="utf-8")
     assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
 
     benign_prose = pub_dir / "prose_check.txt"
-    benign_prose.write_text(
-        "Public regional note covering Asia and Asian trade corridors. Pre-signed AWS S3 delivery via HTTPS.\n",
-        encoding="utf-8",
-    )
+    benign_prose.write_text("Public regional note covering Asia and Asian trade corridors. Pre-signed AWS S3 delivery via HTTPS.\n", encoding="utf-8")
     try:
         assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
     finally:
         benign_prose.unlink(missing_ok=True)
 
-    syn_akia = "AKIA" + "0123456789AB"
-    syn_asia = "ASIA" + "9876543210CD"
+    syn_akia, syn_asia = "AKIA" + "0123456789AB", "ASIA" + "9876543210CD"
     cases: Tuple[Tuple[str, str, str], ...] = (
         ("scan_probe.html", '<!DOCTYPE html><html lang="en"><body>PRIVATE_OFFER</body></html>', "forbidden_private_offer_content"),
         ("scan_probe.md", "# Draft\nSKU V1_PROPTECH_TIER1\n", "forbidden_vertical_sku_content"),
@@ -198,5 +177,43 @@ def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(
                 pub_tool.audit_public_dist(pub_dir)
         finally:
             probe.unlink(missing_ok=True)
+    assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
 
+
+def test_BUILDER_PUB_04_stdlib_jpeg_logo_guard(
+    public_built_workspace: Tuple[Path, Dict[str, Any], Path],
+) -> None:
+    """[BUILDER-PUB-04] Verifies stdlib SOF0/SOF1/SOF2 JPEG logo parser and Fail-Fast size, resolution, ratio, and corruption guards."""
+    ws, cfg, pub_dir = public_built_workspace
+    pub_tool = PublishPublicTool(root_dir=ws, config=cfg)
+
+    for sof_marker in (0xC0, 0xC1, 0xC2):
+        assert parse_jpeg_dimensions(build_synthetic_jpeg(720, 200, sof_marker=sof_marker)) == (720, 200)
+    assert audit_public_logo(ws / "missing_logo_root") == [f"missing_logo:{LOGO_REL_PATH}"]
+    for bad_stream in (b"\xff\xd8\xff\xfe\x00\x04OK\xff\xd9", b"\xff\xd8\xff\xc2\x00\x05", b"\x89PNG\r\n\x1a\nFAKEPNG"):
+        with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\]"):
+            parse_jpeg_dimensions(bad_stream, "probe.jpeg")
+
+    logo_path = pub_dir / LOGO_REL_PATH
+    orig_logo = logo_path.read_bytes()
+    try:
+        for sof_marker in (0xC0, 0xC2):
+            logo_path.write_bytes(build_synthetic_jpeg(720, 200, sof_marker=sof_marker))
+            assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
+        neg_cases: Tuple[Tuple[bytes, str], ...] = (
+            (build_synthetic_jpeg(720, 200, sof_marker=0xC2, min_bytes=100_001), r"oversized_logo"),
+            (build_synthetic_jpeg(180, 50, sof_marker=0xC2), r"undersized_logo_dimensions"),
+            (build_synthetic_jpeg(359, 100, sof_marker=0xC0), r"undersized_logo_dimensions"),
+            (build_synthetic_jpeg(360, 99, sof_marker=0xC1), r"undersized_logo_dimensions"),
+            (build_synthetic_jpeg(400, 200, sof_marker=0xC0), r"invalid_logo_aspect_ratio"),
+            (build_synthetic_jpeg(800, 150, sof_marker=0xC2), r"invalid_logo_aspect_ratio"),
+            (b"\x89PNG\r\n\x1a\nFAKEPNG", r"invalid_logo_jpeg"),
+            (b"\xff\xd8\xff\xc2\x00\x05", r"invalid_logo_jpeg"),
+        )
+        for bad_payload, err_pat in neg_cases:
+            logo_path.write_bytes(bad_payload)
+            with pytest.raises(ValueError, match=rf"\[BUILDER-PUB-04\].*{err_pat}"):
+                pub_tool.audit_public_dist(pub_dir)
+    finally:
+        logo_path.write_bytes(orig_logo)
     assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"

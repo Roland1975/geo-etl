@@ -21,7 +21,9 @@ specifications:
       (../../../../../), breadcrumbs, injection SEO (meta description + canonical aligné
       sitemap) et purge CSS .badge-private via core/mini_portal_rewriter.py.
       4) 11 gabarits Jinja2 100 % EN sous config/templates/site/ et assets sous config/static/
-      (thème sombre #0B1120/#22D3EE, 0 violet, 0 CRS legacy, assets/img/logo.jpeg).
+      (thème sombre #0B1120/#22D3EE, 0 violet, 0 CRS legacy, contrat binaire assets/img/logo.jpeg
+      <= 100 000 B, >= 360x100 px, ratio [3.4, 3.8], SOF0/SOF1/SOF2 vérifié en stdlib via
+      core/portal_guards.py).
     implementation: "config/ini/portal_build.ini, config/site_public_catalog.yaml, config/static/**/*, config/templates/site/**/*, core/mini_portal_rewriter.py, core/portal_guards.py, core/mixins/builder_public/mixin_builder_public.py"
     test_binding:
       - "test_BUILDER_SITE_02_public_render_and_samples.py"
