@@ -19,14 +19,15 @@ specifications:
       incluant generic_modes, gabarits om_read|om_plan|om_write + 6 sections canoniques,
       audit_cmd et locked_upstream_couple_ro), docs/ssot/prompt_initio.txt, 9 prompts
       docs/prompts/{om,inv,run}_{read,plan,write}.txt (préfixe statique KV-cache > 85 %),
-      catalogue de 6 OM génériques docs/missions/001..006_*.md (dont 006 tests/templates/UX
+      catalogue de 6 OM génériques docs/missions/001..006_*.md (001 synchro pre-flight avec
+      filtrage om_targets, 005 hygiène AST/fractales near=0/over=0, 006 tests/templates/UX
       portails avec make audit-public et {release_id}/{build_id}) et suite documentaire
       (README.md, docs/guides/*) protégés par contrôle dynamique de parité du couple amont actif
       (portal_build.ini/meta_prompt.yaml), parité exacte docs/missions/0[0-4][0-9]_*.md, verrou
       regex snake_case ^[a-z][a-z0-9_]*\.md$ sur docs/guides/* (0 référence résiduelle GUIDE_*.md),
       garde anti-chevrons, garde-fou de cohérence doc (cibles Makefile, secrets, procédure logo
       JPEG stdlib) et gardes anti-dérive (0 couple obsolète, 0 outil parent geo-etl, 0 placeholder,
-      audit-public 004, immutabilité 005).
+      audit-public 004, immutabilité 001 + om_targets, helpers/near=0 005).
     implementation: "Dockerfile, requirements.txt, mypy.ini, pytest.ini, .gitignore, .dockerignore, Makefile, makefiles/00_helpers.mk, makefiles/01_build.mk, makefiles/02_publish.mk, tools/repo_tree.py, AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml, docs/ssot/prompt_initio.txt, docs/prompts/*, docs/missions/00[1-6]_*.md, README.md, docs/guides/*"
     test_binding:
       - "test_BUILDER_DEVEX_01_harness_and_om_contracts.py"

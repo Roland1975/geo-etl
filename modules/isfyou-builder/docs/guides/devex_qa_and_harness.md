@@ -55,14 +55,16 @@ La séparation entre le conteneur `isfyou-builder` et l'hôte parent `geo-etl` e
 
 | ID | Fichier `docs/missions/` | Mode / Gabarit | Périmètre |
 | :--- | :--- | :--- | :--- |
-| `001` | `001_plan_medium_hygiene_ast_et_fractales.md` | `READ_ONLY_PLAN` (`om_plan`) | Audit AST, plafonds fractals et étanchéité monorepo. |
+| `001` | `001_plan_high_synchronisation_missions_generiques_module.md` | `READ_ONLY_PLAN` (`om_plan`) | Synchronisation du catalogue générique `001..006` et filtrage `om_targets=`. |
 | `002` | `002_plan_high_mise_a_niveau_release_geo_etl.md` | `READ_ONLY_PLAN` (`om_plan`) | Plan de mise à niveau contrôlée du couple amont (anti-`latest`). |
 | `003` | `003_plan_medium_synchronisation_ssot_et_specs.md` | `READ_ONLY_PLAN` (`om_plan`) | Synchronisation de la matrice SSOT interne et des tags `[BUILDER-*]`. |
 | `004` | `004_read_medium_audit_ip_seo_et_liens_portail.md` | `READ_ONLY` (`om_read`) | Audit IP, SEO et intégrité des liens (`make audit-public`, `0` manifeste). |
-| `005` | `005_plan_high_synchronisation_missions_generiques_module.md` | `READ_ONLY_PLAN` (`om_plan`) | Synchronisation et parité du catalogue générique `001..006`. |
+| `005` | `005_plan_medium_hygiene_ast_et_fractales.md` | `READ_ONLY_PLAN` (`om_plan`) | Audit AST, plafonds fractals (`near=0, over=0`) et étanchéité monorepo. |
 | `006` | `006_plan_medium_tests_templates_et_ux_portails.md` | `READ_ONLY_PLAN` (`om_plan`) | Plan d'évolution tests, gabarits Jinja2 et UX des portails. |
 
 ### Plage one-shot, contrat machine & prompts KV-Cache
+
+- **Filtrage `om_targets` (`001`)** : piloté côté hôte (`orchestrator/`), l'OM `001` accepte `om_targets="003,004"` pour restreindre l'audit aux OM désignés, ou `om_targets="all"` (ou omis) pour un audit complet `001..006`, avec auto-spawn libre de missions atomiques `WRITE_COMMIT` par OM ciblé dans le bloc `isfyou-builder`.
 
 - **Plage one-shot (`050..999`)** : missions manuelles ou auto-spawnées `WRITE_COMMIT` (`max_spawn_depth: 1`), gitignorées, archivées sous `docs/missions/_archive/`.
 - **Contrat machine (`config/agent_harness_contract.yaml`)** : définit les balises `AUTO_PLAN_MANIFEST`, les modes `READ_ONLY` / `READ_ONLY_PLAN` / `WRITE_COMMIT`, l'en-tête 4 lignes + `6` sections canoniques, et le budget de découpage (`<= 12` fichiers hors `docs/` normatif, Fail-Fast `> 15`).

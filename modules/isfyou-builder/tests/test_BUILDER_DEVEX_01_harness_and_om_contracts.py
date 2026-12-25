@@ -131,7 +131,6 @@ def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_006() -> None:
     assert yaml.safe_load(dch.read_rel("config/agent_harness_contract.yaml"))["module_scope_contract"]["locked_upstream_couple_ro"] == expected_couple
 
     aws_cmd_re = re.compile(r"\baws\s+(?:s3|sts|iam|configure)\b")
-    om006_tokens = ("pytest", "config/templates/site", "config/site_public_catalog.yaml", "make audit-public", "{release_id}", "{build_id}")
     for rel, (om_id, mode, om_tpl) in dch.EXPECTED_GENERIC_OMS.items():
         path = dch.MODULE_ROOT / rel
         assert path.is_file(), f"Missing generic OM: {rel}"
@@ -145,15 +144,14 @@ def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_006() -> None:
         assert all(c == expected_couple for c in dch.EXPLICIT_COUPLE_RE.findall(txt)), f"Mismatched couple in {rel}"
         assert all(bad not in txt for bad in dch.FORBIDDEN_PARENT_TOOLS) and dch.PLACEHOLDER_RE.search(txt) is None
         assert all(tok in txt for tok in ("isfyou-builder", "requires_etl_replay: false", "make check-q"))
+        if om_id in dch.OM_REQUIRED_TOKENS:
+            assert all(tok in txt for tok in dch.OM_REQUIRED_TOKENS[om_id]), f"Missing OM {om_id} required token(s) in {rel}"
+        if om_id == "001":
+            assert re.search(r"(?:`?0`?|aucune)\s+alt[ée]ration[^\n]*prompt_initio\.txt", txt, re.IGNORECASE)
         if om_id == "002":
             assert re.search(r"(?:jamais|interdi\w+)[^\n]*latest|latest[^\n]*(?:jamais|interdi\w+)", txt, re.IGNORECASE)
         if om_id == "004":
-            assert "make audit-public" in txt and re.search(r"(?:`?0`?|aucun)\s+manifeste", txt, re.IGNORECASE)
-        if om_id == "005":
-            assert "001..006" in txt and "docs/ssot/prompt_initio.txt" in txt and "docs/prompts/*" in txt
-            assert re.search(r"(?:`?0`?|aucune)\s+alt[ée]ration[^\n]*prompt_initio\.txt", txt, re.IGNORECASE)
-        if om_id == "006":
-            assert all(tok in txt for tok in om006_tokens), f"Missing OM 006 business token(s) in {rel}"
+            assert re.search(r"(?:`?0`?|aucun)\s+manifeste", txt, re.IGNORECASE)
 
     generic_om_paths = sorted((dch.MODULE_ROOT / "docs/missions").glob("0[0-4][0-9]_*.md"))
     assert [p.relative_to(dch.MODULE_ROOT).as_posix() for p in generic_om_paths] == sorted(dch.EXPECTED_GENERIC_OMS.keys())

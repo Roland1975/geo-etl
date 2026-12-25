@@ -59,12 +59,18 @@ PROMPT_PLACEHOLDERS: Dict[str, Tuple[str, ...]] = {
     "docs/prompts/run_write.txt": (*_BASE_PH, "{REPORT_FILE}"),
 }
 EXPECTED_GENERIC_OMS: Dict[str, Tuple[str, str, str]] = {
-    "docs/missions/001_plan_medium_hygiene_ast_et_fractales.md": ("001", "READ_ONLY_PLAN", "om_plan"),
+    "docs/missions/001_plan_high_synchronisation_missions_generiques_module.md": ("001", "READ_ONLY_PLAN", "om_plan"),
     "docs/missions/002_plan_high_mise_a_niveau_release_geo_etl.md": ("002", "READ_ONLY_PLAN", "om_plan"),
     "docs/missions/003_plan_medium_synchronisation_ssot_et_specs.md": ("003", "READ_ONLY_PLAN", "om_plan"),
     "docs/missions/004_read_medium_audit_ip_seo_et_liens_portail.md": ("004", "READ_ONLY", "om_read"),
-    "docs/missions/005_plan_high_synchronisation_missions_generiques_module.md": ("005", "READ_ONLY_PLAN", "om_plan"),
+    "docs/missions/005_plan_medium_hygiene_ast_et_fractales.md": ("005", "READ_ONLY_PLAN", "om_plan"),
     "docs/missions/006_plan_medium_tests_templates_et_ux_portails.md": ("006", "READ_ONLY_PLAN", "om_plan"),
+}
+OM_REQUIRED_TOKENS: Dict[str, Tuple[str, ...]] = {
+    "001": ("001..006", "docs/ssot/prompt_initio.txt", "docs/prompts/*", "om_targets"),
+    "004": ("make audit-public",),
+    "005": ("tests/ast_guard_helpers.py", "tests/devex_contract_helpers.py", "tests/site_audit_helpers.py", "near=0, over=0"),
+    "006": ("pytest", "config/templates/site", "config/site_public_catalog.yaml", "make audit-public", "{release_id}", "{build_id}"),
 }
 EXPECTED_GUIDES: List[str] = [
     "docs/guides/datarade_editorial_kit.md",
