@@ -14,7 +14,9 @@ from tools.build_id_utils import (
     _GIT_BUILD_ID_RE,
     _LEGACY_LOT_RE,
     _OPTION1_LOT_RE,
+    allocate_next_build_seq,
     format_build_id,
+    parse_build_seq,
     parse_lot_from_name,
     resolve_current_build_id,
 )

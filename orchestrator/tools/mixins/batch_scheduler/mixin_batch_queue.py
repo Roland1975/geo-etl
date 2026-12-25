@@ -6,7 +6,7 @@ import fcntl, os, re
 from typing import Any, Dict, List, Optional
 import pyarrow as pa, pyarrow.parquet as pq, yaml
 
-from tools.base_tool import format_build_id, parse_lot_from_name
+from tools.base_tool import format_build_id, parse_build_seq, parse_lot_from_name
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_RUN_MODEL
 from tools.mixins.batch_scheduler.mixin_batch_target_scope import BatchTargetScopeMixin
 
@@ -110,7 +110,7 @@ class BatchQueueMixin:
             })
         ordered = self.order_queue_rows(rows)
         for idx, r in enumerate(ordered, start=1):
-            if not r["build_id"]: r["build_id"] = format_build_id(idx, int(r["lot"]), int(r["lot_minor"]))
+            if not r["build_id"]: seq = parse_build_seq(str(r.get("batch_id") or "")); r["build_id"] = format_build_id(seq if seq is not None else idx, int(r["lot"]), int(r["lot_minor"]))
         return ordered
 
     def write_queue_parquet_atomic(self: Any, rows: List[Dict[str, Any]]) -> Any:
@@ -140,7 +140,7 @@ class BatchQueueMixin:
             })
         norm_rows = self.order_queue_rows(norm_rows)
         for idx, r in enumerate(norm_rows, start=1):
-            if not r["build_id"]: r["build_id"] = format_build_id(idx, int(r["lot"]), int(r["lot_minor"]))
+            if not r["build_id"]: seq = parse_build_seq(str(r.get("batch_id") or "")); r["build_id"] = format_build_id(seq if seq is not None else idx, int(r["lot"]), int(r["lot_minor"]))
         rows[:] = norm_rows; q_path = batches_dir / "batch_queue.parquet"
         tmp_path = batches_dir / f"batch_queue.parquet.tmp.{os.getpid()}"
         pq.write_table(pa.Table.from_pylist(norm_rows, schema=BATCH_QUEUE_SCHEMA), tmp_path, compression="ZSTD")
@@ -169,7 +169,7 @@ class BatchQueueMixin:
                         r["parent_report"], r["parent_seq"] = str(r.get("parent_report") or ""), str(r.get("parent_seq") or "")
                     rows.sort(key=lambda r: (float(r["queue_rank"]), int(r["lot"]), int(r["lot_minor"]), str(r.get("queued_at") or ""), str(r["batch_id"])))
                     for idx, r in enumerate(rows, start=1):
-                        if not r["build_id"]: r["build_id"] = format_build_id(idx, int(r["lot"]), int(r["lot_minor"]))
+                        if not r["build_id"]: seq = parse_build_seq(str(r.get("batch_id") or "")); r["build_id"] = format_build_id(seq if seq is not None else idx, int(r["lot"]), int(r["lot_minor"]))
                     return rows
                 rows = self.bootstrap_queue_from_batches()
                 if ensure_exists: self.write_queue_parquet_atomic(rows)

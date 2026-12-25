@@ -68,6 +68,7 @@ class BatchReportsMixin:
             if toks and all(t in _VALID_OM_TYPES for t in toks):
                 return ",".join(dict.fromkeys(toks))
         row_commit = str((row or {}).get("commit_sha") or "").strip()
+        enq_paths = [p.strip() for p in str((row or {}).get("enqueued_paths") or "").split(",") if p.strip()]
         items: List[Tuple[Optional[Dict[str, Any]], Optional[Path], str, str, str]] = []
         if step_row is not None:
             seq, sid, slug = str(step_row.get("seq") or ""), str(step_row.get("source_id") or ""), str(step_row.get("slug") or "")
@@ -89,12 +90,28 @@ class BatchReportsMixin:
             elif batch_dir.is_dir() and (s_dirs := sorted(d for d in batch_dir.iterdir() if d.is_dir() and "__" in d.name)):
                 items = [(None, d, "", d.name.split("__", 1)[1].split("_", 1)[0], "") for d in s_dirs]
             elif row and (m_ids := [t.strip() for t in str(row.get("mission_ids") or "").split(",") if t.strip()]):
-                items = [(None, None, "", mid, "") for mid in m_ids]
+                for idx_m, mid in enumerate(m_ids):
+                    ep = enq_paths[idx_m] if len(enq_paths) == len(m_ids) else (
+                        next((p for p in enq_paths if Path(p).name.startswith(f"{int(mid):03d}_")), "") if mid.isdigit() else ""
+                    )
+                    items.append((None, None, "", mid, ep))
+            elif enq_paths:
+                items = [(None, None, "", "", ep) for ep in enq_paths]
             else:
                 return _COMMIT_OM_MAP.get(row_commit, "om-write")
         found: List[str] = []
-        t_rel = str(plan_doc.get("target_root_rel") or "").strip()
-        m_roots: List[Path] = list(dict.fromkeys([*([(batches_root / t_rel / "docs/missions").resolve()] if t_rel else []), (batches_root / "docs/missions").resolve(), (self.root_dir / "docs/missions").resolve()]))
+        m_roots: List[Path] = []
+        if t_rel := str(plan_doc.get("target_root_rel") or "").strip():
+            m_roots = [(batches_root / t_rel / "docs/missions").resolve()]
+        elif hasattr(self, "resolve_target_spec"):
+            inferred_t = infer_batch_target(row or {"batch_id": batch_dir.name}, batch_dir=batch_dir, default_target=DEFAULT_TARGET_NAME)
+            try:
+                t_spec = self.resolve_target_spec(batches_root, target_ref=inferred_t, orchestrator_root=getattr(self, "orchestrator_root", None))
+                m_roots = [(batches_root / str(t_spec["missions_rel"])).resolve()]
+            except (ValueError, FileNotFoundError):
+                m_roots = []
+        if not m_roots:
+            m_roots = list(dict.fromkeys([(batches_root / "docs/missions").resolve(), (self.root_dir / "docs/missions").resolve()]))
         for m_item, s_dir, s_commit, sid, src_file in items:
             m_type = str(m_item.get("om_type") or "").strip() if isinstance(m_item, dict) else ""
             if m_type in _VALID_OM_TYPES:

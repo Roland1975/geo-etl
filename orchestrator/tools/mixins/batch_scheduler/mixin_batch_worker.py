@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 import pyarrow.parquet as pq
 import yaml
 
-from tools.base_tool import format_build_id, now_brussels
+from tools.base_tool import format_build_id, now_brussels, parse_build_seq
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_materializer import DEQUEUE_GUARD_ERROR_CODES
@@ -102,8 +102,8 @@ class BatchWorkerMixin:
                         self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "git_dirty"})
                         final_rc = 1; break
                 rank_idx = next((i for i, r in enumerate(rows, start=1) if str(r["batch_id"]) == batch_id), 1)
-                cur_bid = str(target.get("build_id") or "").strip()
-                live_build_id = format_build_id(rank_idx, int(target["lot"]), int(target.get("lot_minor") or 0)) if (prev_status == "QUEUED" or not cur_bid) else cur_bid
+                cur_bid, b_seq = str(target.get("build_id") or "").strip(), parse_build_seq(batch_id)
+                live_build_id = cur_bid or format_build_id(b_seq if b_seq is not None else rank_idx, int(target["lot"]), int(target.get("lot_minor") or 0))
                 if not bool(target.get("materialized", True)):
                     self._dequeue_diag_done_id: Optional[str] = None
                     try: self.materialize_batch(target, live_build_id=live_build_id)

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import pyarrow as pa, pyarrow.parquet as pq
 
-from tools.base_tool import BaseCLITool, format_ascii_table, format_build_id, now_brussels, parse_lot_from_name, resolve_orchestrator_root, resolve_repo_root
+from tools.base_tool import BaseCLITool, allocate_next_build_seq, format_ascii_table, format_build_id, now_brussels, parse_lot_from_name, resolve_orchestrator_root, resolve_repo_root
 from tools.batch_scheduler_cli import build_arg_parser, main
 from tools.mixins.batch_scheduler import BATCH_QUEUE_SCHEMA, DEFAULT_AGY_INV_MODEL, DEFAULT_AGY_MODEL, DEFAULT_AGY_RUN_MODEL, STEP_LOG_FILES, VALID_QUEUE_STATUSES, AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilterMixin, AgySettingsMixin, AgyUsageHygieneMixin, BatchAdminMixin, BatchArchiveMixin, BatchAutoSpawnMixin, BatchControlMixin, BatchDequeueDiagMixin, BatchErgonomicsMixin, BatchExitClassifierMixin, BatchGitCommitMixin, BatchHierarchyMixin, BatchKvTelemetryMixin, BatchMaterializerMixin, BatchPtyHealingMixin, BatchQueueMixin, BatchReportsMixin, BatchResumeRecoveryMixin, BatchRunsMixin, BatchSelfHealRunnerMixin, BatchSpawnGuardsMixin, BatchSsotPublishMixin, BatchTargetScopeMixin, BatchTelemetryMixin, BatchWorkerMixin
 from tools.om_manager import OmManagerTool
@@ -123,14 +123,14 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
                     lot_minor = int(lot_minor_override) if lot_minor_override is not None else (self.detect_next_lot_minor(lot_num, q_rows=q_rows) if lot_num == parent_lot else 0)
                 else: lot_num, lot_minor = self.detect_next_lot_number(lot_override=lot_override, q_rows=q_rows), (int(lot_minor_override) if lot_minor_override is not None else 0)
                 now_dt = now_brussels(); now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
-                new_row: Dict[str, Any] = {"batch_id": _PENDING_OPTION1_ID, "lot": lot_num, "status": "QUEUED", "missions_count": len(queue), "mission_ids": mission_ids, "inv_model": c_inv_m, "run_model": c_run_m, "queued_at": now_iso, "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": "", "launch_command": launch_cmd, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "lot_minor": lot_minor, "parent_lot": parent_lot, "queue_rank": 0.0, "commit_sha": "", "build_id": "", "enqueued_paths": enq_paths, "enqueued_sha256": enq_sha, "materialized": bool(materialize), "parent_report": str(parent_report_rel or ""), "parent_seq": str(parent_seq or "")}
-                ordered_q = self.order_queue_rows(q_rows, insert_row=new_row, head=head, after_batch_id=after_bid or None)
-                q_rank_idx = next(i for i, r in enumerate(ordered_q, start=1) if str(r["batch_id"]) == _PENDING_OPTION1_ID)
-                build_id = format_build_id(q_rank_idx, lot_num, lot_minor)
+                build_seq = allocate_next_build_seq(q_rows, batches_dir=batches_dir)
+                build_id = format_build_id(build_seq, lot_num, lot_minor)
                 batch_id = f"{build_id}__{t_spec['name']}__{now_dt.strftime('%Y%m%d_%H%M%S')}"
                 batch_dir, batch_path = batches_dir / batch_id, f"data/batches/{batch_id}"
-                ordered_q[q_rank_idx - 1].update({"batch_id": batch_id, "batch_path": batch_path, "build_id": build_id})
-                if materialize: self.materialize_batch(ordered_q[q_rank_idx - 1], live_build_id=build_id, validate_dequeue=False, update_queue=False)
+                new_row: Dict[str, Any] = {"batch_id": batch_id, "lot": lot_num, "status": "QUEUED", "missions_count": len(queue), "mission_ids": mission_ids, "inv_model": c_inv_m, "run_model": c_run_m, "queued_at": now_iso, "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": batch_path, "launch_command": launch_cmd, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "lot_minor": lot_minor, "parent_lot": parent_lot, "queue_rank": 0.0, "commit_sha": "", "build_id": build_id, "enqueued_paths": enq_paths, "enqueued_sha256": enq_sha, "materialized": bool(materialize), "parent_report": str(parent_report_rel or ""), "parent_seq": str(parent_seq or "")}
+                ordered_q = self.order_queue_rows(q_rows, insert_row=new_row, head=head, after_batch_id=after_bid or None)
+                inserted_row = next(r for r in ordered_q if str(r["batch_id"]) == batch_id)
+                if materialize: self.materialize_batch(inserted_row, live_build_id=build_id, validate_dequeue=False, update_queue=False)
                 self.write_queue_parquet_atomic(ordered_q)
                 if auto_start and worker_pid is None and bg: spawned_pid = self.spawn_detached_worker()
             finally: fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)

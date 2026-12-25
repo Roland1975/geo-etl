@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 
-from tools.base_tool import format_build_id, parse_lot_from_name as _parse_lot_from_name
+from tools.base_tool import format_build_id, parse_build_seq, parse_lot_from_name as _parse_lot_from_name
 
 
 class BatchHierarchyMixin:
@@ -179,6 +179,7 @@ class BatchHierarchyMixin:
                 ordered.append(ins)
         for idx, r in enumerate(ordered):
             r["queue_rank"] = float((idx + 1) * 100)
-            if str(r.get("status") or "") == "QUEUED":
-                r["build_id"] = format_build_id(idx + 1, int(r["lot"]), lot_min_fn(r))
+            if not str(r.get("build_id") or "").strip():
+                seq = parse_build_seq(str(r.get("batch_id") or ""))
+                r["build_id"] = format_build_id(seq if seq is not None else (idx + 1), int(r["lot"]), lot_min_fn(r))
         return ordered

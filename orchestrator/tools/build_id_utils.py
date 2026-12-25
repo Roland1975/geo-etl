@@ -5,12 +5,13 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
+_BUILD_SEQ_RE = re.compile(r"^b(\d{1,5})-lot\d+(?:\.\d+)?(?:__|$)")
 _OPTION1_LOT_RE = re.compile(r"^b\d{1,5}-lot(\d+)(?:\.(\d+))?(?:__|$)")
 _LEGACY_LOT_RE = re.compile(r"_lot(\d+)(?:\.(\d+))?$")
 _GIT_BUILD_ID_RE = re.compile(
@@ -24,6 +25,27 @@ def format_build_id(rank: int, major: int, minor: int = 0) -> str:
         if isinstance(val, bool) or not isinstance(val, int) or val < 0:
             raise ValueError(f"[ORCH-BATCH-01] {label} must be a non-negative non-bool integer, got {val!r}.")
     return f"b{rank:04d}-lot{major}.{minor}"
+
+
+def parse_build_seq(name: str) -> Optional[int]:
+    """[ORCH-BATCH-01] Parses the integer build sequence from an Option-1 batch_id or build_id (bNNNN-lot*)."""
+    if not isinstance(name, str) or not (raw := name.strip().rstrip("/")) or not (clean := Path(raw).name):
+        return None
+    return int(m.group(1)) if (m := _BUILD_SEQ_RE.match(clean)) is not None else None
+
+
+def allocate_next_build_seq(rows: Sequence[Dict[str, Any]], batches_dir: Optional[Path] = None) -> int:
+    """[ORCH-BATCH-01] Allocates a strictly monotonic >=1 Option-1 bNNNN sequence across queue rows and disk archives."""
+    found: List[int] = [sum(1 for r in rows if str(r.get("batch_id") or "").strip() not in ("", "__PENDING_OPTION1_BATCH_ID__"))]
+    for row in rows:
+        for key in ("batch_id", "build_id"):
+            if (seq := parse_build_seq(str(row.get(key) or ""))) is not None:
+                found.append(seq)
+    if batches_dir is not None and (b_root := Path(batches_dir)).is_dir():
+        for scan_root in (b_root, b_root / "_archive", b_root / "archived"):
+            if scan_root.is_dir():
+                found.extend(seq for d in scan_root.glob("b*-lot*") if d.is_dir() and (seq := parse_build_seq(d.name)) is not None)
+    return max(found, default=0) + 1
 
 
 def parse_lot_from_name(name: str) -> Optional[Tuple[int, int]]:
@@ -76,7 +98,8 @@ def resolve_current_build_id(root_dir: Optional[Path] = None, batch_dir: Optiona
                 lot_min = int(minor_raw) if minor_raw is not None and str(minor_raw).strip() != "" else 0
                 if lot_num == 0 and (parsed_lot := parse_lot_from_name(str(row.get("batch_id") or ""))) is not None:
                     lot_num, lot_min = parsed_lot
-                return format_build_id(rank, lot_num, lot_min)
+                b_seq = parse_build_seq(str(row.get("batch_id") or ""))
+                return format_build_id(b_seq if b_seq is not None else rank, lot_num, lot_min)
         except (OSError, pa.ArrowInvalid, ValueError, KeyError, TypeError):
             pass
     try:
@@ -89,10 +112,13 @@ def resolve_current_build_id(root_dir: Optional[Path] = None, batch_dir: Optiona
 
 
 __all__ = [
+    "_BUILD_SEQ_RE",
     "_GIT_BUILD_ID_RE",
     "_LEGACY_LOT_RE",
     "_OPTION1_LOT_RE",
+    "allocate_next_build_seq",
     "format_build_id",
+    "parse_build_seq",
     "parse_lot_from_name",
     "resolve_current_build_id",
 ]
