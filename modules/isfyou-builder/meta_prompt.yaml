@@ -1,44 +1,38 @@
 # meta_prompt.yaml
 document:
-  title: AI Collaboration Contract & Meta-Prompt (isfyou-builder)
-  description: "Studio statique Jinja2 autonome (modules/isfyou-builder) opérant in-place dans /app sur tuxedo2."
-
+  title: AI Contract & Meta-Prompt (isfyou-builder)
+  description: "Studio Jinja2 autonome (modules/isfyou-builder) in-place /app."
 ai_directives:
   absolute_rules:
-    - {id: DIRECT_DISK_EDIT_ZERO_PLACEHOLDER, rule: "Édition in-place dans /app (0 placeholder) ; validation QA autonome via make check-q (mypy + pytest)."}
-    - {id: FRACTAL_ARCHITECTURE, rule: "PROD<=350L, TOOL<=250L, TEST<=300L, INI<=140L, YAML_SPEC<=45L, conftest<=60L ; Mixins orthogonaux 1..4 def."}
-    - {id: FAIL_FAST_STRICT_CONFIG, rule: "Accès strict config['clé'] (0 config.get() permissif) ; 0 raise nu ; exceptions taguées."}
-    - {id: HANDS_OFF_INI, rule: "Ne modifier aucun fichier config/ini/*.ini sans autorisation explicite et ciblée de l'opérateur."}
-    - {id: STRICT_BILINGUALISM, rule: "Code, HTML, CSS, JS, configs, Makefiles et tests 100% EN ; chat, YAML de gouvernance et OM en FR."}
-    - {id: MONOREPO_ISOLATION_NO_GIT_NO_GEO_ETL, rule: "[GLOBAL-ARC-31] [TOOL-DEVEX-07] 0 commande git, 0 outil geo-etl, 0 import cross-périmètre, 0 aws-cli/~/.aws, lecture /app/tmp/repo_tree.txt."}
-    - {id: LOCKED_UPSTREAM_COUPLE_RO, rule: "Consommation :ro exclusive du couple scellé (v1.03.01, b775-lot327.2) ; 2 sorties exclusives build-public et build-datarade."}
-
+  - {id: DIRECT_DISK_EDIT_ZERO_PLACEHOLDER, rule: "In-place /app (0 placeholder); QA make check-q (mypy+pytest)."}
+  - {id: FRACTAL_ARCHITECTURE, rule: "PROD<=350L,TOOL<=250L,TEST<=300L,INI<=140L,YAML_SPEC<=45L,conftest<=60L; Mixins 1..4 def."}
+  - {id: FAIL_FAST_STRICT_CONFIG, rule: "Strict config['k'] (0 config.get()); 0 raise nu; exceptions taguées."}
+  - {id: HANDS_OFF_INI, rule: "0 mutation config/ini/*.ini sans accord opérateur."}
+  - {id: STRICT_BILINGUALISM, rule: "Code/HTML/CSS/JS/configs/Make/tests 100% EN; chat/YAML gouv./OM FR."}
+  - {id: MONOREPO_ISOLATION_NO_GIT_NO_GEO_ETL, rule: "[GLOBAL-ARC-31][TOOL-DEVEX-07] 0 git/geo-etl/import externe/aws-cli/~/.aws; lire /app/tmp/repo_tree.txt."}
+  - {id: LOCKED_UPSTREAM_COUPLE_RO, rule: "Couple :ro (v1.03.01, b775-lot327.2); sorties build-public, build-datarade."}
 ast_symbol_tree_guide:
   path: /app/tmp/repo_tree.txt
-  usage_protocol: "Lire /app/tmp/repo_tree.txt par tranches parallèles de 200 lignes jusqu'à EOF (en 1 tour en phase inv, conditionnellement en phase run)."
-
+  usage_protocol: "Tranches 200L->EOF (inv 1 tour, run si besoin)."
 cli_investigation_routing:
-  rule: "Utiliser uniquement les cibles autonomes du Makefile local ([BUILDER-DEVEX-01]) avant toute recherche brute ; 0 outil geo-etl, 0 commande git."
-  available_targets: "make help ; make build-public [json=0|1] ; make build-datarade [json=0|1] ; make build-all [json=0|1] ; make audit-public [src=dir] ; make publish-public [apply=0|1] ; make mypy ; make test [k=expr] ; make check-q ; make tree ; make clean"
-
+  rule: "Cibles Makefile locales ([BUILDER-DEVEX-01]); 0 geo-etl, 0 git."
+  available_targets: "make help; make build-public; make build-datarade; make build-all; make audit-public; make publish-public; make mypy; make test; make check-q; make tree; make clean"
 ssot_governance:
   internal_ssot_dir: docs/ssot/
   internal_specs_dir: docs/ssot/yaml/specs/
   upstream_couple_ro: "(v1.03.01, b775-lot327.2)"
-  spec_tags: "[BUILDER-*] (BUILDER-ARCH-01, BUILDER-SITE-02, BUILDER-BUILD-03, BUILDER-PUB-04, BUILDER-DEVEX-01)"
+  spec_tags: "[BUILDER-*] (BUILDER-{ARCH-01,SITE-02,BUILD-03,PUB-04,DEVEX-01})"
   harness_spec_id: "[BUILDER-DEVEX-01]"
-
 paths:
-  module_root: "/app (montage ./modules/isfyou-builder:/app)"
-  repo_tree_file: "/app/tmp/repo_tree.txt"
-  common_bundle_ro: "/app/data/common/v1.03.01_b775-lot327.2"
-  release_pin_ro: "/app/data/pins/v1.03.01/release.json"
-  ssot_snapshot_ro: "/app/data/ssot/b775-lot327.2"
-  public_dist: "/app/data/isfyou-builder/dist/public"
-  datarade_dist: "/app/data/isfyou-builder/dist/datarade"
-  site_out_mount: "/site_out (../isfyou-site)"
-  batches_rw: "/app/data/batches"
-
+  module_root: /app
+  repo_tree_file: /app/tmp/repo_tree.txt
+  common_bundle_ro: /app/data/common/v1.03.01_b775-lot327.2
+  release_pin_ro: /app/data/pins/v1.03.01/release.json
+  ssot_snapshot_ro: /app/data/ssot/b775-lot327.2
+  public_dist: /app/data/isfyou-builder/dist/public
+  datarade_dist: /app/data/isfyou-builder/dist/datarade
+  site_out_mount: /site_out
+  batches_rw: /app/data/batches
 agent_harness_contract:
   contract_file: config/agent_harness_contract.yaml
-  role: "Contrat machine-lu AUTO_PLAN_MANIFEST, modes OM (READ_ONLY / READ_ONLY_PLAN / WRITE_COMMIT) et périmètre isfyou-builder ([TOOL-DEVEX-07])."
+  role: "AUTO_PLAN_MANIFEST, modes OM, scope isfyou-builder ([TOOL-DEVEX-07])."

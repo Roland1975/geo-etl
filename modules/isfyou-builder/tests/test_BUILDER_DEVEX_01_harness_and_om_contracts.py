@@ -53,12 +53,12 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
 
     # 4. AGENTS.md governance, SSOT matrix mention, and IP/AWS confinement
     agents_txt = dch.read_rel("AGENTS.md")
-    assert len(agents_txt.encode("utf-8")) <= 8000 and dch.LEGACY_PRIVATE_TARGET not in agents_txt
+    assert len(agents_txt.encode("utf-8")) <= 3600 and dch.LEGACY_PRIVATE_TARGET not in agents_txt
     assert all(tok in agents_txt for tok in dch.REQUIRED_AGENTS_TOKENS)
 
     # 5. meta_prompt.yaml & config/agent_harness_contract.yaml
     meta_txt = dch.read_rel("meta_prompt.yaml")
-    assert len(meta_txt.splitlines()) <= 135 and len(meta_txt.encode("utf-8")) <= 14000
+    assert len(meta_txt.splitlines()) <= 135 and len(meta_txt.encode("utf-8")) <= 2600
     assert dch.LEGACY_PRIVATE_TARGET not in meta_txt and "[BUILDER-DEVEX-01]" in meta_txt and "/app/tmp/repo_tree.txt" in meta_txt
     meta_doc = yaml.safe_load(meta_txt)
     expected_couple = dch.active_upstream_couple()
@@ -73,7 +73,7 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
 
     contract_txt = dch.read_rel("config/agent_harness_contract.yaml")
     contract_doc = yaml.safe_load(contract_txt)
-    assert "[BUILDER-DEVEX-01]" in contract_txt and isinstance(contract_doc, dict)
+    assert len(contract_txt.encode("utf-8")) <= 2400 and "[BUILDER-DEVEX-01]" in contract_txt and isinstance(contract_doc, dict)
     auto_cfg, scope_cfg = contract_doc["auto_spawn_read_only_contract"], contract_doc["module_scope_contract"]
     assert auto_cfg["target"] == "isfyou-builder"
     assert all(tok in str(auto_cfg["mission_catalog_conventions"]["generic_modes"]) for tok in ("001", "002", "003", "004", "005", "006", "READ_ONLY_PLAN", "om_plan", "READ_ONLY", "om_read"))

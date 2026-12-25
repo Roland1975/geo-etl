@@ -1,51 +1,47 @@
 # config/agent_harness_contract.yaml
-# [BUILDER-DEVEX-01] [TOOL-DEVEX-07] Agent harness and module scope contract
-
+# [BUILDER-DEVEX-01][TOOL-DEVEX-07]
 auto_spawn_read_only_contract:
   spec_id: TOOL-DEVEX-07
   target: isfyou-builder
   mission_modes:
-    READ_ONLY: "Audit monophase (inv_read->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY, 0 manifeste)."
-    READ_ONLY_PLAN: "Plan monophase (inv_plan->final_report.md, [SKIP RUN MONOPHASE], MUTATIONS: FORBIDDEN, COMMIT_SHA=READ_ONLY_PLAN, Fail-Fast si manifeste absent)."
-    WRITE_COMMIT: "Remédiation in-place dans modules/isfyou-builder/ (MUTATIONS: ALLOWED, validation make check-q, commit orchestré côté hôte geo-etl)."
+    READ_ONLY: "Audit monophase (inv_read, 0 mutation, 0 manifeste)."
+    READ_ONLY_PLAN: "Plan monophase (inv_plan, 0 mutation, manifeste requis)."
+    WRITE_COMMIT: "In-place modules/isfyou-builder/ (make check-q, commit geo-etl)."
   mission_catalog_conventions:
-    generic_range: "001..049 (suivis Git, pérennes ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"
-    generic_modes: "001, 002, 003, 005, 006 en READ_ONLY_PLAN (om_plan) ; 004 en READ_ONLY (om_read)."
-    oneshot_range: "050..999 (gitignorés, manuels/auto-spawn WRITE_COMMIT depth=1)"
-    archive_dir: "docs/missions/_archive/"
+    generic_range: "001..049 (0XX_{read|plan|write}_{high|medium}_{slug}.md)"
+    generic_modes: "001,002,003,005,006: READ_ONLY_PLAN (om_plan); 004: READ_ONLY (om_read)."
+    oneshot_range: "050..999 (gitignorés, depth=1)"
+    archive_dir: docs/missions/_archive/
   max_spawn_depth: 1
   max_non_doc_files_normative: 12
   max_non_doc_files_fail_fast: 15
-  split_1_to_n_rule: "Cible <=12 fichiers hors docs/, 0 OVER, 1 axe/sous-lot WRITE_COMMIT ; scinder >12 Depth-First (depth=1). Fail-Fast [TOOL-DEVEX-07] si >15. 0 placeholder entre chevrons dans title/context_source/validation_cmd/objectives ({slug})."
+  split_1_to_n_rule: "<=12 hors docs/, 0 OVER, 1 axe/lot; >12 split (depth=1); >15 Fail-Fast; 0 chevrons ({slug})."
   fractal_header_3_lines:
     line_1: "# docs/missions/<id>_<slug>.md"
-    line_2: "# Mission <id> [<READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT>] — <Titre>"
-    line_3: "<!-- MODE: <READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
-    line_4: "<!-- OM_TEMPLATE: <om_read|om_plan|om_write> --> (+ 6 sections canoniques : Contexte, Faits & Mesures, Rapports Sources, Objectif & Invariants, Pistes d'Exploration, Validation)"
-  manifest_markers:
-    start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
-    end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
+    line_2: "# Mission <id> [<MODE>] - <Titre>"
+    line_3: "<!-- MODE: <MODE> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->"
+    line_4: "<!-- OM_TEMPLATE: <om_read|om_plan|om_write> --> Contexte, Faits & Mesures, Rapports Sources, Objectif & Invariants, Pistes d'Exploration, Validation"
+  manifest_markers: {start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->", end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"}
   yaml_template: |
     mode: WRITE_COMMIT
     missions:
-      - slug: "{lot_slug_snake_case}"
-        target: "isfyou-builder"
-        title: "{titre_concis_1_axe}"
-        context_source: "{audit_source}"
-        objectives: ["{objectif_1}"]
-        target_files: ["modules/isfyou-builder/{fichier_1}"]
-        ssot_specs: ["BUILDER-DEVEX-01", "GLOBAL-ARC-31", "TOOL-DEVEX-07"]
-        requires_etl_replay: false
-        validation_cmd: "make check-q"
-
+    - slug: "{slug}"
+      target: isfyou-builder
+      title: "{t}"
+      context_source: "{src}"
+      objectives: ["{o}"]
+      target_files: ["modules/isfyou-builder/{f}"]
+      ssot_specs: [BUILDER-DEVEX-01, GLOBAL-ARC-31, TOOL-DEVEX-07]
+      requires_etl_replay: false
+      validation_cmd: make check-q
 module_scope_contract:
   spec_id: TOOL-DEVEX-07
   module_spec_id: BUILDER-DEVEX-01
   target: isfyou-builder
-  root_rel: "modules/isfyou-builder"
+  root_rel: modules/isfyou-builder
   requires_etl_replay: false
-  validation_cmd: "make check-q"
-  audit_cmd: "make audit-public"
+  validation_cmd: make check-q
+  audit_cmd: make audit-public
   locked_upstream_couple_ro: "(v1.03.01, b775-lot327.2)"
-  allowed_build_outputs: ["build-public", "build-datarade"]
-  forbidden_container_tools: ["git", "aws-cli", "docker"]
+  allowed_build_outputs: [build-public, build-datarade]
+  forbidden_container_tools: [git, aws-cli, docker]
