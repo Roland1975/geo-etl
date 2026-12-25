@@ -69,9 +69,9 @@ Le conteneur `isfyou-builder` applique une hygiène minimale stricte :
 ## 5. Guides Opérateur & Gouvernance
 
 ### Guides `docs/guides/`
-- [GUIDE_PUBLIC_PORTAL.md](docs/guides/GUIDE_PUBLIC_PORTAL.md) — Cycle complet du portail public EN `isfyou.com` (`build-public`, mini-portails, `42` SVG `v1.03.01`, réécriture relative 5 niveaux, dossiers légaux Datarade, `audit-public` et `publish-public`).
-- [GUIDE_DATARADE_EDITORIAL_KIT.md](docs/guides/GUIDE_DATARADE_EDITORIAL_KIT.md) — Validation Fail-Fast du triangle `:ro`, génération `build-datarade`, structure des `173` fichiers scellés et staging atomique avec `datarade_editorial_manifest.json`.
-- [GUIDE_DEVEX_QA_AND_HARNESS.md](docs/guides/GUIDE_DEVEX_QA_AND_HARNESS.md) — Harnais conteneur DevEx, `11` cibles Makefile, tollgate QA `make check-q`, matrice SSOT `BUILDER-*`, catalogue des `6` OM génériques `001..006` et orchestration multi-cibles côté hôte.
+- [public_portal.md](docs/guides/public_portal.md) — Cycle complet du portail public EN `isfyou.com` (`build-public`, mini-portails, `42` SVG `v1.03.01`, réécriture relative 5 niveaux, dossiers légaux Datarade, garde-fou logo JPEG stdlib, `audit-public` et `publish-public`).
+- [datarade_editorial_kit.md](docs/guides/datarade_editorial_kit.md) — Validation Fail-Fast du triangle `:ro`, génération `build-datarade`, structure des `173` fichiers scellés et staging atomique avec `datarade_editorial_manifest.json`.
+- [devex_qa_and_harness.md](docs/guides/devex_qa_and_harness.md) — Harnais conteneur DevEx, `11` cibles Makefile, tollgate QA `make check-q`, matrice SSOT `BUILDER-*`, catalogue des `6` OM génériques `001..006` et orchestration multi-cibles côté hôte.
 
 ### Gouvernance & SSOT Interne
 - [AGENTS.md](AGENTS.md) — Règles métier, étanchéité monorepo, confinement IP et sécurité conteneur.

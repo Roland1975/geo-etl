@@ -31,6 +31,7 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
     assert "[pytest]" in pytest_txt and "testpaths = tests" in pytest_txt
     for ignore_rel in (".gitignore", ".dockerignore"):
         assert "*.csv" not in dch.non_comment_lines(ignore_rel), f"Bare '*.csv' rule forbidden in {ignore_rel}"
+    assert "!docs/guides/*.md" in dch.non_comment_lines(".gitignore")
 
     # 3. Modular container-native Makefiles (zero docker exec, 11 real targets, clean preserves tmp/)
     root_mk, helpers_mk, all_mk = dch.read_rel("Makefile"), dch.read_rel("makefiles/00_helpers.mk"), dch.read_all_makefiles()
@@ -165,12 +166,15 @@ def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_006() -> None:
 
 
 def test_BUILDER_DEVEX_01_readme_and_guides_coherence() -> None:
-    """Validate README.md and docs/guides/ parity, active upstream couple, Make targets, and secret hygiene."""
+    """Validate README.md and docs/guides/ parity, snake_case regex, logo doc, Make targets, and secrets."""
     cfg = load_config(dch.MODULE_ROOT)
     release_id, build_id = str(cfg["sources.release_id"]), str(cfg["sources.build_id"])
     assert (dch.MODULE_ROOT / "README.md").is_file(), "Missing module README.md"
-    actual_guides = [p.relative_to(dch.MODULE_ROOT).as_posix() for p in sorted((dch.MODULE_ROOT / "docs/guides").glob("*.md"))]
-    assert actual_guides == dch.EXPECTED_GUIDES, f"Guides parity mismatch: {actual_guides}"
+    guide_files = sorted(p for p in (dch.MODULE_ROOT / "docs/guides").rglob("*") if p.is_file())
+    assert [p.relative_to(dch.MODULE_ROOT).as_posix() for p in guide_files] == dch.EXPECTED_GUIDES
+    assert all(dch.GUIDE_SNAKE_CASE_RE.fullmatch(p.name) for p in guide_files)
+    assert all(dch.GUIDE_SNAKE_CASE_RE.fullmatch(ok) for ok in ("public_portal.md", "datarade_editorial_kit.md", "devex_qa_and_harness.md"))
+    assert all(dch.GUIDE_SNAKE_CASE_RE.fullmatch(bad) is None for bad in ("GUIDE_PUBLIC_PORTAL.md", "Public_Portal.md", "public-portal.md", "1_guide.md", "public_portal.txt"))
 
     real_targets = set(re.findall(r"^([a-zA-Z0-9_-]+):(?!=)", dch.read_all_makefiles(), re.MULTILINE))
     assert real_targets == set(dch.EXPECTED_MAKE_TARGETS)
@@ -180,17 +184,21 @@ def test_BUILDER_DEVEX_01_readme_and_guides_coherence() -> None:
         assert link_re.search(readme_txt) is not None, f"Missing clickable README link to {guide_rel}"
         assert link_re.search(f"- `{guide_rel}`") is None
     draft_re = re.compile(r"\b(?:sous-lot|TODO|TBD)\b", re.IGNORECASE)
-    assert not draft_re.findall(readme_txt), f"Draft marker(s) in README.md: {draft_re.findall(readme_txt)}"
     assert draft_re.findall("sous-lot 2 TODO TBD") == ["sous-lot", "TODO", "TBD"]
+    assert dch.LEGACY_GUIDE_REF_RE.findall("GUIDE_PUBLIC_PORTAL.md") == ["GUIDE_PUBLIC_PORTAL.md"]
     secret_re = re.compile(r"(?:/home/|/Users/|C:\\|\.aws/credentials|(?:AKIA|ASIA)[0-9A-Z]{16}|accessKeys|[A-Za-z0-9_/-]+\.(?:pem|key)\b)")
     for rel in ("README.md", *dch.EXPECTED_GUIDES):
         txt = dch.read_rel(rel)
         assert release_id in txt and build_id in txt, f"Active couple ({release_id}, {build_id}) missing in {rel}"
         assert dch.OBSOLETE_RELEASE_RE.search(txt) is None and dch.OBSOLETE_BUILD_RE.search(txt) is None, f"Obsolete couple in {rel}"
-        allowed = real_targets | ({"batch-plan"} if rel == "docs/guides/GUIDE_DEVEX_QA_AND_HARNESS.md" else set())
+        assert not draft_re.findall(txt) and dch.LEGACY_GUIDE_REF_RE.findall(txt) == [], f"Draft/legacy ref in {rel}"
+        allowed = real_targets | ({"batch-plan"} if rel == "docs/guides/devex_qa_and_harness.md" else set())
         bad_targets = sorted(set(re.findall(r"\bmake\s+([a-zA-Z0-9_-]+)", txt)) - allowed)
         assert not bad_targets, f"Unknown make target(s) in {rel}: {bad_targets}"
         assert not secret_re.findall(txt), f"Sensitive path or secret leak in {rel}"
+    portal_doc = dch.read_rel("docs/guides/public_portal.md")
+    logo_tokens = ("logo_master.jpeg", "config/static/img/logo.jpeg", "720x200", "100 000", "360x100", "3.4", "3.8", "SOF0", "SOF2")
+    assert all(tok in portal_doc for tok in logo_tokens), "Missing logo guard/regeneration token(s) in public_portal.md"
 
 
 def test_BUILDER_DEVEX_01_repo_tree_excludes_data_and_marks_fractals(tmp_path: Path) -> None:

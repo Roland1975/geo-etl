@@ -20,6 +20,8 @@ PLACEHOLDER_RE = re.compile(r"<\s*[àa]\s+compl[ée]ter", re.IGNORECASE)
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 ANGLE_PLACEHOLDER_RE = re.compile(r"<[A-Za-zÀ-ÿ0-9_][A-Za-zÀ-ÿ0-9_.|/\s-]*>")
 HARDCODED_VERSION_OR_BUILD_RE = re.compile(r"(?<![A-Za-z0-9])(?:v\d+\.\d+(?:\.\d+)?|b\d+-lot\d+(?:\.\d+)?)(?![0-9])")
+GUIDE_SNAKE_CASE_RE = re.compile(r"^[a-z][a-z0-9_]*\.md$")
+LEGACY_GUIDE_REF_RE = re.compile(r"\bGUIDE_[A-Z0-9_]+\.md\b")
 
 REQUIRED_HARNESS_FILES: Tuple[str, ...] = (
     "Dockerfile", "requirements.txt", "mypy.ini", "pytest.ini", ".gitignore", ".dockerignore",
@@ -65,9 +67,9 @@ EXPECTED_GENERIC_OMS: Dict[str, Tuple[str, str, str]] = {
     "docs/missions/006_plan_medium_tests_templates_et_ux_portails.md": ("006", "READ_ONLY_PLAN", "om_plan"),
 }
 EXPECTED_GUIDES: List[str] = [
-    "docs/guides/GUIDE_DATARADE_EDITORIAL_KIT.md",
-    "docs/guides/GUIDE_DEVEX_QA_AND_HARNESS.md",
-    "docs/guides/GUIDE_PUBLIC_PORTAL.md",
+    "docs/guides/datarade_editorial_kit.md",
+    "docs/guides/devex_qa_and_harness.md",
+    "docs/guides/public_portal.md",
 ]
 REPO_TREE_FIXTURE_FILES: Dict[str, str] = {
     "data/batches/x.txt": "skip\n", "tmp/old.txt": "skip\n", "core/__pycache__/x.pyc": "skip\n",

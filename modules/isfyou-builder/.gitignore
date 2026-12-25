@@ -47,6 +47,7 @@ docs/*
 docs/*/*
 !docs/*/yaml/
 !docs/*/prompt_initio.txt
+!docs/guides/*.md
 !docs/guides/*/
 !docs/guides/*/*.md
 !docs/architecture/*.md

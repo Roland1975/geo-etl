@@ -9,7 +9,8 @@ specifications:
       Spécifie le harnais conteneur, QA et agentique autonome de modules/isfyou-builder :
       1) Socle conteneur Python 3.11 slim (Dockerfile, AGY 1.5.30 SHA-512, ubuntu 1000, rsync,
       0 git, 0 aws-cli), 5 dépendances pinnées (requirements.txt), mypy.ini
-      (disallow_untyped_defs = True), pytest.ini, .gitignore/.dockerignore (0 *.csv nu).
+      (disallow_untyped_defs = True), pytest.ini, .gitignore/.dockerignore (0 *.csv nu,
+      règle explicite !docs/guides/*.md en profondeur 2 dans .gitignore).
       2) Makefiles modulaires 100 % autonomes exposant 11 cibles Makefile (Makefile,
       makefiles/{00_helpers,01_build,02_publish}.mk, 0 docker exec, clean préservant strictement
       tmp/) et générateur déterministe d'arborescence AST/fractale tools/repo_tree.py (exclusion
@@ -17,13 +18,15 @@ specifications:
       3) Gouvernance IA (AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml
       incluant generic_modes, gabarits om_read|om_plan|om_write + 6 sections canoniques,
       audit_cmd et locked_upstream_couple_ro), docs/ssot/prompt_initio.txt, 9 prompts
-      docs/prompts/{om,inv,run}_{read,plan,write}.txt (préfixe statique KV-cache > 85 %) et
+      docs/prompts/{om,inv,run}_{read,plan,write}.txt (préfixe statique KV-cache > 85 %),
       catalogue de 6 OM génériques docs/missions/001..006_*.md (dont 006 tests/templates/UX
       portails avec make audit-public et {release_id}/{build_id}) et suite documentaire
       (README.md, docs/guides/*) protégés par contrôle dynamique de parité du couple amont actif
-      (portal_build.ini/meta_prompt.yaml), parité exacte docs/missions/0[0-4][0-9]_*.md, garde
-      anti-chevrons, garde-fou de cohérence doc (cibles Makefile, secrets) et gardes anti-dérive
-      (0 couple obsolète, 0 outil parent geo-etl, 0 placeholder, audit-public 004, immutabilité 005).
+      (portal_build.ini/meta_prompt.yaml), parité exacte docs/missions/0[0-4][0-9]_*.md, verrou
+      regex snake_case ^[a-z][a-z0-9_]*\.md$ sur docs/guides/* (0 référence résiduelle GUIDE_*.md),
+      garde anti-chevrons, garde-fou de cohérence doc (cibles Makefile, secrets, procédure logo
+      JPEG stdlib) et gardes anti-dérive (0 couple obsolète, 0 outil parent geo-etl, 0 placeholder,
+      audit-public 004, immutabilité 005).
     implementation: "Dockerfile, requirements.txt, mypy.ini, pytest.ini, .gitignore, .dockerignore, Makefile, makefiles/00_helpers.mk, makefiles/01_build.mk, makefiles/02_publish.mk, tools/repo_tree.py, AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml, docs/ssot/prompt_initio.txt, docs/prompts/*, docs/missions/00[1-6]_*.md, README.md, docs/guides/*"
     test_binding:
       - "test_BUILDER_DEVEX_01_harness_and_om_contracts.py"
