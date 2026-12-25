@@ -68,9 +68,27 @@ EXPECTED_GENERIC_OMS: Dict[str, Tuple[str, str, str]] = {
 }
 OM_REQUIRED_TOKENS: Dict[str, Tuple[str, ...]] = {
     "001": ("001..006", "docs/ssot/prompt_initio.txt", "docs/prompts/*", "om_targets"),
-    "004": ("make audit-public",),
+    "002": (
+        "tests/devex_contract_helpers.py", "tests/site_audit_helpers.py", "om_targets", "near=0, over=0",
+        "docs/guides/public_portal.md", "docs/guides/datarade_editorial_kit.md", "docs/guides/devex_qa_and_harness.md",
+        "720x200", ".badge-private",
+    ),
+    "003": (
+        "docs/guides/public_portal.md", "docs/guides/datarade_editorial_kit.md", "docs/guides/devex_qa_and_harness.md",
+        "README.md", "!docs/guides/*.md", r"^[a-z][a-z0-9_]*\.md$", "om_targets", "near=0, over=0",
+    ),
+    "004": (
+        "make audit-public", "core/mini_portal_rewriter.py", "core/portal_guards.py", "tests/site_audit_helpers.py",
+        "meta description", "canonical", ".badge-private", "parse_jpeg_dimensions", "audit_public_logo",
+        "SOF0", "SOF1", "SOF2", "100 000", "360x100", "3.4", "3.8",
+        "config/static/img/logo.jpeg", "720x200", "25 340", "logo_master.jpeg",
+    ),
     "005": ("tests/ast_guard_helpers.py", "tests/devex_contract_helpers.py", "tests/site_audit_helpers.py", "near=0, over=0"),
-    "006": ("pytest", "config/templates/site", "config/site_public_catalog.yaml", "make audit-public", "{release_id}", "{build_id}"),
+    "006": (
+        "pytest", "config/templates/site", "config/site_public_catalog.yaml", "make audit-public", "{release_id}", "{build_id}",
+        "tests/site_audit_helpers.py", "tests/devex_contract_helpers.py", "om_targets", "near=0, over=0",
+        "docs/guides/public_portal.md", "720x200", "core/mini_portal_rewriter.py", ".badge-private",
+    ),
 }
 EXPECTED_GUIDES: List[str] = [
     "docs/guides/datarade_editorial_kit.md",

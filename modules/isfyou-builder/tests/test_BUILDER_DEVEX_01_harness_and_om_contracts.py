@@ -130,6 +130,7 @@ def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_006() -> None:
     assert yaml.safe_load(dch.read_rel("meta_prompt.yaml"))["ssot_governance"]["upstream_couple_ro"] == expected_couple
     assert yaml.safe_load(dch.read_rel("config/agent_harness_contract.yaml"))["module_scope_contract"]["locked_upstream_couple_ro"] == expected_couple
 
+    assert set(dch.OM_REQUIRED_TOKENS) == {"001", "002", "003", "004", "005", "006"}
     aws_cmd_re = re.compile(r"\baws\s+(?:s3|sts|iam|configure)\b")
     for rel, (om_id, mode, om_tpl) in dch.EXPECTED_GENERIC_OMS.items():
         path = dch.MODULE_ROOT / rel
@@ -143,9 +144,10 @@ def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_006() -> None:
         assert expected_couple in txt and dch.OBSOLETE_RELEASE_RE.search(txt) is None and dch.OBSOLETE_BUILD_RE.search(txt) is None
         assert all(c == expected_couple for c in dch.EXPLICIT_COUPLE_RE.findall(txt)), f"Mismatched couple in {rel}"
         assert all(bad not in txt for bad in dch.FORBIDDEN_PARENT_TOOLS) and dch.PLACEHOLDER_RE.search(txt) is None
+        assert dch.LEGACY_GUIDE_REF_RE.findall(txt) == [], f"Legacy guide ref in {rel}"
         assert all(tok in txt for tok in ("isfyou-builder", "requires_etl_replay: false", "make check-q"))
-        if om_id in dch.OM_REQUIRED_TOKENS:
-            assert all(tok in txt for tok in dch.OM_REQUIRED_TOKENS[om_id]), f"Missing OM {om_id} required token(s) in {rel}"
+        missing_toks = [tok for tok in dch.OM_REQUIRED_TOKENS[om_id] if tok not in txt]
+        assert not missing_toks, f"Missing OM {om_id} token(s) in {rel}: {missing_toks}"
         if om_id == "001":
             assert re.search(r"(?:`?0`?|aucune)\s+alt[ée]ration[^\n]*prompt_initio\.txt", txt, re.IGNORECASE)
         if om_id == "002":
