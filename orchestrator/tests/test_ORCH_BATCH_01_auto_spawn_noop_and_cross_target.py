@@ -111,7 +111,11 @@ def test_declarative_replay_policy_dags_exemptions_and_module_only() -> None:
     chk = BatchAutoSpawnMixin._validate_replay_and_validation_cmd
 
     # DEVEX_ONLY OK vs pipeline file with false rejected
+    assert "README.md" in geo["replay_policy"]["devex_exact_files"]
     chk(1, {"requires_etl_replay": False, "target_files": ["tools/a.py"], "validation_cmd": "make check-q"}, geo)
+    chk(1, {"requires_etl_replay": False, "target_files": ["README.md"], "validation_cmd": "make check-q"}, geo)
+    with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\]"):
+        chk(1, {"requires_etl_replay": False, "target_files": ["README.md"], "validation_cmd": "pytest -q"}, geo)
     with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\]"):
         chk(1, {"requires_etl_replay": False, "target_files": ["core/logic_iso_x.py"], "validation_cmd": "make check-q"}, geo)
 

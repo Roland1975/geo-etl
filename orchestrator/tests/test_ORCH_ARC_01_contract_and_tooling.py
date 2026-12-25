@@ -3,38 +3,22 @@
 
 import os, re, subprocess, sys
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Any, Dict, List, Set, Tuple
 import pytest, yaml
 
 from tools.base_tool import resolve_orchestrator_root
-from tools.export_codebase import (
-    audit_fractal_budgets, classify_fractal_category, compute_ast_def_budget,
-    load_fractal_ceilings, main as export_main, sync_repo_tree,
-)
+from tools.export_codebase import audit_fractal_budgets, classify_fractal_category, compute_ast_def_budget, load_fractal_ceilings, main as export_main, sync_repo_tree
 from tools.sync_headers import default_prefix, main as sync_headers_main, sync_all_headers, validate_file_header
 
-_CANONICAL_TARGET_KEYS: Tuple[str, ...] = (
-    "root_rel", "missions_rel", "allowed_git_prefixes", "forbidden_git_prefixes",
-    "docker_container", "supports_etl_replay", "qa_command", "qa_stamp_command",
-    "smoke_command", "tree_command", "sync_headers_command", "ssot_publish_command",
-    "pythonpath_rel", "prompts_rel",
-)
-_SSOT_PUB_KEYS: Tuple[str, ...] = (
-    "spec_id", "master_repo", "output_rel_dir", "index_filename", "manifest_filename",
-    "auto_publish_on_lot_done", "default_scope", "pin_symlink_active",
-    "trigger_path_prefixes", "trigger_exact_files", "consumer_pin_schema", "publish_hook_key",
-)
+_CANONICAL_TARGET_KEYS: Tuple[str, ...] = ("root_rel", "missions_rel", "allowed_git_prefixes", "forbidden_git_prefixes", "docker_container", "supports_etl_replay", "qa_command", "qa_stamp_command", "smoke_command", "tree_command", "sync_headers_command", "ssot_publish_command", "pythonpath_rel", "prompts_rel")
+_SSOT_PUB_KEYS: Tuple[str, ...] = ("spec_id", "master_repo", "output_rel_dir", "index_filename", "manifest_filename", "auto_publish_on_lot_done", "default_scope", "pin_symlink_active", "trigger_path_prefixes", "trigger_exact_files", "consumer_pin_schema", "publish_hook_key")
+_MAKE_CMD_KEYS: Tuple[str, ...] = ("tree_command", "qa_command", "qa_stamp_command", "smoke_command", "sync_headers_command", "ssot_publish_command")
 
 
 def _write_mini_ini(root: Path, ceil: int = 20) -> None:
     ini = root / "config/ini/orchestrator.ini"
     ini.parent.mkdir(parents=True, exist_ok=True)
-    ini.write_text(
-        f"; config/ini/orchestrator.ini\n[fractal_limits]\nmax_lines_python = {ceil}\nmax_lines_prod = {ceil}\n"
-        f"max_lines_tools = {ceil}\nmax_lines_test = {ceil}\nmax_lines_ini = {ceil}\n"
-        f"max_lines_conftest = {max(1, ceil // 2)}\nmax_lines_yaml_spec = {max(1, ceil // 2)}\n",
-        encoding="utf-8",
-    )
+    ini.write_text(f"; config/ini/orchestrator.ini\n[fractal_limits]\nmax_lines_python = {ceil}\nmax_lines_prod = {ceil}\nmax_lines_tools = {ceil}\nmax_lines_test = {ceil}\nmax_lines_ini = {ceil}\nmax_lines_conftest = {max(1, ceil // 2)}\nmax_lines_yaml_spec = {max(1, ceil // 2)}\n", encoding="utf-8")
 
 
 def test_agent_harness_contract_schema_and_replay_policy() -> None:
@@ -70,7 +54,7 @@ def test_agent_harness_contract_schema_and_replay_policy() -> None:
     assert rp["spec_id"] == "TOOL-DEVEX-17" and rp["corridor_full_toi"] == "benelux_fr_de"
     assert rp["dual_sentinels"] == ["brussels_ring2_res6", "westhoek_rural_ring1_res6"]
     assert set(rp["excluded_nano_sentinels"]) == {"uccle_churchill", "uccle_commune", "colfontaine_commune"}
-    assert "config/ini/exp_build_canonical_packs.ini" in rp["release_closure_exemption"]["allowed_non_devex_files"]
+    assert "README.md" in rp["devex_exact_files"] and "config/ini/exp_build_canonical_packs.ini" in rp["release_closure_exemption"]["allowed_non_devex_files"]
     assert rp["docker_compose_module_exemption"]["forbidden_services"] == ["valhalla", "valhalla-2"]
     for dag_name in ("exports", "infra", "overture"):
         dag_cfg = rp["dags"][dag_name]
@@ -89,27 +73,13 @@ def test_export_codebase_tree_and_budget_audit(tmp_path: Path) -> None:
         assert classify_fractal_category(sample) == cat
 
     _write_mini_ini(tmp_path, ceil=20)
-    near_lines = [
-        "# tools/sample_tool.py", '"""[ORCH-ARC-01] Sample tool."""',
-        "class SampleRunner:", "    def run(self, x: int) -> int:", "        return x + 1",
-        "def helper(a: int) -> int:", "    return a", *[f"VAL_{i} = {i}" for i in range(11)],
-    ]
-    fixture_files: Dict[str, str] = {
-        "tools/sample_tool.py": "\n".join(near_lines) + "\n",
-        "Makefile": "# Makefile\ncheck-q:\n\t@true\n",
-        "config/sample.yaml": "# config/sample.yaml\nalpha: 1\n",
-        "docs/missions/055_ephemeral.md": "# temp\n",
-        "tmp/ignored.py": "x = 1\n",
-        "data/ignored.py": "x = 1\n",
-    }
+    near_lines = ["# tools/sample_tool.py", '"""[ORCH-ARC-01] Sample tool."""', "class SampleRunner:", "    def run(self, x: int) -> int:", "        return x + 1", "def helper(a: int) -> int:", "    return a", *[f"VAL_{i} = {i}" for i in range(11)]]
+    fixture_files: Dict[str, str] = {"tools/sample_tool.py": "\n".join(near_lines) + "\n", "Makefile": "# Makefile\ncheck-q:\n\t@true\n", "config/sample.yaml": "# config/sample.yaml\nalpha: 1\n", "docs/missions/055_ephemeral.md": "# temp\n", "tmp/ignored.py": "x = 1\n", "data/ignored.py": "x = 1\n"}
     for rel, content in fixture_files.items():
         p = tmp_path / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(content, encoding="utf-8")
-
     tree_txt = sync_repo_tree(root_dir=tmp_path).read_text(encoding="utf-8")
-    for expected in ("tools/sample_tool.py [18/20L!NEAR | def=2/-]", "tags=[ORCH-ARC-01]", "  class SampleRunner: run(1)", "  def helper(1)"):
-        assert expected in tree_txt
-    for excluded in ("055_ephemeral.md", "tmp/ignored.py", "data/ignored.py"):
-        assert excluded not in tree_txt
+    assert all(exp in tree_txt for exp in ("tools/sample_tool.py [18/20L!NEAR | def=2/-]", "tags=[ORCH-ARC-01]", "  class SampleRunner: run(1)", "  def helper(1)"))
+    assert all(exc not in tree_txt for exc in ("055_ephemeral.md", "tmp/ignored.py", "data/ignored.py"))
     assert export_main(["--budget", "--root-dir", str(tmp_path)]) == 0
 
     over_py = tmp_path / "tools/too_long.py"
@@ -182,24 +152,16 @@ def test_makefile_targets_wired_without_inline_snippets() -> None:
     mk_txt = (orch_root / "Makefile").read_text(encoding="utf-8")
     assert mk_txt.splitlines()[0] == "# Makefile"
     qa_targets = ("help", "mypy", "test", "sync-headers", "budget", "tree", "check-q", "clean")
-    cli_targets = (
-        "om-read", "om-plan", "om-write", "om-lint", "batch-plan", "batch-status",
-        "batch-resume", "batch-stop", "batch-cancel", "batch-archive", "batch-export-reports", "batch-agy-clean",
-    )
+    cli_targets = ("om-read", "om-plan", "om-write", "om-lint", "batch-plan", "batch-status", "batch-resume", "batch-stop", "batch-cancel", "batch-archive", "batch-export-reports", "batch-agy-clean")
     m_phony = re.search(r"(?m)^\.PHONY:((?:.*\\\n)*.*)$", mk_txt)
     assert m_phony is not None
     phony_tokens = set(m_phony.group(1).replace("\\", " ").split())
     for tgt in qa_targets + cli_targets:
-        assert tgt in phony_tokens, f"Missing '{tgt}' in .PHONY"
-        assert re.search(rf"(?m)^{re.escape(tgt)}:", mk_txt), f"Missing rule '{tgt}:' in Makefile"
-    for tok in ("tools/sync_headers.py --no-tree", "tools/export_codebase.py --budget", "tools/export_codebase.py --tree-only", "check-q: budget mypy test", "tools/om_manager.py", "tools/batch_scheduler.py", "--om-targets", "--target"):
-        assert tok in mk_txt, f"Missing '{tok}' in Makefile"
+        assert tgt in phony_tokens and re.search(rf"(?m)^{re.escape(tgt)}:", mk_txt), f"Missing '{tgt}' in Makefile/.PHONY"
+    assert all(tok in mk_txt for tok in ("tools/sync_headers.py --no-tree", "tools/export_codebase.py --budget", "tools/export_codebase.py --tree-only", "check-q: budget mypy test", "tools/om_manager.py", "tools/batch_scheduler.py", "--om-targets", "--target"))
     assert "$(PYTHON) -c" not in mk_txt and "python3 -c" not in mk_txt
-
     help_p = subprocess.run(["make", "help"], cwd=str(orch_root), capture_output=True, text=True, check=False)
-    assert help_p.returncode == 0, help_p.stderr
-    assert all(tgt in help_p.stdout for tgt in qa_targets + cli_targets)
-
+    assert help_p.returncode == 0 and all(tgt in help_p.stdout for tgt in qa_targets + cli_targets)
     probes = (
         (["make", "-n", "batch-plan", "ids=001", "target=orchestrator", "om_targets=001,002"], ('tools/batch_scheduler.py plan --ids "001"', '--target "orchestrator"', '--om-targets "001,002"', "--bg")),
         (["make", "-n", "om-read", "slug=sample_audit", "target=orchestrator", "dryrun=1"], ('SLUG="sample_audit"', 'tools/om_manager.py read --slug "$SLUG"', '--target "orchestrator"', "--dryrun")),
@@ -208,15 +170,74 @@ def test_makefile_targets_wired_without_inline_snippets() -> None:
     )
     for cmd, expected_tokens in probes:
         proc = subprocess.run(cmd, cwd=str(orch_root), capture_output=True, text=True, check=False)
-        assert proc.returncode == 0, f"{cmd} failed: {proc.stderr}"
-        for tok in expected_tokens:
-            assert tok in proc.stdout, f"Expected '{tok}' in `{cmd}` output:\n{proc.stdout}"
-
+        assert proc.returncode == 0 and all(tok in proc.stdout for tok in expected_tokens), f"{cmd} failed: {proc.stderr}\n{proc.stdout}"
     mp_doc = yaml.safe_load((orch_root / "meta_prompt.yaml").read_text(encoding="utf-8"))
-    assert mp_doc["ssot_governance"]["active_specs"] == ["ORCH-ARC-01", "ORCH-BATCH-01", "ORCH-AGY-01"]
-    assert mp_doc["ssot_governance"]["planned_specs"] == [] and mp_doc["paths"]["cutover_runbook"] == "docs/CUTOVER_RUNBOOK.md"
+    assert mp_doc["ssot_governance"]["active_specs"] == ["ORCH-ARC-01", "ORCH-BATCH-01", "ORCH-AGY-01"] and mp_doc["ssot_governance"]["planned_specs"] == [] and mp_doc["paths"]["cutover_runbook"] == "docs/CUTOVER_RUNBOOK.md"
     assert all(tgt in str(mp_doc["cli_investigation_routing"]) for tgt in cli_targets + ("om_targets=",))
     agents_txt = (orch_root / "AGENTS.md").read_text(encoding="utf-8")
     assert all(tok in agents_txt for tok in ("ORCH-ARC-01", "ORCH-BATCH-01", "ORCH-AGY-01", "CUTOVER_RUNBOOK.md", "verify_workspace_trusted()")) and "status: planned" not in agents_txt
     rb_txt = (orch_root / "docs/CUTOVER_RUNBOOK.md").read_text(encoding="utf-8")
     assert rb_txt.strip() and rb_txt.splitlines()[0] == "<!-- docs/CUTOVER_RUNBOOK.md -->"
+
+
+def _collect_make_targets(target_root: Path) -> Set[str]:
+    """[ORCH-ARC-01] Collects explicit Make targets from Makefile and recursively included .mk files."""
+    makefile = target_root / "Makefile"
+    if not makefile.is_file():
+        raise FileNotFoundError(f"[ORCH-ARC-01] Missing Makefile: {makefile}")
+    targets: Set[str] = set()
+    visited: Set[Path] = set()
+    stack: List[Path] = [makefile.resolve()]
+    while stack:
+        cur = stack.pop()
+        if cur in visited or not cur.is_file():
+            continue
+        visited.add(cur)
+        txt = cur.read_text(encoding="utf-8")
+        for m in re.finditer(r"(?m)^([A-Za-z0-9_.-]+(?:\s+[A-Za-z0-9_.-]+)*)\s*:(?![=:])", txt):
+            targets.update(tok for tok in m.group(1).split() if not tok.startswith("."))
+        for m in re.finditer(r"(?m)^\s*(?:-include|sinclude|include)\s+(.+)$", txt):
+            stack.extend((target_root / inc).resolve() for inc in m.group(1).split("#", 1)[0].split())
+    return targets
+
+
+def _audit_contract_make_commands(contract: Dict[str, Any], repo_root: Path) -> List[str]:
+    """[ORCH-ARC-01] Audits declared contract make commands against each target Makefile/include tree."""
+    errs: List[str] = []
+    for t_name, spec in contract["workspace_targets"]["targets"].items():
+        t_root = (repo_root / spec["root_rel"]).resolve()
+        if not (t_root / "Makefile").is_file():
+            errs.append(f"{t_name}: missing Makefile in {t_root}")
+            continue
+        defined = _collect_make_targets(t_root)
+        for key in _MAKE_CMD_KEYS:
+            cmd = spec[key] if key in spec else None
+            toks = cmd.split() if isinstance(cmd, str) else []
+            if not toks or toks[0] != "make":
+                continue
+            for tgt in (t for t in toks[1:] if not t.startswith("-") and "=" not in t):
+                if tgt not in defined:
+                    errs.append(f"{t_name}.{key}: missing make target '{tgt}'")
+    return errs
+
+
+def test_contract_make_commands_exist_in_target_makefiles(tmp_path: Path) -> None:
+    """[ORCH-ARC-01] Verifies multi-target contract make commands exist on real repo and lot356.0 fixture."""
+    orch_root = resolve_orchestrator_root()
+    repo_root = orch_root.parent
+    contract = yaml.safe_load((orch_root / "config/agent_harness_contract.yaml").read_text(encoding="utf-8"))
+    assert _audit_contract_make_commands(contract, repo_root) == []
+    for t_name in ("geo-etl", "orchestrator", "isfyou-builder"):
+        t_root = (repo_root / contract["workspace_targets"]["targets"][t_name]["root_rel"]).resolve()
+        assert {"tree", "check-q"} <= _collect_make_targets(t_root), f"Missing tree/check-q on '{t_name}'"
+
+    mini_root = tmp_path / "modules/isfyou-builder"
+    (mini_root / "makefiles").mkdir(parents=True)
+    (mini_root / "Makefile").write_text("include makefiles/00_helpers.mk\n", encoding="utf-8")
+    mk_helpers = mini_root / "makefiles/00_helpers.mk"
+    mk_helpers.write_text(".PHONY: check-q\ncheck-q:\n\t@true\n", encoding="utf-8")
+    mini_contract: Dict[str, Any] = {"workspace_targets": {"targets": {"isfyou-builder": {"root_rel": "modules/isfyou-builder", "tree_command": "make tree", "qa_command": "make check-q", "qa_stamp_command": None, "smoke_command": None, "sync_headers_command": None, "ssot_publish_command": "python3 tools/publish_ssot.py"}}}}
+    errs = _audit_contract_make_commands(mini_contract, tmp_path)
+    assert len(errs) == 1 and all(tok in errs[0] for tok in ("isfyou-builder", "tree_command", "tree"))
+    mk_helpers.write_text(".PHONY: check-q tree\ncheck-q:\n\t@true\ntree:\n\t@true\n", encoding="utf-8")
+    assert _audit_contract_make_commands(mini_contract, tmp_path) == []

@@ -91,6 +91,7 @@ workspace_targets:
           - "config/audit_rules.yaml"
           - ".gitignore"
           - "mypy.ini"
+          - "README.md"
         release_closure_exemption:
           allowed_non_devex_files: ["config/ini/exp_build_canonical_packs.ini"]
           required_validation_tokens: ["make pin", "make check-q"]
