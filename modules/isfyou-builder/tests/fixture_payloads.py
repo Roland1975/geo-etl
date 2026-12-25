@@ -1,5 +1,5 @@
 # tests/fixture_payloads.py
-"""[BUILDER-ARCH-01] [BUILDER-DEVEX-01] Shared hermetic fixture payloads, mutation helpers, and DevEx tables."""
+"""[BUILDER-ARCH-01] Shared hermetic fixture payloads and mutation helpers."""
 
 from contextlib import contextmanager
 import json
@@ -46,60 +46,6 @@ MINI_PORTAL_SPECS: Tuple[Tuple[str, str, str, str, str, str], ...] = (
     ("be_national", "public", "PRO_FULL", "dr_be_public", "pro_full_04_urban_poles_ref", "sample_brussels_uccle/free_sample/FREE_SAMPLE/index.html#sql-sample_m6"),
     ("lu_crossborder_basin", "public", "PRO_FULL", "dr_lu_cb_public", "pro_full_04_urban_poles_ref", "sample_arlon_lux_border/free_sample/FREE_SAMPLE/index.html#sql-sample_m6"),
 )
-REQUIRED_HARNESS_FILES: Tuple[str, ...] = (
-    "Dockerfile", "requirements.txt", "mypy.ini", "pytest.ini", ".gitignore", ".dockerignore",
-    "Makefile", "makefiles/00_helpers.mk", "makefiles/01_build.mk", "makefiles/02_publish.mk",
-    "config/agent_harness_contract.yaml", "AGENTS.md", "meta_prompt.yaml",
-    "docs/ssot/prompt_initio.txt", "docs/ssot/yaml/specs/00_document.yaml",
-    *(f"docs/prompts/{p}_{m}.txt" for p in ("om", "inv", "run") for m in ("read", "plan", "write")),
-)
-EXPECTED_MAKE_TARGETS: Tuple[str, ...] = (
-    "help", "mypy", "test", "check-q", "tree", "clean",
-    "build-public", "build-datarade", "build-all", "audit-public", "publish-public",
-)
-REQUIRED_AGENTS_TOKENS: Tuple[str, ...] = (
-    "build-public", "build-datarade", RELEASE_ID, BUILD_ID,
-    "4d548e71ce4eb4da22831cea5fafb0e554376b0152ba21d57c94073f7ab11489",
-    "29d25dc2ebd29e6621cb7d709cd3307d2e1c5fc83c8cfb7f795752ba2d72cee0",
-    "~/.aws", "AWS_*", "docs/ssot/yaml/specs/", "[BUILDER-DEVEX-01]", "001..006", "orchestrator/",
-)
-REQUIRED_META_KEYS: Tuple[str, ...] = (
-    "document", "ai_directives", "ast_symbol_tree_guide", "cli_investigation_routing",
-    "ssot_governance", "paths", "agent_harness_contract",
-)
-OM_TEMPLATE_EXPECTED: Dict[str, Tuple[str, str]] = {
-    "docs/prompts/om_read.txt": ("READ_ONLY", "FORBIDDEN"),
-    "docs/prompts/om_plan.txt": ("READ_ONLY_PLAN", "FORBIDDEN"),
-    "docs/prompts/om_write.txt": ("WRITE_COMMIT", "ALLOWED"),
-}
-_BASE_PH: Tuple[str, ...] = ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}")
-PROMPT_PLACEHOLDERS: Dict[str, Tuple[str, ...]] = {
-    "docs/prompts/inv_read.txt": (*_BASE_PH, "{REPORT_FILE}", "{DRAFT_CONTENT}"),
-    "docs/prompts/inv_plan.txt": (*_BASE_PH, "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}", "{DRAFT_CONTENT}"),
-    "docs/prompts/inv_write.txt": (*_BASE_PH, "{DRAFT_CONTENT}"),
-    "docs/prompts/run_read.txt": (*_BASE_PH, "{REPORT_FILE}"),
-    "docs/prompts/run_plan.txt": (*_BASE_PH, "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}"),
-    "docs/prompts/run_write.txt": (*_BASE_PH, "{REPORT_FILE}"),
-}
-EXPECTED_GENERIC_OMS: Dict[str, Tuple[str, str, str]] = {
-    "docs/missions/001_plan_medium_hygiene_ast_et_fractales.md": ("001", "READ_ONLY_PLAN", "om_plan"),
-    "docs/missions/002_plan_high_mise_a_niveau_release_geo_etl.md": ("002", "READ_ONLY_PLAN", "om_plan"),
-    "docs/missions/003_plan_medium_synchronisation_ssot_et_specs.md": ("003", "READ_ONLY_PLAN", "om_plan"),
-    "docs/missions/004_read_medium_audit_ip_seo_et_liens_portail.md": ("004", "READ_ONLY", "om_read"),
-    "docs/missions/005_plan_high_synchronisation_missions_generiques_module.md": ("005", "READ_ONLY_PLAN", "om_plan"),
-    "docs/missions/006_plan_medium_tests_templates_et_ux_portails.md": ("006", "READ_ONLY_PLAN", "om_plan"),
-}
-EXPECTED_GUIDES: List[str] = [
-    "docs/guides/GUIDE_DATARADE_EDITORIAL_KIT.md",
-    "docs/guides/GUIDE_DEVEX_QA_AND_HARNESS.md",
-    "docs/guides/GUIDE_PUBLIC_PORTAL.md",
-]
-REPO_TREE_FIXTURE_FILES: Dict[str, str] = {
-    "data/batches/x.txt": "skip\n", "tmp/old.txt": "skip\n", "core/__pycache__/x.pyc": "skip\n",
-    "core/near_mod.py": "class SampleBox:\n    def run(self) -> None:\n        pass\n\ndef helper() -> None:\n    pass\n" + "# x\n" * 292,
-    "docs/ssot/yaml/specs/BUILDER_TEST_01.yaml": "# s\n" * 40,
-    "tools/over_tool.py": "# o\n" * 251, "core/ok_mod.py": "# ok\n" * 10,
-}
 
 
 def build_territory_features() -> List[Dict[str, Any]]:
