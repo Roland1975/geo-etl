@@ -8,7 +8,7 @@ import yaml
 
 from config.settings import load_config
 from tests import devex_contract_helpers as dch
-from tools.repo_tree import write_repo_tree
+from tools.repo_tree import render_repo_tree, write_repo_tree
 
 
 def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
@@ -209,9 +209,22 @@ def test_BUILDER_DEVEX_01_repo_tree_excludes_data_and_marks_fractals(tmp_path: P
     out_path = tmp_path / "tmp/repo_tree.txt"
     stats = write_repo_tree(tmp_path, out_path)
     txt = out_path.read_text(encoding="utf-8")
-    assert stats["files"] == 4 and stats["near"] == 2 and stats["over"] == 1
+    assert stats["files"] == 6 and stats["near"] == 2 and stats["over"] == 1
+    assert "excluded=data,tmp,caches,oneshot_oms" in txt
     assert "data/" not in txt and "tmp/" not in txt and "__pycache__" not in txt
+    for excluded_tok in (
+        "docs/missions/_archive", "050_oneshot_lower.md", "099_oneshot_upper.md",
+        "100_oneshot_three_digits.md", "999_oneshot_max.md", "001_archived.md", "055_archived.md",
+    ):
+        assert excluded_tok not in txt
+    assert "docs/missions/001_plan_high_sample.md (1L)\n" in txt
+    assert "docs/missions/049_generic_boundary.md (1L)\n" in txt
     assert "core/near_mod.py (298/350L 85% !NEAR)" in txt and "  class SampleBox [1 defs]: run" in txt and "  def helper" in txt
     assert "docs/ssot/yaml/specs/BUILDER_TEST_01.yaml (40/45L 88% !NEAR)" in txt
     assert "tools/over_tool.py (251/250L 100% !OVER)" in txt and "core/ok_mod.py (10/350L 2%)\n" in txt
     assert "$(PYTHON) -m tools.repo_tree" in dch.read_rel("makefiles/00_helpers.mk")
+    real_txt, real_stats = render_repo_tree(dch.MODULE_ROOT)
+    assert real_stats["lines"] <= 200 and real_stats["over"] == 0
+    assert "excluded=data,tmp,caches,oneshot_oms" in real_txt and "docs/missions/_archive" not in real_txt
+    assert re.search(r"^docs/missions/(?:0[5-9]\d|[1-9]\d{2})_", real_txt, re.MULTILINE) is None
+    assert all(f"{rel} (" in real_txt for rel in dch.EXPECTED_GENERIC_OMS)

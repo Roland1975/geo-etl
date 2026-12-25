@@ -100,6 +100,14 @@ REPO_TREE_FIXTURE_FILES: Dict[str, str] = {
     "core/near_mod.py": "class SampleBox:\n    def run(self) -> None:\n        pass\n\ndef helper() -> None:\n    pass\n" + "# x\n" * 292,
     "docs/ssot/yaml/specs/BUILDER_TEST_01.yaml": "# s\n" * 40,
     "tools/over_tool.py": "# o\n" * 251, "core/ok_mod.py": "# ok\n" * 10,
+    "docs/missions/001_plan_high_sample.md": "# generic\n",
+    "docs/missions/049_generic_boundary.md": "# generic\n",
+    "docs/missions/050_oneshot_lower.md": "# oneshot\n",
+    "docs/missions/099_oneshot_upper.md": "# oneshot\n",
+    "docs/missions/100_oneshot_three_digits.md": "# oneshot\n",
+    "docs/missions/999_oneshot_max.md": "# oneshot\n",
+    "docs/missions/_archive/001_archived.md": "# archived\n",
+    "docs/missions/_archive/nested/055_archived.md": "# archived\n",
 }
 
 

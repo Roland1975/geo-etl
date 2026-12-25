@@ -5,6 +5,7 @@ import argparse
 import ast
 import os
 from pathlib import Path
+import re
 import sys
 from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
@@ -24,6 +25,9 @@ SKIP_DIRS: FrozenSet[str] = frozenset({
     ".idea",
 })
 SKIP_SUFFIXES: FrozenSet[str] = frozenset({".pyc", ".pyo"})
+ONESHOT_MISSION_RE: re.Pattern[str] = re.compile(
+    r"^docs/missions/(?:_archive(?:/|$)|(?:0[5-9][0-9]|[1-9][0-9][0-9])_)"
+)
 
 
 def classify_fractal_limit(rel_posix: str) -> Optional[int]:
@@ -46,16 +50,21 @@ def classify_fractal_limit(rel_posix: str) -> Optional[int]:
 
 
 def _iter_module_files(root_dir: Path) -> List[Tuple[str, Path]]:
-    """Walk root_dir deterministically while pruning excluded runtime, data, and cache directories."""
+    """Walk root_dir deterministically while pruning excluded runtime, data, cache, and oneshot OM paths."""
     collected: List[Tuple[str, Path]] = []
     for current_root, dirs, files in os.walk(root_dir):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
         current_path = Path(current_root)
+        rel_dir = "" if current_path == root_dir else current_path.relative_to(root_dir).as_posix()
+        dirs[:] = sorted(
+            d for d in dirs if d not in SKIP_DIRS and not (rel_dir == "docs/missions" and d == "_archive")
+        )
         for filename in sorted(files):
             file_path = current_path / filename
             if file_path.suffix.lower() in SKIP_SUFFIXES:
                 continue
             rel_posix = file_path.relative_to(root_dir).as_posix()
+            if ONESHOT_MISSION_RE.match(rel_posix):
+                continue
             collected.append((rel_posix, file_path))
     collected.sort(key=lambda item: item[0])
     return collected
@@ -141,7 +150,7 @@ def render_repo_tree(root_dir: Path) -> Tuple[str, Dict[str, int]]:
         "# [BUILDER-DEVEX-01] Deterministic module tree with fractal budgets and AST skeleton",
         (
             f"# files={len(entries)} near={near_count} over={over_count} "
-            f"near_threshold={NEAR_THRESHOLD_PCT}% excluded=data,tmp,caches"
+            f"near_threshold={NEAR_THRESHOLD_PCT}% excluded=data,tmp,caches,oneshot_oms"
         ),
     ]
     all_lines = [*header_lines, *body_lines]

@@ -14,7 +14,8 @@ specifications:
       2) Makefiles modulaires 100 % autonomes exposant 11 cibles Makefile (Makefile,
       makefiles/{00_helpers,01_build,02_publish}.mk, 0 docker exec, clean préservant strictement
       tmp/) et générateur déterministe d'arborescence AST/fractale tools/repo_tree.py (exclusion
-      stricte de data/, tmp/ et caches, marqueurs !NEAR/!OVER).
+      déterministe de data/, tmp/, caches et OM one-shot gitignorés docs/missions/{_archive/,050..999},
+      conservation 001..049, en-tête excluded=data,tmp,caches,oneshot_oms, marqueurs !NEAR/!OVER).
       3) Gouvernance IA (AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml
       incluant generic_modes, gabarits om_read|om_plan|om_write + 6 sections canoniques,
       audit_cmd et locked_upstream_couple_ro), docs/ssot/prompt_initio.txt, 9 prompts
