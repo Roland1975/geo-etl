@@ -3,21 +3,14 @@
 import html, json, logging, os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
-import pyarrow as pa
-import pyarrow.parquet as pq
 from core.utils.dag.pin_resolver import BETA_ID_RE, LATEST_LINK_NAME, PIN_DAG_KEYS, RELEASE_ID_RE, RELEASE_MANIFEST_FILENAME
 
 logger = logging.getLogger(__name__)
 _PIN_DAG_KIND: Dict[str, str] = {"overture": "ov_run", "infra": "infra_run", "iso": "iso", "exports": "exp_run"}
 _PIN_SVG_COLOR: Dict[str, str] = {"overture": "var(--ok)", "infra": "var(--accent)", "iso": "var(--iso)", "exports": "var(--warn)"}
 _PIN_SVG_TAG: Dict[str, str] = {"overture": "OV", "infra": "INF", "iso": "ISO", "exports": "EXP"}
-_STAGE_ORDERS: Dict[str, Tuple[Tuple[int, str], ...]] = {
-    "overture": ((0, "overture_fetch_raw"), (10, "overture_validate_contracts"), (20, "overture_diff_and_audit"), (30, "overture_build_division_store"), (40, "overture_profile_territory_rules"), (48, "overture_build_road_network"), (50, "overture_build_morphology_store"), (58, "overture_build_habitable_origins"), (60, "overture_build_routing_targets")),
-    "infra": ((0, "infra_audit_drop"), (5, "infra_prep_gtfs"), (10, "infra_build_transit_baseline"), (20, "infra_build_valhalla_graph"), (30, "infra_swap_and_healthcheck"), (40, "infra_build_isochrones_res9"), (45, "infra_build_transit_isochrones"), (50, "infra_build_routing_pillars"), (55, "infra_build_transit_probes")),
-    "iso": ((15, "enrich_gtfs_layer_res12"), (21, "build_daas_index_res12"), (25, "build_pyramid_poles_nms"), (31, "prep_targets_0d_point"), (37, "backprop_tt_edges_res12"), (38, "compute_tt_matrix_res12"), (52, "build_wide_feature_table_res12")),
-    "exports": ((10, "exp_build_canonical_packs"), (20, "exp_build_rollups_and_gis"), (30, "exp_assemble_portal_kits_and_map"), (40, "exp_validate_sandbox_and_publish")),
-}
 _ING_DAGS: Tuple[str, ...] = ("overture", "infra", "iso", "exports")
+_REL_STR_FIELDS: Tuple[str, ...] = ("parent", "promotion_mode", "origin_dag", "change_reason", "created_at", "build_id", "git_commit", "lot_id", "batch_id", "go_verdict_report")
 
 
 class CockpitReleasePinsMixin:
@@ -25,12 +18,11 @@ class CockpitReleasePinsMixin:
 
     @classmethod
     def scan_pinned_releases(cls: Any, root_dir: Path, config: Mapping[str, Any], runs_by_id: Optional[Mapping[str, Mapping[str, Any]]] = None, run_metrics_by_id: Optional[Mapping[str, Mapping[str, Any]]] = None) -> Dict[str, Any]:
-        if "global.data_dir" in config and str(config["global.data_dir"]).strip():
-            raw_d = Path(str(config["global.data_dir"]).strip().strip('"').strip("'"))
-            data_dir = raw_d if raw_d.is_absolute() else (root_dir / raw_d)
-        else:
-            raw_out = Path(str(config["global.output_base_dir"]).strip().strip('"').strip("'"))
-            data_dir = (raw_out if raw_out.is_absolute() else (root_dir / raw_out)).parent
+        from tools.mixins.datalake_cockpit.mixin_cockpit_e2e_ingestion import CockpitE2eIngestionMixin
+
+        has_dd = "global.data_dir" in config and bool(str(config["global.data_dir"]).strip())
+        raw_p = Path(str(config["global.data_dir" if has_dd else "global.output_base_dir"]).strip().strip('"').strip("'"))
+        data_dir = (raw_p if raw_p.is_absolute() else (root_dir / raw_p)) if has_dd else (raw_p if raw_p.is_absolute() else (root_dir / raw_p)).parent
         pins_root, data_root_res, root_res = data_dir / "pins", data_dir.resolve(), root_dir.resolve()
         pins_rel = pins_root.relative_to(root_dir).as_posix() if pins_root.is_relative_to(root_dir) else pins_root.as_posix()
         latest_id = ""
@@ -38,14 +30,8 @@ class CockpitReleasePinsMixin:
             lat_res = lat_link.resolve()
             if lat_res.is_relative_to(pins_root.resolve()) and lat_res.is_dir() and RELEASE_ID_RE.match(lat_res.name): latest_id = lat_res.name
         cands = [p for p in (sorted(pins_root.iterdir(), key=lambda x: x.name) if pins_root.is_dir() else []) if not p.is_symlink() and p.is_dir() and (RELEASE_ID_RE.match(p.name) or BETA_ID_RE.match(p.name))]
-        sm_by_run: Dict[str, Dict[str, Dict[str, Any]]] = {}
-        if cands and "global.metrics_dir" in config and str(config["global.metrics_dir"]).strip():
-            met_p = Path(str(config["global.metrics_dir"]).strip().strip('"').strip("'"))
-            if (sm_f := (met_p if met_p.is_absolute() else (root_dir / met_p)) / "stage_metrics.parquet").is_file():
-                try:
-                    for row in pq.read_table(sm_f.as_posix()).to_pylist():
-                        if (rid := str(row.get("run_id") or "").strip()) and (sid := str(row.get("stage_id") or "").strip()): sm_by_run.setdefault(rid, {})[sid] = row
-                except (OSError, pa.ArrowException, ValueError) as exc: logger.warning("[TOOL-DEVEX-12] Ignoring unreadable stage_metrics.parquet %s: %s", sm_f.as_posix(), exc)
+        sm_by_run: Dict[str, Dict[str, Dict[str, Any]]] = CockpitE2eIngestionMixin.load_stage_metrics_by_run(root_dir, config)["by_run"] if (cands and "global.metrics_dir" in config and str(config["global.metrics_dir"]).strip().strip('"').strip("'")) else {}
+        stage_orders = CockpitE2eIngestionMixin.resolve_canonical_stage_order(config, include_exports=True)
 
         runs_map, rm_map, officials, betas = runs_by_id or {}, run_metrics_by_id or {}, [], []  # type: Tuple[Mapping[str, Mapping[str, Any]], Mapping[str, Mapping[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]
         for entry in cands:
@@ -72,19 +58,17 @@ class CockpitReleasePinsMixin:
                 wd = mr.get("wall_duration_s") if (mr and mr.get("wall_duration_s") is not None) else (dr.get("wall_duration_s") if dr else None)
                 rss = mr.get("max_rss_mb") if (mr and mr.get("max_rss_mb") is not None) else (dr.get("max_rss_mb") if dr else None)
                 pointers[dk] = {
-                    "dag": dk, "status": "OK" if sym_ok else ("BROKEN" if (lk.is_symlink() or bool(pdoc)) else "ABSENT"),
-                    "ownership": "OWN" if dk in own_set else ("INH" if dk in inh_map else ""), "inherited_from": inh_map.get(dk, ""),
-                    "source_run_id": src_id, "revision_id": str(pdoc.get("revision_id") or "").strip(), "target_rel": str(pdoc.get("target_rel") or "").strip(),
-                    "disk_rel": disk_rel, "build_id": str(pdoc.get("build_id") or "").strip(), "git_commit": str(pdoc.get("git_commit") or "").strip(),
-                    "on_disk": bool(src_id and src_id in runs_map), "wall_duration_s": float(wd) if wd is not None else None,
-                    "max_rss_mb": float(rss) if rss is not None else None, "run_status": str((mr.get("status") if mr else "") or (dr.get("status") if dr else "") or "").strip().upper(),
+                    "dag": dk, "status": "OK" if sym_ok else ("BROKEN" if (lk.is_symlink() or bool(pdoc)) else "ABSENT"), "ownership": "OWN" if dk in own_set else ("INH" if dk in inh_map else ""), "inherited_from": inh_map.get(dk, ""),
+                    "source_run_id": src_id, "revision_id": str(pdoc.get("revision_id") or "").strip(), "target_rel": str(pdoc.get("target_rel") or "").strip(), "disk_rel": disk_rel,
+                    "build_id": str(pdoc.get("build_id") or "").strip(), "git_commit": str(pdoc.get("git_commit") or "").strip(), "on_disk": bool(src_id and src_id in runs_map),
+                    "wall_duration_s": float(wd) if wd is not None else None, "max_rss_mb": float(rss) if rss is not None else None, "run_status": str((mr.get("status") if mr else "") or (dr.get("status") if dr else "") or "").strip().upper(),
                 }
             stages: List[Dict[str, Any]] = []; st_durs: List[float] = []
             dag_durs: Dict[str, float] = {d: 0.0 for d in _ING_DAGS}; dag_cnts: Dict[str, int] = {d: 0 for d in _ING_DAGS}
             for dk in _ING_DAGS:
                 if not (rid := pointers[dk]["source_run_id"]) or rid not in sm_by_run: continue
-                rm_st, canon_ids = sm_by_run[rid], {sid for _, sid in _STAGE_ORDERS[dk]}
-                for s_idx, sid in [(ix, sid) for ix, sid in _STAGE_ORDERS[dk] if sid in rm_st] + [(999, sid) for sid in sorted(rm_st) if sid not in canon_ids]:
+                rm_st, canon_ids = sm_by_run[rid], {sid for _, sid in stage_orders[dk]}
+                for s_idx, sid in [(ix, sid) for ix, sid in stage_orders[dk] if sid in rm_st] + [(999, sid) for sid in sorted(rm_st) if sid not in canon_ids]:
                     sr = rm_st[sid]; dur = max(0.0, float(sr["wall_duration_s"])) if sr.get("wall_duration_s") is not None else 0.0
                     stages.append({"dag_name": dk, "stage_idx": s_idx, "stage_id": sid, "source_run_id": rid, "on_disk": rid in runs_map, "wall_duration_s": round(dur, 2), "duration_pct": 0.0, "max_rss_mb": float(sr["max_rss_mb"]) if sr.get("max_rss_mb") is not None else None, "temp_spill_mb": float(sr["temp_spill_mb"]) if sr.get("temp_spill_mb") is not None else None, "duckdb_spill_mb": float(sr["duckdb_spill_mb"]) if sr.get("duckdb_spill_mb") is not None else None, "app_chunks_mb": float(sr["app_chunks_mb"]) if sr.get("app_chunks_mb") is not None else None, "output_rows": int(sr["output_rows"]) if sr.get("output_rows") is not None else None})
                     st_durs.append(dur); dag_durs[dk] += dur; dag_cnts[dk] += 1
@@ -99,14 +83,8 @@ class CockpitReleasePinsMixin:
             run_durs = [float(pointers[d]["wall_duration_s"]) for d in _ING_DAGS if pointers[d]["wall_duration_s"] is not None]
             rss_vals = [float(v) for v in (*[pointers[d]["max_rss_mb"] for d in _ING_DAGS], *[st["max_rss_mb"] for st in stages]) if v is not None]
             rec: Dict[str, Any] = {
-                "release_id": entry.name, "status": status, "is_latest": (status == "RELEASE" and entry.name == latest_id),
-                "parent": str(doc.get("parent") or "").strip(), "promotion_mode": str(doc.get("promotion_mode") or "").strip(),
-                "origin_dag": str(doc.get("origin_dag") or "").strip(), "change_reason": str(doc.get("change_reason") or "").strip(),
-                "created_at": str(doc.get("created_at") or "").strip(), "build_id": str(doc.get("build_id") or "").strip(),
-                "git_commit": str(doc.get("git_commit") or "").strip(), "lot_id": str(doc.get("lot_id") or "").strip(),
-                "batch_id": str(doc.get("batch_id") or "").strip(), "go_verdict_report": str(doc.get("go_verdict_report") or "").strip(),
-                "own": own_list, "inherited": inh_map, "pointers": pointers,
-                "total_duration_s": round(tot_raw, 2) if stages else (round(sum(run_durs), 2) if run_durs else None),
+                "release_id": entry.name, "status": status, "is_latest": (status == "RELEASE" and entry.name == latest_id), **{k: str(doc.get(k) or "").strip() for k in _REL_STR_FIELDS},
+                "own": own_list, "inherited": inh_map, "pointers": pointers, "total_duration_s": round(tot_raw, 2) if stages else (round(sum(run_durs), 2) if run_durs else None),
                 "peak_rss_mb": round(max(rss_vals), 1) if rss_vals else None,
                 "release_ingestion": {"status": "OK" if stages else "EMPTY", "total_duration_s": round(tot_raw, 2), "stages_count": len(stages), "by_dag": by_dag, "stages": stages},
             }
@@ -186,8 +164,7 @@ class CockpitReleasePinsMixin:
         for r in officials:
             rid, par_v, ver_raw = str(r.get("release_id") or ""), str(r.get("parent") or ""), str(r.get("go_verdict_report") or "")
             orig_v, reason_v = str(r.get("origin_dag") or "").strip(), str(r.get("change_reason") or "").strip()
-            orig_t = f' title="{e(reason_v, quote=True)}"' if reason_v else ""
-            orig_b = f' <span class="chip"{orig_t}>origin:{e(orig_v, quote=True)}</span>' if orig_v else ""
+            orig_b = f' <span class="chip"{f" title={chr(34)}{e(reason_v, quote=True)}{chr(34)}" if reason_v else ""}>origin:{e(orig_v, quote=True)}</span>' if orig_v else ""
             lat_b, ver_p = (' <span class="badge badge-latest">LATEST</span>' if r.get("is_latest") else ""), ((root_dir / ver_raw) if ver_raw else None)
             ver_h = f'<a class="link-pill" href="{e(cls.rel_fs_href(page_p, ver_p), quote=True)}">GO Verdict</a>' if (ver_p is not None and ver_p.is_file()) else (f"<code>{e(ver_raw, quote=True)}</code>" if ver_raw else "-")
             ptr_cells = "".join(cls._render_release_pointer_cell(dk, (r.get("pointers") or {}).get(dk) or {}, page_p, root_dir, ctx) for dk in PIN_DAG_KEYS)
