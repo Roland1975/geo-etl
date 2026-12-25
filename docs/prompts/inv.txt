@@ -1,4 +1,4 @@
-[TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde composite (`git status -sb`, `git log --oneline -n 20`, `make budget`, `make impact` ; `0` cascade `grep`) pour l'investigation.
+[TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde composite (`git status -sb`, `git log --oneline -n 20`, `make budget`, `make impact target=...` ; `0` cascade `grep`) pour l'investigation.
 
 Mode lecture seule code (0 mutation hors `PROMPT_FILE` ; ne jamais modifier `docs/ssot/prompt_initio.txt`).
 1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`, `batch_capsule_anatomy`).

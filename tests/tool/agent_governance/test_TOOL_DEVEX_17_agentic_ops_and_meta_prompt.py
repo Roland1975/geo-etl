@@ -126,3 +126,17 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
         assert all(t in td07_raw for t in ("dag_replay_matrix", "TOOL-DEVEX-17", "brussels_ring2_res6", "westhoek_rural_ring1_res6"))
         mp_ops_rule = {e["id"]: e["rule"] for e in mp_doc["ai_directives"]["methodology_and_memory_limits"]}["OPS_SENTINEL_ISO_DRYRUN"]
         assert all(t in mp_ops_rule for t in ("[OPS-SENTINEL-ISO]", "TOOL-DEVEX-17", "brussels_ring2_res6", "westhoek_rural_ring1_res6", "benelux_fr_de")) and all(b not in mp_ops_rule for b in ("4+1", "uccle_commune"))
+
+        # 6. Turn-1 composite probe syntax lock: forbid bare `make impact` without `target=` on L1 across docs/prompts/*.txt
+        bare_impact_re = re.compile(r"\bmake\s+impact\b(?!\s+target=)")
+        assert bare_impact_re.search("`make budget`, `make impact` ; `0` cascade `grep`") is not None
+        assert bare_impact_re.search("`make budget`, `make impact target=...` ; `0` cascade `grep`") is None
+        all_prompt_files = sorted((repo_root / "docs/prompts").glob("*.txt"))
+        assert len(all_prompt_files) >= 8
+        for prompt_path in all_prompt_files:
+            first_line = prompt_path.read_text(encoding="utf-8").splitlines()[0]
+            assert bare_impact_re.search(first_line) is None, f"[TOOL-DEVEX-17] Bare 'make impact' without 'target=' on L1 of {prompt_path.name}: {first_line}"
+        for impact_prompt in ("inv_plan.txt", "inv_read.txt", "inv_write.txt", "run_write.txt", "inv.txt", "run.txt"):
+            first_line = (repo_root / "docs/prompts" / impact_prompt).read_text(encoding="utf-8").splitlines()[0]
+            assert "`make impact target=...`" in first_line, f"[TOOL-DEVEX-17] Missing '`make impact target=...`' on L1 of {impact_prompt}"
+        assert "make impact target=..." in entry["description"]

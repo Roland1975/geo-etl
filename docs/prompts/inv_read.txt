@@ -1,4 +1,4 @@
-[TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde composite (`git status -sb`, `git log --oneline -n 20`, `make budget`, `make impact` ; `0` cascade `grep`) pour l'audit monophase (`MODE: READ_ONLY`).
+[TÉLÉMÉTRIE DÉBUT] Fusionne `START_TS` (`python3 -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Europe/Brussels')).strftime('%Y-%m-%d %H:%M:%S'))"`) dans ta 1re sonde composite (`git status -sb`, `git log --oneline -n 20`, `make budget`, `make impact target=...` ; `0` cascade `grep`) pour l'audit monophase (`MODE: READ_ONLY`).
 
 Mode lecture seule monophase (`MODE: READ_ONLY | MUTATIONS: FORBIDDEN`) : 0 mutation Git, 0 édition de `docs/ssot/prompt_initio.txt`/`PROMPT_FILE`, 0 `sync_headers.py`, 0 `make check-q`, 0 ETL, 0 manifeste requis (`COMMIT_SHA=READ_ONLY`).
 Contrat Single-Writer sur `LOG_FILE` : `orchestrator/tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire/rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
