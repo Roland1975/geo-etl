@@ -34,23 +34,44 @@ class TestGlobalArc31MonorepoModulesIsolation(MonorepoIsolationSuiteMixin, BaseG
         })
         assert self.scan_perimeter_isolation(pos_root, perimeter_name="modules", per_subdir=True, banned_roots=_BANNED_MOD_ROOTS) == []
 
-        # 3. Synthetic negative cases (i)..(v) + relative import escape
+        # 3. Synthetic negative cases (i)..(v), dynamic imports, sys.path/addsitedir bypasses & relative escape
         neg_root = self.tmp_path / "sim_neg"
         self.write_synthetic_files(neg_root, {
-            "core/leak.py": "import modules.isfyou_builder\nfrom modules.isfyou_builder import x\n",
+            "core/leak.py": (
+                "import builtins, importlib, site, sys\nfrom importlib import import_module\nfrom pathlib import Path\n"
+                "import modules.isfyou_builder\nfrom modules.isfyou_builder import x\n"
+                "importlib.import_module('modules.dyn_a')\nimport_module(f'modules.{x}')\n"
+                "__import__('modules.dyn_b')\nbuiltins.__import__(name='modules.dyn_c')\n"
+                "from sys import path\nfrom site import addsitedir\nsite.addsitedir('/app/modules')\naddsitedir('/tmp')\n"
+                "sys.path[:] = ['/app/modules']\nsys.path += ['/tmp']\n"
+                "sys.path.insert(0, '/app/modules')\nsys.path.append(str(Path(__file__).resolve().parent / 'modules'))\n"
+            ),
             "modules/bad_mod/config/__init__.py": "",
             "modules/bad_mod/config/settings.py": "SITE_NAME = 'demo'\n",
             "modules/bad_mod/app.py": (
-                "import sys\nfrom pathlib import Path\nimport executors.base_executor\nimport geo_etl\n"
+                "import builtins, importlib, site, sys\nfrom importlib import import_module\nfrom pathlib import Path\n"
+                "import executors.base_executor\nimport geo_etl\n"
                 "import modules.other_mod\nfrom modules.other_mod import y\n"
                 "import core.engine\nfrom config.settings import StrictConfig\nfrom .. import secret\n"
+                "importlib.import_module('executors.dyn_e')\nimport_module('core.ghost_mod')\n"
+                "__import__('geo_etl')\nbuiltins.__import__(name='modules.other_dyn')\n"
+                "from sys import path\nfrom site import addsitedir\nsite.addsitedir('/app')\naddsitedir('/app')\n"
+                "sys.path = ['/app']\nsys.path += ['/app']\n"
                 "sys.path.insert(0, '/app')\nsys.path.append(str(Path(__file__).resolve().parents[2]))\n"
             ),
         })
         neg_errs = self.scan_perimeter_isolation(neg_root, perimeter_name="modules", per_subdir=True, banned_roots=_BANNED_MOD_ROOTS)
-        for tok in ("modules.isfyou_builder", "modules.other_mod", "executors.base_executor", "geo_etl", "core.engine", "StrictConfig", "relative import level=2", "'/app'", "parent escape"):
+        for tok in (
+            "modules.isfyou_builder", "modules.other_mod", "executors.base_executor", "geo_etl", "core.engine", "StrictConfig",
+            "relative import level=2", "'/app'", "parent escape", "modules.dyn_a", "modules.", "modules.dyn_b", "modules.dyn_c",
+            "executors.dyn_e", "core.ghost_mod", "modules.other_dyn", "from sys import path", "from site import addsitedir",
+            "site.addsitedir()", "sys.path assignment bypass", "sys.path augmented assignment bypass", "geo-etl sys.path injection targeting 'modules'",
+        ):
             assert any(tok in e for e in neg_errs), f"[GLOBAL-ARC-31] Missed violation '{tok}' in {neg_errs}"
         assert sum("modules.isfyou_builder" in e for e in neg_errs) == 2 and sum("modules.other_mod" in e for e in neg_errs) == 2
+        assert sum("from sys import path" in e for e in neg_errs) == 2 and sum("from site import addsitedir" in e for e in neg_errs) == 2
+        assert sum("sys.path assignment bypass" in e for e in neg_errs) == 2 and sum("sys.path augmented assignment bypass" in e for e in neg_errs) == 2
+        assert sum("geo-etl sys.path injection targeting 'modules'" in e for e in neg_errs) == 2
 
         # 4. End-to-end root tool non-descent into synthetic modules/synth_mod/
         self.assert_root_tools_non_descent(
@@ -61,10 +82,12 @@ class TestGlobalArc31MonorepoModulesIsolation(MonorepoIsolationSuiteMixin, BaseG
             orphan_fn="orphan_mod_fn",
         )
 
-        # 5. Gitignore & mypy.ini monorepo isolation rules
+        # 5. Gitignore, mypy.ini, Docker/DooD isolation & workspace_targets 3-block contract
         self.assert_gitignore_and_mypy_rules(
             repo_root,
             exp_gitignore=("modules/*/data", "modules/*/tmp/", "modules/*/override/*.ini", "modules/*/docs/missions/_archive/", "modules/*/docs/missions/0[5-9][0-9]_*", "modules/*/docs/missions/[1-9][0-9][0-9]_*"),
             exp_mypy_tokens=("|^modules", "^data", "^qgis_profile", "^tmp"),
             excluded_paths=("modules/isfyou-builder/app.py", "data/x.py", "qgis_profile/x.py", "tmp/x.py"),
         )
+        self.assert_docker_and_dood_isolation(repo_root)
+        self.assert_workspace_targets_contract(repo_root)

@@ -46,7 +46,7 @@ batch-plan:
 			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
 	else \
 		if [ -z "$(if $(filter command line,$(origin ids)),$(ids),)" ]; then \
-			echo "❌ Usage: make batch-plan ids=\"001,002\" [target=<name>] [om_targets=\"001,002\"] [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [no_start=1] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=<sec>] [idle_timeout=<sec>] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1] [timeout=<sec>] [idle_timeout=<sec>]"; exit 1; \
+			echo "❌ Usage: make batch-plan ids=\"001,002\" [target=<name>] [om_targets=\"002,004|all\"] [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [no_start=1] [bg=0|1] [inv_model=gemini-4-neon-high] [run_model=gemini-4-neon-medium] [model=...] [effort=...] [timeout=<sec>] [idle_timeout=<sec>] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1] [timeout=<sec>] [idle_timeout=<sec>]"; exit 1; \
 		fi; \
 		PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py plan --ids "$(if $(filter command line,$(origin ids)),$(ids),)" \
 			$(if $(filter command line,$(origin target)),--target "$(target)",) \

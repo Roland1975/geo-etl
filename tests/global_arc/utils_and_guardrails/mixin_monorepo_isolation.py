@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 from unittest.mock import patch
+import yaml
 
 from tests.base_test import BaseGeoETLTest
 from tools.audit_dead_refs import AuditDeadRefsTool
@@ -65,8 +66,46 @@ class MonorepoIsolationSuiteMixin(BaseGeoETLTest):
         return hops if hops > 0 else None
 
     @classmethod
+    def _is_sys_path_expr(cls, node: ast.AST) -> bool:
+        if isinstance(node, ast.Subscript): return cls._is_sys_path_expr(node.value)
+        return isinstance(node, ast.Attribute) and node.attr == "path" and isinstance(node.value, ast.Name) and node.value.id == "sys"
+
+    @staticmethod
+    def extract_dynamic_import_target(call: ast.Call) -> Optional[str]:
+        fn = call.func
+        if not ((isinstance(fn, ast.Name) and fn.id in ("import_module", "__import__")) or (isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and ((fn.value.id == "importlib" and fn.attr == "import_module") or (fn.value.id == "builtins" and fn.attr == "__import__")))): return None
+        arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "name"), None)
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str): return arg.value
+        if isinstance(arg, ast.JoinedStr):
+            prefix = ""
+            for v in arg.values:
+                if isinstance(v, ast.Constant) and isinstance(v.value, str): prefix += v.value
+                else: break
+            return prefix or None
+        return None
+
+    @classmethod
+    def check_common_path_bypasses(cls, node: ast.AST, rel_repo: str) -> Optional[str]:
+        if isinstance(node, ast.ImportFrom) and node.level == 0:
+            if node.module == "sys" and any(al.name in ("path", "*") for al in node.names): return f"{rel_repo}:{node.lineno}: forbidden 'from sys import path' sys.path bypass"
+            if node.module == "site" and any(al.name in ("addsitedir", "*") for al in node.names): return f"{rel_repo}:{node.lineno}: forbidden 'from site import addsitedir' bypass"
+        elif isinstance(node, ast.Call) and ((isinstance(node.func, ast.Name) and node.func.id == "addsitedir") or (isinstance(node.func, ast.Attribute) and node.func.attr == "addsitedir" and isinstance(node.func.value, ast.Name) and node.func.value.id == "site")):
+            return f"{rel_repo}:{node.lineno}: forbidden site.addsitedir() bypass"
+        elif isinstance(node, ast.Assign) and any(cls._is_sys_path_expr(t) for t in node.targets): return f"{rel_repo}:{node.lineno}: forbidden sys.path assignment bypass"
+        elif isinstance(node, ast.AugAssign) and cls._is_sys_path_expr(node.target): return f"{rel_repo}:{node.lineno}: forbidden sys.path augmented assignment bypass"
+        return None
+
+    @classmethod
+    def check_geo_etl_sys_path_injection(cls, call: ast.Call, perimeter_name: str, rel_repo: str) -> Optional[str]:
+        if not (isinstance(call.func, ast.Attribute) and call.func.attr in SYS_PATH_MUTATORS and cls._is_sys_path_expr(call.func.value)): return None
+        for sub in (s for a in list(call.args) + [kw.value for kw in call.keywords] for s in ast.walk(a)):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and perimeter_name in Path(sub.value.replace("\\", "/")).parts:
+                return f"{rel_repo}:{call.lineno}: forbidden geo-etl sys.path injection targeting '{perimeter_name}' via '{sub.value}'"
+        return None
+
+    @classmethod
     def check_sys_path_escape(cls, call: ast.Call, py_file: Path, scope_dir: Path, rel_scope: Path, rel_repo: str) -> Optional[str]:
-        if not (isinstance(call.func, ast.Attribute) and call.func.attr in SYS_PATH_MUTATORS and isinstance(call.func.value, ast.Attribute) and call.func.value.attr == "path" and isinstance(call.func.value.value, ast.Name) and call.func.value.value.id == "sys"): return None
+        if not (isinstance(call.func, ast.Attribute) and call.func.attr in SYS_PATH_MUTATORS and cls._is_sys_path_expr(call.func.value)): return None
         file_depth, dir_depth, resolved_root, up_hops = len(rel_scope.parts), len(rel_scope.parts) - 1, scope_dir.resolve(), 0
         for sub in (s for a in list(call.args) + [kw.value for kw in call.keywords] for s in ast.walk(a)):
             if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
@@ -84,8 +123,12 @@ class MonorepoIsolationSuiteMixin(BaseGeoETLTest):
         for pf in geo_py:
             rel = pf.relative_to(root_dir).as_posix()
             for n in ast.walk(ast.parse(pf.read_text(encoding="utf-8"), filename=rel)):
+                if (byp := cls.check_common_path_bypasses(n, rel)) is not None: violations.append(byp)
                 if isinstance(n, ast.Import): violations.extend(f"{rel}:{n.lineno}: geo-etl must not import '{al.name}'" for al in n.names if al.name == perimeter_name or al.name.startswith(f"{perimeter_name}."))
                 elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module and (n.module == perimeter_name or n.module.startswith(f"{perimeter_name}.")): violations.append(f"{rel}:{n.lineno}: geo-etl must not import from '{n.module}'")
+                elif isinstance(n, ast.Call):
+                    if (dyn := cls.extract_dynamic_import_target(n)) and (dyn == perimeter_name or dyn.startswith(f"{perimeter_name}.")): violations.append(f"{rel}:{n.lineno}: geo-etl must not dynamically import '{dyn}'")
+                    if (inj := cls.check_geo_etl_sys_path_injection(n, perimeter_name, rel)) is not None: violations.append(inj)
         perim_root = root_dir / perimeter_name
         if not perim_root.is_dir(): return violations
         sym_cache: Dict[Path, Set[str]] = {}
@@ -93,6 +136,7 @@ class MonorepoIsolationSuiteMixin(BaseGeoETLTest):
             for pf in (p for p in sorted(sdir.rglob("*.py")) if not (ISOLATED_SKIP_DIRS & set(p.relative_to(sdir).parts))):
                 rel_s, rel_repo = pf.relative_to(sdir), pf.relative_to(root_dir).as_posix()
                 for n in ast.walk(ast.parse(pf.read_text(encoding="utf-8"), filename=rel_repo)):
+                    if (byp := cls.check_common_path_bypasses(n, rel_repo)) is not None: violations.append(byp)
                     if isinstance(n, ast.Import):
                         for al in n.names:
                             rp = al.name.split(".", 1)[0]
@@ -107,7 +151,12 @@ class MonorepoIsolationSuiteMixin(BaseGeoETLTest):
                             else:
                                 exp = cls.collect_exported_symbols(resolved[0], sym_cache)
                                 violations.extend(f"{rel_repo}:{n.lineno}: symbol leak '{al.name}' not in local '{n.module}'" for al in n.names if al.name != "*" and not (resolved[1] and cls.resolve_local_module(sdir, f"{n.module}.{al.name}") is not None) and al.name not in exp)
-                    elif isinstance(n, ast.Call) and (esc := cls.check_sys_path_escape(n, pf, sdir, rel_s, rel_repo)) is not None: violations.append(esc)
+                    elif isinstance(n, ast.Call):
+                        if (esc := cls.check_sys_path_escape(n, pf, sdir, rel_s, rel_repo)) is not None: violations.append(esc)
+                        if (dyn := cls.extract_dynamic_import_target(n)) is not None:
+                            rp = dyn.split(".", 1)[0]
+                            if rp in banned_roots: violations.append(f"{rel_repo}:{n.lineno}: banned cross-perimeter dynamic import '{dyn}'")
+                            elif rp in HOMONYM_ROOTS and cls.resolve_local_module(sdir, dyn) is None: violations.append(f"{rel_repo}:{n.lineno}: cross-perimeter dynamic import '{dyn}' absent from {sdir.name}")
         return violations
 
     @staticmethod
@@ -137,3 +186,48 @@ class MonorepoIsolationSuiteMixin(BaseGeoETLTest):
         gi_rules = {ln.strip() for ln in (repo_root / ".gitignore").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.strip().startswith("#")}
         cp = configparser.ConfigParser(); cp.read(repo_root / "mypy.ini", encoding="utf-8"); excl_re = re.compile(mypy_excl := cp["mypy"]["exclude"])
         assert set(exp_gitignore).issubset(gi_rules) and all(tok in mypy_excl for tok in exp_mypy_tokens) and all(excl_re.search(p) is not None for p in excluded_paths) and all(excl_re.search(p) is None for p in ("core/engine.py", "tools/audit_workspace.py", "tests/base_test.py", "main.py"))
+
+    @staticmethod
+    def assert_docker_and_dood_isolation(repo_root: Path) -> None:
+        svcs = yaml.safe_load((repo_root / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+        def _env(s: Mapping[str, object]) -> List[str]:
+            raw = s["environment"] if "environment" in s and s["environment"] else []
+            return [f"{k}={v}" for k, v in raw.items()] if isinstance(raw, dict) else ([str(x) for x in raw] if isinstance(raw, list) else [])
+        ib = svcs["isfyou-builder"]; ib_v, ib_e = [str(v) for v in ib["volumes"]], _env(ib)
+        ib_d = ib["depends_on"] if "depends_on" in ib and ib["depends_on"] else []
+        assert "./modules/isfyou-builder:/app" in ib_v and "./data:/app/data:ro" in ib_v and "./:/app" not in ib_v and not any("docker.sock" in v or ".aws" in v for v in ib_v) and not any("AWS_" in e for e in ib_e)
+        assert (set(ib_d.keys()) if isinstance(ib_d, dict) else set(ib_d)).isdisjoint({"valhalla", "valhalla-2", "geo-etl"})
+        gs = svcs["geo-sandbox"]; gs_v, gs_e = [str(v) for v in gs["volumes"]], _env(gs)
+        assert gs["profiles"] == ["sandbox"] and gs["network_mode"] == "none" and {"./:/app:ro", "./data/runs:/app/data/runs:ro", "./data/pins:/app/data/pins:ro"}.issubset(set(gs_v))
+        assert not any(tok in v for v in gs_v for tok in ("docker.sock", ".aws", ".ssh", ".gemini")) and not any("AWS_" in e for e in gs_e)
+        for vn in ("valhalla", "valhalla-2"):
+            vv, ve = [str(v) for v in svcs[vn]["volumes"]], _env(svcs[vn])
+            assert "./data/infra/valhalla_tiles/active:/custom_files:ro" in vv and not any("docker.sock" in v or ".aws" in v for v in vv) and not any("AWS_" in e for e in ve)
+        dood_src = (repo_root / "core/mixins/exp_validate_sandbox_and_publish/mixin_exp_sandbox_docker.py").read_text(encoding="utf-8")
+        fn_src = ast.get_source_segment(dood_src, next(n for n in ast.walk(ast.parse(dood_src)) if isinstance(n, ast.FunctionDef) and n.name == "run_sandbox_docker")) or ""
+        assert all(tok in fn_src for tok in ('"--network"', '"none"', ":/app:ro", ":/app/data/runs:ro", ":/app/data/pins:ro")) and not any(tok in dood_src for tok in ("docker.sock", ".aws", "AWS_"))
+
+    @staticmethod
+    def assert_workspace_targets_contract(repo_root: Path) -> None:
+        wt = yaml.safe_load((repo_root / "config/agent_harness_contract.yaml").read_text(encoding="utf-8"))["workspace_targets"]
+        tgts = wt["targets"]
+        assert wt["default_target"] == "geo-etl" and set(tgts.keys()) == {"geo-etl", "isfyou-builder", "orchestrator"}
+        for name, (r_rel, allow, forbid, cont, etl) in (("geo-etl", (".", [], ["modules/", "orchestrator/"], None, True)), ("isfyou-builder", ("modules/isfyou-builder", ["modules/isfyou-builder/"], [], "isfyou-builder", False)), ("orchestrator", ("orchestrator", ["orchestrator/"], [], None, False))):
+            t = tgts[name]
+            assert t["root_rel"] == r_rel and t["allowed_git_prefixes"] == allow and t["forbidden_git_prefixes"] == forbid and (t["docker_container"] is None if cont is None else t["docker_container"] == cont) and t["supports_etl_replay"] is etl
+
+    @staticmethod
+    def assert_makefiles_and_om_decoupling(repo_root: Path) -> None:
+        for rel in ("Makefile", "makefiles/01_dag_overture.mk", "makefiles/02_dag_infra.mk", "makefiles/03_dag_iso.mk", "makefiles/04_dag_exports.mk"):
+            assert not any(tok in (repo_root / rel).read_text(encoding="utf-8") for tok in ("modules/", "orchestrator/", "--profile module")), f"[GLOBAL-ARC-31] Isolation leak in {rel}"
+        helpers_txt = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8")
+        assert "modules/" not in helpers_txt and "--profile module" not in helpers_txt
+        for ln in helpers_txt.splitlines():
+            if "orchestrator/" in ln:
+                refs = re.findall(r"orchestrator/[A-Za-z0-9_./-]+", ln)
+                assert refs and all(r == "orchestrator/tools/om_manager.py" for r in refs), f"[GLOBAL-ARC-31] Unauthorized orchestrator ref in makefiles/00_helpers.mk: {ln}"
+        batch_mk, orch_mk, om_tok = (repo_root / "makefiles/05_batch.mk").read_text(encoding="utf-8"), (repo_root / "orchestrator/Makefile").read_text(encoding="utf-8"), r'om_targets=\"002,004|all\"'
+        assert "modules/" not in batch_mk and "--profile module" not in batch_mk and om_tok in batch_mk and om_tok in orch_mk
+        om_mixin_re = re.compile(r"orchestrator/tools/mixins/[^/\s`]+/mixin_[a-z0-9_]+\.py")
+        for mf in sorted((repo_root / "docs/missions").glob("0[0-4][0-9]_*.md")):
+            assert (m := om_mixin_re.search(mf.read_text(encoding="utf-8"))) is None, f"[GLOBAL-ARC-31] Internal orchestrator mixin ref '{m.group(0)}' in {mf.name}"

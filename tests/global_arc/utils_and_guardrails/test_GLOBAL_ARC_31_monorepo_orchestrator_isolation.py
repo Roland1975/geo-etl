@@ -47,24 +47,44 @@ class TestGlobalArc31MonorepoOrchestratorIsolation(MonorepoIsolationSuiteMixin, 
         })
         assert self.scan_perimeter_isolation(pos_root, perimeter_name="orchestrator", per_subdir=False, banned_roots=_BANNED_ORCH_ROOTS) == []
 
-        # 3. Synthetic negative cases: geo-etl -> orchestrator and orchestrator -> geo-etl / modules / orchestrator.*
+        # 3. Synthetic negative cases: geo-etl -> orchestrator and orchestrator -> geo-etl / modules / orchestrator.* (+ dynamic imports & sys.path/addsitedir)
         neg_root = self.tmp_path / "sim_neg"
         self.write_synthetic_files(neg_root, {
-            "core/leak.py": "import orchestrator.tools.batch_scheduler\nfrom orchestrator.config import x\n",
+            "core/leak.py": (
+                "import builtins, importlib, site, sys\nfrom importlib import import_module\n"
+                "import orchestrator.tools.batch_scheduler\nfrom orchestrator.config import x\n"
+                "importlib.import_module('orchestrator.dyn_a')\nimport_module(f'orchestrator.{x}')\n"
+                "__import__('orchestrator.dyn_b')\nbuiltins.__import__(name='orchestrator.dyn_c')\n"
+                "from sys import path\nfrom site import addsitedir\nsite.addsitedir('/app/orchestrator')\n"
+                "sys.path = ['/app/orchestrator']\nsys.path += ['/tmp']\nsys.path.append('orchestrator')\n"
+            ),
             "orchestrator/config/__init__.py": "",
             "orchestrator/config/settings.py": "ORCH_NAME = 'demo'\n",
             "orchestrator/app.py": (
-                "import sys\nfrom pathlib import Path\nimport executors.base_executor\nimport geo_etl\n"
+                "import builtins, importlib, site, sys\nfrom importlib import import_module\nfrom pathlib import Path\n"
+                "import executors.base_executor\nimport geo_etl\n"
                 "import modules.isfyou_builder\nfrom modules.isfyou_builder import y\n"
                 "import orchestrator.tools.base_tool\nfrom orchestrator.tools.base_tool import z\n"
                 "import core.engine\nfrom config.settings import StrictConfig\nfrom .. import secret\n"
+                "importlib.import_module('executors.dyn_e')\nimport_module('core.ghost_mod')\n"
+                "__import__('modules.dyn_m')\nbuiltins.__import__(name='orchestrator.dyn_o')\n"
+                "from sys import path\nfrom site import addsitedir\nsite.addsitedir('/app')\n"
+                "sys.path = ['/app']\nsys.path += ['/app']\n"
                 "sys.path.insert(0, '/app')\nsys.path.append(str(Path(__file__).resolve().parents[1]))\nsys.path.append('..')\n"
             ),
         })
         neg_errs = self.scan_perimeter_isolation(neg_root, perimeter_name="orchestrator", per_subdir=False, banned_roots=_BANNED_ORCH_ROOTS)
-        for tok in ("orchestrator.tools.batch_scheduler", "orchestrator.config", "executors.base_executor", "geo_etl", "modules.isfyou_builder", "orchestrator.tools.base_tool", "core.engine", "StrictConfig", "relative import level=2", "'/app'", "parent escape", "relative escape '..'"):
+        for tok in (
+            "orchestrator.tools.batch_scheduler", "orchestrator.config", "executors.base_executor", "geo_etl", "modules.isfyou_builder",
+            "orchestrator.tools.base_tool", "core.engine", "StrictConfig", "relative import level=2", "'/app'", "parent escape", "relative escape '..'",
+            "orchestrator.dyn_a", "orchestrator.dyn_b", "orchestrator.dyn_c", "executors.dyn_e", "core.ghost_mod", "modules.dyn_m", "orchestrator.dyn_o",
+            "from sys import path", "from site import addsitedir", "site.addsitedir()", "sys.path assignment bypass",
+            "sys.path augmented assignment bypass", "geo-etl sys.path injection targeting 'orchestrator'",
+        ):
             assert any(tok in e for e in neg_errs), f"[GLOBAL-ARC-31] Missed violation '{tok}' in {neg_errs}"
-        assert sum("core/leak.py:" in e for e in neg_errs) == 2 and sum("modules.isfyou_builder" in e for e in neg_errs) == 2 and sum("orchestrator.tools.base_tool" in e for e in neg_errs) == 2
+        assert sum("modules.isfyou_builder" in e for e in neg_errs) == 2 and sum("orchestrator.tools.base_tool" in e for e in neg_errs) == 2
+        assert sum("from sys import path" in e for e in neg_errs) == 2 and sum("from site import addsitedir" in e for e in neg_errs) == 2
+        assert sum("sys.path assignment bypass" in e for e in neg_errs) == 2 and sum("sys.path augmented assignment bypass" in e for e in neg_errs) == 2
 
         # 4. End-to-end root tool non-descent into synthetic orchestrator/
         self.assert_root_tools_non_descent(
@@ -151,7 +171,7 @@ class TestGlobalArc31MonorepoOrchestratorIsolation(MonorepoIsolationSuiteMixin, 
                     assert any(sym in e for e in ast_errs), f"[GLOBAL-ARC-31] Missed AST symbol '{sym}' in {ast_errs}"
                 assert sum("tools/leak.py:" in e for e in ast_errs) == 2
 
-        # 7. config/audit_rules.yaml & StrayScannerMixin end-to-end lock
+        # 7. config/audit_rules.yaml, StrayScannerMixin & Makefiles/OM decoupling lock
         rules_path = repo_root / "config/audit_rules.yaml"
         rules_doc = yaml.safe_load(rules_path.read_text(encoding="utf-8"))
         decomm_4 = {"tools/agy_run.py", "tools/batch_scheduler.py", "tools/batch_spawn_plan.py", "tools/om_manager.py"}
@@ -159,3 +179,4 @@ class TestGlobalArc31MonorepoOrchestratorIsolation(MonorepoIsolationSuiteMixin, 
         assert set(rules_doc["stray_scanner"]["tool_mixin_subdirs"]).isdisjoint(_BANNED_ROOT_HARNESS_MIXIN_DIRS)
         stray_paths, _ = StrayScannerMixin.collect_stray_files(reintro_root, rules_path=rules_path)
         assert decomm_4.issubset({p.relative_to(reintro_root).as_posix() for p in stray_paths})
+        self.assert_makefiles_and_om_decoupling(repo_root)
