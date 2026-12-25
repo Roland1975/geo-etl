@@ -38,7 +38,7 @@ REQUIRED_AGENTS_TOKENS: Tuple[str, ...] = (
     "build-public", "build-datarade", RELEASE_ID, BUILD_ID,
     "4d548e71ce4eb4da22831cea5fafb0e554376b0152ba21d57c94073f7ab11489",
     "29d25dc2ebd29e6621cb7d709cd3307d2e1c5fc83c8cfb7f795752ba2d72cee0",
-    "~/.aws", "AWS_*", "docs/ssot/yaml/specs/", "[BUILDER-DEVEX-01]", "001..006", "orchestrator/",
+    "~/.aws", "AWS_*", "docs/ssot/yaml/specs/", "[BUILDER-DEVEX-01]", "001..007", "orchestrator/",
 )
 REQUIRED_META_KEYS: Tuple[str, ...] = (
     "document", "ai_directives", "ast_symbol_tree_guide", "cli_investigation_routing",
@@ -65,9 +65,10 @@ EXPECTED_GENERIC_OMS: Dict[str, Tuple[str, str, str]] = {
     "docs/missions/004_read_medium_audit_ip_seo_et_liens_portail.md": ("004", "READ_ONLY", "om_read"),
     "docs/missions/005_plan_medium_hygiene_ast_et_fractales.md": ("005", "READ_ONLY_PLAN", "om_plan"),
     "docs/missions/006_plan_medium_tests_templates_et_ux_portails.md": ("006", "READ_ONLY_PLAN", "om_plan"),
+    "docs/missions/007_plan_medium_isolation_etancheite_module.md": ("007", "READ_ONLY_PLAN", "om_plan"),
 }
 OM_REQUIRED_TOKENS: Dict[str, Tuple[str, ...]] = {
-    "001": ("001..006", "docs/ssot/prompt_initio.txt", "docs/prompts/*", "om_targets"),
+    "001": ("001..007", "docs/ssot/prompt_initio.txt", "docs/prompts/*", "om_targets"),
     "002": (
         "tests/devex_contract_helpers.py", "tests/site_audit_helpers.py", "om_targets", "near=0, over=0",
         "docs/guides/public_portal.md", "docs/guides/datarade_editorial_kit.md", "docs/guides/devex_qa_and_harness.md",
@@ -88,6 +89,11 @@ OM_REQUIRED_TOKENS: Dict[str, Tuple[str, ...]] = {
         "pytest", "config/templates/site", "config/site_public_catalog.yaml", "make audit-public", "{release_id}", "{build_id}",
         "tests/site_audit_helpers.py", "tests/devex_contract_helpers.py", "om_targets", "near=0, over=0",
         "docs/guides/public_portal.md", "720x200", "core/mini_portal_rewriter.py", ".badge-private",
+    ),
+    "007": (
+        "HANDS_OFF_INI", "make audit-public", "core/portal_guards.py", "tests/ast_guard_helpers.py",
+        "720x200", ".badge-private", "/site_out", "data/pins", "data/common", "data/ssot",
+        "orchestrator", "near=0, over=0",
     ),
 }
 EXPECTED_GUIDES: List[str] = [

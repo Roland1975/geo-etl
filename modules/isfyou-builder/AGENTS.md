@@ -23,4 +23,4 @@ Complète `meta_prompt.yaml` pour `/app` (`modules/isfyou-builder`).
 
 ## Matrice SSOT & Harnais [BUILDER-DEVEX-01]
 - `docs/ssot/yaml/specs/` : `00_document.yaml` + 5 specs (`BUILDER-ARCH-01`, `BUILDER-SITE-02`, `BUILDER-BUILD-03`, `BUILDER-PUB-04`, `BUILDER-DEVEX-01`, `<=45L`), bijection exacte `[BUILDER-*]` <-> 6 `tests/test_BUILDER_*.py`.
-- Harnais : `Makefile`, `makefiles/{00_helpers,01_build,02_publish}.mk` (`100%` conteneur, `0` `docker exec`), `config/agent_harness_contract.yaml`, `docs/prompts/{om,inv,run}_{read,plan,write}.txt`, OM `docs/missions/001..006_*.md`.
+- Harnais : `Makefile`, `makefiles/{00_helpers,01_build,02_publish}.mk` (`100%` conteneur, `0` `docker exec`), `config/agent_harness_contract.yaml`, `docs/prompts/{om,inv,run}_{read,plan,write}.txt`, OM `docs/missions/001..007_*.md`.

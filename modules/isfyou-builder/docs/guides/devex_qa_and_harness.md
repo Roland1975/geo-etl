@@ -1,6 +1,6 @@
 # Guide Opérateur — DevEx, QA Autonome & Harnais Agentique (`v1.03.01`)
 
-Ce guide documente le harnais conteneur autonome, le tollgate QA, l'orchestration multi-cibles côté hôte, le catalogue des `6` OM génériques, la matrice SSOT interne et les règles d'étanchéité de `modules/isfyou-builder` (`[BUILDER-DEVEX-01]`, `[BUILDER-ARCH-01]`, `[GLOBAL-ARC-31]`, `[TOOL-DEVEX-07]`) sur le couple amont scellé `(v1.03.01, b775-lot327.2)`.
+Ce guide documente le harnais conteneur autonome, le tollgate QA, l'orchestration multi-cibles côté hôte, le catalogue des `7` OM génériques, la matrice SSOT interne et les règles d'étanchéité de `modules/isfyou-builder` (`[BUILDER-DEVEX-01]`, `[BUILDER-ARCH-01]`, `[GLOBAL-ARC-31]`, `[TOOL-DEVEX-07]`) sur le couple amont scellé `(v1.03.01, b775-lot327.2)`.
 
 ---
 
@@ -33,7 +33,7 @@ make audit-public                      # Contrôle IP/contenu/liens sur dist/pub
 make audit-public src=custom/dir       # Contrôle ciblé sur un répertoire alternatif
 ```
 
-> **Note `make tree`** : `make tree` est un utilitaire local d'inventaire destiné à régénérer `tmp/repo_tree.txt` (`excluded=data,tmp,caches,oneshot_oms`, exclusion déterministe de `docs/missions/_archive/`, `docs/missions/0[5-9][0-9]_*` et `docs/missions/[1-9][0-9][0-9]_*`, conservation des OM génériques `001..049`, compacité `<= 200 L`) ; il est volontairement exclu des prompts `docs/prompts/*` et du catalogue d'OM génériques `001..006` (qui consomment `/app/tmp/repo_tree.txt` en lecture seule).
+> **Note `make tree`** : `make tree` est un utilitaire local d'inventaire destiné à régénérer `tmp/repo_tree.txt` (`excluded=data,tmp,caches,oneshot_oms`, exclusion déterministe de `docs/missions/_archive/`, `docs/missions/0[5-9][0-9]_*` et `docs/missions/[1-9][0-9][0-9]_*`, conservation des OM génériques `001..049`, compacité `<= 200 L`) ; il est volontairement exclu des prompts `docs/prompts/*` et du catalogue d'OM génériques `001..007` (qui consomment `/app/tmp/repo_tree.txt` en lecture seule).
 
 ---
 
@@ -49,22 +49,23 @@ La séparation entre le conteneur `isfyou-builder` et l'hôte parent `geo-etl` e
 
 ---
 
-## 3. Catalogue des `6` OM Génériques (`docs/missions/001..006_*.md`) & Harnais KV-Cache
+## 3. Catalogue des `7` OM Génériques (`docs/missions/001..007_*.md`) & Harnais KV-Cache
 
-### Catalogue suivi (`001..049`, `6` OM actifs)
+### Catalogue suivi (`001..049`, `7` OM actifs)
 
 | ID | Fichier `docs/missions/` | Mode / Gabarit | Périmètre |
 | :--- | :--- | :--- | :--- |
-| `001` | `001_plan_high_synchronisation_missions_generiques_module.md` | `READ_ONLY_PLAN` (`om_plan`) | Synchronisation du catalogue générique `001..006` et filtrage `om_targets=`. |
+| `001` | `001_plan_high_synchronisation_missions_generiques_module.md` | `READ_ONLY_PLAN` (`om_plan`) | Synchronisation du catalogue générique `001..007` et filtrage `om_targets=`. |
 | `002` | `002_plan_high_mise_a_niveau_release_geo_etl.md` | `READ_ONLY_PLAN` (`om_plan`) | Plan de mise à niveau contrôlée du couple amont (anti-`latest`). |
 | `003` | `003_plan_medium_synchronisation_ssot_et_specs.md` | `READ_ONLY_PLAN` (`om_plan`) | Synchronisation de la matrice SSOT interne et des tags `[BUILDER-*]`. |
 | `004` | `004_read_medium_audit_ip_seo_et_liens_portail.md` | `READ_ONLY` (`om_read`) | Audit IP, SEO et intégrité des liens (`make audit-public`, `0` manifeste). |
 | `005` | `005_plan_medium_hygiene_ast_et_fractales.md` | `READ_ONLY_PLAN` (`om_plan`) | Audit AST, plafonds fractals (`near=0, over=0`) et étanchéité monorepo. |
 | `006` | `006_plan_medium_tests_templates_et_ux_portails.md` | `READ_ONLY_PLAN` (`om_plan`) | Plan d'évolution tests, gabarits Jinja2 et UX des portails. |
+| `007` | `007_plan_medium_isolation_etancheite_module.md` | `READ_ONLY_PLAN` (`om_plan`) | Audit récurrent d'isolation, d'étanchéité monorepo, de confinement `/site_out` et IP (`make audit-public`). |
 
 ### Plage one-shot, contrat machine & prompts KV-Cache
 
-- **Filtrage `om_targets` (`001`)** : piloté côté hôte (`orchestrator/`), l'OM `001` accepte `om_targets="003,004"` pour restreindre l'audit aux OM désignés, ou `om_targets="all"` (ou omis) pour un audit complet `001..006`, avec auto-spawn libre de missions atomiques `WRITE_COMMIT` par OM ciblé dans le bloc `isfyou-builder`.
+- **Filtrage `om_targets` (`001`)** : piloté côté hôte (`orchestrator/`), l'OM `001` accepte `om_targets="003,004"` pour restreindre l'audit aux OM désignés, ou `om_targets="all"` (ou omis) pour un audit complet `001..007`, avec auto-spawn libre de missions atomiques `WRITE_COMMIT` par OM ciblé dans le bloc `isfyou-builder`.
 
 - **Plage one-shot (`050..999`)** : missions manuelles ou auto-spawnées `WRITE_COMMIT` (`max_spawn_depth: 1`), gitignorées, archivées sous `docs/missions/_archive/`, et exclues de manière déterministe de `tmp/repo_tree.txt` (`docs/missions/_archive/`, `docs/missions/0[5-9][0-9]_*`, `docs/missions/[1-9][0-9][0-9]_*`, en-tête `excluded=data,tmp,caches,oneshot_oms`), garantissant la conservation des OM génériques `001..049` et une compacité `<= 200 L`.
 - **Contrat machine (`config/agent_harness_contract.yaml`)** : définit les balises `AUTO_PLAN_MANIFEST`, les modes `READ_ONLY` / `READ_ONLY_PLAN` / `WRITE_COMMIT`, l'en-tête 4 lignes + `6` sections canoniques, et le budget de découpage (`<= 12` fichiers hors `docs/` normatif, Fail-Fast `> 15`).

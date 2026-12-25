@@ -1,5 +1,5 @@
 # tests/test_BUILDER_DEVEX_01_harness_and_om_contracts.py
-"""[BUILDER-DEVEX-01] Autonomous container/QA harness, prompt KV-cache, and generic OM 001..006 contracts."""
+"""[BUILDER-DEVEX-01] Autonomous container/QA harness, prompt KV-cache, and generic OM 001..007 contracts."""
 
 from pathlib import Path
 import re
@@ -76,7 +76,7 @@ def test_BUILDER_DEVEX_01_container_makefile_and_governance() -> None:
     assert len(contract_txt.encode("utf-8")) <= 2400 and "[BUILDER-DEVEX-01]" in contract_txt and isinstance(contract_doc, dict)
     auto_cfg, scope_cfg = contract_doc["auto_spawn_read_only_contract"], contract_doc["module_scope_contract"]
     assert auto_cfg["target"] == "isfyou-builder"
-    assert all(tok in str(auto_cfg["mission_catalog_conventions"]["generic_modes"]) for tok in ("001", "002", "003", "004", "005", "006", "READ_ONLY_PLAN", "om_plan", "READ_ONLY", "om_read"))
+    assert all(tok in str(auto_cfg["mission_catalog_conventions"]["generic_modes"]) for tok in ("001", "002", "003", "004", "005", "006", "007", "READ_ONLY_PLAN", "om_plan", "READ_ONLY", "om_read"))
     assert all(tok in str(auto_cfg["fractal_header_3_lines"]["line_4"]) for tok in ("om_read", "om_plan", "om_write", *dch.CANONICAL_SECTIONS))
     assert auto_cfg["manifest_markers"] == {"start": "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->", "end": "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"}
     tpl_doc = yaml.safe_load(str(auto_cfg["yaml_template"]))
@@ -124,13 +124,13 @@ def test_BUILDER_DEVEX_01_prompt_templates_and_kv_cache() -> None:
     assert dch.HARDCODED_VERSION_OR_BUILD_RE.findall("({release_id}, {build_id})") == []
 
 
-def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_006() -> None:
-    """Validate structural compliance and dynamic upstream-couple parity of generic OMs 001..006."""
+def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_007() -> None:
+    """Validate structural compliance and dynamic upstream-couple parity of generic OMs 001..007."""
     expected_couple = dch.active_upstream_couple()
     assert yaml.safe_load(dch.read_rel("meta_prompt.yaml"))["ssot_governance"]["upstream_couple_ro"] == expected_couple
     assert yaml.safe_load(dch.read_rel("config/agent_harness_contract.yaml"))["module_scope_contract"]["locked_upstream_couple_ro"] == expected_couple
 
-    assert set(dch.OM_REQUIRED_TOKENS) == {"001", "002", "003", "004", "005", "006"}
+    assert set(dch.OM_REQUIRED_TOKENS) == {"001", "002", "003", "004", "005", "006", "007"}
     aws_cmd_re = re.compile(r"\baws\s+(?:s3|sts|iam|configure)\b")
     for rel, (om_id, mode, om_tpl) in dch.EXPECTED_GENERIC_OMS.items():
         path = dch.MODULE_ROOT / rel
@@ -154,6 +154,9 @@ def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_006() -> None:
             assert re.search(r"(?:jamais|interdi\w+)[^\n]*latest|latest[^\n]*(?:jamais|interdi\w+)", txt, re.IGNORECASE)
         if om_id == "004":
             assert re.search(r"(?:`?0`?|aucun)\s+manifeste", txt, re.IGNORECASE)
+        if om_id == "007":
+            assert re.search(r"(?:jamais|interdi\w+)[^\n]*latest|latest[^\n]*(?:jamais|interdi\w+)", txt, re.IGNORECASE)
+            assert "symlink" in txt.lower() and "chemin hôte" in txt.lower()
 
     generic_om_paths = sorted((dch.MODULE_ROOT / "docs/missions").glob("0[0-4][0-9]_*.md"))
     assert [p.relative_to(dch.MODULE_ROOT).as_posix() for p in generic_om_paths] == sorted(dch.EXPECTED_GENERIC_OMS.keys())
@@ -199,6 +202,7 @@ def test_BUILDER_DEVEX_01_readme_and_guides_coherence() -> None:
     portal_doc = dch.read_rel("docs/guides/public_portal.md")
     logo_tokens = ("logo_master.jpeg", "config/static/img/logo.jpeg", "720x200", "100 000", "360x100", "3.4", "3.8", "SOF0", "SOF2")
     assert all(tok in portal_doc for tok in logo_tokens), "Missing logo guard/regeneration token(s) in public_portal.md"
+    assert "001..007" in readme_txt and "007_plan_medium_isolation_etancheite_module.md" in dch.read_rel("docs/guides/devex_qa_and_harness.md")
 
 
 def test_BUILDER_DEVEX_01_repo_tree_excludes_data_and_marks_fractals(tmp_path: Path) -> None:

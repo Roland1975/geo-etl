@@ -9,7 +9,7 @@ auto_spawn_read_only_contract:
     WRITE_COMMIT: "In-place modules/isfyou-builder/ (make check-q, commit geo-etl)."
   mission_catalog_conventions:
     generic_range: "001..049 (0XX_{read|plan|write}_{high|medium}_{slug}.md)"
-    generic_modes: "001,002,003,005,006: READ_ONLY_PLAN (om_plan); 004: READ_ONLY (om_read)."
+    generic_modes: "001,002,003,005,006,007: READ_ONLY_PLAN (om_plan); 004: READ_ONLY (om_read)."
     oneshot_range: "050..999 (gitignorés, depth=1)"
     archive_dir: docs/missions/_archive/
   max_spawn_depth: 1
