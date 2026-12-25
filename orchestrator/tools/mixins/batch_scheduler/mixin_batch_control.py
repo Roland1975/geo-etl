@@ -9,14 +9,8 @@ import pyarrow.parquet as pq
 
 from tools.base_tool import format_ascii_table, now_brussels
 from tools.batch_status_helpers import (
-    DETAIL_STATUS_HEADERS,
-    QUEUE_STATUS_HEADERS,
-    format_detail_status_row,
-    format_queue_status_row,
-    format_worker_status_header,
-    infer_batch_target,
-    queue_sort_key,
-    terminate_worker_process_tree,
+    DETAIL_STATUS_HEADERS, QUEUE_STATUS_HEADERS, format_detail_status_row, format_queue_status_row,
+    format_worker_status_header, infer_batch_target, queue_sort_key, terminate_worker_process_tree,
 )
 from tools.mixins.batch_scheduler.mixin_batch_target_scope import DEFAULT_TARGET_NAME
 
@@ -116,7 +110,7 @@ class BatchControlMixin:
             finally: fcntl.flock(lock_f.fileno(), fcntl.LOCK_UN)
         return stopped_pid
 
-    def render_batch_status(self: Any, lot_query: Optional[str] = None, default_window: int = 10) -> str:
+    def render_batch_status(self: Any, lot_query: Optional[str] = None, default_window: int = 7) -> str:
         if int(default_window) < 1: raise ValueError(f"[ORCH-BATCH-01] Default status window must be >= 1, got {default_window}.")
         batches_root = getattr(self, "repo_root", self.root_dir)
         batches_dir, archived_dir = batches_root / "data/batches", batches_root / "data/batches/_archive"
@@ -126,6 +120,7 @@ class BatchControlMixin:
             cand, allowed_parents = Path(lot_query.strip()), {batches_dir.resolve(), archived_dir.resolve(), (batches_dir / "archived").resolve()}
             if cand.is_dir() and (not batches_dir.exists() or cand.resolve().parent not in allowed_parents): ext_dir = cand
         q_tuples: List[Tuple[str, ...]] = []
+        run_pos: Optional[int] = None
         if ext_dir is not None:
             ext_pid: Optional[int] = None
             if (epf := ext_dir / "batch.pid").is_file() and (txt := epf.read_text(encoding="utf-8", errors="replace").strip()).isdigit():
@@ -137,8 +132,12 @@ class BatchControlMixin:
             detail_dirs, win_rows = [], []
             if lot_query and lot_query.strip(): win_rows = sorted(self.resolve_batch_targets(lot_query, rows=rows), key=queue_sort_key); detail_dirs = [self.resolve_batch_dir(r) for r in win_rows]
             elif rows:
-                win_rows = rows[-min(int(default_window), len(rows)):]
-                run_row = next((r for r in rows if r["status"] == "RUNNING"), None)
+                n, run_idx = min(int(default_window), len(rows)), next((i for i, r in enumerate(rows) if r["status"] == "RUNNING"), None)
+                if run_idx is not None:
+                    start = max(0, min(run_idx, len(rows) - n))
+                    win_rows, run_pos, run_row = rows[start : start + n], run_idx - start, rows[run_idx]
+                else:
+                    win_rows, run_pos, run_row = rows[-n:], None, None
                 if run_row is not None and (self.resolve_batch_dir(run_row) / "batch_state.parquet").is_file(): detail_dirs = [self.resolve_batch_dir(run_row)]
                 elif (fb_dir := next((self.resolve_batch_dir(r) for r in reversed(rows) if r["status"] != "CANCELLED" and (self.resolve_batch_dir(r) / "batch_state.parquet").is_file()), None)) is not None: detail_dirs = [fb_dir]
             for r in win_rows:
@@ -169,9 +168,17 @@ class BatchControlMixin:
             base_txt = "\n".join([status_hdr, format_ascii_table(QUEUE_STATUS_HEADERS, q_tuples) if q_tuples else "⚪ [BATCH STATUS] No batch found in data/batches/.", *detail_out])
             cand_txt = (base_txt + "\n" + hyg_warn) if hyg_warn else base_txt
             if not is_default_window or len(cand_txt.encode("utf-8")) <= 4096 or len(q_tuples) <= 1: break
-            q_tuples = q_tuples[1:]
-        final_txt = (base_txt + "\n" + hyg_warn) if (hyg_warn and len((base_txt + "\n" + hyg_warn).encode("utf-8")) <= 4096) else base_txt
-        return (final_txt.encode("utf-8")[:4093].decode("utf-8", errors="ignore").rstrip() + "...") if (is_default_window and len(final_txt.encode("utf-8")) > 4096) else final_txt
+            if run_pos is not None and run_pos == 0: q_tuples.pop()
+            else:
+                q_tuples.pop(0)
+                if run_pos is not None: run_pos -= 1
+        if is_default_window and len(cand_txt.encode("utf-8")) > 4096:
+            if hyg_warn:
+                hyg_sfx = "\n" + hyg_warn
+                keep = 4096 - len(hyg_sfx.encode("utf-8")) - 3
+                return (base_txt.encode("utf-8")[:keep].decode("utf-8", errors="ignore").rstrip() + "..." + hyg_sfx) if keep > 0 else (hyg_warn.encode("utf-8")[:4093].decode("utf-8", errors="ignore").rstrip() + "...")
+            return base_txt.encode("utf-8")[:4093].decode("utf-8", errors="ignore").rstrip() + "..."
+        return cand_txt if (hyg_warn and len(cand_txt.encode("utf-8")) <= 4096) else base_txt
 
     def resolve_batch_log_path(self: Any, batch_ref: Optional[str] = None) -> Path:
         batches_root = getattr(self, "repo_root", self.root_dir)

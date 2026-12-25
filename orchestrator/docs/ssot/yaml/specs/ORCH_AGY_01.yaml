@@ -2,35 +2,25 @@
 specifications:
   - id: "ORCH-AGY-01"
     status: "active"
-    perimeters:
-      - "DEVEX"
-      - "ORCHESTRATOR"
-    parent_specs:
-      - "TOOL-DEVEX-07"
-      - "TOOL-DEVEX-16"
-      - "TOOL-DEVEX-17"
+    perimeters: ["DEVEX", "ORCHESTRATOR"]
+    parent_specs: ["TOOL-DEVEX-07", "TOOL-DEVEX-16", "TOOL-DEVEX-17"]
     title: "Runner PTY Headless agy_run, Isolation AWS, KV-Cache > 85 % & Watchdog Multi-Cible"
     description: >-
-      Spécification active encadrant le runner PTY non-interactif tools/agy_run.py et ses 7 mixins
-      AGY/PTY/KV/Hygiene dans orchestrator/ :
-      1) Isolation sécuritaire AWS stricte : build_isolated_agy_env() purge toute variable AWS_* de
-      l'enfant et fixe AWS_SHARED_CREDENTIALS_FILE=/dev/null, AWS_CONFIG_FILE=/dev/null et
+      Spécification active encadrant le runner PTY non-interactif tools/agy_run.py et ses 7 mixins AGY/PTY/KV/Hygiene
+      dans orchestrator/ : 1) Isolation sécuritaire AWS stricte : build_isolated_agy_env() purge toute variable AWS_*
+      de l'enfant et fixe AWS_SHARED_CREDENTIALS_FILE=/dev/null, AWS_CONFIG_FILE=/dev/null et
       AWS_EC2_METADATA_DISABLED=true sans muter os.environ ; redact_aws_secrets() masque AKIA/ASIA et
-      aws_secret_access_key/aws_session_token dans tous les flux logs/PTY.
-      2) Contrat Single-Writer PTY absolu sur LOG_FILE et raw_log_file, sanitisation bracketed paste,
-      invariance de préfixe KV-cache (> 85 %, empreinte pfx_hash avant '\n- BUILD=', sidecar
-      kv_telemetry.json) et routage automatique sur les prompts locaux de la cible.
-      3) Watchdog de démarrage et récupération PTY (unstall schedule, détection tâches enfants),
-      exécution docker exec multi-cible (docker_container non nul) et garde trustedWorkspaces /
-      invite "Do you trust" pour prévenir tout blocage headless.
+      aws_secret_access_key/aws_session_token dans tous les flux logs/PTY. 2) Contrat Single-Writer PTY absolu sur
+      LOG_FILE et raw_log_file, sanitisation bracketed paste, invariance de préfixe KV-cache (> 85 %, empreinte
+      pfx_hash avant '\n- BUILD=', sidecar kv_telemetry.json) et routage automatique sur les prompts locaux de la
+      cible. 3) Watchdog de démarrage et récupération PTY (unstall schedule, détection tâches enfants), exécution
+      docker exec multi-cible (docker_container non nul) et garde trustedWorkspaces / invite "Do you trust" pour
+      prévenir tout blocage headless.
     implementation: >-
       tools/agy_run.py, tools/agy_hygiene_helpers.py, tools/mixins/batch_scheduler/mixin_agy_docker_exec.py,
-      tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py,
-      tools/mixins/batch_scheduler/mixin_agy_pty_filter.py,
-      tools/mixins/batch_scheduler/mixin_agy_settings.py,
-      tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py,
-      tools/mixins/batch_scheduler/mixin_batch_kv_telemetry.py,
-      tools/mixins/batch_scheduler/mixin_batch_pty_healing.py,
+      tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py, tools/mixins/batch_scheduler/mixin_agy_pty_filter.py,
+      tools/mixins/batch_scheduler/mixin_agy_settings.py, tools/mixins/batch_scheduler/mixin_agy_usage_hygiene.py,
+      tools/mixins/batch_scheduler/mixin_batch_kv_telemetry.py, tools/mixins/batch_scheduler/mixin_batch_pty_healing.py,
       docs/ssot/prompt_initio.txt, docs/prompts/*.txt
     test_binding:
       - "test_ORCH_AGY_01_pty_aws_and_trust_guards.py"

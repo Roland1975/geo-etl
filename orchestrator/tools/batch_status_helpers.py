@@ -9,9 +9,10 @@ import yaml
 DEFAULT_BATCH_TARGET = "geo-etl"
 LAUNCH_TARGET_RE = re.compile(r'\btarget="([^"]+)"')
 OPT1_TARGET_RE = re.compile(r"__([a-z0-9_-]+)__\d{8}[_T]\d{6}$")
+_ISO_TS_COMPACT_RE = re.compile(r"^\d{4}-(\d{2}-\d{2})[ T](\d{2}:\d{2})")
 QUEUE_STATUS_HEADERS: Tuple[str, ...] = (
-    "RANK", "LOT", "TARGET", "BATCH_ID", "TYPE", "STATUS", "MISSIONS",
-    "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DURATION_M", "PASSES", "EST_TOK", "KV%", "EXIT",
+    "RANK", "LOT", "TARGET", "BATCH_ID", "TYPE", "STATUS", "MIS",
+    "INV_MODEL", "RUN_MODEL", "STARTED_AT", "DUR_M", "PAS", "EST_TOK", "KV%", "EXIT",
 )
 DETAIL_STATUS_HEADERS: Tuple[str, ...] = (
     "SEQ", "ID", "SLUG", "TYPE", "STATUS", "STARTED_AT", "ENDED_AT",
@@ -60,10 +61,12 @@ def format_queue_status_row(
     rank: int, row: Dict[str, Any], target: str, om_type: str, telemetry: Sequence[str], kv_pct: str,
 ) -> Tuple[str, ...]:
     """[ORCH-BATCH-01] Formats a 15-column batch queue status ASCII table row."""
+    raw_ts = str(row["started_at"])
+    started_at = f"{m.group(1)} {m.group(2)}" if (m := _ISO_TS_COMPACT_RE.match(raw_ts)) else raw_ts
     return (
         str(rank), f"lot{int(row['lot'])}.{int(row.get('lot_minor') or 0)}", target, str(row["batch_id"]),
         om_type, str(row["status"]), str(row["missions_count"]), str(row["inv_model"]), str(row["run_model"]),
-        str(row["started_at"]), f"{round(float(row['duration_s']) / 60.0, 2):.2f}", *telemetry, kv_pct, str(row["exit_code"]),
+        started_at, f"{round(float(row['duration_s']) / 60.0, 2):.2f}", *telemetry, kv_pct, str(row["exit_code"]),
     )
 
 

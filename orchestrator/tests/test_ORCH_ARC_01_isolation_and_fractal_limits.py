@@ -39,9 +39,7 @@ def _has_local_module(root: Path, dotted: str) -> bool:
 
 
 def _is_sys_path_expr(node: ast.AST) -> bool:
-    return _is_sys_path_expr(node.value) if isinstance(node, ast.Subscript) else (
-        isinstance(node, ast.Attribute) and node.attr == "path" and isinstance(node.value, ast.Name) and node.value.id == "sys"
-    )
+    return _is_sys_path_expr(node.value) if isinstance(node, ast.Subscript) else (isinstance(node, ast.Attribute) and node.attr == "path" and isinstance(node.value, ast.Name) and node.value.id == "sys")
 
 
 def _collect_tagged_vars(scope: ast.AST) -> Set[str]:
@@ -57,33 +55,26 @@ def _collect_tagged_vars(scope: ast.AST) -> Set[str]:
 def test_headers_fractal_budgets_ini_hygiene_and_mixins() -> None:
     """[ORCH-ARC-01] Verifies 1-line headers, 0 OVER fractal budgets, INI inline comment hygiene, and mixin def caps."""
     for rel in get_physical_files(ORCH_ROOT):
-        if rel.startswith("docs/prompts/") and rel.endswith(".txt"):
-            continue
+        if rel.startswith("docs/prompts/") and rel.endswith(".txt"): continue
         p = ORCH_ROOT / rel
-        if p.suffix in _HEADER_EXTS or p.name in _HEADER_NAMES or rel == "docs/ssot/prompt_initio.txt":
-            validate_file_header(rel, p.read_text(encoding="utf-8"))
-    budget = audit_fractal_budgets(ORCH_ROOT)
-    assert budget["over"] == [], f"[ORCH-ARC-01] Fractal OVER violations: {budget['over']}"
-    ini_files = sorted((ORCH_ROOT / "config/ini").glob("*.ini"))
-    assert ini_files, "[ORCH-ARC-01] Expected at least one INI file under config/ini/."
+        if p.suffix in _HEADER_EXTS or p.name in _HEADER_NAMES or rel == "docs/ssot/prompt_initio.txt": validate_file_header(rel, p.read_text(encoding="utf-8"))
+    assert (budget := audit_fractal_budgets(ORCH_ROOT))["over"] == [], f"[ORCH-ARC-01] Fractal OVER violations: {budget['over']}"
+    assert (ini_files := sorted((ORCH_ROOT / "config/ini").glob("*.ini"))), "[ORCH-ARC-01] Expected at least one INI file under config/ini/."
     for ini_path in ini_files:
         for line_no, ln in enumerate(ini_path.read_text(encoding="utf-8").splitlines(), start=1):
-            stripped = ln.strip()
-            if stripped and not stripped.startswith((";", "#")):
+            if (stripped := ln.strip()) and not stripped.startswith((";", "#")):
                 assert not _INLINE_INI_COMMENT_RE.search(ln), f"[ORCH-ARC-01] Inline INI comment at {ini_path.name}:{line_no}"
     mixins_dir = ORCH_ROOT / "tools/mixins"
-    if mixins_dir.is_dir():
-        for py_file in sorted(mixins_dir.rglob("*.py")):
-            if py_file.name == "__init__.py" or "__pycache__" in py_file.parts:
-                continue
-            rel = py_file.relative_to(ORCH_ROOT).as_posix()
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
-            total_defs = sum(1 for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))
-            assert 1 <= total_defs <= 4, f"[ORCH-ARC-01] Mixin '{rel}' def count {total_defs} outside 1..4."
-            for node in tree.body:
-                if isinstance(node, ast.ClassDef):
-                    m_cnt = sum(1 for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)))
-                    assert 1 <= m_cnt <= 4, f"[ORCH-ARC-01] Mixin class '{rel}:{node.name}' methods {m_cnt} outside 1..4."
+    for py_file in (sorted(mixins_dir.rglob("*.py")) if mixins_dir.is_dir() else []):
+        if py_file.name == "__init__.py" or "__pycache__" in py_file.parts: continue
+        rel = py_file.relative_to(ORCH_ROOT).as_posix()
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
+        total_defs = sum(1 for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))
+        assert 1 <= total_defs <= 4, f"[ORCH-ARC-01] Mixin '{rel}' def count {total_defs} outside 1..4."
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
+                m_cnt = sum(1 for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)))
+                assert 1 <= m_cnt <= 4, f"[ORCH-ARC-01] Mixin class '{rel}:{node.name}' methods {m_cnt} outside 1..4."
 
 
 def test_ast_fail_fast_guards_in_config_and_tools() -> None:
@@ -97,18 +88,15 @@ def test_ast_fail_fast_guards_in_config_and_tools() -> None:
         for node in ast.walk(tree):
             if isinstance(node, ast.ExceptHandler) and node.type is None:
                 violations.append(f"{rel}:{node.lineno}: forbidden bare except")
-            elif not is_prod:
-                continue
+            elif not is_prod: continue
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
                 recv = node.func.value
                 if (isinstance(recv, ast.Name) and recv.id in {"config", "cfg"}) or (isinstance(recv, ast.Attribute) and recv.attr in {"config", "cfg"}):
                     violations.append(f"{rel}:{node.lineno}: forbidden permissive '{ast.unparse(node.func)}()'")
             elif isinstance(node, ast.Raise):
-                if node.exc is None:
-                    violations.append(f"{rel}:{node.lineno}: forbidden bare raise")
+                if node.exc is None: violations.append(f"{rel}:{node.lineno}: forbidden bare raise")
                 else:
-                    exc_src = ast.unparse(node.exc)
-                    ref_names = {n.id for n in ast.walk(node.exc) if isinstance(n, ast.Name)}
+                    exc_src, ref_names = ast.unparse(node.exc), {n.id for n in ast.walk(node.exc) if isinstance(n, ast.Name)}
                     if not _ORCH_TAG_RE.search(exc_src) and not (ref_names & mod_tagged):
                         violations.append(f"{rel}:{node.lineno}: untagged raise '{exc_src}'")
     assert violations == [], f"[ORCH-ARC-01] Fail-Fast AST violations: {violations}"
@@ -125,22 +113,16 @@ def test_ast_isolation_homonyms_relative_imports_and_sys_path() -> None:
             if isinstance(node, ast.Import):
                 for al in node.names:
                     root_pkg = al.name.split(".", 1)[0]
-                    if root_pkg in _BANNED_IMPORT_ROOTS:
-                        violations.append(f"{rel}:{node.lineno}: banned import '{al.name}'")
-                    elif root_pkg in _HOMONYM_ROOTS and not _has_local_module(ORCH_ROOT, al.name):
-                        violations.append(f"{rel}:{node.lineno}: missing local homonym '{al.name}'")
+                    if root_pkg in _BANNED_IMPORT_ROOTS: violations.append(f"{rel}:{node.lineno}: banned import '{al.name}'")
+                    elif root_pkg in _HOMONYM_ROOTS and not _has_local_module(ORCH_ROOT, al.name): violations.append(f"{rel}:{node.lineno}: missing local homonym '{al.name}'")
             elif isinstance(node, ast.ImportFrom):
                 if node.level > 0:
-                    if node.level > len(rel_pkg_parts):
-                        violations.append(f"{rel}:{node.lineno}: relative import level={node.level} escapes root")
+                    if node.level > len(rel_pkg_parts): violations.append(f"{rel}:{node.lineno}: relative import level={node.level} escapes root")
                     continue
-                if not node.module:
-                    continue
+                if not node.module: continue
                 root_pkg = node.module.split(".", 1)[0]
-                if root_pkg in _BANNED_IMPORT_ROOTS:
-                    violations.append(f"{rel}:{node.lineno}: banned import from '{node.module}'")
-                elif root_pkg in _HOMONYM_ROOTS and not _has_local_module(ORCH_ROOT, node.module):
-                    violations.append(f"{rel}:{node.lineno}: missing local homonym '{node.module}'")
+                if root_pkg in _BANNED_IMPORT_ROOTS: violations.append(f"{rel}:{node.lineno}: banned import from '{node.module}'")
+                elif root_pkg in _HOMONYM_ROOTS and not _has_local_module(ORCH_ROOT, node.module): violations.append(f"{rel}:{node.lineno}: missing local homonym '{node.module}'")
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _SYS_PATH_MUTATORS and _is_sys_path_expr(node.func.value):
                 violations.append(f"{rel}:{node.lineno}: forbidden sys.path.{node.func.attr}")
             elif isinstance(node, ast.Assign) and any(_is_sys_path_expr(t) for t in node.targets):
@@ -152,25 +134,15 @@ def test_ast_isolation_homonyms_relative_imports_and_sys_path() -> None:
 
 def test_standalone_module_importability_without_cycles() -> None:
     """[ORCH-ARC-01] Verifies every config/ and tools/ module imports cleanly standalone with zero circular imports."""
-    modules = [
-        ".".join(p.relative_to(ORCH_ROOT).with_suffix("").parts[:-1] if p.name == "__init__.py" else p.relative_to(ORCH_ROOT).with_suffix("").parts)
-        for p in _iter_py_files(("config", "tools"))
-    ]
+    modules = [".".join(p.relative_to(ORCH_ROOT).with_suffix("").parts[:-1] if p.name == "__init__.py" else p.relative_to(ORCH_ROOT).with_suffix("").parts) for p in _iter_py_files(("config", "tools"))]
     assert len(modules) >= 40, f"[ORCH-ARC-01] Expected >=40 config/tools modules, found {len(modules)}"
     probe_code = (
-        "import importlib, json, sys\n"
-        "mods = json.loads(sys.argv[1])\n"
-        "errs = []\n"
-        "for m in mods:\n"
-        "    for k in [k for k in list(sys.modules) if k in ('config', 'tools') or k.startswith(('config.', 'tools.'))]:\n"
-        "        sys.modules.pop(k, None)\n"
-        "    try:\n"
-        "        importlib.import_module(m)\n"
-        "    except Exception as exc:\n"
-        "        errs.append(f'{m}: {type(exc).__name__}: {exc}')\n"
-        "if errs:\n"
-        "    print('\\n'.join(errs), file=sys.stderr)\n"
-        "    sys.exit(1)\n"
+        "import importlib, json, sys; errs = []\n"
+        "for m in json.loads(sys.argv[1]):\n"
+        "    [sys.modules.pop(k, None) for k in list(sys.modules) if k in ('config', 'tools') or k.startswith(('config.', 'tools.'))]\n"
+        "    try: importlib.import_module(m)\n"
+        "    except Exception as exc: errs.append(f'{m}: {type(exc).__name__}: {exc}')\n"
+        "if errs: print('\\n'.join(errs), file=sys.stderr); sys.exit(1)\n"
     )
     clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     proc = subprocess.run([sys.executable, "-c", probe_code, json.dumps(modules)], cwd=str(ORCH_ROOT), env=clean_env, capture_output=True, text=True, check=False)
@@ -187,8 +159,7 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
     assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 14_000
     mp_doc: Any = yaml.safe_load(mp_raw)
     assert isinstance(mp_doc, dict) and {"document", "ai_directives", "ast_symbol_tree_guide", "cli_investigation_routing", "ssot_governance", "paths", "agent_harness_contract"}.issubset(mp_doc.keys())
-    specs_dir = ORCH_ROOT / "docs/ssot/yaml/specs"
-    expected_counts: Dict[str, int] = {"ORCH-ARC-01": 3, "ORCH-AGY-01": 2, "ORCH-BATCH-01": 7}
+    specs_dir, expected_counts = ORCH_ROOT / "docs/ssot/yaml/specs", {"ORCH-ARC-01": 3, "ORCH-AGY-01": 2, "ORCH-BATCH-01": 7}
     known_spec_ids: Set[str] = set(); active_spec_ids: Set[str] = set(); active_bindings: Set[str] = set()
     for fname in ("00_document.yaml", "ORCH_ARC_01.yaml", "ORCH_BATCH_01.yaml", "ORCH_AGY_01.yaml"):
         sp = specs_dir / fname
@@ -198,8 +169,7 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
         parsed: Any = yaml.safe_load(raw)
         assert isinstance(parsed, dict)
         if fname == "00_document.yaml":
-            assert isinstance(parsed.get("document"), dict) and {"title", "scope", "description"} <= set(parsed["document"].keys())
-            continue
+            assert isinstance(parsed.get("document"), dict) and {"title", "scope", "description"} <= set(parsed["document"].keys()); continue
         entries = parsed.get("specifications")
         assert isinstance(entries, list) and len(entries) == 1
         spec: Dict[str, Any] = entries[0]
@@ -227,8 +197,7 @@ def test_prompt_initio_and_prompts_integrity_and_kv_cache() -> None:
     prompts_dir = ORCH_ROOT / "docs/prompts"
     for fname, mode, mut in (("om_read.txt", "READ_ONLY", "FORBIDDEN"), ("om_plan.txt", "READ_ONLY_PLAN", "FORBIDDEN"), ("om_write.txt", "WRITE_COMMIT", "ALLOWED")):
         raw = (prompts_dir / fname).read_text(encoding="utf-8")
-        assert len(raw.encode("utf-8")) < 2_500
-        assert raw.splitlines()[:4] == [
+        assert len(raw.encode("utf-8")) < 2_500 and raw.splitlines()[:4] == [
             "# docs/missions/<id>_<slug>.md", f"# Mission <id> [{mode}] — <Titre>",
             f"<!-- MODE: {mode} | MUTATIONS: {mut} | DELIVERABLE: final_report.md -->", f"<!-- OM_TEMPLATE: {fname[:-4]} -->",
         ]
@@ -236,14 +205,11 @@ def test_prompt_initio_and_prompts_integrity_and_kv_cache() -> None:
     for fname, req_vars in _PROMPT_PLACEHOLDERS.items():
         txt = (prompts_dir / fname).read_text(encoding="utf-8")
         assert len(txt.encode("utf-8")) < 2_500 and txt.startswith("[TÉLÉMÉTRIE DÉBUT]")
-        for tok in ("START_TS", "END_TS", "[TÉLÉMÉTRIE FIN]", "Single-Writer", "tmp/repo_tree.txt", "orchestrator"):
-            assert tok in txt, f"[ORCH-ARC-01] Missing token '{tok}' in {fname}"
-        for banned in _BANNED_ETL_TOKENS:
-            assert banned not in txt.lower(), f"[ORCH-ARC-01] Banned ETL token '{banned}' in {fname}"
+        for tok in ("START_TS", "END_TS", "[TÉLÉMÉTRIE FIN]", "Single-Writer", "tmp/repo_tree.txt", "orchestrator"): assert tok in txt, f"[ORCH-ARC-01] Missing token '{tok}' in {fname}"
+        for banned in _BANNED_ETL_TOKENS: assert banned not in txt.lower(), f"[ORCH-ARC-01] Banned ETL token '{banned}' in {fname}"
         assert "\n- BUILD=" in txt, f"[ORCH-ARC-01] Missing '\\n- BUILD=' boundary in {fname}"
         static_prefix, dynamic_suffix = txt.split("\n- BUILD=", 1)
         assert _STATIC_VAR_RE.findall(static_prefix) == [], f"[ORCH-ARC-01] Variable leaked into static prefix of {fname}"
         assert (len(static_prefix) / len(txt)) > 0.85, f"[ORCH-ARC-01] Static prefix ratio <= 0.85 in {fname}"
         full_dynamic = "- BUILD=" + dynamic_suffix
-        for var in req_vars:
-            assert var in full_dynamic, f"[ORCH-ARC-01] Missing placeholder '{var}' in dynamic suffix of {fname}"
+        for var in req_vars: assert var in full_dynamic, f"[ORCH-ARC-01] Missing placeholder '{var}' in dynamic suffix of {fname}"
