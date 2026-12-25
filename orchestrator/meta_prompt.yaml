@@ -48,10 +48,10 @@ paths:
   repo_tree_file: "tmp/repo_tree.txt"
   prompts_dir: "docs/prompts"
   prompt_initio_template: "docs/ssot/prompt_initio.txt"
-  generic_om_catalog: "docs/missions/001..006_*.md"
+  generic_om_catalog: "docs/missions/001..007_*.md"
   cutover_runbook: "docs/CUTOVER_RUNBOOK.md"
   batches_shared_dir: "/app/data/batches"
 
 agent_harness_contract:
   contract_file: config/agent_harness_contract.yaml
-  role: "Contrat machine-lu AUTO_PLAN_MANIFEST (NO_OP_CLEAN, <=12/15 fichiers), catalogue générique 001..006 post-cutover (001 sync pre-flight om_targets=\"002,004|all\", 001..005 om_plan, 006 om_read), hygiène brain/ (tools/agy_hygiene_helpers.py), workspace_targets (geo-etl, isfyou-builder, orchestrator) et ssot_publication_contract ([ORCH-BATCH-01])."
+  role: "Contrat machine-lu AUTO_PLAN_MANIFEST (NO_OP_CLEAN, <=12/15 fichiers), catalogue générique 001..007 post-cutover (001 sync pre-flight om_targets=\"002,004|all\", 001..005/007 om_plan, 006 om_read), hygiène brain/ (tools/agy_hygiene_helpers.py), workspace_targets (geo-etl, isfyou-builder, orchestrator) et ssot_publication_contract ([ORCH-BATCH-01])."

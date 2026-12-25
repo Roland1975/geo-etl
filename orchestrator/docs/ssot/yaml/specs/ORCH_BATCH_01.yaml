@@ -17,10 +17,10 @@ specifications:
       sélecteur om_targets="002,004|all" (JIT all sur 001..049), NO_OP_CLEAN et retry EPERM 1x.
       4) om-lint multi-blocs (OmBlockPolicyMixin, accolades/chevrons), fallback JIT 0XX et diagnostic JIT (dequeue_error.md,
       final_report.md, batch-export-reports).
-      5) Catalogue générique post-cutover docs/missions/001..006_*.md (001 porte d'entrée sync pre-flight, 001..005
+      5) Catalogue générique post-cutover docs/missions/001..007_*.md (001 porte d'entrée sync pre-flight, 001..005/007
       READ_ONLY_PLAN/om_plan, 006 READ_ONLY/om_read) aligné sur agent_harness_contract.yaml et verrouillé par om-lint.
     implementation: >-
-      config/agent_harness_contract.yaml, docs/missions/001..006_*.md, tools/base_tool.py,
+      config/agent_harness_contract.yaml, docs/missions/001..007_*.md, tools/base_tool.py,
       tools/om_manager.py, tools/mixins/om_manager/*.py, tools/batch_scheduler.py,
       tools/batch_spawn_plan.py, tools/batch_heal_helpers.py, tools/build_id_utils.py,
       tools/mixins/batch_scheduler/mixin_batch_{admin,archive,auto_spawn,control,dequeue_diag,ergonomics,

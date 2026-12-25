@@ -38,7 +38,7 @@ Complète `meta_prompt.yaml` avec les règles d'architecture Strangler Fig, de c
 ## [Matrice SSOT Locale, Surface CLI Makefile & Cutover ([ORCH-ARC-01] / [ORCH-BATCH-01] / [ORCH-AGY-01])]
 
 - **Matrice SSOT active (`docs/ssot/yaml/specs/`)** : `00_document.yaml` et `3` specs en `status: active` en bijection exacte avec les `12` suites hermétiques de `tests/` — `ORCH_ARC_01.yaml` (`3` suites), `ORCH_BATCH_01.yaml` (`7` suites) et `ORCH_AGY_01.yaml` (`2` suites), chacune `<= 45 L` et `<= 24 576 B`.
-- **Catalogue OM générique (`docs/missions/001..006_*.md`)** : `6` OM pérennes (`001` porte d'entrée pre-flight `om_targets="002,004|all"`, `001..005` en `READ_ONLY_PLAN`/`om_plan`, `006` en `READ_ONLY`/`om_read`), en-tête `4` lignes, `6` sections canoniques et `make om-lint == 0` alignés sur `config/agent_harness_contract.yaml`.
+- **Catalogue OM générique (`docs/missions/001..007_*.md`)** : `7` OM pérennes (`001` porte d'entrée pre-flight `om_targets="002,004|all"`, `001..005` et `007` en `READ_ONLY_PLAN`/`om_plan`, `006` en `READ_ONLY`/`om_read`), en-tête `4` lignes, `6` sections canoniques et `make om-lint == 0` alignés sur `config/agent_harness_contract.yaml`.
 - **Surface CLI `Makefile` autonome (`20` cibles, `0` snippet inline)** :
   - **QA (`8`)** : `help`, `mypy`, `test`, `sync-headers`, `budget`, `tree`, `check-q`, `clean`.
   - **OM (`4`)** : `om-read`, `om-plan`, `om-write`, `om-lint` (`tools/om_manager.py`).

@@ -2,13 +2,8 @@
 specifications:
   - id: "ORCH-ARC-01"
     status: "active"
-    perimeters:
-      - "GLOBAL"
-      - "ORCHESTRATOR"
-    parent_specs:
-      - "GLOBAL-ARC-31"
-      - "TOOL-DEVEX-07"
-      - "TOOL-DEVEX-17"
+    perimeters: ["GLOBAL", "ORCHESTRATOR"]
+    parent_specs: ["GLOBAL-ARC-31", "TOOL-DEVEX-07", "TOOL-DEVEX-17"]
     title: "Squelette Autonome Strangler Fig, Configuration Stricte, Outillage & Gardes AST/Fractales"
     description: >-
       Fonde le périmètre autonome orchestrator/ dans le monorepo sans code partagé (0 common-tooling) :
@@ -25,11 +20,13 @@ specifications:
       docs/prompts/{inv,run,om}_{read,plan,write}.txt (préfixe KV-cache > 85 %, 0 variable avant BUILD=).
       4) Gardes AST, fractales & bijection : 0 import banni (executors, geo_etl, modules, orchestrator.*,
       boto3, botocore, awscli), 0 évasion sys.path, 0 bare raise, exceptions taguées [ORCH-*], mixins
-      1..4 def, 0 commentaire inline INI et bijection exacte des specs actives et des 3 suites de tests.
+      1..4 def, 0 commentaire inline INI, bijection exacte des specs actives et des 3 suites de tests, et
+      audit récurrent d'étanchéité Strangler Fig/AWS (docs/missions/007_plan_high_isolation_etancheite_orchestrator.md).
     implementation: >-
       AGENTS.md, meta_prompt.yaml, Makefile, config/ini/orchestrator.ini, config/settings.py,
       config/agent_harness_contract.yaml, tools/base_tool.py, tools/export_codebase.py,
-      tools/sync_headers.py, docs/ssot/prompt_initio.txt, docs/prompts/*.txt
+      tools/sync_headers.py, docs/ssot/prompt_initio.txt, docs/prompts/*.txt,
+      docs/missions/007_plan_high_isolation_etancheite_orchestrator.md
     test_binding:
       - "test_ORCH_ARC_01_settings_and_base_tool.py"
       - "test_ORCH_ARC_01_contract_and_tooling.py"

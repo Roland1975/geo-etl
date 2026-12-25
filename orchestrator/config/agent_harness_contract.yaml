@@ -19,6 +19,7 @@ auto_spawn_read_only_contract:
       "004": {mode: "READ_ONLY_PLAN", template: "om_plan"}
       "005": {mode: "READ_ONLY_PLAN", template: "om_plan"}
       "006": {mode: "READ_ONLY", template: "om_read"}
+      "007": {mode: "READ_ONLY_PLAN", template: "om_plan"}
     header_lines: 4
     canonical_sections: ["Contexte", "Faits & Mesures", "Rapports Sources", "Objectif & Invariants", "Pistes d'Exploration", "Validation"]
   max_spawn_depth: 1
