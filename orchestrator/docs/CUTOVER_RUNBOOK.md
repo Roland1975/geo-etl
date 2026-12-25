@@ -45,7 +45,7 @@
      && make -C /app/orchestrator budget \
      && make -C /app/orchestrator check-q
    ```
-   Critères bloquants : `EXIT 0`, `0 OVER`, `0` import `geo-etl`/`modules`/`core`/`executors`/`boto3`/`botocore`/`awscli`, `0` évasion `sys.path`, `3/3` specs actives (`ORCH-ARC-01`, `ORCH-BATCH-01`, `ORCH-AGY-01`) et `9` suites hermétiques `PASS`.
+   Critères bloquants : `EXIT 0`, `0 OVER`, `0` import `geo-etl`/`modules`/`core`/`executors`/`boto3`/`botocore`/`awscli`, `0` évasion `sys.path`, `3/3` specs actives (`ORCH-ARC-01`, `ORCH-BATCH-01`, `ORCH-AGY-01`) et `12` suites hermétiques `PASS`.
 
 2. **Isolation bidirectionnelle côté racine (`geo-etl`)** :
    ```bash
@@ -96,8 +96,8 @@ Une fois le lot pilote validé, retirer le harnais dupliqué de la racine `/app`
      - `_AGENT_HARNESS_DIRS` : retirer `batch_scheduler` et `om_manager`.
    - Nettoyer `ALLOWLIST_BATCH_RUNS_TO_CORE_DOMAIN` si devenu obsolète, et vérifier que le wrapper `makefiles/05_batch.mk` reste couvert par `make_help.makefile_sections`.
 
-3. **`tests/tool/batch_scheduler/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py`** :
-   - Retirer ou adapter `assert len(batch_mixins) == 26` (`L46-47`) ainsi que les imports `tools.agy_run` et `tools.mixins.batch_scheduler` (la couverture correspondante est désormais assurée par les `9` suites hermétiques sous `orchestrator/tests/`).
+3. **`tests/tool/agent_governance/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py`** :
+   - Retirer ou adapter `assert len(batch_mixins) == 26` (`L46-47`) ainsi que les imports `tools.agy_run` et `tools.mixins.batch_scheduler` (la couverture correspondante est désormais assurée par les `12` suites hermétiques sous `orchestrator/tests/`).
 
 4. **`config/audit_rules.yaml`** :
    - Retirer `batch_scheduler` et `om_manager` de `stray_scanner.tool_mixin_subdirs`.

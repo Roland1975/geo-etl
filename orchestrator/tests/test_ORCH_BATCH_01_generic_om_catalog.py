@@ -15,11 +15,11 @@ ORCH_ROOT: Path = resolve_orchestrator_root()
 MISSIONS_DIR: Path = ORCH_ROOT / "docs/missions"
 
 EXPECTED_GENERIC_OMS: Tuple[Tuple[str, str, str, str], ...] = (
-    ("001", "001_plan_medium_hygiene_ast_et_fractales.md", "READ_ONLY_PLAN", "om_plan"),
+    ("001", "001_plan_high_synchronisation_missions_generiques_orchestrator.md", "READ_ONLY_PLAN", "om_plan"),
     ("002", "002_plan_high_durcissement_scheduler_et_self_heal.md", "READ_ONLY_PLAN", "om_plan"),
     ("003", "003_plan_medium_agy_run_isolation_aws_et_kv_cache.md", "READ_ONLY_PLAN", "om_plan"),
-    ("004", "004_plan_medium_ssot_tests_makefile_et_cutover.md", "READ_ONLY_PLAN", "om_plan"),
-    ("005", "005_plan_high_synchronisation_missions_generiques_orchestrator.md", "READ_ONLY_PLAN", "om_plan"),
+    ("004", "004_plan_medium_ssot_tests_makefile_et_contrats.md", "READ_ONLY_PLAN", "om_plan"),
+    ("005", "005_plan_medium_hygiene_ast_et_fractales.md", "READ_ONLY_PLAN", "om_plan"),
     ("006", "006_read_medium_audit_sante_file_kv_et_quotas.md", "READ_ONLY", "om_read"),
 )
 
@@ -136,12 +136,15 @@ def test_generic_om_catalog_security_etl_angle_guard_and_clauses() -> None:
             assert "AUTO_PLAN_MANIFEST" in txt and "NO_OP_CLEAN" in txt, (
                 f"[ORCH-BATCH-01] Plan mission '{fname}' must reference AUTO_PLAN_MANIFEST and NO_OP_CLEAN"
             )
-        if om_id == "005":
+        if om_id == "001":
             assert _IMMUTABLE_PROMPT_INITIO_RE.search(txt) is not None, (
-                f"[ORCH-BATCH-01] Mission 005 must enforce prompt_initio.txt immutability"
+                "[ORCH-BATCH-01] Mission 001 must enforce prompt_initio.txt immutability"
             )
             assert "docs/ssot/prompt_initio.txt" in txt and "docs/prompts/*" in txt, (
-                f"[ORCH-BATCH-01] Mission 005 must protect docs/ssot/prompt_initio.txt and docs/prompts/*"
+                "[ORCH-BATCH-01] Mission 001 must protect docs/ssot/prompt_initio.txt and docs/prompts/*"
+            )
+            assert "om_targets=" in txt and 'om_targets="all"' in txt, (
+                '[ORCH-BATCH-01] Mission 001 must document om_targets= and om_targets="all" pre-flight selector'
             )
         if om_id == "006":
             assert _FORBIDS_MANIFEST_RE.search(txt) is not None, (

@@ -5,7 +5,7 @@ Complète `meta_prompt.yaml` avec les règles d'architecture Strangler Fig, de c
 ## [Architecture Strangler Fig & Étanchéité AST ([GLOBAL-ARC-31] / [ORCH-ARC-01])]
 
 1. **Trois périmètres autonomes (`0` code partagé, `0` `common-tooling`)** :
-   - **`geo-etl` (`/app`)** : usine ETL privée (`OVERTURE`, `INFRA`, `ISO`, `EXPORTS`) et worker historique **gelé jusqu'au cutover** supervisé (`docs/CUTOVER_RUNBOOK.md`).
+   - **`geo-etl` (`/app`)** : usine ETL privée (`OVERTURE`, `INFRA`, `ISO`, `EXPORTS`) déléguant l'orchestration batch/OM à `orchestrator/` post-cutover (référence historique & rollback : `docs/CUTOVER_RUNBOOK.md`).
    - **`modules/isfyou-builder` (`/app/modules/isfyou-builder`)** : studio statique Jinja2 isolé en conteneur (`build-public`, `build-datarade`).
    - **`orchestrator/` (`/app/orchestrator`)** : harnais autonome d'orchestration multi-cibles (`config/`, `tools/`, `tests/`, `docs/`), sans dépendance runtime sur `geo-etl` ni `modules/*`.
 2. **Étanchéité AST bidirectionnelle (`[GLOBAL-ARC-31]` / `[ORCH-ARC-01]`)** :
@@ -27,7 +27,7 @@ Complète `meta_prompt.yaml` avec les règles d'architecture Strangler Fig, de c
 1. **Sécurité AWS & Runner PTY actifs (`[TOOL-DEVEX-07]` / `[ORCH-AGY-01]`)** :
    - **Non-divulgation** : interdiction absolue de lire, afficher, copier, exfiltrer ou journaliser `~/.aws/credentials`, `~/.aws/config`, `*accessKeys*.csv`, `*credentials*.csv`, `*.pem`, `*.key` ou toute variable `AWS_*`.
    - **Interdiction mutation AWS/S3** : aucune commande AWS/S3 mutante ou destructive autonome (`cp`, `sync`, `mv`, `rm`, `rb`, `mb`, `put-*`, `delete-*`).
-   - **Implémentation active `tools/agy_run.py`** : `build_isolated_agy_env()` purge `AWS_*` et fixe `AWS_SHARED_CREDENTIALS_FILE=/dev/null`, `AWS_CONFIG_FILE=/dev/null`, `AWS_EC2_METADATA_DISABLED=true` sans muter `os.environ` ; `redact_aws_secrets()` masque clés/secrets sur tous les flux logs/PTY ; pre-flight `verify_workspace_trusted()` contrôle `~/.gemini/antigravity-cli/settings.json` (`trustedWorkspaces`) et la garde PTY interrompt en Fail-Fast sur `"Do you trust"`.
+   - **Implémentation active `tools/agy_run.py` & `tools/agy_hygiene_helpers.py`** : `build_isolated_agy_env()` purge `AWS_*` et fixe `AWS_SHARED_CREDENTIALS_FILE=/dev/null`, `AWS_CONFIG_FILE=/dev/null`, `AWS_EC2_METADATA_DISABLED=true` sans muter `os.environ` ; isolation `orch_py()` (`python3 -P`) ; `redact_aws_secrets()` masque clés/secrets sur tous les flux logs/PTY ; pre-flight `verify_workspace_trusted()` contrôle `~/.gemini/antigravity-cli/settings.json` (`trustedWorkspaces`) et la garde PTY interrompt en Fail-Fast sur `"Do you trust"` ; hygiène `brain/` & `keep_recent` (`prune_orphans=1`, `min_age_hours=`, garde worker actif).
 2. **Contrat Single-Writer sur `LOG_FILE`** :
    - `tools/agy_run.py` est l'UNIQUE écrivain PTY de `LOG_FILE` ; `0` écriture ou redirection (`>`, `>>`, `tee`) vers `LOG_FILE` par l'agent.
 3. **Self-Healing borné T1/T2 & Auto-Resume 1× (`[TOOL-DEVEX-16]` / `[ORCH-BATCH-01]`)** :
@@ -38,12 +38,12 @@ Complète `meta_prompt.yaml` avec les règles d'architecture Strangler Fig, de c
 ## [Matrice SSOT Locale, Surface CLI Makefile & Cutover ([ORCH-ARC-01] / [ORCH-BATCH-01] / [ORCH-AGY-01])]
 
 - **Matrice SSOT active (`docs/ssot/yaml/specs/`)** : `00_document.yaml` et `3` specs en `status: active` en bijection exacte avec les `12` suites hermétiques de `tests/` — `ORCH_ARC_01.yaml` (`3` suites), `ORCH_BATCH_01.yaml` (`7` suites) et `ORCH_AGY_01.yaml` (`2` suites), chacune `<= 45 L` et `<= 24 576 B`.
-- **Catalogue OM générique (`docs/missions/001..006_*.md`)** : `6` OM pérennes (`001..005` en `READ_ONLY_PLAN`/`om_plan`, `006` en `READ_ONLY`/`om_read`), en-tête `4` lignes, `6` sections canoniques et `make om-lint == 0` alignés sur `config/agent_harness_contract.yaml`.
+- **Catalogue OM générique (`docs/missions/001..006_*.md`)** : `6` OM pérennes (`001` porte d'entrée pre-flight `om_targets="002,004|all"`, `001..005` en `READ_ONLY_PLAN`/`om_plan`, `006` en `READ_ONLY`/`om_read`), en-tête `4` lignes, `6` sections canoniques et `make om-lint == 0` alignés sur `config/agent_harness_contract.yaml`.
 - **Surface CLI `Makefile` autonome (`20` cibles, `0` snippet inline)** :
   - **QA (`8`)** : `help`, `mypy`, `test`, `sync-headers`, `budget`, `tree`, `check-q`, `clean`.
   - **OM (`4`)** : `om-read`, `om-plan`, `om-write`, `om-lint` (`tools/om_manager.py`).
-  - **Batch (`8`)** : `batch-plan` (avec `om_targets=`), `batch-status`, `batch-resume`, `batch-stop`, `batch-cancel`, `batch-archive`, `batch-export-reports`, `batch-agy-clean` (`tools/batch_scheduler.py`).
-- **Runbook de bascule supervisée** : `docs/CUTOVER_RUNBOOK.md` (pré-vol `trustedWorkspaces`, certification Strangler Fig, bascule Makefiles/worker, adaptation des verrous QA racine, préservation `(v1.03, b747-lot320.5)` et rollback).
+  - **Batch (`8`)** : `batch-plan` (avec `om_targets="002,004|all"`), `batch-status`, `batch-resume`, `batch-stop`, `batch-cancel`, `batch-archive`, `batch-export-reports`, `batch-agy-clean` (avec `prune_orphans=1`, `tools/batch_scheduler.py`).
+- **Runbook de cutover (référence historique & rollback)** : `docs/CUTOVER_RUNBOOK.md` (état post-cutover, pré-vol `trustedWorkspaces`, certification Strangler Fig, bascule Makefiles/worker, verrous QA racine, préservation `(v1.03, b747-lot320.5)` et rollback).
 - **Tollgate QA bloquant** (exécuté depuis `/app/orchestrator`) :
   ```bash
   python3 tools/sync_headers.py --no-tree && make tree && make budget && make check-q

@@ -16,11 +16,11 @@
 
 ## Objectif & Invariants
 - Produire un diagnostic factuel vérifié sur disque dans `final_report.md` (`0` modification du dépôt, `0` manifeste requis (`0` auto-spawn), `0` commande Git mutante, `0` accès `~/.aws/*` ni `AWS_*`, `0` mutation AWS/S3).
-- Invariants à contrôler : intégrité de `data/batches/batch_queue.parquet` et absence de PID orphelin (`batch_active.pid`), compatibilité duale des capsules `b{rank:04d}-lotY.Z__*` et `ISO_*`, ratio KV-cache (`kv_telemetry.json`, préfixe statique `> 85 %` avant `\n- BUILD=`), traçabilité des événements `self_heal_events.jsonl` et diagnostics `dequeue_error.md`, quotas/usage AGY et hygiène brain store (`mixin_agy_usage_hygiene.py`, simulation `make batch-agy-clean dry_run=1` uniquement, `0` suppression), propreté de `data/batches/` (`_archive/`), et santé QA (`make budget`, `make check-q`).
+- Invariants à contrôler : intégrité de `data/batches/batch_queue.parquet` et absence de PID orphelin (`batch_active.pid`), unicité monotone `bNNNN`, résolution `TYPE` JIT multi-cibles, fenêtre `RUNNING`-anchored `batch-status` (`<= 4 096 B`), compatibilité duale des capsules `b{rank:04d}-lotY.Z__*` et `ISO_*`, stabilité `pfx_hash` et ratio KV-cache (`kv_telemetry.json`, préfixe statique `> 85 %` avant `\n- BUILD=`), traçabilité des événements `self_heal_events.jsonl` et diagnostics `dequeue_error.md`, quotas/usage AGY et hygiène `brain/` / `keep_recent` (`tools/agy_hygiene_helpers.py`, `mixin_agy_usage_hygiene.py`, simulation `make batch-agy-clean dry_run=1 prune_orphans=1` uniquement, `0` suppression), propreté de `data/batches/` (`_archive/`), et santé QA (`make budget`, `make check-q`).
 
 ## Pistes d'Exploration
-- Fichiers candidats : `tools/batch_scheduler.py`, `tools/mixins/batch_scheduler/mixin_{agy_usage_hygiene,batch_control,batch_dequeue_diag,batch_kv_telemetry,batch_queue,batch_reports,batch_self_heal_runner,batch_telemetry}.py`, `config/ini/orchestrator.ini`.
-- Commandes lecture seule : `make batch-status`, `make batch-agy-clean dry_run=1`, `make budget`, `make check-q`, `git -C /app status -sb`.
+- Fichiers candidats : `tools/batch_scheduler.py`, `tools/build_id_utils.py`, `tools/agy_hygiene_helpers.py`, `tools/mixins/batch_scheduler/mixin_{agy_usage_hygiene,batch_control,batch_dequeue_diag,batch_kv_telemetry,batch_queue,batch_reports,batch_self_heal_runner,batch_telemetry}.py`, `config/ini/orchestrator.ini`.
+- Commandes lecture seule : `make batch-status`, `make batch-agy-clean dry_run=1 prune_orphans=1`, `make budget`, `make check-q`, `git -C /app status -sb`.
 
 ## Validation
-- `make batch-status`, `make batch-agy-clean dry_run=1`, `make budget`, `make check-q`, contrôle `git -C /app status -sb` d'absence totale de mutation disque hors `final_report.md` et `0` manifeste requis (`0` auto-spawn).
+- `make batch-status`, `make batch-agy-clean dry_run=1 prune_orphans=1`, `make budget`, `make check-q`, contrôle `git -C /app status -sb` d'absence totale de mutation disque hors `final_report.md` et `0` manifeste requis (`0` auto-spawn).

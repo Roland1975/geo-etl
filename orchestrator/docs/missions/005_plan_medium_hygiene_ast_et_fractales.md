@@ -1,11 +1,11 @@
-# docs/missions/001_plan_medium_hygiene_ast_et_fractales.md
-# Mission 001 [READ_ONLY_PLAN] — Audit Hygiène AST, Plafonds Fractals & Isolation Strangler Fig
+# docs/missions/005_plan_medium_hygiene_ast_et_fractales.md
+# Mission 005 [READ_ONLY_PLAN] — Audit Hygiène AST, Plafonds Fractals & Isolation Strangler Fig
 <!-- MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN | DELIVERABLE: final_report.md -->
 <!-- OM_TEMPLATE: om_plan -->
 
 ## Contexte
 - **Périmètre** : cadrage Plan-and-Execute 1-à-N pour `target: orchestrator` (`orchestrator/`, `requires_etl_replay: false`, `docker_container: null`, `0` mutation disque hors `final_report.md`).
-- **Enjeu d'architecture** : maintenir la conformité AST et fractale `[ORCH-ARC-01]` (`PROD<=350L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `CONFTEST<=60L`, `0 OVER`, mixins `1..4 def`) et l'étanchéité Strangler Fig `[GLOBAL-ARC-31]`.
+- **Enjeu d'architecture** : maintenir la conformité AST et fractale `[ORCH-ARC-01]` (`PROD<=350L`, `TOOL<=250L`, `TEST<=300L`, `INI<=140L`, `YAML_SPEC<=45L`, `CONFTEST<=60L`, `0 OVER`, résorption `!NEAR >= 85 %`, mixins `1..4 def`) et l'étanchéité bidirectionnelle Strangler Fig `[GLOBAL-ARC-31]`.
 
 ## Faits & Mesures
 - Source de vérité structurelle : `tmp/repo_tree.txt` (incluant la vigilance sur les fichiers `!NEAR >= 85 %` remontés par `make budget`), `config/ini/orchestrator.ini`, `AGENTS.md`, `meta_prompt.yaml` et `tests/test_ORCH_ARC_01_isolation_and_fractal_limits.py`.
