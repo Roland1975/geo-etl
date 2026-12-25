@@ -21,26 +21,28 @@ class TestGlobalArc30GenericMissionsCoherence(BaseGeoETLTest):
         pat_001_049 = re.compile(r"^0(?:0[1-9]|[1-4][0-9])_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
         assert all(pat_001_049.match(mf.name) for mf in generic_missions), f"Non-canonical 001..049 names: {[mf.name for mf in generic_missions]}"
         by_id = {mf.name[:3]: mf.name for mf in generic_missions}
-        assert by_id["002"] == "002_plan_medium_outillage_telemetrie_metriques_et_sondes.md" and "014" not in by_id and by_id["006"].startswith("006_write_") and by_id["018"] == "018_plan_high_synchronisation_missions_generiques.md"
+        assert by_id["001"] == "001_plan_high_synchronisation_missions_generiques.md" and by_id["002"] == "002_plan_medium_outillage_telemetrie_metriques_et_sondes.md" and by_id["006"] == "006_plan_medium_surface_cli_makefile_et_contrat_cqrs.md" and "014" not in by_id and by_id["018"] == "018_plan_medium_hygiene_dette_technique_et_fractales.md" and not any("_write_" in mf.name for mf in generic_missions)
         assert by_id["024"].startswith("024_read_") and by_id["025"] == "025_plan_high_quasi_e2e_cold_release_cycle.md"
-        assert not any((root / p).exists() for p in ("docs/missions/018_plan_" + "medium_synchronisation_missions_generiques.md", "docs/missions/014_" + "plan_high_resilience_memoire_duckdb_et_concurrence.md", "docs/missions/002_" + "plan_medium_performance_run_et_telemetrie.md"))
+        assert not any((root / p).exists() for p in ("docs/missions/018_plan_" + "medium_synchronisation_missions_generiques.md", "docs/missions/018_plan_" + "high_synchronisation_missions_generiques.md", "docs/missions/001_plan_" + "medium_hygiene_dette_technique_et_fractales.md", "docs/missions/006_write_" + "medium_surface_cli_makefile_et_contrat_cqrs.md", "docs/missions/014_" + "plan_high_resilience_memoire_duckdb_et_concurrence.md", "docs/missions/002_" + "plan_medium_performance_run_et_telemetrie.md"))
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(root) == []
-        m001_txt = (root / "docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md").read_text(encoding="utf-8")
-        m003_txt = (root / "docs/missions/003_plan_medium_alignement_ssot_ast_et_cfg.md").read_text(encoding="utf-8")
+        m001_txt = (root / "docs/missions/001_plan_high_synchronisation_missions_generiques.md").read_text(encoding="utf-8")
         m002_txt = (root / "docs/missions/002_plan_medium_outillage_telemetrie_metriques_et_sondes.md").read_text(encoding="utf-8")
+        m003_txt = (root / "docs/missions/003_plan_medium_alignement_ssot_ast_et_cfg.md").read_text(encoding="utf-8")
+        m006_txt = (root / "docs/missions/006_plan_medium_surface_cli_makefile_et_contrat_cqrs.md").read_text(encoding="utf-8")
         m016_txt = (root / "docs/missions/016_plan_medium_ergonomie_agents_outils_et_empreinte_tokens.md").read_text(encoding="utf-8")
         m017_txt = (root / "docs/missions/017_plan_medium_sante_infra_et_frontieres_multi_dag.md").read_text(encoding="utf-8")
-        m018_txt = (root / "docs/missions/018_plan_high_synchronisation_missions_generiques.md").read_text(encoding="utf-8")
+        m018_txt = (root / "docs/missions/018_plan_medium_hygiene_dette_technique_et_fractales.md").read_text(encoding="utf-8")
         m025_txt = (root / "docs/missions/025_plan_high_quasi_e2e_cold_release_cycle.md").read_text(encoding="utf-8")
-        assert all(tok in m001_txt for tok in ("hebdomadaire", "bilan net négatif", "audit-dead-refs", "HANDS_OFF_INI", "collect_ini_hygiene_issues"))
+        assert all(tok in m018_txt for tok in ("hebdomadaire", "bilan net négatif", "audit-dead-refs", "HANDS_OFF_INI", "collect_ini_hygiene_issues"))
+        assert all(tok in m006_txt for tok in ("READ_ONLY_PLAN", "om_plan", "auto_spawn_read_only_contract", "target=orchestrator")) and "Strangler Fig" not in m006_txt
         assert all(tok in m003_txt for tok in ("HANDS_OFF_INI", "collect_ini_hygiene_issues", "VALHALLA_CONCURRENCY", "mem_limit", "max_memory_global"))
         assert all(tok in m002_txt for tok in ("tools/live_status.py", "make metrics-summary", "make metrics-matrix", "make metrics-forecast", "make cockpit", "make capsule-inspect", "make sql-probe", "contract_telemetry.yaml", "contract_metrics_registry.yaml", "025_plan_high_quasi_e2e_cold_release_cycle.md", "Phase 5", "core/sql/", "GLOBAL-ARC-31", "DEVEX_ONLY"))
         assert all(tok in m017_txt for tok in ("HANDS_OFF_INI", "make cockpit", "mixin_cockpit_e2e_indexer.py", "VALHALLA_CONCURRENCY", "mem_limit", "max_memory_global"))
-        for m_txt_chk in (m016_txt, m018_txt):
+        for m_txt_chk in (m016_txt, m001_txt):
             assert all(tok in m_txt_chk for tok in ("AGENTS.md", "config/agent_harness_contract.yaml"))
-        assert all(tok in m018_txt for tok in ("targets=", "1 lot = 1 cible", "0[0-4][0-9]_*.md", "025", "timeout=50400", "NO-GO", "14 000 B", "HANDS_OFF_INI", "make cockpit", "data/pins/v*/release.json"))
-        assert "25/25" not in m018_txt and "001..025" not in m018_txt and "`001`..`025`" not in m018_txt
-        assert all(tok in m018_txt for tok in (
+        assert all(tok in m001_txt for tok in ("om_targets=", 'om_targets="all"', "1 lot = 1 cible", "0[0-4][0-9]_*.md", "025", "timeout=50400", "NO-GO", "14 000 B", "HANDS_OFF_INI", "make cockpit", "data/pins/v*/release.json", "modules/isfyou-builder/docs/missions/001..006_*.md", "orchestrator/docs/missions/001..006_*.md", "018_plan_medium_hygiene_dette_technique_et_fractales.md"))
+        assert "25/25" not in m001_txt and "001..025" not in m001_txt and "`001`..`025`" not in m001_txt and "non câblé" not in m001_txt
+        assert all(tok in m001_txt for tok in (
             "GLOBAL-ARC-31", "workspace_targets", "forbidden_git_prefixes", "050..999", "vX.XX.YY", "origin_dag", "change_reason",
             "catalog_version=", "make common-export", "make ssot-publish", "make status", "tools/live_status.py", "mission_path_drift_at_dequeue", "(e)", "Phase 5",
         ))

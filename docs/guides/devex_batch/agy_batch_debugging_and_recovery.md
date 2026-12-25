@@ -177,7 +177,7 @@ make batch-plan resume=1 lot=161.0                                     # Alias r
 # Options multi-cibles / JIT & lots correctifs (délégation makefiles/05_batch.mk -> orchestrator/tools/batch_scheduler.py)
 make batch-plan ids="050" target=isfyou-builder                        # Cible workspace (geo-etl|isfyou-builder|orchestrator)
 make batch-plan ids="006" target=orchestrator bg=0
-make batch-plan ids="018" om_targets="001,002" no_start=1              # Filtre OM cibles + enfilement sans démarrage worker
+make batch-plan ids="001" om_targets="003,015" no_start=1              # Filtre OM cibles + enfilement sans démarrage worker
 make batch-plan ids="296" head=1                                       # Insertion prioritaire en tête de file QUEUED
 make batch-plan ids="296" after=161.1                                  # Insertion immédiatement après le lot 161.1
 make batch-update lot=161.1 status=QUEUED && make batch-plan ids="296" head=1
@@ -291,7 +291,7 @@ Les `11` cibles `batch-*` (`makefiles/05_batch.mk`) et les `4` cibles `om-*` (`m
 ```bash
 make om-plan slug=audit_module target=isfyou-builder && make om-write slug=fix_module target=isfyou-builder
 make om-lint id=050 target=isfyou-builder && make batch-plan ids="050" target=isfyou-builder
-make batch-plan ids="006" target=orchestrator bg=0 && make batch-plan ids="018" om_targets="001,002" no_start=1
+make batch-plan ids="006" target=orchestrator bg=0 && make batch-plan ids="001" om_targets="003,015" no_start=1
 PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py check-scope --target isfyou-builder
 PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py check-scope --target orchestrator && make batch-status
 ```
@@ -308,7 +308,7 @@ PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py 
 make om-read  slug=audit_s52_ram  [target=geo-etl] [body=tmp/body.md] [from_lot=176.1]       [title="..."] [dryrun=1]
 make om-plan  slug=plan_devex_cli [target=geo-etl] [body=tmp/body.md] [from_lot=176.1,177.0] [title="..."] [dryrun=1]
 make om-write slug=fix_s52_spill  [target=geo-etl] [body=tmp/body.md] [from_lot=178.0]       [title="..."] [dryrun=1]
-make om-lint [id=050] [lot=358.1] [target=isfyou-builder] [file=docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md]
+make om-lint [id=050] [lot=358.1] [target=isfyou-builder] [file=docs/missions/001_plan_high_synchronisation_missions_generiques.md]
 ```
 - **Résolution prédictive `from_lot=`** : si le lot source est `QUEUED` ou `RUNNING`, `om_manager.py` pré-résout `final_report.md` et émet `⚠️ [PENDING_REPORT]` sans bloquer la création.
 

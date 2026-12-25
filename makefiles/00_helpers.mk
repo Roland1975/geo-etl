@@ -460,7 +460,7 @@ om-write:
 #   make om-lint id=001
 #   make om-lint lot=001
 #   make om-lint target=isfyou-builder id=050
-#   make om-lint file=docs/missions/001_plan_medium_hygiene_dette_technique_et_fractales.md
+#   make om-lint file=docs/missions/001_plan_high_synchronisation_missions_generiques.md
 om-lint:
 	@PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/om_manager.py lint \
 		$(if $(filter command line,$(origin target)),--target "$(target)",) \

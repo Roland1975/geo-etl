@@ -5,7 +5,7 @@
 # ==============================================================================
 # UNIFIED BATCH SCHEDULER & ANTIGRAVITY CLI (AGY) WORKFLOW ([TOOL-DEVEX-04/07/16])
 # ==============================================================================
-# Delegates all batch orchestration commands to the autonomous Strangler Fig
+# Delegates all batch orchestration commands to the autonomous
 # orchestrator (`orchestrator/tools/batch_scheduler.py` via `PYTHONPATH=$(CURDIR)/orchestrator`).
 # `make batch-plan` is the canonical planning entrypoint (including single-mission
 # runs such as `make batch-plan ids="95"` and multi-target options `target=`,
@@ -26,7 +26,7 @@
 #   make batch-plan ids="136"
 #   make batch-plan ids="050" target=isfyou-builder
 #   make batch-plan ids="006" target=orchestrator bg=0
-#   make batch-plan ids="018" om_targets="001,002" no_start=1
+#   make batch-plan ids="001" om_targets="003,015" no_start=1
 #   make batch-plan ids="136" timeout=43200 idle_timeout=1800
 #   make batch-plan ids="136" head=1
 #   make batch-plan ids="136" after=127.7

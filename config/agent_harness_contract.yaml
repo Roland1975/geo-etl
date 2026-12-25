@@ -9,7 +9,7 @@ auto_spawn_read_only_contract:
     WRITE_COMMIT: "Remédiation in-place (MUTATIONS: ALLOWED, 0 injection, priorité draft.md)."
   mission_catalog_conventions:
     generic_range: "001..049 (Git, pérennes, DocCoherenceAuditorMixin ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"
-    generic_modes: "Catalogue dynamique 001..049 (READ_ONLY_PLAN majoritaire dont 018_plan_high porte d'entrée pre-flight targets= 1..n & 1 lot = 1 cible et 025 quasi-E2E + 006 WRITE_COMMIT + 024 READ_ONLY)"
+    generic_modes: "Catalogue dynamique 001..049 (0 WRITE_COMMIT générique ; READ_ONLY_PLAN majoritaire dont 001_plan_high porte d'entrée pre-flight om_targets= 1..n|all & 1 lot = 1 cible, 006_plan_medium CLI/CQRS, 018_plan_medium hygiène hebdomadaire et 025 quasi-E2E + 024 READ_ONLY)"
     oneshot_range: "050..999 (gitignorées, manuelles/auto-spawn WRITE_COMMIT depth=1)"
     archive_dir: "docs/missions/_archive/ (exemptée) ; guides: docs/guides/{infra,theory,ssot_csv,pipeline_iso,qa_and_exports,devex_batch}/{snake_case}.md"
   max_spawn_depth: 1
