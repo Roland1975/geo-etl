@@ -174,7 +174,13 @@ class InfraLifecycleMixin:
             new_arts: Dict[str, str] = {"gtfs_patched": (gp_base / t_bh).as_posix(), "transit_baseline": (tb_base / t_bh).as_posix(), "valhalla_tiles": (tl_base / t_th).as_posix(), "valhalla_tiles_active": active_link.as_posix(), "valhalla_tiles_tar": (active_link / "valhalla_tiles.tar").as_posix(), "valhalla_cache": t_cdir.as_posix(), "valhalla_profile_cache": t_pdir.as_posix()}
             if v3_cdir is not None: new_arts["valhalla_v3_cache"] = v3_cdir.as_posix()
             if v3_pdir is not None: new_arts["valhalla_v3_profile_cache"] = v3_pdir.as_posix()
-            ndoc = dict(tdoc, **{"schema_version": "infra_v3", "revision_id": new_rev, "previous_revision_id": prev_rev, "active_gtfs_profile": tpid, "gtfs_bundle_hash": t_bh, "tiles_hash": t_th, "graph_hash": t_th, "transit_reference_date": str(prof["transit_reference_date"]), "transit_reference_time": str(prof["transit_reference_time"]), "updated_at_utc": now_utc.isoformat(), "promoted_from": target, "active_artifacts": new_arts})
+            infra_0_30_rid = str(tdoc.get("infra_0_30_run_id") or "").strip()
+            for mp in (() if infra_0_30_rid else (tl_base / t_th / "valhalla_tiles_manifest.json", tb_base / t_bh / "transit_baseline_manifest.json", gp_base / t_bh / "gtfs_patched_manifest.json")):
+                m_raw = json.loads(mp.read_text(encoding="utf-8")) if mp.is_file() else {}
+                if isinstance(m_raw, dict) and str(m_raw.get("producer_run_id") or "").strip():
+                    infra_0_30_rid = str(m_raw["producer_run_id"]).strip(); break
+            ndoc = dict({k: v for k, v in tdoc.items() if k != "infra_0_30_run_id"}, **{"schema_version": "infra_v3", "revision_id": new_rev, "previous_revision_id": prev_rev, "active_gtfs_profile": tpid, "gtfs_bundle_hash": t_bh, "tiles_hash": t_th, "graph_hash": t_th, "transit_reference_date": str(prof["transit_reference_date"]), "transit_reference_time": str(prof["transit_reference_time"]), "updated_at_utc": now_utc.isoformat(), "promoted_from": target, "active_artifacts": new_arts})
+            if infra_0_30_rid: ndoc["infra_0_30_run_id"] = infra_0_30_rid
             payload = json.dumps(ndoc, indent=2, sort_keys=True) + "\n"
             for out_p in (rev_dir / f"{new_rev}.json", prof_dir / f"{tpid}.json", manifest_path):
                 tmp_p = out_p.parent / f".{out_p.name}.tmp.{os.getpid()}"

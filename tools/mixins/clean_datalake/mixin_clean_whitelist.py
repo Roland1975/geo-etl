@@ -105,14 +105,31 @@ class CleanWhitelistMixin:
         keep_drops: Set[str] = ({paths["active_drop"]} - {""}) | (
             {(paths["prep_drops_dir"] / "active").resolve().name} if (paths["prep_drops_dir"] / "active").is_symlink() else set()
         )
-        eff_runs: Set[str] = set(keep_runs) | ({str(inf_doc.get("producer_run_id") or "").strip()} - {""}) | keep_ov_runs
+        all_tiles: Set[str] = keep_tiles | pin_wl["infra_valhalla_tiles"]
+        all_gtfs: Set[str] = keep_gtfs | pin_wl["infra_gtfs"]
+        infra_0_30_runs: Set[str] = {
+            str(doc.get("infra_0_30_run_id") or "").strip()
+            for doc in (inf_doc, *prof_docs, *rev_docs)
+            if doc
+        } - {""}
+        for th in sorted(all_tiles):
+            rid = str(self._read_json(paths["vtiles_dir"] / th / "valhalla_tiles_manifest.json").get("producer_run_id") or "").strip()
+            if rid:
+                infra_0_30_runs.add(rid)
+        for bh in sorted(all_gtfs):
+            for mp in (paths["tb_dir"] / bh / "transit_baseline_manifest.json", paths["gtfs_dir"] / bh / "gtfs_patched_manifest.json"):
+                rid = str(self._read_json(mp).get("producer_run_id") or "").strip()
+                if rid:
+                    infra_0_30_runs.add(rid)
+        eff_runs: Set[str] = set(keep_runs) | ({str(inf_doc.get("producer_run_id") or "").strip()} - {""}) | keep_ov_runs | infra_0_30_runs
         wl: Dict[str, Set[str]] = {
             "overture_releases": keep_ov_rel | pin_wl["overture_releases"],
             "overture_revisions": keep_ov_revs | pin_wl["overture_revisions"],
             "infra_revisions": eff_inf_revs | pin_wl["infra_revisions"],
             "infra_valhalla_cache": keep_cache | pin_wl["infra_valhalla_cache"],
-            "infra_valhalla_tiles": keep_tiles | pin_wl["infra_valhalla_tiles"],
-            "infra_gtfs": keep_gtfs | pin_wl["infra_gtfs"],
+            "infra_valhalla_tiles": all_tiles,
+            "infra_gtfs": all_gtfs,
+            "infra_0_30_runs": infra_0_30_runs,
             "drops": keep_drops | pin_wl["drops"],
             "runs": eff_runs | pin_wl["runs"],
             "kept_betas": eff_keep_betas,

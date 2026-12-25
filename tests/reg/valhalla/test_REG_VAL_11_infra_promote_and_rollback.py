@@ -183,6 +183,35 @@ class TestRegVal11InfraPromoteAndRollback(BaseValhallaTest):
             arts = json.loads(out_p.read_text(encoding="utf-8"))["active_artifacts"]
             assert arts["valhalla_v3_cache"] == Path(v3p["cache_dir"]).as_posix() and arts["valhalla_v3_profile_cache"] == Path(v3p["profile_cache_dir"]).as_posix()
 
+        # 5d) infra_0_30_run_id pinning: legacy omission, 3-manifest cascade fallback, explicit preservation & rollback
+        prof_p = profs_dir / "benelux_fr_de__gtfs_peak.json"
+        for out_p in (im_path, prof_p, revs_dir / f"{res_v3['revision_id']}.json", revs_dir / f"{rb_exp['revision_id']}.json"):
+            assert "infra_0_30_run_id" not in json.loads(out_p.read_text(encoding="utf-8"))
+        peak_th, gp_base = hashes_by_prof["benelux_fr_de__gtfs_peak"]["tiles"], Path(cfg["global.gtfs_patched_base_dir"])
+        vt_m, tb_m, gp_m = tiles_base / peak_th / "valhalla_tiles_manifest.json", tb_base / peak_bh / "transit_baseline_manifest.json", gp_base / peak_bh / "gtfs_patched_manifest.json"
+        gp_m.parent.mkdir(parents=True, exist_ok=True)
+        with patch("core.mixins.infra_swap_and_healthcheck.mixin_infra_atomic_swap.InfraAtomicSwapMixin.poll_valhalla_multimodal_health", return_value=hc_ok):
+            for vt_rid, tb_rid, gp_rid, exp_rid in (
+                ("", "", "", None),
+                ("", "", "INFRA_030_GP", "INFRA_030_GP"),
+                ("", "INFRA_030_TB", "INFRA_030_GP", "INFRA_030_TB"),
+                ("INFRA_030_VT", "INFRA_030_TB", "INFRA_030_GP", "INFRA_030_VT"),
+            ):
+                prof_p.write_text(json.dumps(dict(json.loads(prof_p.read_text(encoding="utf-8")), infra_0_30_run_id="")), encoding="utf-8")
+                vt_m.write_text(json.dumps({"schema_version": "infra_v3", "tiles_hash": peak_th, "graph_hash": peak_th, **({"producer_run_id": vt_rid} if vt_rid else {})}), encoding="utf-8")
+                tb_m.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": peak_bh, **({"producer_run_id": tb_rid} if tb_rid else {})}), encoding="utf-8")
+                gp_m.write_text(json.dumps({"schema_version": "infra_v3", "gtfs_bundle_hash": peak_bh, **({"producer_run_id": gp_rid} if gp_rid else {})}), encoding="utf-8")
+                r_p = TransitBaselineTool.promote_infra_profile(pcfg_peak, "benelux_fr_de__gtfs_peak", skip_docker_recreate=True)
+                for out_p in (im_path, prof_p, revs_dir / f"{r_p['revision_id']}.json"):
+                    doc_out = json.loads(out_p.read_text(encoding="utf-8"))
+                    if exp_rid is None: assert "infra_0_30_run_id" not in doc_out
+                    else: assert doc_out["infra_0_30_run_id"] == exp_rid
+            prof_p.write_text(json.dumps(dict(json.loads(prof_p.read_text(encoding="utf-8")), infra_0_30_run_id="INFRA_030_EXPLICIT")), encoding="utf-8")
+            r_keep = TransitBaselineTool.promote_infra_profile(pcfg_peak, "benelux_fr_de__gtfs_peak", skip_docker_recreate=True)
+            r_rb = TransitBaselineTool.rollback_infra_revision(pcfg_peak, revision_id=r_keep["revision_id"], skip_docker_recreate=True)
+            for out_p in (im_path, prof_p, revs_dir / f"{r_keep['revision_id']}.json", revs_dir / f"{r_rb['revision_id']}.json"):
+                assert json.loads(out_p.read_text(encoding="utf-8"))["infra_0_30_run_id"] == "INFRA_030_EXPLICIT"
+
         # 6) CLI gtfs_profile_override (ISO + INFRA + Fail-Fast) & Makefile dry-run surface
         iso_spec, infra_spec, ov_dir = get_dag_spec(prod_cfg, "iso"), get_dag_spec(prod_cfg, "infra"), sb / "override"
         with patch("tools.mixins.toggle_aliases.mixin_cli_actions.load_config", return_value=dict(cfg)):
