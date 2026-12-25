@@ -6,9 +6,9 @@ High-concurrency geospatial ETL pipeline built on **DuckDB Spatial (C++)**, **Py
 
 ---
 
-## 1. N-DAG Architecture (`25` Stages: `7` `iso` + `9` `infra` + `9` `overture`)
+## 1. N-DAG Architecture (`29` Stages: `7` `iso` + `9` `infra` + `9` `overture` + `4` `exports`)
 
-The pipeline is governed by a declarative multi-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
+The pipeline is governed by a declarative 4-DAG registry (`config/ini/global_dags.ini`, `config/ini/infra_dag.ini`, `config/ini/overture_dag.ini`, `config/ini/exports_dag.ini`, `[GLOBAL-ARC-52]`) decoupling display order (`idx`) from the immutable primary key (`id`):
 
 ### 1.1. Analytical DAG `iso` (`7` stages)
 
@@ -50,9 +50,18 @@ The pipeline is governed by a declarative multi-DAG registry (`config/ini/global
 | `58` | `overture_build_habitable_origins` | Dataset-scoped Overture-only (0 GTFS) habitable origins (`ov_origins_res11`, 7 classes + H3 Res `10..6`) & Res 12->11 offset map (`ov_origin_res12_to_res11_map`, `derived/routing/`). |
 | `60` | `overture_build_routing_targets` | Fresh-DuckDB Overture-only routing targets (consumes Stage 58 origins): 0D/1D/2D targets (WKB QGIS `< 5 MB` on 2D), 4 pure Overture NMS strata & pre-aggregated N3 Res 9 cell masses (8/8 `routing_manifest.json`, `derived/routing/`). |
 
-### 1.4. Strict 25-CSV SSOT Governance (`config/csv/*_cfg.csv`)
+### 1.4. Commercial Packaging DAG `exports` (`4` stages)
 
-All business rules, cross-border perimeters, OSM bundles, routing quotas, tiers, KPIs, road priorities, brand affluence weights, GTFS profiles, and division hierarchies are externalized across **25 SSOT CSV tables** (`config/csv/*_cfg.csv`) verified by `tools/audit_workspace.py` (`[GLOBAL-ARC-30]`).
+| `idx` | Primary Key (`id`) | Stage Responsibility |
+| :---: | :--- | :--- |
+| `10` | `exp_build_canonical_packs` | Commercial Res 12 packs (`INT32`/`INT64`, `OGC:CRS84`, 0 WKB `res12`, `[REG-EXP-01]`). |
+| `20` | `exp_build_rollups_and_gis` | Territory H3 Res 9/Res 8 rollups, GeoParquet 1.1, GPKG & CSV.GZ (`[REG-EXP-02]`). |
+| `30` | `exp_assemble_portal_kits_and_map` | Datarade flat `01..06` kits, 1:1 `.txt` companions, HTML portal, `50` DuckDB SQLs, playbooks, pricing matrices & SVGs (`[REG-EXP-03]`). |
+| `40` | `exp_validate_sandbox_and_publish` | Offline 5-gate `geo-sandbox` certification (PyArrow/DuckDB/PySpark/SVG->PNG/S3 manifest) & release publishing (`[REG-EXP-04]`). |
+
+### 1.5. Strict 28-CSV SSOT Governance (`config/csv/*_cfg.csv`)
+
+All business rules, cross-border perimeters, OSM bundles, routing quotas, tiers, KPIs, road priorities, brand affluence weights, GTFS profiles, commercial catalog packs, and division hierarchies are externalized across **28 SSOT CSV tables** (`25` core + `3` commercial exports tables, `config/csv/*_cfg.csv`) verified by `tools/audit_workspace.py` (`[GLOBAL-ARC-30]`).
 
 ---
 
@@ -62,17 +71,18 @@ All business rules, cross-border perimeters, OSM bundles, routing quotas, tiers,
 # 1. Start background services (ETL & dual Valhalla routing instances)
 docker compose up -d geo-etl valhalla valhalla-2
 
-# 2. Activate stages & execute the analytical ISO DAG or INFRA DAG (partitioned capsules under data/runs/{iso,infra,overture}/<RUN_ID>/)
+# 2. Activate stages & execute the analytical ISO, INFRA or EXPORTS DAG (partitioned capsules under data/runs/{iso,infra,overture,exports}/<RUN_ID>/)
 make iso-activate stages="0-100" release=2026-10-21.0 dataset=brussels toi=brussels
 make iso   # or: make etl (generic active-DAG entrypoint)
 make infra
+make exp-activate && make exports   # or: make exp-docs
 
 # 3. Fast inner-loop QA (< 4.5s) and full 4/4 tollgate (WORKSPACE, FRACTAL, MYPY, PYTEST)
 make check-fast files="core/logic_overture_build_division_store.py" k="REG_DL_01"
 make tree && make budget && make check-q
 
 # 4. Forensic telemetry, dry SQL plan benchmarking, AST impact, metrics, upstream discovery & layout migration
-make capsule-inspect run=<run_id> [dag=iso|infra|overture] [compare=<ref_run_id>]
+make capsule-inspect run=<run_id> [dag=iso|infra|overture|exports] [compare=<ref_run_id>]
 make capsule-audit run=<run_id>
 make sql-probe stage=backprop_tt_edges_res12 sample_blocks=5
 make impact target=GLOBAL-ARC-30
@@ -94,7 +104,7 @@ make batch-plan ids="003" runs="<ref_run_id>"
 
 * **Infrastructure & Multi-Country (`infra/`)**: [Bare-Metal & DooD](docs/guides/infra/bare_metal_and_dood.md), [Concurrency & Scale-Up](docs/guides/infra/concurrency_and_scale_up.md), [Valhalla & GTFS Baseline](docs/guides/infra/valhalla_and_gtfs_baseline.md), [Référentiel Valhalla 3.5 & GTFS](docs/guides/infra/referentiel_implementation_valhalla_3_5_et_gtfs.md), [DAG OVERTURE & Promotion Atomique](docs/guides/infra/dag_overture_et_promotion_atomique.md), [Activation Multi-Pays Transfrontalière](docs/guides/infra/activation_multi_pays_transfrontaliere.md).
 * **Theory & Mathematical Model (`theory/`)**: [Glossaire & Acronymes](docs/guides/theory/glossaire_acronymes.md), [Hypercube 4 Axes × 6 Modalités](docs/guides/theory/hypercube_4_axes_6_modalites.md), [Bijections, Partitions & Parcimonie](docs/guides/theory/bijections_partitions_et_parcimonie.md).
-* **25-CSV SSOT Reference (`ssot_csv/`)**: [Cartographie Globale des 25 CSV](docs/guides/ssot_csv/cartographie_globale_des_csv.md), [Routing Tuples](docs/guides/ssot_csv/csv_routing_tuples_cfg.md), [Wide Isochrone Tuples](docs/guides/ssot_csv/csv_wide_isochrone_tuples_cfg.md), [Pyramid Strata NMS](docs/guides/ssot_csv/csv_pyramid_strata_nms_cfg.md), [Wide DaaS KPIs](docs/guides/ssot_csv/csv_wide_daas_kpis_cfg.md), [Road Magnets & Nuisances](docs/guides/ssot_csv/csv_road_magnets_et_nuisances.md), [Brands Affluence & Référentiels](docs/guides/ssot_csv/csv_brands_affluence_et_referentiels.md).
+* **28-CSV SSOT Reference (`ssot_csv/`)**: [Cartographie Globale des 28 CSV](docs/guides/ssot_csv/cartographie_globale_des_csv.md), [Routing Tuples](docs/guides/ssot_csv/csv_routing_tuples_cfg.md), [Wide Isochrone Tuples](docs/guides/ssot_csv/csv_wide_isochrone_tuples_cfg.md), [Pyramid Strata NMS](docs/guides/ssot_csv/csv_pyramid_strata_nms_cfg.md), [Wide DaaS KPIs](docs/guides/ssot_csv/csv_wide_daas_kpis_cfg.md), [Road Magnets & Nuisances](docs/guides/ssot_csv/csv_road_magnets_et_nuisances.md), [Brands Affluence & Référentiels](docs/guides/ssot_csv/csv_brands_affluence_et_referentiels.md).
 * **ISO Spatial Pipeline (`pipeline_iso/`)**: [Grille H3 & 1NF](docs/guides/pipeline_iso/grille_h3_et_parquet_1nf.md), [Scoring Ring-3 & NMS](docs/guides/pipeline_iso/scoring_ring3_et_election_nms.md), [Cibles 0D/1D/2D & Variante B](docs/guides/pipeline_iso/cibles_0d_1d_2d_et_variante_b.md), [Mutualisation & Routage Valhalla](docs/guides/pipeline_iso/mutualisation_et_routage_valhalla.md), [Rétro-Propagation Res 12](docs/guides/pipeline_iso/retropropagation_res12_et_plafonds.md), [Matrice 75 Colonnes](docs/guides/pipeline_iso/matrice_centralite_75_colonnes.md), [Quatre Familles de Ratios](docs/guides/pipeline_iso/quatre_familles_de_ratios.md), [Tables Larges Isochrones](docs/guides/pipeline_iso/tables_larges_isochrones_sql.md).
 * **QA Governance & Commercial Exports (`qa_and_exports/`)**: [Garde-Fous QA & Audits ASCII](docs/guides/qa_and_exports/gardefous_qa_et_audits_ascii.md), [Découplage CQRS & Scalabilité BE](docs/guides/qa_and_exports/decouplage_cqrs_et_scalabilite_be.md), [DAG EXPORTS & Catalogue Datarade](docs/guides/qa_and_exports/dag_exports_et_catalogue_datarade.md), [Geo-Sandbox Test Guide](docs/guides/qa_and_exports/geo_sandbox_test_guide.md).
 * **DevEx & Batch Operations (`devex_batch/`)**: [AGY Batch Debugging & Recovery](docs/guides/devex_batch/agy_batch_debugging_and_recovery.md), [Pins, Cockpit & Reproductibilité E2E](docs/guides/devex_batch/pins_cockpit_et_reproductibilite_e2e.md).

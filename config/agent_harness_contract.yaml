@@ -87,7 +87,7 @@ dag_replay_matrix:
       requires_etl_replay: false
       cross_dag_replay: false
       path_prefixes: ["tools/", "tests/", "docs/", "makefiles/"]
-      exact_files: ["meta_prompt.yaml", "AGENTS.md", "config/agent_harness_contract.yaml", "config/audit_rules.yaml", ".gitignore", "mypy.ini"]
+      exact_files: ["meta_prompt.yaml", "AGENTS.md", "config/agent_harness_contract.yaml", "config/audit_rules.yaml", ".gitignore", "mypy.ini", "README.md"]
       forbid_pipeline_paths: ["main.py", "core/", "executors/", "config/ini/", "config/csv/", "config/contracts/", "config/templates/", "docker-compose.yml"]
       required_validation_tokens: ["make check-q"]
     MODULE_ONLY:

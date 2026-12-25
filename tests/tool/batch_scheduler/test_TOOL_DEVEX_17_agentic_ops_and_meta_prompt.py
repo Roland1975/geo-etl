@@ -1,7 +1,10 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_17_agentic_ops_and_meta_prompt.py
 """[TOOL-DEVEX-17] Validates conservative meta_prompt.yaml deflation, TOOL_DEVEX_17 SSOT spec, KV-cache prompt prefix layout, and YAML_SPEC <= 24 KB watch."""
 
+import hashlib
 from pathlib import Path
+import re
+from typing import Set
 import yaml
 
 from core.utils.config.toi_ring_resolver import resolve_toi_ring_spec
@@ -65,15 +68,31 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
         assert auto_cfg["max_spawn_depth"] == 1 and auto_cfg["max_non_doc_files_normative"] == 12 and auto_cfg["max_non_doc_files_fail_fast"] == 15
         assert auto_cfg["manifest_markers"]["start"] == _AUTO_PLAN_START and auto_cfg["manifest_markers"]["end"] == _AUTO_PLAN_END
 
-        # 3. Static KV-cache layout check on all 6 specialized prompts (- BUILD={BUILD_ID} after > 85% static prefix)
+        # 3. Static KV-cache layout & pfx_hash invariance guard on all 6 specialized prompts (0 orchestrator/ import)
+        dyn_vars = ("{VERSION}", "{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{DRAFT_CONTENT}")
+        seen_fps: Set[str] = set()
         for p_name in ("inv_read", "inv_plan", "inv_write", "run_read", "run_plan", "run_write"):
             p_path = repo_root / f"docs/prompts/{p_name}.txt"
             assert p_path.is_file(), f"[TOOL-DEVEX-17] Missing specialized prompt: {p_path}"
             p_txt = p_path.read_text(encoding="utf-8")
-            marker = "- BUILD={BUILD_ID}"
+            marker = "\n- BUILD={BUILD_ID}"
             assert marker in p_txt, f"[TOOL-DEVEX-17] Missing '{marker}' suffix in {p_name}.txt"
-            static_ratio = (p_txt.index(marker) / len(p_txt)) * 100.0
+            static_prefix = p_txt.split("\n- BUILD=", 1)[0]
+            static_ratio = (len(static_prefix) / len(p_txt)) * 100.0
             assert static_ratio > 85.0, f"[TOOL-DEVEX-17] KV static ratio <= 85% on {p_name}.txt ({static_ratio:.1f}%)"
+            for d_var in dyn_vars:
+                assert d_var not in static_prefix, f"[TOOL-DEVEX-17] Dynamic var {d_var} leaked into static prefix of {p_name}.txt"
+            render_a = p_txt.replace("{AUTO_PLAN_BLOCK}", "AUTO_PLAN_STATIC_BLOCK")
+            render_b = render_a
+            for idx, d_var in enumerate(dyn_vars):
+                render_a = render_a.replace(d_var, f"VAL_A_{idx}")
+                render_b = render_b.replace(d_var, f"VAL_B_{idx}_DIFFERENT")
+            fp_a = hashlib.sha256(render_a.split("\n- BUILD=", 1)[0].encode("utf-8")).hexdigest()[:8]
+            fp_b = hashlib.sha256(render_b.split("\n- BUILD=", 1)[0].encode("utf-8")).hexdigest()[:8]
+            assert fp_a == fp_b and re.fullmatch(r"[0-9a-f]{8}", fp_a) is not None, f"[TOOL-DEVEX-17] Invalid/drifting pfx_hash on {p_name}.txt: {fp_a} vs {fp_b}"
+            seen_fps.add(fp_a)
+            assert re.search(r"(?<!orchestrator/)tools/agy_run\.py", p_txt) is None, f"[TOOL-DEVEX-17] Bare legacy tools/agy_run.py ref in {p_name}.txt"
+        assert len(seen_fps) == 6, f"[TOOL-DEVEX-17] Expected 6 unique prompt pfx_hash values, got {len(seen_fps)}: {seen_fps}"
 
         # 4. Informative anti-Goodhart byte watch: every YAML_SPEC under docs/ssot/yaml/specs/ <= 24 KB (24,576 B)
         all_specs = sorted((repo_root / "docs/ssot/yaml/specs").rglob("*.yaml"))

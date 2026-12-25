@@ -180,7 +180,7 @@ class TestGlobalArc04StrictEnforcement(TimeCapsuleSuiteMixin, BaseGeoETLTest):
             assert st["dag"] == resolve_stage_dag(self.config, st["id"])
         assert not (real_infra_dir / "html").exists()
         frozen_readme = (real_infra_dir / "md" / "README.md").read_text(encoding="utf-8")
-        assert "`25` Stages" in frozen_readme
+        assert "`29` Stages" in frozen_readme
         assert len(guide_files) == 30 and all(f"docs/guides/{g.relative_to(Path('docs/guides')).as_posix()}" in frozen_readme for g in guide_files)
         nested_root = self.tmp_path / "nested_guides_repo"
         (nested_root / "docs/guides/infra").mkdir(parents=True)

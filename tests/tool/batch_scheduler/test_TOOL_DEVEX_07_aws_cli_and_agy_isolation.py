@@ -1,8 +1,11 @@
 # tests/tool/batch_scheduler/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py
 
+import ast
+import configparser
 from pathlib import Path
 import re
 import subprocess
+from typing import Dict, List, Tuple
 import yaml
 
 from tests.base_test import BaseGeoETLTest
@@ -116,3 +119,42 @@ class TestToolDevex07AwsCliAndAgyIsolation(BaseGeoETLTest):
         assert float(prod_cfg["batch.self_heal_timeout_sec"]) == 900.0
         assert int(prod_cfg["batch.max_auto_resume"]) == 1
         assert DocCoherenceAuditorMixin.collect_doc_coherence_issues(repo_root) == []
+
+        # 6) Cross-block parity guards via pure disk reads (0 orchestrator/ Python import, [GLOBAL-ARC-31])
+        orch_contract = yaml.safe_load((repo_root / "orchestrator/config/agent_harness_contract.yaml").read_text(encoding="utf-8"))
+        devex_exact = contract_doc["dag_replay_matrix"]["scopes"]["DEVEX_ONLY"]["exact_files"]
+        orch_exact = orch_contract["workspace_targets"]["targets"]["geo-etl"]["replay_policy"]["devex_exact_files"]
+        assert devex_exact == orch_exact and "README.md" in devex_exact and len(devex_exact) == 7
+
+        g_cp, o_cp = configparser.ConfigParser(interpolation=None), configparser.ConfigParser(interpolation=None)
+        g_cp.read(repo_root / "config/ini/global_dags.ini", encoding="utf-8")
+        o_cp.read(repo_root / "orchestrator/config/ini/orchestrator.ini", encoding="utf-8")
+        g_b, o_b = g_cp["batch"], o_cp["batch"]
+        for ini_k in ("max_timeout_sec", "idle_timeout_sec", "max_self_heal_attempts", "self_heal_timeout_sec", "max_auto_resume"):
+            assert float(g_b[ini_k]) == float(o_b[ini_k]), f"[TOOL-DEVEX-07] INI [batch].{ini_k} drift: {g_b[ini_k]} vs {o_b[ini_k]}"
+
+        schemas: Dict[Tuple[str, str], List[Tuple[str, str]]] = {}
+        for rel_p, var_name in (
+            ("tests/tool/devex_cli/mixin_batch_env_helpers.py", "BATCH_QUEUE_SCHEMA"),
+            ("orchestrator/tools/mixins/batch_scheduler/mixin_batch_queue.py", "BATCH_QUEUE_SCHEMA"),
+            ("tests/tool/devex_cli/mixin_batch_env_helpers.py", "BATCH_STATE_SCHEMA"),
+            ("orchestrator/tools/batch_scheduler.py", "BATCH_STATE_SCHEMA"),
+        ):
+            tree = ast.parse((repo_root / rel_p).read_text(encoding="utf-8"), filename=rel_p)
+            cols: List[Tuple[str, str]] = []
+            for stmt in tree.body:
+                if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == var_name for t in stmt.targets):
+                    assert isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Attribute) and stmt.value.func.attr == "schema"
+                    assert len(stmt.value.args) == 1 and isinstance(stmt.value.args[0], ast.List)
+                    for el in stmt.value.args[0].elts:
+                        assert isinstance(el, ast.Tuple) and len(el.elts) == 2
+                        assert isinstance(el.elts[0], ast.Constant) and isinstance(el.elts[0].value, str)
+                        assert isinstance(el.elts[1], ast.Call) and isinstance(el.elts[1].func, ast.Attribute)
+                        cols.append((el.elts[0].value, el.elts[1].func.attr))
+            schemas[(rel_p, var_name)] = cols
+        q_loc = schemas[("tests/tool/devex_cli/mixin_batch_env_helpers.py", "BATCH_QUEUE_SCHEMA")]
+        q_orch = schemas[("orchestrator/tools/mixins/batch_scheduler/mixin_batch_queue.py", "BATCH_QUEUE_SCHEMA")]
+        s_loc = schemas[("tests/tool/devex_cli/mixin_batch_env_helpers.py", "BATCH_STATE_SCHEMA")]
+        s_orch = schemas[("orchestrator/tools/batch_scheduler.py", "BATCH_STATE_SCHEMA")]
+        assert len(q_loc) == 29 and q_loc == q_orch
+        assert len(s_loc) == 13 and s_loc == s_orch
