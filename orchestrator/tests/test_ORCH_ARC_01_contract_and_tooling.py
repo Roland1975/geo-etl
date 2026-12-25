@@ -161,9 +161,10 @@ def test_makefile_targets_wired_without_inline_snippets() -> None:
     assert all(tok in mk_txt for tok in ("tools/sync_headers.py --no-tree", "tools/export_codebase.py --budget", "tools/export_codebase.py --tree-only", "check-q: budget mypy test", "tools/om_manager.py", "tools/batch_scheduler.py", "--om-targets", "--target"))
     assert "$(PYTHON) -c" not in mk_txt and "python3 -c" not in mk_txt
     help_p = subprocess.run(["make", "help"], cwd=str(orch_root), capture_output=True, text=True, check=False)
-    assert help_p.returncode == 0 and all(tgt in help_p.stdout for tgt in qa_targets + cli_targets)
+    assert help_p.returncode == 0 and all(tgt in help_p.stdout for tgt in qa_targets + cli_targets) and 'om_targets="002,004|all"' in help_p.stdout
     probes = (
         (["make", "-n", "batch-plan", "ids=001", "target=orchestrator", "om_targets=001,002"], ('tools/batch_scheduler.py plan --ids "001"', '--target "orchestrator"', '--om-targets "001,002"', "--bg")),
+        (["make", "-n", "batch-plan", "ids=001", "target=orchestrator", "om_targets=all"], ('tools/batch_scheduler.py plan --ids "001"', '--target "orchestrator"', '--om-targets "all"', "--bg")),
         (["make", "-n", "om-read", "slug=sample_audit", "target=orchestrator", "dryrun=1"], ('SLUG="sample_audit"', 'tools/om_manager.py read --slug "$SLUG"', '--target "orchestrator"', "--dryrun")),
         (["make", "-n", "batch-agy-clean", "keep_recent=50", "dry_run=1", "prune_orphans=1", "min_age_hours=48"], ("tools/batch_scheduler.py agy-clean", '--keep-recent "50"', "--dry-run", "--prune-orphan-brains", '--min-age-hours "48"')),
         (["make", "-n", "batch-status", "lot=334.5"], ("tools/batch_scheduler.py status", '--lot "334.5"')),

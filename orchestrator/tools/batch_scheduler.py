@@ -67,10 +67,18 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
         if om_targets_str is None: return []
         missions_dir = (Path(target_root) if target_root is not None else self.repo_root) / "docs/missions"
         if not missions_dir.is_dir(): raise FileNotFoundError(f"[ORCH-BATCH-01] Missions directory not found for om_targets: {missions_dir.as_posix()}")
-        resolved: List[Tuple[str, str, Path]] = []; seen: set[str] = set()
-        for raw_tok in str(om_targets_str).split(","):
+        raw_parts = str(om_targets_str).split(","); resolved: List[Tuple[str, str, Path]] = []; seen: set[str] = set()
+        if len(raw_parts) == 1 and raw_parts[0].strip().lower() == "all":
+            for p in sorted(missions_dir.glob("*.md"), key=lambda x: x.name):
+                if not p.is_file() or (m := _MISSION_FILE_RE.match(p.name)) is None or not (1 <= int(m.group(1)) <= 49): continue
+                if (src_id := m.group(1)) in seen: raise ValueError(f"[ORCH-BATCH-01] Duplicate generic OM prefix '{src_id}' for om_targets='all' in {missions_dir.as_posix()}.")
+                seen.add(src_id); resolved.append((src_id, m.group(2), p))
+            if not resolved: raise ValueError(f"[ORCH-BATCH-01] om_targets='all' matched 0 generic OM files (001..049) in {missions_dir.as_posix()}.")
+            return sorted(resolved, key=lambda item: (int(item[0]), item[2].name))
+        if any(p.strip().lower() == "all" for p in raw_parts): raise ValueError(f"[ORCH-BATCH-01] Invalid om_targets '{om_targets_str}': 'all' cannot be combined with other tokens or IDs.")
+        for raw_tok in raw_parts:
             tok = raw_tok.strip()
-            if not tok or not tok.isdigit() or not (1 <= int(tok) <= 49): raise ValueError(f"[ORCH-BATCH-01] Invalid om_targets token '{raw_tok}'. Expected pure digits in 001..049.")
+            if not tok or not tok.isdigit() or not (1 <= int(tok) <= 49): raise ValueError(f"[ORCH-BATCH-01] Invalid om_targets token '{raw_tok}'. Expected pure digits in 001..049 or 'all'.")
             src_id = f"{int(tok):03d}"
             if src_id in seen: raise ValueError(f"[ORCH-BATCH-01] Duplicate om_targets ID '{src_id}'.")
             seen.add(src_id)
@@ -105,7 +113,7 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
         for _, _, _, src_path in queue: om_linter.lint_mission_file(src_path, preflight=True, spawn_depth=int(spawn_depth))
         enq_paths, enq_sha = self.snapshot_enqueued_missions(queue)
         mission_ids = ",".join(s for _, s, _, _ in queue)
-        launch_cmd = self.build_batch_plan_command(mission_ids, c_inv_m, c_run_m, runs_str=(runs_str if t_spec["supports_etl_replay"] else None), target_runs=target_runs, effort=effort, timeout=eff_to, idle_timeout=eff_ito, target=t_spec["name"], om_targets=[m[0] for m in resolved_omt] or None)
+        launch_cmd = self.build_batch_plan_command(mission_ids, c_inv_m, c_run_m, runs_str=(runs_str if t_spec["supports_etl_replay"] else None), target_runs=target_runs, effort=effort, timeout=eff_to, idle_timeout=eff_ito, target=t_spec["name"], om_targets=("all" if (om_targets is not None and str(om_targets).strip().lower() == "all") else ([m[0] for m in resolved_omt] or None)))
         batches_dir = self.repo_root / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path, spawned_pid, worker_pid = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet", None, None
         with open(lock_path, "a+", encoding="utf-8") as lock_f:

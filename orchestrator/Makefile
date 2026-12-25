@@ -27,7 +27,7 @@ help:
 	@echo "  make om-lint               Lint a mission file [target= id= lot= file=]"
 	@echo ""
 	@echo "Batch scheduler targets:"
-	@echo "  make batch-plan ids=\"...\"  Plan/queue/start a batch [target= om_targets= runs= lot= head=1|after= no_start=1 bg=0|1]"
+	@echo "  make batch-plan ids=\"...\"  Plan/queue/start a batch [target= om_targets=\"002,004|all\" runs= lot= head=1|after= no_start=1 bg=0|1]"
 	@echo "  make batch-status          Display batch queue status [lot=|id=]"
 	@echo "  make batch-resume          Resume latest FAILED/ABORTED/QUEUED or targeted batch [lot=|id= reinv=1 bg=0|1]"
 	@echo "  make batch-stop            Stop active batch worker or targeted lot family [lot=|id=]"
@@ -112,7 +112,7 @@ batch-plan:
 			$(if $(filter command line,$(origin idle_timeout)),--idle-timeout "$(idle_timeout)",); \
 	else \
 		if [ -z "$(if $(filter command line,$(origin ids)),$(ids),)" ]; then \
-			echo "❌ Usage: make batch-plan ids=\"001,002\" [target=<name>] [om_targets=\"001,002\"] [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [no_start=1] [bg=0|1] [inv_model=...] [run_model=...] [model=...] [effort=...] [timeout=<sec>] [idle_timeout=<sec>] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1]"; exit 1; \
+			echo "❌ Usage: make batch-plan ids=\"001,002\" [target=<name>] [om_targets=\"002,004|all\"] [runs=\"run1,run2\"] [lot=<N>] [head=1 | after=<lot>] [no_start=1] [bg=0|1] [inv_model=...] [run_model=...] [model=...] [effort=...] [timeout=<sec>] [idle_timeout=<sec>] | make batch-plan resume=1 [lot=<N|N.M|N,>] [reinv=1] [bg=0|1]"; exit 1; \
 		fi; \
 		PYTHONPATH=$(CURDIR) $(PYTHON) tools/batch_scheduler.py plan --ids "$(if $(filter command line,$(origin ids)),$(ids),)" \
 			$(if $(filter command line,$(origin target)),--target "$(target)",) \

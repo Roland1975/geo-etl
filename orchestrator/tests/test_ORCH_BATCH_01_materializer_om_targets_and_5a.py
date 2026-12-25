@@ -1,19 +1,14 @@
 # tests/test_ORCH_BATCH_01_materializer_om_targets_and_5a.py
 """[ORCH-BATCH-01] [ORCH-AGY-01] Hermetic tests for om_targets, KV-cache invariance, 5A guards, and JIT OM type resolution."""
 
-import os
+import os, re, shutil, subprocess
 from pathlib import Path
-import re
-import shutil
-import subprocess
 from typing import Any, Dict
-
-import pyarrow.parquet as pq
-import pytest
+import pyarrow.parquet as pq, pytest, yaml
 
 from tools.base_tool import resolve_orchestrator_root
 from tools.batch_scheduler import BatchSchedulerTool
-from tools.mixins.batch_scheduler import OM_TARGETS_END_MARKER, OM_TARGETS_START_MARKER, AgyPromptContractMixin, BatchKvTelemetryMixin
+from tools.mixins.batch_scheduler import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER, OM_TARGETS_END_MARKER, OM_TARGETS_START_MARKER, AgyPromptContractMixin, BatchKvTelemetryMixin
 from tools.mixins.batch_scheduler.mixin_batch_worker import _STRIP_MAKE_ENV_KEYS
 
 ORCH_ROOT: Path = resolve_orchestrator_root()
@@ -185,3 +180,73 @@ def test_resolve_om_type_jit_queued_multitarget_and_anti_contamination(tmp_path:
     status_out = tool.render_batch_status()
     for row_chk, exp_t in ((r_isf_ep, "om-plan"), (r_orch_ep, "om-read"), (r_geo_ep, "om-write"), (r_isf_neg, "om-write")):
         assert re.search(rf"{re.escape(str(row_chk['batch_id']))}\s+\|\s+{re.escape(exp_t)}\s+\|", status_out)
+
+
+def test_om_targets_all_multitarget_fail_fast_and_dequeue_diag(tmp_path: Path) -> None:
+    """[ORCH-BATCH-01] Verifies om_targets='all' across 3 targets, Fail-Fast rejections, and dequeue classification."""
+    repo, orch = _setup_git_orchestrator_repo(tmp_path)
+    for fn, oid, md in (("002_plan_b.md", "002", "READ_ONLY_PLAN"), ("049_read_edge.md", "049", "READ_ONLY")):
+        (orch / "docs/missions" / fn).write_text(_om_content(f"docs/missions/{fn}", oid, md), encoding="utf-8")
+    (orch / "docs/missions/README.md").write_text("# ignored\n", encoding="utf-8")
+    for mdir, items in ((repo / "docs/missions", (("004", "plan_g4"), ("001", "plan_g1"), ("051", "write_g51"))), (repo / "modules/isfyou-builder/docs/missions", (("006", "read_i6"), ("002", "plan_i2"), ("050", "write_i50")))):
+        mdir.mkdir(parents=True)
+        for oid, sl in items: (mdir / f"{oid}_{sl}.md").write_text(_om_content(f"docs/missions/{oid}_{sl}.md", oid, "READ_ONLY_PLAN"), encoding="utf-8")
+    tool = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo)
+    assert tool.resolve_om_targets(None, target_root=orch) == [] and [m[0] for m in tool.resolve_om_targets("005,001", target_root=orch)] == ["005", "001"]
+    assert all([m[0] for m in tool.resolve_om_targets(tok, target_root=orch)] == ["001", "002", "005", "049"] for tok in ("all", "ALL", " all "))
+    assert [m[0] for m in tool.resolve_om_targets("all", target_root=repo)] == ["001", "004"]
+    assert [m[0] for m in tool.resolve_om_targets("ALL", target_root=repo / "modules/isfyou-builder")] == ["002", "006"]
+    q_row = {"batch_id": "b0001-lot1.0__orchestrator__20261225_200000", "lot": 1, "mission_ids": "001"}
+    for bad in ("all,001", "001,ALL", "all,all", "all,", ",all"):
+        with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\].*om_targets") as exc_i: tool.resolve_om_targets(bad, target_root=orch)
+        diag = tool.classify_dequeue_error(exc_i.value, q_row=q_row, repo_root=repo)
+        assert diag["error_code"] == "om_targets_failed_at_dequeue" and "'all'" in diag["suggested_fix"]
+    empty_m = tmp_path / "empty_target/docs/missions"; empty_m.mkdir(parents=True)
+    (empty_m / "050_only_write.md").write_text(_om_content("docs/missions/050_only_write.md", "050"), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\].*matched 0 generic OM") as exc_e: tool.resolve_om_targets("all", target_root=empty_m.parents[1])
+    assert tool.classify_dequeue_error(exc_e.value, q_row=q_row, repo_root=repo)["error_code"] == "om_targets_failed_at_dequeue"
+    (orch / "docs/missions/002_plan_dup.md").write_text(_om_content("docs/missions/002_plan_dup.md", "002", "READ_ONLY_PLAN"), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\].*Duplicate generic OM prefix '002'") as exc_d: tool.resolve_om_targets("all", target_root=orch)
+    diag_d = tool.classify_dequeue_error(exc_d.value, q_row=q_row, repo_root=repo)
+    assert diag_d["error_code"] == "om_targets_failed_at_dequeue" and "'all'" in diag_d["suggested_fix"]
+
+
+def test_om_targets_all_jit_head_kv_dequeue_fail_and_autospawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """[ORCH-BATCH-01] [ORCH-AGY-01] Verifies om_targets='all' JIT HEAD resolution, KV invariance, dequeue fail, and 1->2 auto-spawn."""
+    monkeypatch.setenv("GEO_ETL_IGNORE_LIVE_WORKER", "1"); monkeypatch.setenv("BATCH_DEQUEUE_DIAG_ACTIVE", "1")
+    repo, orch = _setup_git_orchestrator_repo(tmp_path)
+    (orch / "docs/missions/001_read_high_audit.md").write_text(_om_content("docs/missions/001_read_high_audit.md", "001", "READ_ONLY_PLAN"), encoding="utf-8")
+    contract_p = orch / "config/agent_harness_contract.yaml"
+    contract = yaml.safe_load(contract_p.read_text(encoding="utf-8"))
+    contract["workspace_targets"]["targets"]["orchestrator"].update({"sync_headers_command": "true", "tree_command": "true"})
+    contract_p.write_text(yaml.safe_dump(contract, sort_keys=False), encoding="utf-8")
+    (repo / ".gitignore").write_text("data/\norchestrator/docs/missions/0[5-9][0-9]_*.md\n", encoding="utf-8")
+    for gcmd in (["git", "add", "-A"], ["git", "commit", "-q", "-m", "prep ro plan and neutral hooks"]): subprocess.run(gcmd, cwd=str(repo), check=True)
+    tool = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo)
+    bdir = tool.plan_batch("001", target="orchestrator", om_targets="ALL", materialize=False, auto_start=False)
+    q_row = next(r for r in tool.read_queue_rows() if r["batch_id"] == bdir.name)
+    assert 'om_targets="all"' in str(q_row["launch_command"]) and not bool(q_row["materialized"])
+    (orch / "docs/missions/003_plan_added.md").write_text(_om_content("docs/missions/003_plan_added.md", "003", "READ_ONLY_PLAN"), encoding="utf-8")
+    tool.materialize_batch(q_row, validate_dequeue=True, update_queue=True)
+    plan_doc = yaml.safe_load((bdir / "batch_plan.yaml").read_text(encoding="utf-8"))
+    assert plan_doc["om_targets"] == ["001", "003", "005"] and 'om_targets="all"' in plan_doc["launch_command"] and "**om_targets**: `001,003,005`" in (bdir / "LOT_CONTEXT.md").read_text(encoding="utf-8")
+    draft_p, plain_p = bdir / "01__001_read_high_audit/draft.md", tmp_path / "plain_001.md"
+    draft_txt = draft_p.read_text(encoding="utf-8")
+    assert all(tok in draft_txt for tok in (OM_TARGETS_START_MARKER, OM_TARGETS_END_MARKER, "001_read_high_audit.md", "003_plan_added.md", "005_plan_high_sync.md"))
+    plain_p.write_text(_om_content("docs/missions/001_read_high_audit.md", "001", "READ_ONLY_PLAN"), encoding="utf-8")
+    kw: Dict[str, Any] = dict(prompts_dir=orch / "docs/prompts", prompt_file_rel=f"data/batches/{bdir.name}/01__001_read_high_audit/prompt_initio.txt", report_file_rel=f"data/batches/{bdir.name}/01__001_read_high_audit/final_report.md", build_id=plan_doc["build_id"], root_dir=repo, contract_path=contract_p)
+    h_fn = lambda dp: BatchKvTelemetryMixin.compute_prefix_fingerprint(AgyPromptContractMixin.build_consolidated_prompt("run", "ssot", "read_high_audit", f"data/batches/{bdir.name}/01__001_read_high_audit/run_thinking.log", draft_file=dp, **kw))[0]
+    assert h_fn(plain_p) == h_fn(draft_p)
+    for gcmd in (["git", "add", "-A"], ["git", "commit", "-q", "-m", "commit added 003"]): subprocess.run(gcmd, cwd=str(repo), check=True)
+    m_item = lambda sl, f: {"slug": sl, "target": "orchestrator", "title": sl, "context_source": "parent", "objectives": [sl], "target_files": [f], "ssot_specs": ["ORCH-BATCH-01"], "requires_etl_replay": False, "validation_cmd": "make check-q"}
+    manifest = {"mode": "WRITE_COMMIT", "missions": [m_item("sync_om_001", "orchestrator/docs/missions/001_read_high_audit.md"), m_item("sync_om_003", "orchestrator/docs/missions/003_plan_added.md")]}
+    rep_p = bdir / "01__001_read_high_audit/final_report.md"
+    rep_p.write_text(f"# Audit\n\n{AUTO_PLAN_START_MARKER}\n```yaml\n{yaml.safe_dump(manifest, sort_keys=False)}```\n{AUTO_PLAN_END_MARKER}\n", encoding="utf-8")
+    spawned = tool.spawn_plan_from_report(bdir, "01", report_path=rep_p)
+    assert spawned is not None and spawned["spawn_depth"] == 1 and len(spawned["child_batch_ids"]) == 2
+    child_rows = [r for r in tool.read_queue_rows() if r["batch_id"] in spawned["child_batch_ids"]]
+    assert [(int(r["lot"]), int(r["lot_minor"])) for r in child_rows] == [(1, 1), (1, 2)] and all("__orchestrator__" in str(r["batch_id"]) and tool.resolve_om_type(repo / str(r["batch_path"]), row=r) == "om-write" for r in child_rows)
+    bdir_dup = tool.plan_batch("001", target="orchestrator", om_targets="all", materialize=False, auto_start=False)
+    (orch / "docs/missions/003_plan_dup.md").write_text(_om_content("docs/missions/003_plan_dup.md", "003", "READ_ONLY_PLAN"), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\].*Duplicate generic OM prefix '003'"): tool.materialize_batch(bdir_dup.name, validate_dequeue=True, update_queue=True)
+    assert "om_targets_failed_at_dequeue" in (bdir_dup / "dequeue_error.md").read_text(encoding="utf-8")

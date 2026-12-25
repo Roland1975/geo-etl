@@ -84,7 +84,7 @@ class BatchDequeueDiagMixin:
             "om_lint_failed_at_dequeue": f"Fix lint issue in '{file_ref}' (line {line_no if line_no is not None else '?'}), verify with `make om-lint target={target} file={file_ref}`, then run `make batch-resume id={batch_id}`.",
             "missing_mission_at_dequeue": f"Restore missing mission '{file_ref}' under target '{target}' docs/missions/, then run `make batch-resume id={batch_id}`.",
             "mission_path_drift_at_dequeue": f"Resolve mission path/prefix conflict for '{file_ref}' (keep a single 0XX_*.md file in target '{target}' docs/missions/), then run `make batch-resume id={batch_id}`.",
-            "om_targets_failed_at_dequeue": f"Fix `om_targets` (expected unique 001..049 IDs existing in target '{target}' docs/missions/) and re-plan or resume via `make batch-resume id={batch_id}`.",
+            "om_targets_failed_at_dequeue": f"Fix `om_targets` (expected unique 001..049 IDs or exclusive 'all' resolving existing 001..049 files without duplicate prefixes in target '{target}' docs/missions/) and re-plan or resume via `make batch-resume id={batch_id}`.",
             "target_resolution_failed_at_dequeue": f"Declare or correct target '{target}' in `config/agent_harness_contract.yaml` (`workspace_targets`), then re-plan the batch.",
             "preflight_failed_at_dequeue": f"Resolve pre-flight prerequisite (clean Git tree via `git status --short` or missing capsule script), then run `make batch-resume id={batch_id}`.",
             "materialize_failed": f"Inspect the raw materialization error below, fix missing assets/config in target '{target}', then run `make batch-resume id={batch_id}`.",
