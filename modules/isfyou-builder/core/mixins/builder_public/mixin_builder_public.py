@@ -7,7 +7,7 @@ import shutil
 from typing import Any, Dict, List, Mapping, Optional
 import jinja2
 
-from core.portal_guards import copy_and_rewrite_mini_portal
+from core.mini_portal_rewriter import copy_and_rewrite_mini_portal
 
 
 class BuilderPublicMixin:
@@ -70,6 +70,7 @@ class BuilderPublicMixin:
             datarade_dir=datarade_dir, entry_cfg=entry_cfg, out_dir=out_dir, portal_kind=portal_kind,
             copy_file=self.copy_file_clean, write_text=self.atomic_write_text,
             breadcrumb_mode=breadcrumb_mode, portal_link_map=portal_link_map,
+            public_base_url=str(self.config["site.base_url"]).rstrip("/"), strip_private_css=True,
         )
 
     def _render_public_jinja_pages(

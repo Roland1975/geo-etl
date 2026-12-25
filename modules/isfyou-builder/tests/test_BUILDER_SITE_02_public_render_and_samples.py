@@ -9,6 +9,7 @@ import yaml
 
 from config.settings import load_config
 from core.logic_build_portal import PortalBuilderProcessor
+from core.mini_portal_rewriter import inject_mini_portal_seo
 from tests.mixin_builder_fixture import BuilderFixtureMixin
 from tools.publish_public import PublishPublicTool, REQUIRED_PUBLIC_FILES
 
@@ -127,6 +128,10 @@ def test_BUILDER_SITE_02_public_jinja_render_samples_and_legal(builder_workspace
     assert all("PRIVATE_OFFER" not in p.read_text(encoding="utf-8") for p in pub_dir.rglob("*.html"))
     audit = PublishPublicTool(root_dir=builder_workspace, config=cfg).audit_public_dist(pub_dir)
     assert audit["status"] == "PASS" and audit["html_files_checked"] == 20
+    dr_sm_htmls = sorted((Path(proc.run_build(target="datarade")["datarade"]["datarade_dist_dir"]) / "samples").rglob("*.html"))
+    assert len(dr_sm_htmls) == 4 and all(
+        'rel="canonical"' not in t and "https://isfyou.com/" not in t for t in (p.read_text(encoding="utf-8") for p in dr_sm_htmls)
+    )
 
 
 def test_BUILDER_SITE_02_a11y_seo_sitemap_css_and_catalog_parity(
@@ -175,11 +180,8 @@ def test_BUILDER_SITE_02_a11y_seo_sitemap_css_and_catalog_parity(
     assert all(u.findtext(f"{ns}lastmod") == "2026-12-23" for u in url_nodes)
     expected_locs = {
         *(f"https://isfyou.com/{'' if p == 'index.html' else p.replace('index.html', '')}" for p in JINJA_PAGES),
-        "https://isfyou.com/datasets/benelux-fr-de/portal/",
-        "https://isfyou.com/datasets/belgium-national/portal/",
-        "https://isfyou.com/datasets/luxembourg-greater-region/portal/",
-        "https://isfyou.com/samples/brussels-uccle/",
-        "https://isfyou.com/samples/arlon-lux-border/",
+        *(f"https://isfyou.com/datasets/{s}/portal/" for s in ("benelux-fr-de", "belgium-national", "luxembourg-greater-region")),
+        *(f"https://isfyou.com/samples/{s}/" for s in ("brussels-uccle", "arlon-lux-border")),
     }
     assert set(locs) == expected_locs
 
@@ -197,6 +199,26 @@ def test_BUILDER_SITE_02_a11y_seo_sitemap_css_and_catalog_parity(
     ini_smp = [t.strip() for t in str(cfg["public_scope.allowed_sample_territories"]).split(",") if t.strip()]
     assert [d["territory_slug"] for d in catalog["public_datasets"]] == ini_pub
     assert [s["territory_slug"] for s in catalog["public_samples"]] == ini_smp
+
+    mp_dirs = [*(pub_dir / "samples" / s for s in ("brussels-uccle", "arlon-lux-border")),
+               *(pub_dir / "datasets" / s / "portal" for s in ("benelux-fr-de", "belgium-national", "luxembourg-greater-region"))]
+    mp_htmls = sorted(p for d in mp_dirs for p in d.glob("*.html"))
+    assert len(mp_htmls) == 10
+    for hp in mp_htmls:
+        rel_p, htxt = hp.relative_to(pub_dir).as_posix(), hp.read_text(encoding="utf-8")
+        exp_canon = f"https://isfyou.com/{rel_p[:-10]}" if hp.name == "index.html" else f"https://isfyou.com/{rel_p}"
+        assert len(re.findall(r'<meta name="description" content="[^"]+">', htxt)) == 1, rel_p
+        assert htxt.count(f'<link rel="canonical" href="{exp_canon}">') == 1 and htxt.count('rel="canonical"') == 1, rel_p
+        if hp.name == "index.html":
+            assert exp_canon in expected_locs and exp_canon in locs
+    for d in mp_dirs:
+        mp_css = (d / "style.css").read_text(encoding="utf-8")
+        assert ".badge-private" not in mp_css and ".badge-public" in mp_css and ".badge-free_sample" in mp_css
+    assert ".badge-private" in (ws / "data/pins/v1.03.01/exports/release_v1.03.01/datarade/docs/portal/style.css").read_text(encoding="utf-8")
+    once = inject_mini_portal_seo("<html><head></head></html>", "index.html", "index", Path("samples/x"), {"title": "X"}, "FREE_SAMPLE", "https://isfyou.com")
+    assert inject_mini_portal_seo(once, "index.html", "index", Path("samples/x"), {"title": "X"}, "FREE_SAMPLE", "https://isfyou.com") == once
+    with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*Missing </head>"):
+        inject_mini_portal_seo("<html><body>no head</body></html>", "index.html", "index", Path("samples/x"), {"title": "X"}, "FREE_SAMPLE", "https://isfyou.com")
 
 
 def test_BUILDER_SITE_02_dynamic_gtfs_operator_count_render(tmp_path: Path) -> None:

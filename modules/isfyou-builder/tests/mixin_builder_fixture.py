@@ -89,7 +89,10 @@ class BuilderFixtureMixin:
         for svg_name in PUBLIC_SVG_NAMES:
             (datarade / "assets" / svg_name).write_text(svg_stub, encoding="utf-8")
         (datarade / "assets/01_layers_res12.png").write_bytes(b"\x89PNG\r\n\x1a\nMOCKPNG")
-        (datarade / "docs/portal/style.css").write_text("body{background:#0B1120;color:#F8FAFC;}\n", encoding="utf-8")
+        (datarade / "docs/portal/style.css").write_text(
+            "body{background:#0B1120;color:#F8FAFC;}\n.badge-public{color:#22D3EE;}.badge-private{color:#F59E0B;}.badge-free_sample{color:#EC4899;}\n",
+            encoding="utf-8",
+        )
         (datarade / "docs/portal/interactive_map.js").write_text("(function(){'use strict';})();\n", encoding="utf-8")
         (datarade / "docs/portal/assets/dr_be_v1_proptech_m1.png").write_bytes(b"\x89PNG\r\n\x1a\nPRIVPNG")
         write_mini_portals(datarade)
