@@ -6,32 +6,19 @@ specifications:
       - "GLOBAL"
     title: "Read-Only V3 Diagnostic Probes: Dead Refs, O(1) Parquet Metadata Double-Guard WKB & Brands/Stratum Drift (<= 4096 B)"
     description: >-
-      Fournit trois sondes CLI déterministes en lecture seule (héritant de BaseCLITool, routées dans meta_prompt.yaml
-      cli_investigation_routing et exposées via makefiles/00_helpers.mk) strictement plafonnées à <= 4096 octets UTF-8
-      (SsotImpactResolverMixin.format_bounded_impact_report, Fail-Fast ValueError si max_bytes < 256, 0 mutation disque,
-      get_duckdb_connection() fermé en try/finally, zéro .get() sur config/CSV) pour sécuriser la refonte séquentielle
-      OVERTURE/INFRA/ISO :
-      1) make audit-dead-refs (tools/audit_dead_refs.py, AuditDeadRefsTool) : détection statique des références mortes
-      en 4 axes (--scope all|py|ini|csv|sql, --exclude-tests-only / exclude_tests_only=1 défaut False, --fail-on-dead -> EXIT 2,
-      séparation strict_dead vs tests_only [contract=N, review=M] et compteur tests_only_contract dans [SUMMARY] et le dict retour afin de préserver l'API CQRS query_by_isochrone/query_by_polygon sous fail_on_dead=1) : DEAD_PY_DEF & DEAD_REEXPORT (AST core/executors/tools avec
-      exclusion des pure re-exporters [*/__init__.py & core/utils/utils_*.py sans def/class top-level] et des littéraux __all__ de ref_counts, section [DEAD_REEXPORT], reexp=N dans [SUMMARY] et clés dead_reexport/dead_reexport_strict/dead_reexport_tests_only ;
-      allowlist entrypoints dynamiques, get_*_contract [2 alias redondants get_division_{contour,bridge}_contract purgés vers get_overture_division_*], *_udf/*_arrow_udf, classification (tests-only:contract) [contrats publics CQRS, harness, pools Map-Reduce, inspect_cache_revisions, SSOT/formules verrouillées via _TESTS_ONLY_CONTRACT_{MODS,DEFS}] vs (tests-only) candidats à revue), DEAD_INI_KEY
-      (config/ini/*.ini hors sections/clés structurelles), DEAD_CSV_ROW (config/csv/*_cfg.csv : code_entrypoint,
-      source_stage, contract_ref et CSV orphelins sans .get() avec import différé load_config/get_all_dag_stage_ids dans
-      _scan_dead_csv_rows et chargement paresseux de config/audit_rules.yaml dans _load_dead_rules), DEAD_SQL_REL (tables/vues TEMP non lues en aval).
-      2) make audit-parquet-meta (tools/audit_parquet_meta.py, AuditParquetMetaTool) : audit strict O(1) [META-PARQUET-METADATA-ONLY]
-      via parquet_file_metadata(), parquet_metadata(), parquet_schema() et parquet_kv_metadata() (0 SELECT */SUMMARIZE/read_parquet) sur
-      capsule (--run/--dag iso|infra|overture|exports), dérivés Overture (--overture active|<rel> [--dataset]) ou --path (scan *.parquet
-      et *.geoparquet hors logs/reports/validation_out/_delta_log/iceberg). Double garde WKB QGIS vs Scalaire : QGIS_WKB_REQUIRED (8 stems :
-      6 QGIS + rollup_geo_res{8,9} + division_L* -> geometry non-NULL + 'geo' -> WKB_MISSING_QGIS/WKB_NULL_QGIS ; GeoParquet 1.1.0 +
-      OGC:CRS84 -> GEOPARQUET_11_INVALID sur rollup_geo_res{8,9}/*.geoparquet) vs SCALAR_WKB_FORBIDDEN (38 stems dont poles_hierarchy_ref,
-      rollup_res{8,9} + pack_*_res12/territory=*/part-*.parquet, division_h3_res*_bridge, valhalla_*, 6 motifs INFRA -> WKB_FORBIDDEN_SCALAR ;
-      transit_{stop,route}_baseline en RAW_SPATIAL), codec ZSTD 100% (CODEC_NOT_ZSTD), max_rg_rows <= 250000 (RG_SIZE_EXCEEDED),
-      monotonicité Z-Order O(1) (h3_res8/h3_res9/pole_id/valhalla_isochrones_pyramid, ZORDER_RG_VIOLATION) et WKB_MB (--fail-on-error -> EXIT 2).
-      3) make diff-brands-stratum (tools/diff_brands_stratum.py, DiffBrandsStratumTool ; garde Makefile '❌ Usage:' si
-      ni rel_a/rel_b ni run_a/run_b, compatible make -n et ValueError Python) : diff Overture (--rel-a/--rel-b sur
-      poi_brand_catalog_full.parquet puis poi_brand_chains.parquet, couverture brands_affluence_cfg.csv et 4 familles
-      [NON_COMMERCIAL_NETWORK] PARCEL_LOCKER/EV_CHARGING/ATM_KIOSK/BETTING_GAMBLING) et diff ISO (--run-a/--run-b sur
-      super_magnet_index, magnet_pyramid_scores_res12, elected_nms_poles_res11 avec [STRATUM_DRIFT_ALERT] > 2.0%, EXIT 2).
+      Fournit trois sondes CLI déterministes en lecture seule (héritant de BaseCLITool, routées dans meta_prompt.yaml cli_investigation_routing et exposées via makefiles/00_helpers.mk) strictement plafonnées à <= 4096 octets UTF-8
+      (SsotImpactResolverMixin.format_bounded_impact_report, Fail-Fast ValueError si max_bytes < 256, 0 mutation disque, get_duckdb_connection() fermé en try/finally, zéro .get() sur config/CSV) pour sécuriser la refonte séquentielle OVERTURE/INFRA/ISO :
+      1) make audit-dead-refs (tools/audit_dead_refs.py, AuditDeadRefsTool) : détection statique des références mortes en 4 axes (--scope all|py|ini|csv|sql, --exclude-tests-only / exclude_tests_only=1 défaut False, --fail-on-dead -> EXIT 2, séparation strict_dead vs tests_only [contract=N, review=M] et compteur tests_only_contract dans [SUMMARY] et le dict retour afin de préserver l'API CQRS query_by_isochrone/query_by_polygon sous fail_on_dead=1) :
+      DEAD_PY_DEF & DEAD_REEXPORT (AST core/executors/tools avec exclusion des pure re-exporters [*/__init__.py & core/utils/utils_*.py sans def/class top-level] et des littéraux __all__ de ref_counts, section [DEAD_REEXPORT], reexp=N dans [SUMMARY] et clés dead_reexport/dead_reexport_strict/dead_reexport_tests_only ;
+      allowlist entrypoints dynamiques, get_*_contract [2 alias redondants get_division_{contour,bridge}_contract purgés vers get_overture_division_*], *_udf/*_arrow_udf, classification (tests-only:contract) [contrats publics CQRS, harness, pools Map-Reduce, inspect_cache_revisions, SSOT/formules verrouillées via _TESTS_ONLY_CONTRACT_{MODS,DEFS}] vs (tests-only) candidats à revue),
+      DEAD_INI_KEY (config/ini/*.ini hors sections/clés structurelles), DEAD_CSV_ROW (config/csv/*_cfg.csv : code_entrypoint, source_stage, contract_ref et CSV orphelins sans .get() avec import différé load_config/get_all_dag_stage_ids dans _scan_dead_csv_rows et chargement paresseux de config/audit_rules.yaml dans _load_dead_rules), DEAD_SQL_REL (tables/vues TEMP non lues en aval).
+      2) make audit-parquet-meta (tools/audit_parquet_meta.py, AuditParquetMetaTool) : audit strict O(1) [META-PARQUET-METADATA-ONLY] via parquet_file_metadata(), parquet_metadata(), parquet_schema() et parquet_kv_metadata() (0 SELECT */SUMMARIZE/read_parquet)
+      sur capsule (--run/--dag iso|infra|overture|exports), dérivés Overture (--overture active|<rel> [--dataset]) ou --path (scan *.parquet et *.geoparquet hors logs/reports/validation_out/_delta_log/iceberg).
+      Double garde WKB QGIS vs Scalaire : QGIS_WKB_REQUIRED (8 stems : 6 QGIS + rollup_geo_res{8,9} + division_L* -> geometry non-NULL + 'geo' -> WKB_MISSING_QGIS/WKB_NULL_QGIS ; GeoParquet 1.1.0 + OGC:CRS84 -> GEOPARQUET_11_INVALID sur rollup_geo_res{8,9}/*.geoparquet)
+      vs SCALAR_WKB_FORBIDDEN (38 stems dont poles_hierarchy_ref, rollup_res{8,9} + pack_*_res12/territory=*/part-*.parquet, division_h3_res*_bridge, valhalla_*, 6 motifs INFRA -> WKB_FORBIDDEN_SCALAR ; transit_{stop,route}_baseline en RAW_SPATIAL),
+      codec ZSTD 100% (CODEC_NOT_ZSTD), max_rg_rows <= 250000 (RG_SIZE_EXCEEDED), monotonicité Z-Order O(1) (h3_res8/h3_res9/pole_id/valhalla_isochrones_pyramid, ZORDER_RG_VIOLATION) et WKB_MB (--fail-on-error -> EXIT 2).
+      3) make diff-brands-stratum (tools/diff_brands_stratum.py, DiffBrandsStratumTool ; garde Makefile '❌ Usage:' si ni rel_a/rel_b ni run_a/run_b, compatible make -n et ValueError Python) :
+      diff Overture (--rel-a/--rel-b sur poi_brand_catalog_full.parquet puis poi_brand_chains.parquet, couverture brands_affluence_cfg.csv et 4 familles [NON_COMMERCIAL_NETWORK] PARCEL_LOCKER/EV_CHARGING/ATM_KIOSK/BETTING_GAMBLING)
+      et diff ISO (--run-a/--run-b sur super_magnet_index, magnet_pyramid_scores_res12, elected_nms_poles_res11 avec [STRATUM_DRIFT_ALERT] > 2.0%, EXIT 2).
     implementation: "tools/audit_dead_refs.py, tools/audit_parquet_meta.py, tools/diff_brands_stratum.py, tools/base_tool.py & makefiles/00_helpers.mk"
     test_binding: "test_TOOL_DEVEX_11_v3_diagnostics.py, test_GLOBAL_ARC_31_lazy_cli_imports.py"
