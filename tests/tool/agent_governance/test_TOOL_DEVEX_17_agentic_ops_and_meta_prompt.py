@@ -144,3 +144,20 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
             first_line = (repo_root / "docs/prompts" / impact_prompt).read_text(encoding="utf-8").splitlines()[0]
             assert "`make impact target=...`" in first_line, f"[TOOL-DEVEX-17] Missing '`make impact target=...`' on L1 of {impact_prompt}"
         assert "make impact target=..." in entry["description"]
+
+        # 7. FinOps anti-double-read AGENTS.md lock on specialized/legacy prompts & immutable prompt_initio.txt
+        agents_reread_re = re.compile(r"\b(?:lis|lire|relis|relire|read)\b[^\n]*AGENTS\.md", re.IGNORECASE)
+        for pos_sample in ("lis meta_prompt.yaml et AGENTS.md", "relire AGENTS.md", "read AGENTS.md"):
+            assert agents_reread_re.search(pos_sample) is not None, f"[TOOL-DEVEX-17] Positive regex probe failed: {pos_sample}"
+        for neg_sample in ("lis meta_prompt.yaml", "AGENTS.md injecté nativement"):
+            assert agents_reread_re.search(neg_sample) is None, f"[TOOL-DEVEX-17] Negative regex probe failed: {neg_sample}"
+        no_agents_prompt_rels = (
+            "docs/prompts/inv_read.txt", "docs/prompts/inv_plan.txt", "docs/prompts/inv_write.txt",
+            "docs/prompts/run_read.txt", "docs/prompts/run_plan.txt", "docs/prompts/run_write.txt",
+            "docs/prompts/inv.txt", "docs/prompts/run.txt", "docs/ssot/prompt_initio.txt",
+        )
+        for rel_p in no_agents_prompt_rels:
+            txt = (repo_root / rel_p).read_text(encoding="utf-8")
+            assert agents_reread_re.search(txt) is None, f"[TOOL-DEVEX-17] Explicit AGENTS.md re-read directive in {rel_p}"
+            assert "AGENTS.md" not in txt, f"[TOOL-DEVEX-17] Residual AGENTS.md reference in {rel_p}"
+        assert all(tok in entry["description"] for tok in ("AGENTS.md", "double lecture", "<user_rules>", "run_write.txt", "run.txt"))
