@@ -7,7 +7,7 @@ import re
 import shutil
 import sys
 import time
-from typing import Any, Callable, IO, Optional, Set, Tuple
+from typing import Any, Callable, IO, List, Optional, Set, Tuple
 
 from tools.mixins.batch_scheduler.mixin_agy_pty_filter import AgyPtyFilterMixin
 from tools.mixins.batch_scheduler.mixin_agy_settings import DEFAULT_MAX_TIMEOUT
@@ -60,23 +60,23 @@ class BatchPtyHealingMixin:
     def has_useful_pty_activity(raw_text: str, prompt_norm: str = "") -> bool:
         """[ORCH-AGY-01] Return True once real model/tool activity or substantive text appears outside TUI chrome."""
         cleaned = AgyPtyFilterMixin.clean_ansi(raw_text)
-        if not cleaned or _WORKSPACE_TRUST_PROMPT_RE.search(cleaned):
+        if not cleaned:
             return False
+        non_echo: List[str] = []
         for raw_ln in cleaned.splitlines():
             s = _ECHOCTL_BP_RE.sub("", raw_ln).strip()
-            if not s or not s.strip("│|─ \t"):
-                continue
-            if _SLASH_MENU_CHROME_RE.search(s) or _STARTUP_CHROME_RE.search(s):
+            if not s or not s.strip("│|─ \t") or _SLASH_MENU_CHROME_RE.search(s) or _STARTUP_CHROME_RE.search(s):
                 continue
             if prompt_norm:
-                norm_s = " ".join(s.lstrip(">•-* ").split())
+                norm_s = " ".join(s.lstrip(">❯•-*│| ").split())
                 if len(norm_s) >= 12 and norm_s in prompt_norm:
                     continue
-            if _USEFUL_ACTIVITY_RE.search(s):
-                return True
-            if len(s) >= 3 and any(ch.isalnum() for ch in s):
-                return True
-        return False
+            non_echo.append(s)
+        if any(_USEFUL_ACTIVITY_RE.search(ln) for ln in non_echo):
+            return True
+        if any(_WORKSPACE_TRUST_PROMPT_RE.search(ln) for ln in non_echo):
+            return False
+        return any(len(ln) >= 3 and any(ch.isalnum() for ch in ln) for ln in non_echo)
 
     @staticmethod
     def attempt_pty_tui_unstall(
@@ -90,7 +90,19 @@ class BatchPtyHealingMixin:
     ) -> bool:
         """[ORCH-AGY-01] Fail-Fast on workspace trust modal or send ESC+Enter in-place to dismiss a stalled slash menu."""
         cleaned = AgyPtyFilterMixin.clean_ansi(buffer_text)
-        if _WORKSPACE_TRUST_PROMPT_RE.search(cleaned):
+        non_echo: List[str] = []
+        for raw_ln in cleaned.splitlines():
+            s = _ECHOCTL_BP_RE.sub("", raw_ln).strip()
+            if not s or not s.strip("│|─ \t") or _SLASH_MENU_CHROME_RE.search(s) or _STARTUP_CHROME_RE.search(s):
+                continue
+            if prompt_norm:
+                norm_s = " ".join(s.lstrip(">❯•-*│| ").split())
+                if len(norm_s) >= 12 and norm_s in prompt_norm:
+                    continue
+            non_echo.append(s)
+        if not any(_USEFUL_ACTIVITY_RE.search(ln) for ln in non_echo) and any(
+            _WORKSPACE_TRUST_PROMPT_RE.search(ln) for ln in non_echo
+        ):
             raise RuntimeError(
                 f"[ORCH-AGY-01] {PTY_WORKSPACE_TRUST_MARKER} Interactive workspace trust prompt detected in PTY stream; "
                 "register target path in ~/.gemini/antigravity-cli/settings.json trustedWorkspaces."

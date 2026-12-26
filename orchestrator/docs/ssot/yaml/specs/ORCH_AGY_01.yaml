@@ -15,8 +15,14 @@ specifications:
       KV-cache (> 85 %, stabilité pfx_hash 6/6 avant '\n- BUILD=' avec/sans om_targets et BATCH_RESUME=1, sidecar
       kv_telemetry.json) et routage automatique sur les prompts locaux de la cible. 3) Watchdog de démarrage et
       récupération PTY (unstall schedule, détection tâches enfants), exécution docker exec multi-cible
-      (docker_container non nul), garde trustedWorkspaces / invite "Do you trust" et hygiène brain/ & keep_recent
-      (tools/agy_hygiene_helpers.py, prune_orphans=1, min_age_hours=, garde worker actif).
+      (docker_container non nul), pré-validation déterministe verify_workspace_trusted() (trustedWorkspaces,
+      [TRUSTED_WORKSPACE_MISSING]) avant pty.openpty(), fenêtrage strict pré-prompt (not wait_model_turn and
+      not wait_usage_quota and not wait_full_silence) de la garde PTY _WORKSPACE_TRUST_PROMPT_RE /
+      PTY_WORKSPACE_TRUST_MARKER sur modale interactive de confiance workspace (immunité totale de l'écho
+      prompt_norm et des sorties modèle/git diff/pytest//usage), cohérence BatchPtyHealingMixin
+      (has_useful_pty_activity et attempt_pty_tui_unstall filtrant l'écho prompt_norm avec priorité
+      _USEFUL_ACTIVITY_RE) et hygiène brain/ & keep_recent (tools/agy_hygiene_helpers.py, prune_orphans=1,
+      min_age_hours=, garde worker actif).
     implementation: >-
       tools/agy_run.py, tools/agy_run_helpers.py, tools/agy_hygiene_helpers.py, tools/mixins/batch_scheduler/mixin_agy_docker_exec.py,
       tools/mixins/batch_scheduler/mixin_agy_prompt_contract.py, tools/mixins/batch_scheduler/mixin_agy_pty_filter.py,

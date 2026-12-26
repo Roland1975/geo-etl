@@ -59,7 +59,7 @@ def _read_until_prompt_ready(master_fd: int, proc: subprocess.Popen[bytes], idle
             pending_ansi, combined_raw = (combined_raw[m_inc.start() :], combined_raw[: m_inc.start()]) if (m_inc and (len(combined_raw) - m_inc.start()) <= 512) else ("", combined_raw)
             if cleaned := clean_ansi(combined_raw):
                 chunks.append(cleaned); tail_buf = (tail_buf + cleaned)[-TAIL_WINDOW_CHARS:]
-                if _WORKSPACE_TRUST_PROMPT_RE.search(tail_buf): raise RuntimeError(f"[ORCH-AGY-01] {PTY_WORKSPACE_TRUST_MARKER} Interactive workspace trust prompt detected in PTY stream; register target path in ~/.gemini/antigravity-cli/settings.json trustedWorkspaces.")
+                if not wait_model_turn and not wait_usage_quota and not wait_full_silence and _WORKSPACE_TRUST_PROMPT_RE.search(tail_buf): raise RuntimeError(f"[ORCH-AGY-01] {PTY_WORKSPACE_TRUST_MARKER} Interactive workspace trust prompt detected in PTY stream; register target path in ~/.gemini/antigravity-cli/settings.json trustedWorkspaces.")
                 if watchdog_armed:
                     startup_buf = (startup_buf + cleaned)[-TAIL_WINDOW_CHARS:]
                     if BatchPtyHealingMixin.has_useful_pty_activity(startup_buf, prompt_norm=prompt_norm): watchdog_armed = False
