@@ -21,15 +21,16 @@ specifications:
       2) Configuration stricte StrictConfig (0 config.get(), exceptions taguées [BUILDER-*],
       0 raise nu, 0 raise hors fonction) et deux sorties canoniques exclusives : build-public et
       build-datarade.
-      3) Confinement IP, confinement d'écriture et garde-fous AST/fractales/isolation : 0 import
-      cross-périmètre ou cloud/orchestrateur (executors, geo_etl, modules.*, orchestrator, docker,
-      s3fs, aiobotocore, boto3, awscli, git), 0 import dynamique (importlib, __import__), 0 appel
-      os.system/popen/exec*/spawn*, subprocess confiné à tools/publish_public.py (0 shell=True,
-      0 commande git/aws/docker), 0 lecture env AWS_*, 0 référence littérale hôte/parente
-      (.aws/, docker.sock, /home/, /Users/, /datadisk/, batch_scheduler.py, orchestrator/),
-      0 multi-import E401, 0 mutation sys.path, 0 Parquet hors data/, confinement d'écriture
-      BaseBuilder.assert_confined_output_dir (rejet recouvrement root/pins/common/ssot/site_out)
-      et anti-traversée des chemins légaux, en-têtes 1L et plafonds fractals.
+      3) Confinement IP, écriture et garde-fous AST/fractales/isolation (résolution alias d'imports
+      et kwargs key=) : 0 import cross-périmètre/cloud/orchestrateur/bas-niveau (executors, geo_etl,
+      modules.*, orchestrator, docker, s3fs, aiobotocore, boto3, awscli, git, pty, ctypes), 0 import
+      ou exec dynamique (importlib, __import__, eval/exec/compile hors re.compile), 0 os.system/
+      popen/exec*/spawn*/posix_spawn*, subprocess confiné à tools/publish_public.py (0 shell=True,
+      allowlist binaire stricte rsync), motifs CLI élargis (docker/aws/git), 0 lecture env AWS_*
+      (args/key=), 0 réf. littérale hôte/parente (.aws/, docker.sock, /home/, /Users/, /datadisk/,
+      batch_scheduler.py, orchestrator/), 0 multi-import E401, 0 mutation sys.path, 0 Parquet hors
+      data/, BaseBuilder.assert_confined_output_dir (rejet recouvrement root/pins/common/ssot/
+      site_out), anti-traversée légale, en-têtes 1L et plafonds fractals.
     implementation: "AGENTS.md, meta_prompt.yaml, config/ini/portal_build.ini, config/settings.py, core/base_builder.py, core/mixins/builder_sources/mixin_builder_sources.py, core/mixins/builder_sources/source_validators.py, core/mixins/builder_sources/manifest_validators.py, tools/base_tool.py"
     test_binding:
       - "test_BUILDER_ARCH_01_config_and_sources.py"

@@ -142,7 +142,8 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
     isolation_violations: List[str] = []
     self_rel = Path(__file__).resolve().relative_to(agh.MODULE_ROOT).as_posix()
 
-    assert {"orchestrator", "docker", "s3fs", "aiobotocore"}.issubset(agh.FORBIDDEN_IMPORTS)
+    assert {"orchestrator", "docker", "s3fs", "aiobotocore", "pty", "ctypes"}.issubset(agh.FORBIDDEN_IMPORTS)
+    assert agh.SUBPROCESS_ALLOWED_BINARIES == {"rsync"}
     assert not (agh.MODULE_ROOT / "core/mixins/builder_private").exists()
     for path in agh.iter_repo_files():
         rel = path.relative_to(agh.MODULE_ROOT).as_posix()
@@ -184,36 +185,62 @@ def test_BUILDER_ARCH_01_monorepo_isolation_and_zero_legacy_leaks() -> None:
     assert not agh.find_multi_imports(ast.parse("import os\nimport sys\n"), "<synth>")
 
     # Synthetic positive and negative AST isolation probes across all guard classes
-    assert not agh.find_isolation_ast_violations(
-        ast.parse("import subprocess\nsubprocess.run(['rsync', '-av', 'a/', 'b/'], check=False)\n"),
-        "tools/publish_public.py",
+    for rel_ok, src_ok in (
+        ("tools/publish_public.py", "import subprocess\nsubprocess.run(['rsync', '-av', 'a/', 'b/'], check=False)\n"),
+        ("tools/publish_public.py", "import subprocess\nrsync_cmd = ['rsync', '-av', 'a/', 'b/']\nsubprocess.run(rsync_cmd, check=False)\n"),
+        ("tools/publish_public.py", "import subprocess as sp\nsp.run(args=['rsync', '-av', 'a/', 'b/'])\n"),
+        ("core/sample.py", "import re\nimport os\np = re.compile('^ok$')\nv = os.getenv('PATH') or os.getenv(key='PATH') or os.environ.get(key='LANG', default='C')\n"),
+        ("core/sample.py", "def run(cmd: list[str]) -> list[str]:\n    return cmd\nrun(['echo', 'ok'])\n"),
+    ):
+        assert not agh.find_isolation_ast_violations(ast.parse(src_ok), rel_ok), f"Unexpected violation for {rel_ok}: {src_ok!r}"
+
+    bad_probe_groups = (
+        ("core/a.py", "DYNAMIC_IMPORT", (
+            "import importlib\nimportlib.import_module('os')\n", "from importlib import import_module\nimport_module('os')\n",
+            "__import__('os')\n", "import builtins\nbuiltins.__import__('os')\n",
+            "import builtins as b\nb.__import__('os')\n", "import importlib as il\nil.import_module('os')\n",
+            "from importlib import import_module as im\nim('os')\n",
+        )),
+        ("core/a.py", "FORBIDDEN_OS_EXEC", (
+            "import os\nos.system('id')\n", "import os\nos.popen('id')\n",
+            "import os\nos.execvp('sh', ['sh'])\n", "import os\nos.spawnl(os.P_WAIT, '/bin/sh')\n",
+            "from os import system\n", "import os as _os\n_os.system('id')\n",
+            "import os\nos.posix_spawn('/bin/sh', ['sh'], {})\n",
+            "import os as _os\n_os.posix_spawnp('sh', ['sh'], {})\n", "from os import posix_spawn as ps\n",
+        )),
+        ("core/a.py", "FORBIDDEN_DYNAMIC_EXEC", (
+            "eval('1')\n", "exec('pass')\n", "compile('1', '<x>', 'eval')\n",
+            "import builtins as b\nb.eval('1')\n", "from builtins import compile as c\nc('1', '<x>', 'eval')\n",
+        )),
+        ("core/a.py", "FORBIDDEN_LOWLEVEL_IMPORT", ("import pty\n", "from ctypes import CDLL\n")),
+        ("core/a.py", "FORBIDDEN_SUBPROCESS", (
+            "import subprocess\nsubprocess.run(['rsync', '-av'], check=False)\n",
+            "import subprocess as sp\nsp.run(['rsync'])\n",
+        )),
+        ("tools/publish_public.py", "FORBIDDEN_SHELL_TRUE", ("import subprocess\nsubprocess.run(['rsync', '-av'], shell=True)\n",)),
+        ("tools/publish_public.py", "FORBIDDEN_EXEC_BINARY", (
+            "import subprocess\nsubprocess.run(['git', 'status'])\n", "import subprocess\nsubprocess.run(('aws', 's3', 'ls'))\n",
+            "import subprocess\nsubprocess.run('docker ps')\n", "import subprocess\nsubprocess.run(['sh', '-c', 'git status'])\n",
+            "import subprocess\nsubprocess.run(['bash', '-c', 'id'])\n", "import subprocess\nsubprocess.run(['curl', 'https://x'])\n",
+            "import subprocess as sp\nsp.run(args=['env'])\n", "import subprocess\nsubprocess.run(cmd)\n",
+        )),
+        ("core/a.py", "FORBIDDEN_AWS_ENV", (
+            "import os\nos.getenv('AWS_ACCESS_KEY_ID')\n", "import os\nx = os.environ['AWS_SECRET_ACCESS_KEY']\n",
+            "import os\nos.environ.get('AWS_PROFILE')\n", "import os\nos.environ.setdefault('AWS_REGION', 'eu-central-1')\n",
+            "import os\nos.environ.pop('AWS_SESSION_TOKEN', None)\n",
+            "from os import environ as env\nx = env['AWS_SECRET_ACCESS_KEY']\n",
+            "from os import getenv as g\ng('AWS_ACCESS_KEY_ID')\n",
+            "import os\nos.getenv(key='AWS_ACCESS_KEY_ID')\n", "import os\nos.environ.get(key='AWS_SECRET_ACCESS_KEY')\n",
+            "import os\nos.environ.pop(key='AWS_SESSION_TOKEN', default=None)\n",
+            "import os\nos.environ.setdefault(key='AWS_REGION', default='eu')\n",
+            "from os import environ as env\nenv.get(key='AWS_PROFILE')\n",
+        )),
+        ("core/a.py", "FORBIDDEN_LITERAL", tuple(f"p = 'prefix_{tok}_suffix'\n" for tok in agh.FORBIDDEN_LITERAL_REFS)),
     )
-    assert not agh.find_isolation_ast_violations(
-        ast.parse("import os\nval = os.getenv('PATH') or os.environ.get('LANG', 'C')\n"),
-        "core/sample.py",
-    )
-    bad_probes = (
-        ("core/a.py", "import importlib\nimportlib.import_module('os')\n", "DYNAMIC_IMPORT"),
-        ("core/a.py", "from importlib import import_module\nimport_module('os')\n", "DYNAMIC_IMPORT"),
-        ("core/a.py", "__import__('os')\n", "DYNAMIC_IMPORT"),
-        ("core/a.py", "import builtins\nbuiltins.__import__('os')\n", "DYNAMIC_IMPORT"),
-        ("core/a.py", "import os\nos.system('id')\n", "FORBIDDEN_OS_EXEC"),
-        ("core/a.py", "import os\nos.popen('id')\n", "FORBIDDEN_OS_EXEC"),
-        ("core/a.py", "import os\nos.execvp('sh', ['sh'])\n", "FORBIDDEN_OS_EXEC"),
-        ("core/a.py", "import os\nos.spawnl(os.P_WAIT, '/bin/sh')\n", "FORBIDDEN_OS_EXEC"),
-        ("core/a.py", "from os import system\n", "FORBIDDEN_OS_EXEC"),
-        ("core/a.py", "import subprocess\nsubprocess.run(['rsync', '-av'], check=False)\n", "FORBIDDEN_SUBPROCESS"),
-        ("tools/publish_public.py", "import subprocess\nsubprocess.run(['rsync', '-av'], shell=True)\n", "FORBIDDEN_SHELL_TRUE"),
-        ("tools/publish_public.py", "import subprocess\nsubprocess.run(['git', 'status'])\n", "FORBIDDEN_EXEC_BINARY"),
-        ("tools/publish_public.py", "import subprocess\nsubprocess.run(('aws', 's3', 'ls'))\n", "FORBIDDEN_EXEC_BINARY"),
-        ("tools/publish_public.py", "import subprocess\nsubprocess.run('docker ps')\n", "FORBIDDEN_EXEC_BINARY"),
-        ("core/a.py", "import os\nos.getenv('AWS_ACCESS_KEY_ID')\n", "FORBIDDEN_AWS_ENV"),
-        ("core/a.py", "import os\nx = os.environ['AWS_SECRET_ACCESS_KEY']\n", "FORBIDDEN_AWS_ENV"),
-        ("core/a.py", "import os\nos.environ.get('AWS_PROFILE')\n", "FORBIDDEN_AWS_ENV"),
-        ("core/a.py", "import os\nos.environ.setdefault('AWS_REGION', 'eu-central-1')\n", "FORBIDDEN_AWS_ENV"),
-        ("core/a.py", "import os\nos.environ.pop('AWS_SESSION_TOKEN', None)\n", "FORBIDDEN_AWS_ENV"),
-        *tuple(("core/a.py", f"p = 'prefix_{tok}_suffix'\n", "FORBIDDEN_LITERAL") for tok in agh.FORBIDDEN_LITERAL_REFS),
-    )
-    for rel_probe, src_probe, expected_prefix in bad_probes:
-        hits = agh.find_isolation_ast_violations(ast.parse(src_probe), rel_probe)
-        assert any(h.startswith(expected_prefix) for h in hits), f"Expected {expected_prefix} for {rel_probe}: {src_probe!r}, got {hits}"
+    for rel_probe, expected_prefix, snippets in bad_probe_groups:
+        for src_probe in snippets:
+            hits = agh.find_isolation_ast_violations(ast.parse(src_probe), rel_probe)
+            assert any(h.startswith(expected_prefix) for h in hits), f"Expected {expected_prefix} for {rel_probe}: {src_probe!r}, got {hits}"
+    for bad_cli in ("docker run", "docker compose", "docker cp", "docker build", "aws s3api", "aws ec2", "aws kms", "aws secretsmanager", "aws ssm"):
+        assert any(pat.search(bad_cli) for _, pat in agh.FORBIDDEN_CLI_PATTERNS), f"Expected CLI pattern match for {bad_cli!r}"
+    assert not any(pat.search("rsync -av --delete a/ b/") for _, pat in agh.FORBIDDEN_CLI_PATTERNS)

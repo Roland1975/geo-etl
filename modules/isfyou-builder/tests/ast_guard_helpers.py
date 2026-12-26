@@ -6,17 +6,24 @@ import functools
 import os
 from pathlib import Path
 import re
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 MODULE_ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS: Set[str] = {"data", "tmp", ".mypy_cache", ".pytest_cache", "__pycache__", ".git"}
 FORBIDDEN_IMPORTS: Set[str] = {
     "executors", "geo_etl", "modules", "orchestrator", "boto3", "botocore", "awscli",
     "docker", "s3fs", "aiobotocore", "pyarrow", "fastparquet", "duckdb", "git", "gitpython",
+    "pty", "ctypes",
 }
+LOWLEVEL_FORBIDDEN_IMPORTS: Set[str] = {"pty", "ctypes"}
 SUBPROCESS_ALLOWED_FILES: Set[str] = {"tools/publish_public.py"}
-FORBIDDEN_EXEC_BINARIES: Set[str] = {"git", "aws", "docker"}
-FORBIDDEN_OS_EXEC_PREFIXES: Tuple[str, ...] = ("system", "popen", "exec", "spawn")
+SUBPROCESS_ALLOWED_BINARIES: Set[str] = {"rsync"}
+SUBPROCESS_EXEC_FUNCS: Set[str] = {
+    "run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput",
+}
+FORBIDDEN_OS_EXEC_PREFIXES: Tuple[str, ...] = ("system", "popen", "exec", "spawn", "posix_spawn")
+FORBIDDEN_DYNAMIC_EXEC_FUNCS: Set[str] = {"eval", "exec", "compile"}
+TRACKED_ALIAS_MODS: Set[str] = {"os", "subprocess", "builtins", "importlib"}
 FORBIDDEN_LITERAL_REFS: Tuple[str, ...] = (
     ".aws/", "docker.sock", "/home/", "/Users/", "/datadisk/", "batch_scheduler.py", "orchestrator/",
 )
@@ -25,9 +32,9 @@ FORBIDDEN_LEGACY_TOKENS: Tuple[str, ...] = (
     "BuilderPrivateMixin", "builder_private", "private_dist_dir", "private_s3_release_plan",
 )
 FORBIDDEN_CLI_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-    ("docker exec", re.compile(r"\bdocker\s+exec\b")),
+    ("docker", re.compile(r"\bdocker\s+(?:exec|run|compose|cp|build)\b")),
     ("git", re.compile(r"\bgit\s+(?:status|log|diff|add|commit|push|pull|checkout|reset|branch|fetch|merge|rebase|rev-parse|clone)\b")),
-    ("aws", re.compile(r"\baws\s+(?:s3|sts|iam|configure)\b")),
+    ("aws", re.compile(r"\baws\s+(?:s3|s3api|sts|iam|configure|ec2|kms|secretsmanager|ssm)\b")),
 )
 BUILDER_TAG_RE = re.compile(r"\[(BUILDER-[A-Z0-9-]+)\]")
 ONESHOT_MISSION_RE = re.compile(r"^docs/missions/0[5-9]\d|^docs/missions/[1-9]\d{2}")
@@ -93,9 +100,15 @@ def is_sys_path(node: ast.AST) -> bool:
 
 
 def find_isolation_ast_violations(tree: ast.AST, rel: str) -> List[str]:
-    """Return AST isolation violations for dynamic imports, shell/exec, subprocess, AWS env, and host literal refs."""
+    """Return AST isolation violations for aliases, dynamic import/exec, os/subprocess exec, AWS env, and host refs."""
     violations: List[str] = []
     assigned: Dict[str, ast.AST] = {}
+    mod_aliases: Dict[str, str] = {m: m for m in TRACKED_ALIAS_MODS}
+    sym_aliases: Dict[str, Tuple[str, str]] = {
+        "__import__": ("builtins", "__import__"), "eval": ("builtins", "eval"), "exec": ("builtins", "exec"),
+        "compile": ("builtins", "compile"), "environ": ("os", "environ"), "getenv": ("os", "getenv"),
+        "import_module": ("importlib", "import_module"),
+    }
     for n in ast.walk(tree):
         if isinstance(n, ast.Assign):
             for t in n.targets:
@@ -103,28 +116,46 @@ def find_isolation_ast_violations(tree: ast.AST, rel: str) -> List[str]:
                     assigned[t.id] = n.value
         elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.value is not None:
             assigned[n.target.id] = n.value
+        elif isinstance(n, ast.Import):
+            for alias in n.names:
+                if (top := alias.name.split(".")[0]) in TRACKED_ALIAS_MODS:
+                    mod_aliases[alias.asname or top] = top
+        elif isinstance(n, ast.ImportFrom) and (top := (n.module or "").split(".")[0]) in TRACKED_ALIAS_MODS:
+            for alias in n.names:
+                sym_aliases[alias.asname or alias.name] = (top, alias.name)
 
     def _is_forbidden_os_fn(name: str) -> bool:
         return name in FORBIDDEN_OS_EXEC_PREFIXES[:2] or name.startswith(FORBIDDEN_OS_EXEC_PREFIXES[2:])
 
-    def _is_os_environ(expr: ast.AST) -> bool:
-        return (isinstance(expr, ast.Name) and expr.id == "environ") or (
-            isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name) and expr.value.id == "os" and expr.attr == "environ"
-        )
+    def _is_os_environ_attr(expr: ast.AST) -> bool:
+        return isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name) and mod_aliases.get(expr.value.id) == "os" and expr.attr == "environ"
 
-    def _first_cmd_binary(expr: ast.AST, allow_str: bool) -> str:
+    def _is_os_environ(expr: ast.AST) -> bool:
+        if isinstance(expr, ast.Name):
+            if sym_aliases.get(expr.id) == ("os", "environ"):
+                return True
+            rhs = assigned.get(expr.id)
+            return rhs is not None and rhs is not expr and _is_os_environ_attr(rhs)
+        return _is_os_environ_attr(expr)
+
+    def _resolve_str(expr: ast.AST) -> Optional[str]:
         cur = assigned.get(expr.id, expr) if isinstance(expr, ast.Name) else expr
+        return cur.value if isinstance(cur, ast.Constant) and isinstance(cur.value, str) else None
+
+    def _aws_key(expr: ast.AST) -> Optional[str]:
+        val = _resolve_str(expr)
+        return val if val is not None and val.upper().startswith("AWS_") else None
+
+    def _first_cmd_binary(expr: ast.AST) -> str:
+        cur = assigned.get(expr.id, expr) if isinstance(expr, ast.Name) else expr
+        raw: Optional[str] = None
         if isinstance(cur, (ast.List, ast.Tuple)) and cur.elts:
-            first = cur.elts[0]
-            if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value.strip():
-                return Path(first.value.strip().split()[0]).name.lower()
-        elif allow_str and isinstance(cur, ast.Constant) and isinstance(cur.value, str) and cur.value.strip():
-            return Path(cur.value.strip().split()[0]).name.lower()
-        elif allow_str and isinstance(cur, ast.JoinedStr) and cur.values:
-            first_v = cur.values[0]
-            if isinstance(first_v, ast.Constant) and isinstance(first_v.value, str) and first_v.value.strip():
-                return Path(first_v.value.strip().split()[0]).name.lower()
-        return ""
+            raw = _resolve_str(cur.elts[0])
+        elif isinstance(cur, ast.Constant) and isinstance(cur.value, str):
+            raw = cur.value
+        elif isinstance(cur, ast.JoinedStr) and cur.values and isinstance(cur.values[0], ast.Constant) and isinstance(cur.values[0].value, str):
+            raw = cur.values[0].value
+        return Path(raw.strip().split()[0]).name.lower() if raw and raw.strip() else ""
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -134,59 +165,61 @@ def find_isolation_ast_violations(tree: ast.AST, rel: str) -> List[str]:
                     violations.append(f"DYNAMIC_IMPORT {rel}:{node.lineno} import {alias.name}")
                 elif top == "subprocess" and rel not in SUBPROCESS_ALLOWED_FILES:
                     violations.append(f"FORBIDDEN_SUBPROCESS {rel}:{node.lineno} import {alias.name}")
+                elif top in LOWLEVEL_FORBIDDEN_IMPORTS:
+                    violations.append(f"FORBIDDEN_LOWLEVEL_IMPORT {rel}:{node.lineno} import {alias.name}")
         elif isinstance(node, ast.ImportFrom):
-            mod = node.module or ""
-            top = mod.split(".")[0]
+            mod, top = (node.module or ""), (node.module or "").split(".")[0]
             if top == "importlib":
                 violations.append(f"DYNAMIC_IMPORT {rel}:{node.lineno} from {mod}")
             elif top == "subprocess" and rel not in SUBPROCESS_ALLOWED_FILES:
                 violations.append(f"FORBIDDEN_SUBPROCESS {rel}:{node.lineno} from {mod}")
+            elif top in LOWLEVEL_FORBIDDEN_IMPORTS:
+                violations.append(f"FORBIDDEN_LOWLEVEL_IMPORT {rel}:{node.lineno} from {mod}")
             elif mod == "os":
-                for alias in node.names:
-                    if _is_forbidden_os_fn(alias.name):
-                        violations.append(f"FORBIDDEN_OS_EXEC {rel}:{node.lineno} from os import {alias.name}")
+                violations.extend(f"FORBIDDEN_OS_EXEC {rel}:{node.lineno} from os import {a.name}" for a in node.names if _is_forbidden_os_fn(a.name))
+            elif mod == "builtins":
+                for a in node.names:
+                    if a.name == "__import__":
+                        violations.append(f"DYNAMIC_IMPORT {rel}:{node.lineno} from builtins import __import__")
+                    elif a.name in FORBIDDEN_DYNAMIC_EXEC_FUNCS:
+                        violations.append(f"FORBIDDEN_DYNAMIC_EXEC {rel}:{node.lineno} from builtins import {a.name}")
         elif isinstance(node, ast.Subscript) and _is_os_environ(node.value):
-            slc = node.slice
-            if isinstance(slc, ast.Constant) and isinstance(slc.value, str) and slc.value.upper().startswith("AWS_"):
-                violations.append(f"FORBIDDEN_AWS_ENV {rel}:{node.lineno} environ[{slc.value!r}]")
+            if (aws_k := _aws_key(node.slice)) is not None:
+                violations.append(f"FORBIDDEN_AWS_ENV {rel}:{node.lineno} environ[{aws_k!r}]")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            for tok in FORBIDDEN_LITERAL_REFS:
-                if tok in node.value:
-                    violations.append(f"FORBIDDEN_LITERAL {rel}:{node.lineno} contains {tok!r}")
+            violations.extend(f"FORBIDDEN_LITERAL {rel}:{node.lineno} contains {tok!r}" for tok in FORBIDDEN_LITERAL_REFS if tok in node.value)
         elif isinstance(node, ast.Call):
-            fn = node.func
-            is_subproc_call = False
+            fn, is_subproc_call, target = node.func, False, None
             if isinstance(fn, ast.Name):
-                if fn.id in {"__import__", "import_module"}:
-                    violations.append(f"DYNAMIC_IMPORT {rel}:{node.lineno} {fn.id}()")
-                elif fn.id == "getenv" and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and node.args[0].value.upper().startswith("AWS_"):
-                    violations.append(f"FORBIDDEN_AWS_ENV {rel}:{node.lineno} getenv({node.args[0].value!r})")
-                elif fn.id in {"run", "Popen", "call", "check_call", "check_output"}:
-                    is_subproc_call = True
+                target = sym_aliases.get(fn.id)
             elif isinstance(fn, ast.Attribute):
                 recv, attr = fn.value, fn.attr
-                if isinstance(recv, ast.Name) and recv.id == "importlib" and attr == "import_module":
-                    violations.append(f"DYNAMIC_IMPORT {rel}:{node.lineno} importlib.import_module()")
-                elif isinstance(recv, ast.Name) and recv.id == "builtins" and attr == "__import__":
-                    violations.append(f"DYNAMIC_IMPORT {rel}:{node.lineno} builtins.__import__()")
-                elif isinstance(recv, ast.Name) and recv.id == "os" and _is_forbidden_os_fn(attr):
-                    violations.append(f"FORBIDDEN_OS_EXEC {rel}:{node.lineno} os.{attr}()")
-                elif isinstance(recv, ast.Name) and recv.id == "os" and attr == "getenv":
-                    if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and node.args[0].value.upper().startswith("AWS_"):
-                        violations.append(f"FORBIDDEN_AWS_ENV {rel}:{node.lineno} os.getenv({node.args[0].value!r})")
+                if isinstance(recv, ast.Name) and recv.id in mod_aliases:
+                    target = (mod_aliases[recv.id], attr)
                 elif _is_os_environ(recv) and attr in {"get", "setdefault", "pop"}:
-                    if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) and node.args[0].value.upper().startswith("AWS_"):
-                        violations.append(f"FORBIDDEN_AWS_ENV {rel}:{node.lineno} os.environ.{attr}({node.args[0].value!r})")
-                elif isinstance(recv, ast.Name) and recv.id == "subprocess":
-                    is_subproc_call = True
-                    if rel not in SUBPROCESS_ALLOWED_FILES:
-                        violations.append(f"FORBIDDEN_SUBPROCESS {rel}:{node.lineno} subprocess.{attr}()")
+                    target = ("os.environ", attr)
+            if target in {("builtins", "__import__"), ("importlib", "import_module")}:
+                violations.append(f"DYNAMIC_IMPORT {rel}:{node.lineno} {target[0]}.{target[1]}()")
+            elif target is not None and target[0] == "builtins" and target[1] in FORBIDDEN_DYNAMIC_EXEC_FUNCS:
+                violations.append(f"FORBIDDEN_DYNAMIC_EXEC {rel}:{node.lineno} builtins.{target[1]}()")
+            elif target is not None and target[0] == "os" and _is_forbidden_os_fn(target[1]):
+                violations.append(f"FORBIDDEN_OS_EXEC {rel}:{node.lineno} os.{target[1]}()")
+            elif target == ("os", "getenv") or (target is not None and target[0] == "os.environ"):
+                for k_expr in (*node.args[:1], *(kw.value for kw in node.keywords if kw.arg == "key")):
+                    if (aws_k := _aws_key(k_expr)) is not None:
+                        violations.append(f"FORBIDDEN_AWS_ENV {rel}:{node.lineno} {target[0]}.{target[1]}({aws_k!r})")
+            elif target is not None and target[0] == "subprocess":
+                if rel not in SUBPROCESS_ALLOWED_FILES:
+                    violations.append(f"FORBIDDEN_SUBPROCESS {rel}:{node.lineno} subprocess.{target[1]}()")
+                is_subproc_call = target[1] in SUBPROCESS_EXEC_FUNCS
             for kw in node.keywords:
                 if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and bool(kw.value.value):
                     violations.append(f"FORBIDDEN_SHELL_TRUE {rel}:{node.lineno} shell=True")
-            cmd_exprs = [*node.args[:1], *(kw.value for kw in node.keywords if kw.arg == "args")]
-            for c_expr in cmd_exprs:
-                exe = _first_cmd_binary(c_expr, allow_str=is_subproc_call)
-                if exe in FORBIDDEN_EXEC_BINARIES:
-                    violations.append(f"FORBIDDEN_EXEC_BINARY {rel}:{node.lineno} {exe}")
+            if is_subproc_call:
+                cmd_exprs = [*node.args[:1], *(kw.value for kw in node.keywords if kw.arg == "args")]
+                if not cmd_exprs:
+                    violations.append(f"FORBIDDEN_EXEC_BINARY {rel}:{node.lineno} <missing>")
+                for c_expr in cmd_exprs:
+                    if (exe := _first_cmd_binary(c_expr)) not in SUBPROCESS_ALLOWED_BINARIES:
+                        violations.append(f"FORBIDDEN_EXEC_BINARY {rel}:{node.lineno} {exe or '<unresolved>'}")
     return violations
