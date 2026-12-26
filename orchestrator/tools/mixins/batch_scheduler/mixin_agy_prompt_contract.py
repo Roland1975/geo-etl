@@ -51,56 +51,25 @@ class AgyPromptContractMixin:
 
     @staticmethod
     def has_custom_mission_brief(prompt_initio_path: Path) -> bool:
-        if not prompt_initio_path.is_file():
-            return False
+        if not prompt_initio_path.is_file(): return False
         p_txt = prompt_initio_path.read_text(encoding="utf-8")
-        if (m := _CUSTOM_BRIEF_RE.search(p_txt)) is not None:
-            return bool(m.group(2).strip("=\n\r\t "))
-        return bool(p_txt.strip())
+        return bool(m.group(2).strip("=\n\r\t ")) if (m := _CUSTOM_BRIEF_RE.search(p_txt)) is not None else bool(p_txt.strip())
 
     @staticmethod
-    def build_consolidated_prompt(
-        mode: str,
-        version: str,
-        om_slug: str,
-        log_rel_path: str,
-        draft_file: Optional[Path] = None,
-        prompts_dir: Path = Path("docs/prompts"),
-        prompt_file_rel: Optional[str] = None,
-        report_file_rel: Optional[str] = None,
-        build_id: Optional[str] = None,
-        root_dir: Optional[Path] = None,
-        contract_path: Optional[Path] = None,
-    ) -> str:
-        if mode not in ("inv", "run"):
-            raise ValueError(f"[ORCH-AGY-01] Unsupported mode '{mode}'. Expected 'inv' or 'run'.")
-        if not prompt_file_rel or not prompt_file_rel.strip():
-            raise ValueError("[ORCH-AGY-01] prompt_file_rel is required; standalone tmp/agy_logs/ fallback is removed.")
-        eff_prompt_rel = prompt_file_rel.strip()
-        norm_prompt = eff_prompt_rel.replace("\\", "/")
+    def build_consolidated_prompt(mode: str, version: str, om_slug: str, log_rel_path: str, draft_file: Optional[Path] = None, prompts_dir: Path = Path("docs/prompts"), prompt_file_rel: Optional[str] = None, report_file_rel: Optional[str] = None, build_id: Optional[str] = None, root_dir: Optional[Path] = None, contract_path: Optional[Path] = None) -> str:
+        if mode not in ("inv", "run"): raise ValueError(f"[ORCH-AGY-01] Unsupported mode '{mode}'. Expected 'inv' or 'run'.")
+        if not prompt_file_rel or not prompt_file_rel.strip(): raise ValueError("[ORCH-AGY-01] prompt_file_rel is required; standalone tmp/agy_logs/ fallback is removed.")
+        eff_prompt_rel = prompt_file_rel.strip(); norm_prompt = eff_prompt_rel.replace("\\", "/")
         if _IMMUTABLE_TEMPLATE_RE.search(norm_prompt) or norm_prompt.lstrip("./").startswith("tmp/"):
-            raise ValueError(
-                f"[ORCH-AGY-01] Refusing to bind immutable template or tmp/ path '{eff_prompt_rel}' as {mode} prompt_file; "
-                "use an isolated batch capsule path."
-            )
-        eff_report_rel = (
-            report_file_rel.strip()
-            if (report_file_rel and report_file_rel.strip())
-            else (Path(eff_prompt_rel).parent / "final_report.md").as_posix()
-        )
-        if eff_report_rel.replace("\\", "/").lstrip("./").startswith("tmp/"):
-            raise ValueError(
-                f"[ORCH-AGY-01] Refusing to bind tmp/ report path '{eff_report_rel}'; use an isolated batch capsule path."
-            )
+            raise ValueError(f"[ORCH-AGY-01] Refusing to bind immutable template or tmp/ path '{eff_prompt_rel}' as {mode} prompt_file; use an isolated batch capsule path.")
+        eff_report_rel = report_file_rel.strip() if (report_file_rel and report_file_rel.strip()) else (Path(eff_prompt_rel).parent / "final_report.md").as_posix()
+        if eff_report_rel.replace("\\", "/").lstrip("./").startswith("tmp/"): raise ValueError(f"[ORCH-AGY-01] Refusing to bind tmp/ report path '{eff_report_rel}'; use an isolated batch capsule path.")
         draft_content = ""
         if mode == "inv":
-            if draft_file is None:
-                raise ValueError("[ORCH-AGY-01] --draft-file is required in 'inv' mode.")
-            if not draft_file.is_file():
-                raise FileNotFoundError(f"[ORCH-AGY-01] Draft file not found: {draft_file.as_posix()}")
+            if draft_file is None: raise ValueError("[ORCH-AGY-01] --draft-file is required in 'inv' mode.")
+            if not draft_file.is_file(): raise FileNotFoundError(f"[ORCH-AGY-01] Draft file not found: {draft_file.as_posix()}")
             draft_content = draft_file.read_text(encoding="utf-8").strip()
-            if not draft_content:
-                raise ValueError(f"[ORCH-AGY-01] Draft file is empty: {draft_file.as_posix()}")
+            if not draft_content: raise ValueError(f"[ORCH-AGY-01] Draft file is empty: {draft_file.as_posix()}")
         base_root = Path(root_dir) if root_dir is not None else (prompts_dir.parent.parent if (prompts_dir.name == "prompts" and prompts_dir.parent.name == "docs") else Path("."))
         p_cand = Path(eff_prompt_rel) if Path(eff_prompt_rel).is_absolute() else (base_root / eff_prompt_rel)
         if mode == "inv":
@@ -149,16 +118,7 @@ class AgyPromptContractMixin:
         return prompt_out
 
     @staticmethod
-    def _is_mission_deliverable_ready(
-        mode: str,
-        om_slug: str,
-        root_dir: Path,
-        version: str,
-        log_path: Path,
-        session_start_epoch: float,
-        prompt_initio_path: Optional[Path] = None,
-        report_path: Optional[Path] = None,
-    ) -> bool:
+    def _is_mission_deliverable_ready(mode: str, om_slug: str, root_dir: Path, version: str, log_path: Path, session_start_epoch: float, prompt_initio_path: Optional[Path] = None, report_path: Optional[Path] = None) -> bool:
         log_txt = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
         sep_idx = log_txt.find("=================================\n")
         body_txt = log_txt[sep_idx + 34 :] if sep_idx >= 0 else log_txt
@@ -167,21 +127,14 @@ class AgyPromptContractMixin:
         d_path = (prompt_initio_path.parent / "draft.md") if prompt_initio_path is not None else (report_path.parent / "draft.md" if report_path is not None else None)
         d_txt = d_path.read_text(encoding="utf-8", errors="replace") if (d_path is not None and d_path.is_file()) else ""
         if mode == "inv":
-            if prompt_initio_path is None:
-                raise ValueError("[ORCH-AGY-01] prompt_initio_path is required in 'inv' mode.")
+            if prompt_initio_path is None: raise ValueError("[ORCH-AGY-01] prompt_initio_path is required in 'inv' mode.")
             if _MODE_WRITE_RE.search(d_txt) or not _MODE_RO_ANY_RE.search(d_txt):
-                if prompt_initio_path.is_file():
-                    return bool(AgyPromptContractMixin.has_custom_mission_brief(prompt_initio_path) and prompt_initio_path.stat().st_mtime >= session_start_epoch - 1.0)
+                if prompt_initio_path.is_file(): return bool(AgyPromptContractMixin.has_custom_mission_brief(prompt_initio_path) and prompt_initio_path.stat().st_mtime >= session_start_epoch - 1.0)
                 return "[TÉLÉMÉTRIE FIN]" in effective_body
         target_report = report_path if report_path is not None else (prompt_initio_path.parent / "final_report.md" if prompt_initio_path is not None else None)
-        if target_report is None:
-            raise ValueError("[ORCH-AGY-01] report_path or prompt_initio_path is required in 'run' mode.")
-        ready_rep = next(
-            (p for p in (target_report, target_report.parent / "audit_report.md") if p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime >= session_start_epoch - 1.0),
-            None,
-        )
-        if ready_rep is None:
-            return False
+        if target_report is None: raise ValueError("[ORCH-AGY-01] report_path or prompt_initio_path is required in 'run' mode.")
+        ready_rep = next((p for p in (target_report, target_report.parent / "audit_report.md") if p.is_file() and p.stat().st_size > 0 and p.stat().st_mtime >= session_start_epoch - 1.0), None)
+        if ready_rep is None: return False
         p_txt = prompt_initio_path.read_text(encoding="utf-8", errors="replace") if (prompt_initio_path is not None and prompt_initio_path.is_file()) else ""
         is_ro_plan = not _MODE_WRITE_RE.search(d_txt) and bool(_MODE_RO_PLAN_RE.search(d_txt) or (not _MODE_RO_PURE_RE.search(d_txt) and _MODE_RO_PLAN_RE.search(p_txt)))
         if is_ro_plan:

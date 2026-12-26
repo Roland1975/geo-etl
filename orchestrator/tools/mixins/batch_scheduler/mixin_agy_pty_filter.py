@@ -1,9 +1,8 @@
 # tools/mixins/batch_scheduler/mixin_agy_pty_filter.py
 """[ORCH-AGY-01] Orthogonal PTY ANSI cleaner and live TUI redraw deduplicator mixin."""
 
-import os
+import os, re
 from pathlib import Path
-import re
 from typing import Dict, List, Optional, Set, Tuple
 
 _TERM_ID_RE = re.compile(r"\x1bP[^\x07\x1b]*(?:\x07|\x1b\\)|\^\[P>\|.*?\^\[\\|\x1b\[\?[0-9;]*c|\^\[\[\?[0-9;]*c", re.DOTALL)
@@ -14,31 +13,21 @@ _ORPHAN_CSI_RE = re.compile(r"8;id=[^;\s]*;file://[^\s\x1b]*|\d*;;|\[(?:\d+;)+\d
 _CTRL_RE, _CTRL_O_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]"), re.compile(r"\s*\(ctrl\+o[^)\n]*\)?")
 _BRAILLE_RE = re.compile(r"[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]")
 _CHROME_RE = re.compile(
-    r"(?:esc to cancel|\? for shortcuts|└ Tip:|Tip:\s+To disable tips|Start your message with !|"
-    r"toggle Show Tips|(?:Press\s+)?esc to interrupt|Use /fork to branch|external editor for long prompts|"
-    r"Use /help to see all commands|Use /voice|View and review artifacts with /artifact|In request-review mode|"
-    r"Press \? to see keyboard shortcuts|tasks to see background tasks|context to see what files|"
-    r"Scroll · pgup/pgdown Page|Within each group, models share a weekly limit|consumed proportionally to the cost|"
-    r"longer with shorter tasks or using|limit smooths out aggregate demand|across all users, while your weekly limit|"
+    r"(?:esc to cancel|\? for shortcuts|└ Tip:|Tip:\s+To disable tips|Start your message with !|toggle Show Tips|(?:Press\s+)?esc to interrupt|Use /fork to branch|external editor for long prompts|"
+    r"Use /help to see all commands|Use /voice|View and review artifacts with /artifact|In request-review mode|Press \? to see keyboard shortcuts|tasks to see background tasks|context to see what files|"
+    r"Scroll · pgup/pgdown Page|Within each group, models share a weekly limit|consumed proportionally to the cost|longer with shorter tasks or using|limit smooths out aggregate demand|across all users, while your weekly limit|"
     r"^\s*│tier\.$|Antigravity CLI|Google AI Ultra|Gemini 4 (?:Neon|Carbon|Argon|Hydrogen)|Gemini 3\.8 Flash|Introducing Gemini 4|Our best balance of intelligence|▄▀▀|▀▀▀|^─{15,}$|^>\s*$|^/app(?:/[^\s]*)?$|^\[Pasted text|"
-    r"Models within this group:|CLAUDE AND GPT MODELS|Claude (?:Opus|Sonnet)\s+\d+(?:\.\d+)?|GPT-OSS\s+\d+B|"
-    r"Press ctrl\+o to expand or collapse tool details\.|Use /model to switch between available models\.|"
-    r"Press ctrl\+b to send a long task to the background\.|"
-    r"\b\d+\s+task\(s\)\s*·\s*/tasks\b)"
+    r"Models within this group:|CLAUDE AND GPT MODELS|Claude (?:Opus|Sonnet)\s+\d+(?:\.\d+)?|GPT-OSS\s+\d+B|Press ctrl\+o to expand or collapse tool details\.|Use /model to switch between available models\.|"
+    r"Press ctrl\+b to send a long task to the background\.|\b\d+\s+task\(s\)\s*·\s*/tasks\b)"
 )
 _CLOSURE_MARKER_RE = re.compile(r"(?:===\s*RAPPORT DE CLÔTURE\s*===|\[TÉLÉMÉTRIE FIN\]|\[USAGE FIN\])")
 _CLOSURE_FRAG_RE = re.compile(
-    r"^(?:={1,3}\s*RAPPORT(?:\s+DE?(?:\s+CL(?:[ÔO](?:T(?:U(?:R(?:E)?)?)?)?)?)?)?(?:\s*={1,3})?|"
-    r"RAPPORT\s+DE(?:\s+C(?:L(?:[ÔO](?:T(?:U(?:R(?:E)?)?)?)?)?)?)?(?:\s*={1,3})?|"
-    r"(?:[A-Z]{1,7}\s+)?D?E\s+CL[ÔO](?:T(?:U(?:R(?:E)?)?)?)?(?:\s*={1,3})?|"
-    r"(?:CL[ÔO]T|L[ÔO]T|CL[ÔO])(?:U(?:R(?:E)?)?)?(?:\s*={1,3})?)$"
+    r"^(?:={1,3}\s*RAPPORT(?:\s+DE?(?:\s+CL(?:[ÔO](?:T(?:U(?:R(?:E)?)?)?)?)?)?)?(?:\s*={1,3})?|RAPPORT\s+DE(?:\s+C(?:L(?:[ÔO](?:T(?:U(?:R(?:E)?)?)?)?)?)?)?(?:\s*={1,3})?|"
+    r"(?:[A-Z]{1,7}\s+)?D?E\s+CL[ÔO](?:T(?:U(?:R(?:E)?)?)?)?(?:\s*={1,3})?|(?:CL[ÔO]T|L[ÔO]T|CL[ÔO])(?:U(?:R(?:E)?)?)?(?:\s*={1,3})?)$"
 )
 _TRANSIENT_RE = re.compile(
-    r"^(?:[○●✦]?\s*(?:Running|Using|Used|Thinking|Editing|Reading|Creating|Writing|Checking|Searching|Exploring|Analyzing|Waiting)\b|"
-    r"[○●]\s*\[\d{2}:\d{2}:\d{2}\].*\brunning$|\(Analyzing\s+[^\n)]+\)|"
-    r"(?:Th)?inking\.{0,3}\s*\(|…?\s*\d+\s+more actions|"
-    r"\d+\s+(?:tools|files|commands)\s*\(|Reading file\.{0,3}$|Working\.{0,3}$|Loading\.{0,3}$|"
-    r"Generating\.{0,3}$|Running command\.{0,3}$)"
+    r"^(?:[○●✦]?\s*(?:Running|Using|Used|Thinking|Editing|Reading|Creating|Writing|Checking|Searching|Exploring|Analyzing|Waiting)\b|[○●]\s*\[\d{2}:\d{2}:\d{2}\].*\brunning$|\(Analyzing\s+[^\n)]+\)|"
+    r"(?:Th)?inking\.{0,3}\s*\(|…?\s*\d+\s+more actions|\d+\s+(?:tools|files|commands)\s*\(|Reading file\.{0,3}$|Working\.{0,3}$|Loading\.{0,3}$|Generating\.{0,3}$|Running command\.{0,3}$)"
 )
 _ACTIVE_BG_TASK_RE = re.compile(r"(?:[●○]\s*\[\d{2}:\d{2}:\d{2}\][^\n]*\brunning\b|\b[1-9]\d*\s+task\(s\)\s*·\s*/tasks\b)", re.IGNORECASE)
 _ZERO_BG_TASK_STATUS_RE = re.compile(r"(?:Gemini|Claude|GPT)[^\n·]*·\s*(?:low|medium|high|xhigh|max)\s*(?=\n|$)", re.IGNORECASE)
@@ -105,35 +94,18 @@ class AgyPtyFilterMixin:
         return False
 
     @staticmethod
-    def is_turn_or_prompt_ready(
-        tail: str,
-        elapsed: float,
-        wait_usage_quota: bool = False,
-        wait_full_silence: bool = False,
-        root_pid: Optional[int] = None,
-        skip_proc_check: bool = False,
-    ) -> bool:
+    def is_turn_or_prompt_ready(tail: str, elapsed: float, wait_usage_quota: bool = False, wait_full_silence: bool = False, root_pid: Optional[int] = None, skip_proc_check: bool = False) -> bool:
         """[ORCH-AGY-01] Evaluate whether the PTY stream has reached a ready prompt or quota table state with zero active background tasks."""
-        if not tail:
-            return False
-        if wait_usage_quota:
-            return any(k in tail for k in ("Limit Remaining", "Quota:", "Quota available")) or elapsed >= 4.0
-        if wait_full_silence:
-            return True
-        if not skip_proc_check and AgyPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=root_pid):
-            return False
+        if not tail: return False
+        if wait_usage_quota: return any(k in tail for k in ("Limit Remaining", "Quota:", "Quota available")) or elapsed >= 4.0
+        if wait_full_silence: return True
+        if not skip_proc_check and AgyPtyFilterMixin.has_active_background_or_child_task(tail, root_pid=root_pid): return False
         sc_pos = tail.rfind("? for shortcuts")
-        if (busy_pos := max((m.start() for m in _BUSY_SPINNER_RE.finditer(tail)), default=-1)) >= 0:
-            return sc_pos > busy_pos
+        if (busy_pos := max((m.start() for m in _BUSY_SPINNER_RE.finditer(tail)), default=-1)) >= 0: return sc_pos > busy_pos
         return sc_pos >= 0 or tail.endswith((">", "❯")) or any(">" in ln or "❯" in ln for ln in tail.splitlines()[-4:])
 
     @staticmethod
-    def extract_clean_turn_lines(
-        acc_text: str,
-        is_final: bool,
-        seen: Set[str],
-        prompt_norm: str = "",
-    ) -> List[str]:
+    def extract_clean_turn_lines(acc_text: str, is_final: bool, seen: Set[str], prompt_norm: str = "") -> List[str]:
         """[ORCH-AGY-01] Extract deduplicated, spinner-free milestone and response lines from TUI output."""
         out: List[str] = []
         complete_lines = [ln for ln in acc_text.splitlines(keepends=True) if is_final or ln.endswith("\n")]

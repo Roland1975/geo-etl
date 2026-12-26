@@ -15,29 +15,19 @@ ORCH_ROOT: Path = resolve_orchestrator_root()
 
 
 def _om_content(rel: str, om_id: str, mode: str = "WRITE_COMMIT") -> str:
-    mut = "ALLOWED" if mode == "WRITE_COMMIT" else "FORBIDDEN"
-    tpl = {"WRITE_COMMIT": "om_write", "READ_ONLY_PLAN": "om_plan", "READ_ONLY": "om_read"}[mode]
-    return (
-        f"# {rel}\n# Mission {om_id} [{mode}] — Sample\n"
-        f"<!-- MODE: {mode} | MUTATIONS: {mut} | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: {tpl} -->\n\n"
-        "## Contexte\n- Context\n## Faits & Mesures\n- Fact\n## Rapports Sources\n- N/A\n"
-        "## Objectif & Invariants\n- Invariant\n## Pistes d'Exploration\n- `tools/batch_scheduler.py`\n## Validation\n- `make check-q`\n"
-    )
+    mut, tpl = ("ALLOWED" if mode == "WRITE_COMMIT" else "FORBIDDEN"), {"WRITE_COMMIT": "om_write", "READ_ONLY_PLAN": "om_plan", "READ_ONLY": "om_read"}[mode]
+    return f"# {rel}\n# Mission {om_id} [{mode}] — Sample\n<!-- MODE: {mode} | MUTATIONS: {mut} | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: {tpl} -->\n\n## Contexte\n- Context\n## Faits & Mesures\n- Fact\n## Rapports Sources\n- N/A\n## Objectif & Invariants\n- Invariant\n## Pistes d'Exploration\n- `tools/batch_scheduler.py`\n## Validation\n- `make check-q`\n"
 
 
 def _setup_git_orchestrator_repo(tmp_path: Path) -> tuple[Path, Path]:
     repo, orch = tmp_path / "repo", tmp_path / "repo/orchestrator"
-    for d in (orch / "config/ini", orch / "docs/missions", orch / "docs/ssot"):
-        d.mkdir(parents=True)
-    for rel_f in ("config/agent_harness_contract.yaml", "config/ini/orchestrator.ini", "meta_prompt.yaml", "docs/ssot/prompt_initio.txt"):
-        shutil.copy2(ORCH_ROOT / rel_f, orch / rel_f)
+    for d in (orch / "config/ini", orch / "docs/missions", orch / "docs/ssot"): d.mkdir(parents=True)
+    for rel_f in ("config/agent_harness_contract.yaml", "config/ini/orchestrator.ini", "meta_prompt.yaml", "docs/ssot/prompt_initio.txt"): shutil.copy2(ORCH_ROOT / rel_f, orch / rel_f)
     shutil.copytree(ORCH_ROOT / "docs/prompts", orch / "docs/prompts")
-    (orch / "docs/missions/001_read_high_audit.md").write_text(_om_content("docs/missions/001_read_high_audit.md", "001", "READ_ONLY"), encoding="utf-8")
-    (orch / "docs/missions/005_plan_high_sync.md").write_text(_om_content("docs/missions/005_plan_high_sync.md", "005", "READ_ONLY_PLAN"), encoding="utf-8")
-    (orch / "docs/missions/050_write_sample.md").write_text(_om_content("docs/missions/050_write_sample.md", "050", "WRITE_COMMIT"), encoding="utf-8")
+    for fn, oid, md in (("001_read_high_audit.md", "001", "READ_ONLY"), ("005_plan_high_sync.md", "005", "READ_ONLY_PLAN"), ("050_write_sample.md", "050", "WRITE_COMMIT")):
+        (orch / "docs/missions" / fn).write_text(_om_content(f"docs/missions/{fn}", oid, md), encoding="utf-8")
     (repo / ".gitignore").write_text("data/\n", encoding="utf-8")
-    for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@e.com"], ["git", "config", "user.name", "T"], ["git", "add", "-A"], ["git", "commit", "-q", "-m", "init"]):
-        subprocess.run(gcmd, cwd=str(repo), check=True)
+    for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@e.com"], ["git", "config", "user.name", "T"], ["git", "add", "-A"], ["git", "commit", "-q", "-m", "init"]): subprocess.run(gcmd, cwd=str(repo), check=True)
     return repo, orch
 
 
@@ -48,12 +38,10 @@ def test_om_targets_validation_and_command_propagation(tmp_path: Path) -> None:
     resolved = tool.resolve_om_targets("001, 5", target_root=orch)
     assert [(m[0], m[1]) for m in resolved] == [("001", "read_high_audit"), ("005", "plan_high_sync")]
     for bad_omt in ("000", "050", "abc", "001,001", "009"):
-        with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\]"):
-            tool.resolve_om_targets(bad_omt, target_root=orch)
+        with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\]"): tool.resolve_om_targets(bad_omt, target_root=orch)
     cmd = tool.build_batch_plan_command("050", "gemini-4-neon-high", "gemini-4-neon-medium", target="orchestrator", om_targets=["001", "005"])
     assert 'target="orchestrator"' in cmd and 'om_targets="001,005"' in cmd
-    bdir = repo / "data/batches/b0001-lot1.0__orchestrator__20261223_190000"
-    bdir.mkdir(parents=True)
+    bdir = repo / "data/batches/b0001-lot1.0__orchestrator__20261223_190000"; bdir.mkdir(parents=True)
     ctx_p = tool.write_lot_context_md(bdir, {"batch_id": bdir.name, "build_id": "b0001-lot1.0", "lot": 1, "lot_minor": 0, "target": "orchestrator", "target_root_rel": "orchestrator", "om_targets": ["001", "005"], "missions": []})
     ctx_txt = ctx_p.read_text(encoding="utf-8")
     assert "**target**: `orchestrator`" in ctx_txt and "**om_targets**: `001,005`" in ctx_txt
@@ -136,47 +124,26 @@ def test_run_batch_script_orch_py_isolation_and_bash_syntax(tmp_path: Path, monk
 def test_resolve_om_type_jit_queued_multitarget_and_anti_contamination(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[ORCH-BATCH-01] Verifies resolve_om_type & render_batch_status on JIT QUEUED lots across 3 targets without cross-target leaks."""
     monkeypatch.setenv("GEO_ETL_IGNORE_LIVE_WORKER", "1")
-    brain = tmp_path / "isolated_brain"
-    brain.mkdir()
-    monkeypatch.setenv("AGY_BRAIN_DIR", brain.as_posix())
+    brain = tmp_path / "isolated_brain"; brain.mkdir(); monkeypatch.setenv("AGY_BRAIN_DIR", brain.as_posix())
     repo, orch = _setup_git_orchestrator_repo(tmp_path)
-    geo_m, isf_m = repo / "docs/missions", repo / "modules/isfyou-builder/docs/missions"
-    geo_m.mkdir(parents=True)
-    isf_m.mkdir(parents=True)
-    (isf_m / "086_plan_portal.md").write_text(_om_content("modules/isfyou-builder/docs/missions/086_plan_portal.md", "086", "READ_ONLY_PLAN"), encoding="utf-8")
-    (geo_m / "086_write_etl.md").write_text(_om_content("docs/missions/086_write_etl.md", "086", "WRITE_COMMIT"), encoding="utf-8")
-    (geo_m / "087_read_etl_only.md").write_text(_om_content("docs/missions/087_read_etl_only.md", "087", "READ_ONLY"), encoding="utf-8")
-    (orch / "docs/missions/088_read_orch.md").write_text(_om_content("orchestrator/docs/missions/088_read_orch.md", "088", "READ_ONLY"), encoding="utf-8")
-    tool = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo)
-    b_root = repo / "data/batches"
-    # 1) Priority enqueued_paths resolution across 3 targets (om-plan, om-read, om-write)
+    geo_m, isf_m = repo / "docs/missions", repo / "modules/isfyou-builder/docs/missions"; geo_m.mkdir(parents=True); isf_m.mkdir(parents=True)
+    for mp, rel, oid, md in ((isf_m / "086_plan_portal.md", "modules/isfyou-builder/docs/missions/086_plan_portal.md", "086", "READ_ONLY_PLAN"), (geo_m / "086_write_etl.md", "docs/missions/086_write_etl.md", "086", "WRITE_COMMIT"), (geo_m / "087_read_etl_only.md", "docs/missions/087_read_etl_only.md", "087", "READ_ONLY"), (orch / "docs/missions/088_read_orch.md", "orchestrator/docs/missions/088_read_orch.md", "088", "READ_ONLY")):
+        mp.write_text(_om_content(rel, oid, md), encoding="utf-8")
+    tool, b_root = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo), repo / "data/batches"
+    # 1) enqueued_paths priority across 3 targets, 2) target fallback on homonymous ID 086, 3) anti-cross-contamination on 087
     r_isf_ep: Dict[str, Any] = {"batch_id": "b0001-lot1.0__isfyou-builder__20261225_170000", "mission_ids": "086", "enqueued_paths": "modules/isfyou-builder/docs/missions/086_plan_portal.md", "materialized": False}
     r_orch_ep: Dict[str, Any] = {"batch_id": "b0002-lot2.0__orchestrator__20261225_170100", "mission_ids": "088", "enqueued_paths": "orchestrator/docs/missions/088_read_orch.md", "materialized": False}
     r_geo_ep: Dict[str, Any] = {"batch_id": "b0003-lot3.0__geo-etl__20261225_170200", "mission_ids": "086", "enqueued_paths": "docs/missions/086_write_etl.md", "materialized": False}
     r_only_ep: Dict[str, Any] = {"batch_id": "b0004-lot4.0__isfyou-builder__20261225_170300", "mission_ids": "", "enqueued_paths": "modules/isfyou-builder/docs/missions/086_plan_portal.md", "materialized": False}
-    assert tool.resolve_om_type(b_root / r_isf_ep["batch_id"], row=r_isf_ep) == "om-plan"
-    assert tool.resolve_om_type(b_root / r_orch_ep["batch_id"], row=r_orch_ep) == "om-read"
-    assert tool.resolve_om_type(b_root / r_geo_ep["batch_id"], row=r_geo_ep) == "om-write"
-    assert tool.resolve_om_type(b_root / r_only_ep["batch_id"], row=r_only_ep) == "om-plan"
-    # 2) Fallback via infer_batch_target + resolve_target_spec with homonymous ID 086 (isfyou-builder=plan vs geo-etl=write)
     r_isf_fb: Dict[str, Any] = {"batch_id": "b0005-lot5.0__isfyou-builder__20261225_170400", "mission_ids": "086", "enqueued_paths": "", "materialized": False}
     r_geo_fb: Dict[str, Any] = {"batch_id": "b0006-lot6.0__geo-etl__20261225_170500", "mission_ids": "086", "enqueued_paths": "", "materialized": False}
     r_orch_fb: Dict[str, Any] = {"batch_id": "b0007-lot7.0__orchestrator__20261225_170600", "mission_ids": "088", "enqueued_paths": "", "materialized": False}
-    assert tool.resolve_om_type(b_root / r_isf_fb["batch_id"], row=r_isf_fb) == "om-plan"
-    assert tool.resolve_om_type(b_root / r_geo_fb["batch_id"], row=r_geo_fb) == "om-write"
-    assert tool.resolve_om_type(b_root / r_orch_fb["batch_id"], row=r_orch_fb) == "om-read"
-    # 3) Negative anti-cross-contamination: ID 087 exists ONLY in geo-etl (READ_ONLY), absent in isfyou-builder -> must NOT leak to om-read
     r_isf_neg: Dict[str, Any] = {"batch_id": "b0008-lot8.0__isfyou-builder__20261225_170700", "mission_ids": "087", "enqueued_paths": "", "materialized": False}
-    assert tool.resolve_om_type(b_root / r_isf_neg["batch_id"], row=r_isf_neg) == "om-write"
+    for row_case, exp_t in ((r_isf_ep, "om-plan"), (r_orch_ep, "om-read"), (r_geo_ep, "om-write"), (r_only_ep, "om-plan"), (r_isf_fb, "om-plan"), (r_geo_fb, "om-write"), (r_orch_fb, "om-read"), (r_isf_neg, "om-write")):
+        assert tool.resolve_om_type(b_root / row_case["batch_id"], row=row_case) == exp_t
     # 4) Verify render_batch_status() displays exact TYPE for non-materialized JIT QUEUED lots across all 3 targets
     base = {"status": "QUEUED", "missions_count": 1, "inv_model": "gemini-4-neon-high", "run_model": "gemini-4-neon-medium", "queued_at": "2026-12-25 17:00:00", "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "launch_command": "", "spawn_depth": 0, "fail_fast_lot": True, "parent_batch_id": "", "lot_minor": 0, "parent_lot": 0, "commit_sha": "", "enqueued_sha256": "", "materialized": False, "parent_report": "", "parent_seq": ""}
-    q_rows = [
-        {**base, **r_isf_ep, "lot": 1, "queue_rank": 100.0, "build_id": "b0001-lot1.0"},
-        {**base, **r_orch_ep, "lot": 2, "queue_rank": 200.0, "build_id": "b0002-lot2.0"},
-        {**base, **r_geo_ep, "lot": 3, "queue_rank": 300.0, "build_id": "b0003-lot3.0"},
-        {**base, **r_isf_neg, "lot": 8, "queue_rank": 400.0, "build_id": "b0008-lot8.0"},
-    ]
-    tool.write_queue_parquet_atomic(q_rows)
+    tool.write_queue_parquet_atomic([{**base, **r_isf_ep, "lot": 1, "queue_rank": 100.0, "build_id": "b0001-lot1.0"}, {**base, **r_orch_ep, "lot": 2, "queue_rank": 200.0, "build_id": "b0002-lot2.0"}, {**base, **r_geo_ep, "lot": 3, "queue_rank": 300.0, "build_id": "b0003-lot3.0"}, {**base, **r_isf_neg, "lot": 8, "queue_rank": 400.0, "build_id": "b0008-lot8.0"}])
     status_out = tool.render_batch_status()
     for row_chk, exp_t in ((r_isf_ep, "om-plan"), (r_orch_ep, "om-read"), (r_geo_ep, "om-write"), (r_isf_neg, "om-write")):
         assert re.search(rf"{re.escape(str(row_chk['batch_id']))}\s+\|\s+{re.escape(exp_t)}\s+\|", status_out)

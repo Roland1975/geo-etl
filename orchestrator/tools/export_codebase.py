@@ -8,31 +8,18 @@ import yaml
 
 DEFAULT_ROOT_DIR: Path = Path(__file__).resolve().parent.parent
 NEAR_THRESHOLD_PCT, MIXIN_MAX_DEFS = 85, 4
-EXCLUDED_DIRS: FrozenSet[str] = frozenset({
-    ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".vscode", ".idea",
-    "env", "venv", ".venv", "data", "tmp", "override", "_archive", "logs",
-})
-EXCLUDED_EXTS: FrozenSet[str] = frozenset({
-    ".pyc", ".pyo", ".parquet", ".log", ".png", ".jpg", ".jpeg", ".gif",
-    ".pdf", ".zip", ".gz", ".db", ".sqlite", ".so", ".whl",
-})
+EXCLUDED_DIRS: FrozenSet[str] = frozenset({".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".vscode", ".idea", "env", "venv", ".venv", "data", "tmp", "override", "_archive", "logs"})
+EXCLUDED_EXTS: FrozenSet[str] = frozenset({".pyc", ".pyo", ".parquet", ".log", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".zip", ".gz", ".db", ".sqlite", ".so", ".whl"})
 EXCLUDED_FILES: FrozenSet[str] = frozenset({".DS_Store", ".env", ".gitkeep"})
 _EPHEMERAL_MISSION_RE = re.compile(r"^docs/missions/(?:0[5-9]\d|[1-9]\d\d)_")
 _TAG_RE = re.compile(r"\[(?:ORCH|GLOBAL|REG|TOOL|DAG)-[A-Z0-9_-]+\]")
-_FRACTAL_INI_KEYS: Tuple[Tuple[str, str], ...] = (
-    ("CONFTEST", "max_lines_conftest"), ("YAML_SPEC", "max_lines_yaml_spec"),
-    ("INI", "max_lines_ini"), ("TEST", "max_lines_test"),
-    ("TOOL", "max_lines_tools"), ("PROD", "max_lines_prod"), ("PYTHON", "max_lines_python"),
-)
+_FRACTAL_INI_KEYS: Tuple[Tuple[str, str], ...] = (("CONFTEST", "max_lines_conftest"), ("YAML_SPEC", "max_lines_yaml_spec"), ("INI", "max_lines_ini"), ("TEST", "max_lines_test"), ("TOOL", "max_lines_tools"), ("PROD", "max_lines_prod"), ("PYTHON", "max_lines_python"))
 
 
 def _atomic_write_text(path: Path, content: str) -> None:
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    target = Path(path); target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.parent / f".{target.name}.tmp.{os.getpid()}"
-    try:
-        tmp.write_text(content, encoding="utf-8")
-        os.replace(tmp, target)
+    try: tmp.write_text(content, encoding="utf-8"); os.replace(tmp, target)
     except Exception as exc:
         tmp.unlink(missing_ok=True)
         raise RuntimeError(f"[ORCH-ARC-01] Failed atomic write '{target.as_posix()}': {exc}") from exc
@@ -41,21 +28,15 @@ def _atomic_write_text(path: Path, content: str) -> None:
 def load_fractal_ceilings(root_dir: Path) -> Dict[str, int]:
     """[ORCH-ARC-01] Loads strict positive fractal line ceilings from config/ini/orchestrator.ini."""
     ini_path = Path(root_dir).resolve() / "config/ini/orchestrator.ini"
-    if not ini_path.is_file():
-        raise FileNotFoundError(f"[ORCH-ARC-01] Missing orchestrator.ini: '{ini_path.as_posix()}'.")
-    parser = configparser.ConfigParser(inline_comment_prefixes=())
-    parser.read(ini_path, encoding="utf-8")
-    if "fractal_limits" not in parser:
-        raise ValueError(f"[ORCH-ARC-01] Missing [fractal_limits] section in '{ini_path.as_posix()}'.")
+    if not ini_path.is_file(): raise FileNotFoundError(f"[ORCH-ARC-01] Missing orchestrator.ini: '{ini_path.as_posix()}'.")
+    parser = configparser.ConfigParser(inline_comment_prefixes=()); parser.read(ini_path, encoding="utf-8")
+    if "fractal_limits" not in parser: raise ValueError(f"[ORCH-ARC-01] Missing [fractal_limits] section in '{ini_path.as_posix()}'.")
     sec, ceilings = parser["fractal_limits"], {}
     for cat, ini_key in _FRACTAL_INI_KEYS:
-        if ini_key not in sec:
-            raise ValueError(f"[ORCH-ARC-01] Missing fractal_limits.{ini_key} in '{ini_path.as_posix()}'.")
+        if ini_key not in sec: raise ValueError(f"[ORCH-ARC-01] Missing fractal_limits.{ini_key} in '{ini_path.as_posix()}'.")
         try: val = int(sec[ini_key].strip())
-        except ValueError as exc:
-            raise ValueError(f"[ORCH-ARC-01] Invalid integer for fractal_limits.{ini_key}: '{sec[ini_key]}'.") from exc
-        if val <= 0:
-            raise ValueError(f"[ORCH-ARC-01] Non-positive fractal_limits.{ini_key}: {val} (expected > 0).")
+        except ValueError as exc: raise ValueError(f"[ORCH-ARC-01] Invalid integer for fractal_limits.{ini_key}: '{sec[ini_key]}'.") from exc
+        if val <= 0: raise ValueError(f"[ORCH-ARC-01] Non-positive fractal_limits.{ini_key}: {val} (expected > 0).")
         ceilings[cat] = val
     return ceilings
 
@@ -87,8 +68,7 @@ def compute_ast_def_budget(path: Path, rel_path: str) -> Tuple[int, Optional[int
 def get_physical_files(root_dir: Path) -> List[str]:
     """[ORCH-ARC-01] Lists sorted relative workspace files excluding caches, binaries, and ephemeral missions."""
     base = Path(root_dir).resolve()
-    if not base.is_dir():
-        raise FileNotFoundError(f"[ORCH-ARC-01] Root directory does not exist: '{base.as_posix()}'.")
+    if not base.is_dir(): raise FileNotFoundError(f"[ORCH-ARC-01] Root directory does not exist: '{base.as_posix()}'.")
     collected: List[str] = []
     for cur_root, dirs, files in os.walk(base):
         dirs[:] = sorted(d for d in dirs if d not in EXCLUDED_DIRS)
@@ -203,10 +183,5 @@ def main(argv: Optional[List[str]] = None) -> int:
     return 0
 
 
-__all__ = [
-    "DEFAULT_ROOT_DIR", "EXCLUDED_DIRS", "EXCLUDED_EXTS", "EXCLUDED_FILES", "NEAR_THRESHOLD_PCT",
-    "MIXIN_MAX_DEFS", "load_fractal_ceilings", "classify_fractal_category", "compute_ast_def_budget",
-    "get_physical_files", "summarize_repo_file_ast", "sync_repo_tree", "audit_fractal_budgets", "main",
-]
-
+__all__ = ["DEFAULT_ROOT_DIR", "EXCLUDED_DIRS", "EXCLUDED_EXTS", "EXCLUDED_FILES", "NEAR_THRESHOLD_PCT", "MIXIN_MAX_DEFS", "load_fractal_ceilings", "classify_fractal_category", "compute_ast_def_budget", "get_physical_files", "summarize_repo_file_ast", "sync_repo_tree", "audit_fractal_budgets", "main"]
 if __name__ == "__main__": sys.exit(main())

@@ -19,9 +19,7 @@ _ALLOWED_CLI_ANGLES = frozenset({"<new_run_id>", "<ref_run_id>", "<RUN_ID>", "<B
 EXCLUDED_NANO_SENTINELS = ("uccle_churchill", "uccle_commune", "colfontaine_commune")
 _NA_ONLY_RE = re.compile(r"^(?:[-*]\s*)?N/A(?:\s*\([^)\n]*\))?\.?$", re.IGNORECASE)
 _REPORT_PATH_RE = re.compile(r"((?:data/batches|docs/missions|tmp)/[^\s`'\"\)\],;]+\.(?:md|txt|yaml|json|parquet))")
-_PENDING_BATCH_REPORT_RE = re.compile(
-    r"^data/batches/((?:b\d{1,5}-lot\d+(?:\.\d+)?__[^/]+|[^/]+_lot\d+(?:\.\d+)?))/(\d+__\d+_[a-z0-9_]+)/final_report\.md$"
-)
+_PENDING_BATCH_REPORT_RE = re.compile(r"^data/batches/((?:b\d{1,5}-lot\d+(?:\.\d+)?__[^/]+|[^/]+_lot\d+(?:\.\d+)?))/(\d+__\d+_[a-z0-9_]+)/final_report\.md$")
 _TPL_TO_MODE = {"om_read": "READ_ONLY", "om_plan": "READ_ONLY_PLAN", "om_write": "WRITE_COMMIT"}
 
 
@@ -29,100 +27,50 @@ class OmLinterMixin:
     """[ORCH-BATCH-01] Orthogonal mixin providing OM Fail-Fast linting, target resolution, and report formatting."""
 
     def lint_mission_text(self: Any, rel_path: str, text: str, preflight: bool = False, spawn_depth: int = 0) -> List[str]:
-        issues: List[str] = []
-        lines = text.splitlines()
-        m_id = _OM_FILE_ID_RE.match(Path(rel_path).name)
-        mission_id = int(m_id.group(1)) if m_id is not None else None
-        tpl_m = OM_TEMPLATE_MARKER_RE.search(text)
-        tpl_name = tpl_m.group(1) if tpl_m is not None else None
-
-        l2_line = lines[1].strip() if len(lines) >= 2 else ""
-        l2_m = _L2_MODE_RE.search(l2_line)
-        l2_mode = l2_m.group(1) if l2_m is not None else None
-        l3_mode: Optional[str] = None
-        l3_mut: Optional[str] = None
-        head_non_empty = [ln.strip() for ln in lines[:6] if ln.strip()]
-        for hln in head_non_empty[:5]:
-            l3_m = _L3_MODE_RE.match(hln)
-            if l3_m is not None:
-                l3_mode, l3_mut = l3_m.group(1), l3_m.group(2)
-                break
-
-        if l2_mode is not None and l3_mode is not None and l2_mode != l3_mode:
-            issues.append(f"inconsistent mode between L2 [{l2_mode}] and L3 MODE: {l3_mode}")
+        issues: List[str] = []; lines = text.splitlines()
+        m_id = _OM_FILE_ID_RE.match(Path(rel_path).name); mission_id = int(m_id.group(1)) if m_id is not None else None
+        tpl_m = OM_TEMPLATE_MARKER_RE.search(text); tpl_name = tpl_m.group(1) if tpl_m is not None else None
+        l2_line = lines[1].strip() if len(lines) >= 2 else ""; l2_m = _L2_MODE_RE.search(l2_line); l2_mode = l2_m.group(1) if l2_m is not None else None
+        l3_mode: Optional[str] = None; l3_mut: Optional[str] = None
+        for hln in [ln.strip() for ln in lines[:6] if ln.strip()][:5]:
+            if (l3_m := _L3_MODE_RE.match(hln)) is not None: l3_mode, l3_mut = l3_m.group(1), l3_m.group(2); break
+        if l2_mode is not None and l3_mode is not None and l2_mode != l3_mode: issues.append(f"inconsistent mode between L2 [{l2_mode}] and L3 MODE: {l3_mode}")
         if l3_mode is not None and l3_mut is not None:
             exp_mut = "ALLOWED" if l3_mode == "WRITE_COMMIT" else "FORBIDDEN"
-            if l3_mut != exp_mut:
-                issues.append(f"inconsistent MUTATIONS '{l3_mut}' for MODE '{l3_mode}' (expected '{exp_mut}')")
+            if l3_mut != exp_mut: issues.append(f"inconsistent MUTATIONS '{l3_mut}' for MODE '{l3_mode}' (expected '{exp_mut}')")
         eff_mode = l3_mode or l2_mode
-        if tpl_name is not None and eff_mode is not None and _TPL_TO_MODE[tpl_name] != eff_mode:
-            issues.append(f"inconsistent OM_TEMPLATE '{tpl_name}' for mode '{eff_mode}' (expected '{_TPL_TO_MODE[tpl_name]}')")
-
-        run_strict = (not preflight) or (tpl_name is not None) or (
-            int(spawn_depth) == 0 and mission_id is not None and (mission_id <= OM_GENERIC_STRICT_MAX_ID or mission_id >= OM_STRICT_MIN_ID)
-        )
-        if not run_strict:
-            return issues
-
+        if tpl_name is not None and eff_mode is not None and _TPL_TO_MODE[tpl_name] != eff_mode: issues.append(f"inconsistent OM_TEMPLATE '{tpl_name}' for mode '{eff_mode}' (expected '{_TPL_TO_MODE[tpl_name]}')")
+        run_strict = (not preflight) or (tpl_name is not None) or (int(spawn_depth) == 0 and mission_id is not None and (mission_id <= OM_GENERIC_STRICT_MAX_ID or mission_id >= OM_STRICT_MIN_ID))
+        if not run_strict: return issues
         expected_l1 = f"# {rel_path}"
-        if not lines or lines[0].strip() != expected_l1:
-            issues.append(f"invalid L1 fractal header (expected '{expected_l1}')")
-        l2_strict_pat = (
-            rf"^# Mission {mission_id:03d} \[(READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT)\] — .+$"
-            if mission_id is not None
-            else r"^# Mission \d{3} \[(READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT)\] — .+$"
-        )
-        if not re.match(l2_strict_pat, l2_line):
-            issues.append("invalid L2 mission header (expected '# Mission <id> [<MODE>] — <Title>')")
+        if not lines or lines[0].strip() != expected_l1: issues.append(f"invalid L1 fractal header (expected '{expected_l1}')")
+        l2_strict_pat = rf"^# Mission {mission_id:03d} \[(READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT)\] — .+$" if mission_id is not None else r"^# Mission \d{3} \[(READ_ONLY|READ_ONLY_PLAN|WRITE_COMMIT)\] — .+$"
+        if not re.match(l2_strict_pat, l2_line): issues.append("invalid L2 mission header (expected '# Mission <id> [<MODE>] — <Title>')")
         l3_line = lines[2].strip() if len(lines) >= 3 else ""
-        if _L3_STRICT_RE.match(l3_line) is None:
-            issues.append("invalid L3 mode header (expected '<!-- MODE: <MODE> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->')")
-
-        policy = self.load_block_om_policy(tpl_name)
-        expected_sections: Tuple[str, ...] = tuple(policy["sections"])
+        if _L3_STRICT_RE.match(l3_line) is None: issues.append("invalid L3 mode header (expected '<!-- MODE: <MODE> | MUTATIONS: <FORBIDDEN|ALLOWED> | DELIVERABLE: final_report.md -->')")
+        policy = self.load_block_om_policy(tpl_name); expected_sections: Tuple[str, ...] = tuple(policy["sections"])
         masked_lines = _HTML_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text).splitlines()
-        found_order: List[str] = []
-        sec_lines: Dict[str, List[Tuple[int, str]]] = {}
-        dup_secs: List[str] = []
-        cur_sec: Optional[str] = None
+        found_order: List[str] = []; sec_lines: Dict[str, List[Tuple[int, str]]] = {}; dup_secs: List[str] = []; cur_sec: Optional[str] = None
         for line_no, ln in enumerate(masked_lines, start=1):
-            hm = _H2_HEADING_RE.match(ln.strip())
-            if hm is not None:
+            if (hm := _H2_HEADING_RE.match(ln.strip())) is not None:
                 sec = hm.group(1).strip()
-                if sec in sec_lines:
-                    dup_secs.append(sec)
-                else:
-                    sec_lines[sec] = []
-                    found_order.append(sec)
+                if sec in sec_lines: dup_secs.append(sec)
+                else: sec_lines[sec] = []; found_order.append(sec)
                 cur_sec = sec
-            elif cur_sec is not None:
-                sec_lines[cur_sec].append((line_no, ln))
-
-        if dup_secs:
-            issues.append(f"duplicate section(s): {sorted(set(dup_secs))}")
+            elif cur_sec is not None: sec_lines[cur_sec].append((line_no, ln))
+        if dup_secs: issues.append(f"duplicate section(s): {sorted(set(dup_secs))}")
         missing_secs = [s for s in expected_sections if s not in sec_lines]
-        if missing_secs:
-            issues.append(f"missing required section(s): {missing_secs}")
+        if missing_secs: issues.append(f"missing required section(s): {missing_secs}")
         seen_canonical = [s for s in found_order if s in expected_sections]
-        if not missing_secs and seen_canonical != list(expected_sections):
-            issues.append(f"canonical sections out of order (got {seen_canonical}, expected {list(expected_sections)})")
+        if not missing_secs and seen_canonical != list(expected_sections): issues.append(f"canonical sections out of order (got {seen_canonical}, expected {list(expected_sections)})")
         for sec in expected_sections:
-            if sec in sec_lines and not any(s_ln.strip() for _, s_ln in sec_lines[sec]):
-                issues.append(f"empty section '## {sec}'")
-
+            if sec in sec_lines and not any(s_ln.strip() for _, s_ln in sec_lines[sec]): issues.append(f"empty section '## {sec}'")
         issues.extend(self.lint_placeholders(text))
-
         if "Rapports Sources" in sec_lines:
             rs_clean = "\n".join(s_ln for _, s_ln in sec_lines["Rapports Sources"]).strip()
             if rs_clean and not _NA_ONLY_RE.match(rs_clean):
-                orch_root = getattr(self, "orchestrator_root", self.root_dir)
-                repo_root = getattr(self, "repo_root", None)
-                if repo_root is not None and (repo_root / "data/batches").is_dir():
-                    batches_base = repo_root
-                elif (self.root_dir / "data/batches").is_dir():
-                    batches_base = self.root_dir
-                else:
-                    batches_base = repo_root if repo_root is not None else orch_root
+                orch_root, repo_root = getattr(self, "orchestrator_root", self.root_dir), getattr(self, "repo_root", None)
+                batches_base = repo_root if (repo_root is not None and (repo_root / "data/batches").is_dir()) else (self.root_dir if (self.root_dir / "data/batches").is_dir() else (repo_root if repo_root is not None else orch_root))
                 q_path = batches_base / "data/batches/batch_queue.parquet"
                 q_row_by_id: Dict[str, Dict[str, Any]] = {}
                 if q_path.is_file() and q_path.stat().st_size > 0:
@@ -147,65 +95,44 @@ class OmLinterMixin:
                     if not target_rp.is_file() and not is_pending_step:
                         suffix = f" (terminal batch status: {q_status})" if (m_pend is not None and q_status is not None and q_status not in ("QUEUED", "RUNNING") and (target_rp.parent.is_dir() or not bool((q_row or {}).get("materialized", True)))) else ""
                         issues.append(f"missing source report on disk: '{rp}'{suffix}")
-        if "Validation" in sec_lines:
-            issues.extend(self.lint_validation_section(sec_lines["Validation"], policy))
+        if "Validation" in sec_lines: issues.extend(self.lint_validation_section(sec_lines["Validation"], policy))
         return issues
 
     def lint_mission_file(self: Any, mission_path: Path, preflight: bool = False, spawn_depth: int = 0) -> List[str]:
-        orch_root = getattr(self, "orchestrator_root", self.root_dir)
-        repo_root = getattr(self, "repo_root", None)
+        orch_root, repo_root = getattr(self, "orchestrator_root", self.root_dir), getattr(self, "repo_root", None)
         search_bases = tuple(dict.fromkeys(b for b in (self.root_dir, repo_root, orch_root) if b is not None))
         cand = mission_path if mission_path.is_absolute() else next((c for c in (*(b / mission_path for b in search_bases), mission_path) if c.is_file()), mission_path)
-        if not cand.is_file():
-            raise FileNotFoundError(f"[ORCH-BATCH-01] Mission file not found: {mission_path}")
+        if not cand.is_file(): raise FileNotFoundError(f"[ORCH-BATCH-01] Mission file not found: {mission_path}")
         c_res, r_res = cand.resolve(), self.root_dir.resolve()
         rel_path = c_res.relative_to(r_res).as_posix() if c_res.is_relative_to(r_res) else cand.as_posix()
         issues = self.lint_mission_text(rel_path, cand.read_text(encoding="utf-8"), preflight=preflight, spawn_depth=spawn_depth)
-        if preflight and issues:
-            raise ValueError(f"[ORCH-BATCH-01] Fail-Fast pre-flight lint failed for '{rel_path}': " + " | ".join(issues))
+        if preflight and issues: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast pre-flight lint failed for '{rel_path}': " + " | ".join(issues))
         return issues
 
     def resolve_lint_target(self: Any, mission_id: Optional[str] = None, file_path: Optional[str] = None, lot: Optional[str] = None) -> Path:
-        if file_path is not None and (mission_id is not None or lot is not None):
-            raise ValueError("[ORCH-BATCH-01] Conflicting lint selectors: --file cannot be combined with --id or --lot.")
+        if file_path is not None and (mission_id is not None or lot is not None): raise ValueError("[ORCH-BATCH-01] Conflicting lint selectors: --file cannot be combined with --id or --lot.")
         if file_path is not None:
-            fp_tok = str(file_path).strip()
-            if not fp_tok:
-                raise ValueError("[ORCH-BATCH-01] Empty --file selector provided for om-lint.")
-            raw_p = Path(fp_tok)
-            orch_root = getattr(self, "orchestrator_root", self.root_dir)
-            repo_root = getattr(self, "repo_root", None)
+            if not (fp_tok := str(file_path).strip()): raise ValueError("[ORCH-BATCH-01] Empty --file selector provided for om-lint.")
+            raw_p = Path(fp_tok); orch_root, repo_root = getattr(self, "orchestrator_root", self.root_dir), getattr(self, "repo_root", None)
             search_bases = tuple(dict.fromkeys(b for b in (self.root_dir, repo_root, orch_root) if b is not None))
             cand = raw_p if raw_p.is_absolute() else next((c for c in (*(b / raw_p for b in search_bases), raw_p) if c.is_file()), raw_p)
-            if not cand.is_file():
-                raise FileNotFoundError(f"[ORCH-BATCH-01] Mission file not found: {file_path}")
+            if not cand.is_file(): raise FileNotFoundError(f"[ORCH-BATCH-01] Mission file not found: {file_path}")
             return cand
-        if mission_id is not None and lot is not None and str(mission_id).strip() != str(lot).strip():
-            raise ValueError(f"[ORCH-BATCH-01] Conflicting lint selectors: --id '{mission_id}' != --lot '{lot}'.")
-        missions_dir = self.root_dir / "docs/missions"
-        eff_id = mission_id if mission_id is not None else lot
+        if mission_id is not None and lot is not None and str(mission_id).strip() != str(lot).strip(): raise ValueError(f"[ORCH-BATCH-01] Conflicting lint selectors: --id '{mission_id}' != --lot '{lot}'.")
+        missions_dir, eff_id = self.root_dir / "docs/missions", (mission_id if mission_id is not None else lot)
         if eff_id is not None:
             tok = str(eff_id).strip()
-            if not tok.isdigit() or not (1 <= int(tok) <= 999):
-                raise ValueError(f"[ORCH-BATCH-01] Invalid mission id '{eff_id}'. Expected integer in 1..999.")
+            if not tok.isdigit() or not (1 <= int(tok) <= 999): raise ValueError(f"[ORCH-BATCH-01] Invalid mission id '{eff_id}'. Expected integer in 1..999.")
             src_id = f"{int(tok):03d}"
             matches = [p for p in sorted(missions_dir.glob(f"{src_id}_*.md")) if p.is_file()] if missions_dir.is_dir() else []
-            if len(matches) != 1:
-                raise ValueError(f"[ORCH-BATCH-01] Expected exactly 1 mission file for id '{src_id}' in {missions_dir.as_posix()}, found {len(matches)}.")
+            if len(matches) != 1: raise ValueError(f"[ORCH-BATCH-01] Expected exactly 1 mission file for id '{src_id}' in {missions_dir.as_posix()}, found {len(matches)}.")
             return matches[0]
-        cands: List[Tuple[int, str, Path]] = [
-            (int(m.group(1)), mf.name, mf)
-            for mf in (sorted(missions_dir.glob("[0-9][0-9][0-9]_*.md")) if missions_dir.is_dir() else [])
-            if mf.is_file() and (m := _OM_FILE_ID_RE.match(mf.name)) is not None
-        ]
-        if not cands:
-            raise FileNotFoundError(f"[ORCH-BATCH-01] No mission files found in {missions_dir.as_posix()}.")
+        cands: List[Tuple[int, str, Path]] = [(int(m.group(1)), mf.name, mf) for mf in (sorted(missions_dir.glob("[0-9][0-9][0-9]_*.md")) if missions_dir.is_dir() else []) if mf.is_file() and (m := _OM_FILE_ID_RE.match(mf.name)) is not None]
+        if not cands: raise FileNotFoundError(f"[ORCH-BATCH-01] No mission files found in {missions_dir.as_posix()}.")
         return max(cands, key=lambda item: (item[0], item[1]))[2]
 
     @staticmethod
     def format_lint_report(target_rel: str, issues: List[str]) -> str:
-        if not issues:
-            return f"✅ [OM-LINT OK] {target_rel} (0 issues)"
-        lines = [f"❌ [OM-LINT FAIL] {target_rel} ({len(issues)} issue(s))"]
-        lines.extend(f"  {idx}. {msg}" for idx, msg in enumerate(issues, start=1))
+        if not issues: return f"✅ [OM-LINT OK] {target_rel} (0 issues)"
+        lines = [f"❌ [OM-LINT FAIL] {target_rel} ({len(issues)} issue(s))"] + [f"  {idx}. {msg}" for idx, msg in enumerate(issues, start=1)]
         return "\n".join(lines)
