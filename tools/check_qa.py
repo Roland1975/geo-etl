@@ -20,8 +20,8 @@ _NON_PY_SSOT_RULES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
     ("config/contracts/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py", "tests/reg/h3_contracts/test_REG_H3_SCH_03_magnet_and_wide_res12_contracts.py")),
     ("config/ini/", ".ini", ("tests/global_arc/config/test_GLOBAL_ARC_25_physical_ini_no_inline_comments.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py")),
     ("config/templates/exports/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/reg/exports/test_REG_EXP_03_datarade_business_sql.py", "tests/reg/exports/test_REG_EXP_03_portal_kits_playbooks_and_svg.py")),
-    ("makefiles/", ".mk", ("tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py",)),
-    ("Makefile", "", ("tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py",)),
+    ("makefiles/", ".mk", ("tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_orchestrator_isolation.py", "tests/tool/agent_governance/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py")),
+    ("Makefile", "", ("tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_orchestrator_isolation.py", "tests/tool/agent_governance/test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py")),
     ("docs/ssot/yaml/specs/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_perimeters_sync.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_test_binding_sync.py")),
     ("docs/ssot/yaml/pipeline/", ".yaml", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_pipeline_ini_sync.py")),
     ("docs/missions/0", ".md", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_generic_missions_coherence.py",)),
@@ -34,7 +34,8 @@ _NON_PY_SSOT_RULES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
     ("config/audit_rules.yaml", "", ("tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_yaml_syntax.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_workspace_integrity.py", "tests/tool/devex_cli/test_TOOL_DEVEX_01_check_qa.py")),
     ("Dockerfile.sandbox", "", ("tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py",)),
     ("requirements-sandbox.txt", "", ("tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py",)),
-    ("docker-compose.yml", "", ("tests/global_arc/scale_up/test_GLOBAL_ARC_42_asymmetric_worker_ram.py", "tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py", "tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py")),
+    ("docker-compose.yml", "", ("tests/global_arc/scale_up/test_GLOBAL_ARC_42_asymmetric_worker_ram.py", "tests/reg/exports/test_REG_EXP_04_sandbox_validator_gates.py", "tests/reg/valhalla/test_REG_VAL_10_valhalla_gtfs_invariants.py", "tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py")),
+    (".dockerignore", "", ("tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py",)),
     ("docs/ssot/prompt_initio.txt", "", ("tests/tool/agent_governance/test_TOOL_DEVEX_04_ssot_and_fractal_limits.py", "tests/tool/devex_cli/test_TOOL_DEVEX_17_publish_ssot.py")),
 )
 

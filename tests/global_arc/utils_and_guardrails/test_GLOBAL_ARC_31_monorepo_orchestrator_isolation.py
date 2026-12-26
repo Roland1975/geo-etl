@@ -72,19 +72,45 @@ class TestGlobalArc31MonorepoOrchestratorIsolation(MonorepoIsolationSuiteMixin, 
                 "sys.path = ['/app']\nsys.path += ['/app']\n"
                 "sys.path.insert(0, '/app')\nsys.path.append(str(Path(__file__).resolve().parents[1]))\nsys.path.append('..')\n"
             ),
+            "core/leak_alias.py": (
+                "import sys as s, site as st, importlib as il, builtins as bi\n"
+                "from importlib import import_module as im\nfrom builtins import __import__ as bi_imp, getattr as ga\n"
+                "from site import addsitedir as asd\n"
+                "il.import_module('orchestrator.dyn_al_a')\nim('orchestrator.dyn_al_b')\n"
+                "bi.__import__('orchestrator.dyn_al_c')\nbi_imp('orchestrator.dyn_al_d')\n"
+                "st.addsitedir('/app/orchestrator')\nasd('/tmp')\n"
+                "s.path = ['/app/orchestrator']\ns.path += ['/tmp']\ns.path.append('orchestrator')\n"
+                "getattr(s, 'path')\nsetattr(s, 'path', [])\nga(s, 'path')\nbi.setattr(s, 'path', [])\n"
+            ),
+            "orchestrator/app_alias.py": (
+                "import sys as s, site as st, importlib as il, builtins as bi\n"
+                "from importlib import import_module as im\nfrom builtins import __import__ as bi_imp, getattr as ga\n"
+                "from site import addsitedir as asd\nfrom pathlib import Path\n"
+                "il.import_module('executors.dyn_al_e')\nim('core.ghost_al_mod')\n"
+                "bi.__import__('modules.dyn_al_m')\nbi_imp('orchestrator.dyn_al_o')\n"
+                "st.addsitedir('/app')\nasd('/app')\n"
+                "s.path = ['/app']\ns.path += ['/app']\n"
+                "s.path.insert(0, '/app')\ns.path.append(str(Path(__file__).resolve().parents[1]))\n"
+                "getattr(s, 'path')\nsetattr(s, 'path', [])\nga(s, 'path')\nbi.setattr(s, 'path', [])\n"
+            ),
         })
         neg_errs = self.scan_perimeter_isolation(neg_root, perimeter_name="orchestrator", per_subdir=False, banned_roots=_BANNED_ORCH_ROOTS)
         for tok in (
             "orchestrator.tools.batch_scheduler", "orchestrator.config", "executors.base_executor", "geo_etl", "modules.isfyou_builder",
             "orchestrator.tools.base_tool", "core.engine", "StrictConfig", "relative import level=2", "'/app'", "parent escape", "relative escape '..'",
             "orchestrator.dyn_a", "orchestrator.dyn_b", "orchestrator.dyn_c", "executors.dyn_e", "core.ghost_mod", "modules.dyn_m", "orchestrator.dyn_o",
+            "orchestrator.dyn_al_a", "orchestrator.dyn_al_b", "orchestrator.dyn_al_c", "orchestrator.dyn_al_d",
+            "executors.dyn_al_e", "core.ghost_al_mod", "modules.dyn_al_m", "orchestrator.dyn_al_o",
             "from sys import path", "from site import addsitedir", "site.addsitedir()", "sys.path assignment bypass",
             "sys.path augmented assignment bypass", "geo-etl sys.path injection targeting 'orchestrator'",
+            "core/leak_alias.py:", "orchestrator/app_alias.py:", "sys.path reflection bypass", "forbidden ga(sys, 'path') sys.path reflection bypass",
         ):
             assert any(tok in e for e in neg_errs), f"[GLOBAL-ARC-31] Missed violation '{tok}' in {neg_errs}"
         assert sum("modules.isfyou_builder" in e for e in neg_errs) == 2 and sum("orchestrator.tools.base_tool" in e for e in neg_errs) == 2
-        assert sum("from sys import path" in e for e in neg_errs) == 2 and sum("from site import addsitedir" in e for e in neg_errs) == 2
-        assert sum("sys.path assignment bypass" in e for e in neg_errs) == 2 and sum("sys.path augmented assignment bypass" in e for e in neg_errs) == 2
+        assert sum("from sys import path" in e for e in neg_errs) == 2 and sum("from site import addsitedir" in e for e in neg_errs) == 4
+        assert sum("sys.path assignment bypass" in e for e in neg_errs) == 4 and sum("sys.path augmented assignment bypass" in e for e in neg_errs) == 4
+        assert sum("geo-etl sys.path injection targeting 'orchestrator'" in e for e in neg_errs) == 2
+        assert sum("sys.path reflection bypass" in e for e in neg_errs) == 8
 
         # 4. End-to-end root tool non-descent into synthetic orchestrator/
         self.assert_root_tools_non_descent(

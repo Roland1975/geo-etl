@@ -8,7 +8,7 @@ import pytest
 from tests.base_test import BaseGeoETLTest
 from tests.global_arc.utils_and_guardrails.mixin_monorepo_isolation import MonorepoIsolationSuiteMixin
 
-_BANNED_MOD_ROOTS: FrozenSet[str] = frozenset({"executors", "geo_etl", "modules"})
+_BANNED_MOD_ROOTS: FrozenSet[str] = frozenset({"executors", "geo_etl", "modules", "orchestrator"})
 
 
 class TestGlobalArc31MonorepoModulesIsolation(MonorepoIsolationSuiteMixin, BaseGeoETLTest):
@@ -52,26 +52,54 @@ class TestGlobalArc31MonorepoModulesIsolation(MonorepoIsolationSuiteMixin, BaseG
                 "import builtins, importlib, site, sys\nfrom importlib import import_module\nfrom pathlib import Path\n"
                 "import executors.base_executor\nimport geo_etl\n"
                 "import modules.other_mod\nfrom modules.other_mod import y\n"
+                "import orchestrator.tools.batch_scheduler\nfrom orchestrator.config import x\n"
                 "import core.engine\nfrom config.settings import StrictConfig\nfrom .. import secret\n"
                 "importlib.import_module('executors.dyn_e')\nimport_module('core.ghost_mod')\n"
+                "importlib.import_module('orchestrator.dyn_o')\n"
                 "__import__('geo_etl')\nbuiltins.__import__(name='modules.other_dyn')\n"
                 "from sys import path\nfrom site import addsitedir\nsite.addsitedir('/app')\naddsitedir('/app')\n"
                 "sys.path = ['/app']\nsys.path += ['/app']\n"
                 "sys.path.insert(0, '/app')\nsys.path.append(str(Path(__file__).resolve().parents[2]))\n"
             ),
+            "core/leak_alias.py": (
+                "import sys as s, site as st, importlib as il, builtins as bi\n"
+                "from importlib import import_module as im\nfrom builtins import __import__ as bi_imp, getattr as ga\n"
+                "from site import addsitedir as asd\nfrom pathlib import Path\n"
+                "il.import_module('modules.dyn_al_a')\nim('modules.dyn_al_b')\n"
+                "bi.__import__('modules.dyn_al_c')\nbi_imp('modules.dyn_al_d')\n"
+                "st.addsitedir('/app/modules')\nasd('/tmp')\n"
+                "s.path[:] = ['/app/modules']\ns.path += ['/tmp']\n"
+                "s.path.insert(0, '/app/modules')\ns.path.append(str(Path(__file__).resolve().parent / 'modules'))\n"
+                "getattr(s, 'path')\nsetattr(s, 'path', [])\nga(s, 'path')\nbi.setattr(s, 'path', [])\n"
+            ),
+            "modules/bad_mod/app_alias.py": (
+                "import sys as s, site as st, importlib as il, builtins as bi\n"
+                "from importlib import import_module as im\nfrom builtins import __import__ as bi_imp, getattr as ga\n"
+                "from site import addsitedir as asd\nfrom pathlib import Path\n"
+                "il.import_module('orchestrator.dyn_al_o')\nim('executors.dyn_al_e')\n"
+                "bi.__import__('geo_etl')\nbi_imp('modules.dyn_al_m')\n"
+                "st.addsitedir('/app')\nasd('/app')\n"
+                "s.path[:] = ['/app']\ns.path += ['/app']\n"
+                "s.path.insert(0, '/app')\ns.path.append(str(Path(__file__).resolve().parents[2]))\n"
+                "getattr(s, 'path')\nsetattr(s, 'path', [])\nga(s, 'path')\nbi.setattr(s, 'path', [])\n"
+            ),
         })
         neg_errs = self.scan_perimeter_isolation(neg_root, perimeter_name="modules", per_subdir=True, banned_roots=_BANNED_MOD_ROOTS)
         for tok in (
-            "modules.isfyou_builder", "modules.other_mod", "executors.base_executor", "geo_etl", "core.engine", "StrictConfig",
-            "relative import level=2", "'/app'", "parent escape", "modules.dyn_a", "modules.", "modules.dyn_b", "modules.dyn_c",
-            "executors.dyn_e", "core.ghost_mod", "modules.other_dyn", "from sys import path", "from site import addsitedir",
-            "site.addsitedir()", "sys.path assignment bypass", "sys.path augmented assignment bypass", "geo-etl sys.path injection targeting 'modules'",
+            "modules.isfyou_builder", "modules.other_mod", "orchestrator.tools.batch_scheduler", "orchestrator.config", "orchestrator.dyn_o",
+            "executors.base_executor", "geo_etl", "core.engine", "StrictConfig", "relative import level=2", "'/app'", "parent escape",
+            "modules.dyn_a", "modules.", "modules.dyn_b", "modules.dyn_c", "executors.dyn_e", "core.ghost_mod", "modules.other_dyn",
+            "modules.dyn_al_a", "modules.dyn_al_b", "modules.dyn_al_c", "modules.dyn_al_d", "orchestrator.dyn_al_o", "executors.dyn_al_e", "modules.dyn_al_m",
+            "from sys import path", "from site import addsitedir", "site.addsitedir()", "sys.path assignment bypass",
+            "sys.path augmented assignment bypass", "geo-etl sys.path injection targeting 'modules'",
+            "core/leak_alias.py:", "modules/bad_mod/app_alias.py:", "sys.path reflection bypass", "forbidden ga(sys, 'path') sys.path reflection bypass",
         ):
             assert any(tok in e for e in neg_errs), f"[GLOBAL-ARC-31] Missed violation '{tok}' in {neg_errs}"
         assert sum("modules.isfyou_builder" in e for e in neg_errs) == 2 and sum("modules.other_mod" in e for e in neg_errs) == 2
-        assert sum("from sys import path" in e for e in neg_errs) == 2 and sum("from site import addsitedir" in e for e in neg_errs) == 2
-        assert sum("sys.path assignment bypass" in e for e in neg_errs) == 2 and sum("sys.path augmented assignment bypass" in e for e in neg_errs) == 2
-        assert sum("geo-etl sys.path injection targeting 'modules'" in e for e in neg_errs) == 2
+        assert sum("from sys import path" in e for e in neg_errs) == 2 and sum("from site import addsitedir" in e for e in neg_errs) == 4
+        assert sum("sys.path assignment bypass" in e for e in neg_errs) == 4 and sum("sys.path augmented assignment bypass" in e for e in neg_errs) == 4
+        assert sum("geo-etl sys.path injection targeting 'modules'" in e for e in neg_errs) == 4
+        assert sum("sys.path reflection bypass" in e for e in neg_errs) == 8
 
         # 4. End-to-end root tool non-descent into synthetic modules/synth_mod/
         self.assert_root_tools_non_descent(

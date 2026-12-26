@@ -85,7 +85,7 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
         assert list((s_repo / "tmp").glob("*.tmp.*")) == []
         assert s_tool.check_stamp() is True
 
-        # 3. Non-Python SSOT declarative targeting on repo_root (21 declarative rules incl. 7 root/sandbox/prompt rules)
+        # 3. Non-Python SSOT declarative targeting on repo_root (22 declarative rules incl. 8 root/sandbox/prompt rules)
         t_csv_sov = "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_csv_sovereignty_and_docs.py"
         t_csv_fp = "tests/global_arc/ssot_sync/test_GLOBAL_ARC_30_canonical_footprint_cascade.py"
         t_exp01 = "tests/reg/exports/test_REG_EXP_01_commercial_exports_invariants.py"
@@ -128,7 +128,7 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
             assert {t_yaml, t_exp03_sql, t_exp03_kit}.issubset(CheckQaTool.resolve_impacted_tests(repo_root, [tpl_path]))
 
         for mk_path in ("makefiles/00_helpers.mk", "makefiles/04_dag_exports.mk", "Makefile"):
-            assert t_check_qa in CheckQaTool.resolve_impacted_tests(repo_root, [mk_path])
+            assert set(CheckQaTool.resolve_impacted_tests(repo_root, [mk_path])) == {t_check_qa, t_orc_iso, t_aws_iso}
 
         for sp_path in ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_01.yaml", "docs/ssot/yaml/specs/global_arc/GLOBAL_ARC_28.yaml"):
             assert {t_yaml, t_perim, t_bind}.issubset(CheckQaTool.resolve_impacted_tests(repo_root, [sp_path]))
@@ -144,7 +144,8 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
             ("config/audit_rules.yaml", {t_yaml, t_ws_int, t_check_qa}),
             ("Dockerfile.sandbox", {t_exp04}),
             ("requirements-sandbox.txt", {t_exp04}),
-            ("docker-compose.yml", {t_arc42, t_exp04, t_val10}),
+            ("docker-compose.yml", {t_arc42, t_exp04, t_val10, t_mod_iso}),
+            (".dockerignore", {t_mod_iso}),
             ("docs/ssot/prompt_initio.txt", {t_ssot_fr, t_pub_ssot}),
         ):
             assert set(CheckQaTool.resolve_impacted_tests(repo_root, [root_f])) == exp_set
@@ -165,7 +166,7 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
             "docs/ssot/yaml/specs/notes.txt", "docs/ssot/yaml/pipeline/notes.txt", "docs/missions/618_oneshot.md",
             "docs/missions/_archive/001_old.md", "docs/missions/015_notes.txt", "docs/prompts/README.md",
             "meta_prompt.yaml.bak", "docs/meta_prompt.yaml", "mypy.ini.bak", "docs/.gitignore", "config/audit_rules.yaml.bak",
-            "Dockerfile.sandbox.bak", "requirements-sandbox.txt.bak", "docker-compose.yml.bak", "docs/prompt_initio.txt",
+            "Dockerfile.sandbox.bak", "requirements-sandbox.txt.bak", "docker-compose.yml.bak", "docs/.dockerignore", ".dockerignore.bak", "docs/prompt_initio.txt",
         ):
             assert CheckQaTool.resolve_impacted_tests(repo_root, [ignored_rel]) == []
 
@@ -173,7 +174,7 @@ class TestToolDevex01CheckQaStampBrussels(BaseGeoETLTest):
             s_repo, [
                 "config/ini/global_dags.ini", "makefiles/00_helpers.mk", "docs/ssot/yaml/specs/tool/TOOL_DEVEX_01.yaml",
                 "docs/missions/015_plan_medium_suite_tests_couverture_et_rapidite.md", "docs/prompts/run_write.txt", "meta_prompt.yaml",
-                "mypy.ini", ".gitignore", "config/audit_rules.yaml", "Dockerfile.sandbox", "requirements-sandbox.txt", "docker-compose.yml", "docs/ssot/prompt_initio.txt",
+                "mypy.ini", ".gitignore", "config/audit_rules.yaml", "Dockerfile.sandbox", "requirements-sandbox.txt", "docker-compose.yml", ".dockerignore", "docs/ssot/prompt_initio.txt",
             ],
         ) == []
 
