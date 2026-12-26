@@ -9,11 +9,9 @@ from core.logic_build_portal import PortalBuilderProcessor
 from core.mini_portal_rewriter import inject_mini_portal_seo
 from tests.mixin_builder_fixture import BuilderFixtureMixin
 from tests.site_audit_helpers import (
-    assert_jinja_pages_a11y_and_seo,
-    assert_pro_full_mini_portals,
+    assert_public_a11y_seo_and_catalog,
     assert_public_logo_contract,
-    assert_sample_mini_portals,
-    assert_sitemap_css_catalog_and_mini_portals,
+    assert_public_mini_portals,
 )
 from tools.publish_public import PublishPublicTool, REQUIRED_PUBLIC_FILES
 
@@ -58,8 +56,7 @@ def test_BUILDER_SITE_02_public_jinja_render_samples_and_legal(builder_workspace
     assert '<div class="badge">Compliance · ATTRIBUTION</div>' in legal_idx and "13 official" not in legal_idx
     assert "13 official" not in (pub_dir / "legal/attribution/index.html").read_text(encoding="utf-8")
 
-    assert_sample_mini_portals(pub_dir)
-    assert_pro_full_mini_portals(pub_dir, index_html, datasets_idx)
+    assert_public_mini_portals(pub_dir, index_html, datasets_idx)
     assert_public_logo_contract(pub_dir)
 
     assert list(pub_dir.rglob("*.parquet")) == []
@@ -77,8 +74,7 @@ def test_BUILDER_SITE_02_a11y_seo_sitemap_css_and_catalog_parity(
 ) -> None:
     """[BUILDER-SITE-02] Verifies HTML5 landmarks, ARIA, img/link security, SEO/OG, XML sitemap, CSS, logo, and catalog parity."""
     ws, cfg, pub_dir = public_built_workspace
-    assert_jinja_pages_a11y_and_seo(pub_dir)
-    assert_sitemap_css_catalog_and_mini_portals(ws, cfg, pub_dir)
+    assert_public_a11y_seo_and_catalog(ws, cfg, pub_dir)
     assert_public_logo_contract(pub_dir)
     once = inject_mini_portal_seo("<html><head></head></html>", "index.html", "index", Path("samples/x"), {"title": "X"}, "FREE_SAMPLE", "https://isfyou.com")
     assert inject_mini_portal_seo(once, "index.html", "index", Path("samples/x"), {"title": "X"}, "FREE_SAMPLE", "https://isfyou.com") == once

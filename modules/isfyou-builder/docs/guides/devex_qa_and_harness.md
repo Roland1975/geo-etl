@@ -33,7 +33,7 @@ make audit-public                      # Contrôle IP/contenu/liens sur dist/pub
 make audit-public src=custom/dir       # Contrôle ciblé sur un répertoire alternatif
 ```
 
-> **Note `make tree`** : `make tree` est un utilitaire local d'inventaire destiné à régénérer `tmp/repo_tree.txt` (`excluded=data,tmp,caches,oneshot_oms`, exclusion déterministe de `docs/missions/_archive/`, `docs/missions/0[5-9][0-9]_*` et `docs/missions/[1-9][0-9][0-9]_*`, conservation des OM génériques `001..049`, compacité `<= 200 L`) ; il est volontairement exclu des prompts `docs/prompts/*` et du catalogue d'OM génériques `001..007` (qui consomment `/app/tmp/repo_tree.txt` en lecture seule).
+> **Note `make tree`** : `make tree` est un utilitaire local d'inventaire destiné à régénérer `tmp/repo_tree.txt` (`excluded=data,tmp,caches,oneshot_oms`, exclusion déterministe de `docs/missions/_archive/`, `docs/missions/0[5-9][0-9]_*` et `docs/missions/[1-9][0-9][0-9]_*`, conservation des OM génériques `001..049`, compacité `<= 215 L`) ; il est volontairement exclu des prompts `docs/prompts/*` et du catalogue d'OM génériques `001..007` (qui consomment `/app/tmp/repo_tree.txt` en lecture seule).
 
 ---
 
@@ -67,7 +67,7 @@ La séparation entre le conteneur `isfyou-builder` et l'hôte parent `geo-etl` e
 
 - **Filtrage `om_targets` (`001`)** : piloté côté hôte (`orchestrator/`), l'OM `001` accepte `om_targets="003,004"` pour restreindre l'audit aux OM désignés, ou `om_targets="all"` (ou omis) pour un audit complet `001..007`, avec auto-spawn libre de missions atomiques `WRITE_COMMIT` par OM ciblé dans le bloc `isfyou-builder`.
 
-- **Plage one-shot (`050..999`)** : missions manuelles ou auto-spawnées `WRITE_COMMIT` (`max_spawn_depth: 1`), gitignorées, archivées sous `docs/missions/_archive/`, et exclues de manière déterministe de `tmp/repo_tree.txt` (`docs/missions/_archive/`, `docs/missions/0[5-9][0-9]_*`, `docs/missions/[1-9][0-9][0-9]_*`, en-tête `excluded=data,tmp,caches,oneshot_oms`), garantissant la conservation des OM génériques `001..049` et une compacité `<= 200 L`.
+- **Plage one-shot (`050..999`)** : missions manuelles ou auto-spawnées `WRITE_COMMIT` (`max_spawn_depth: 1`), gitignorées, archivées sous `docs/missions/_archive/`, et exclues de manière déterministe de `tmp/repo_tree.txt` (`docs/missions/_archive/`, `docs/missions/0[5-9][0-9]_*`, `docs/missions/[1-9][0-9][0-9]_*`, en-tête `excluded=data,tmp,caches,oneshot_oms`), garantissant la conservation des OM génériques `001..049` et une compacité `<= 215 L`.
 - **Contrat machine (`config/agent_harness_contract.yaml`)** : définit les balises `AUTO_PLAN_MANIFEST`, les modes `READ_ONLY` / `READ_ONLY_PLAN` / `WRITE_COMMIT`, l'en-tête 4 lignes + `6` sections canoniques, et le budget de découpage (`<= 12` fichiers hors `docs/` normatif, Fail-Fast `> 15`).
 - **Immuabilité & KV-Cache** :
   - `docs/ssot/prompt_initio.txt` est un gabarit statique **immuable** (`< 2 500 B`).

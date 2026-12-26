@@ -51,93 +51,67 @@ def assert_public_logo_contract(pub_dir: Path) -> None:
     assert audit_public_logo(pub_dir) == []
 
 
-def assert_sample_mini_portals(pub_dir: Path) -> None:
-    """Verify rewritten FREE_SAMPLE mini-portals, relative links, breadcrumbs, and QA assets."""
+def assert_public_mini_portals(pub_dir: Path, index_html: str, datasets_idx: str) -> None:
+    """Verify rewritten FREE_SAMPLE and PRO_FULL mini-portals, detail cards, links, breadcrumbs, and QA assets."""
+    def _check_mp(root: Path, route_id: str, qa_file: str, root_up: str, cat_up: str, cat_lbl: str, crumb_tok: str) -> str:
+        idx = (root / "index.html").read_text(encoding="utf-8")
+        assert '<html lang="en">' in idx and "../../../style.css" not in idx
+        assert "../../../../../data/" not in idx and "../../../../../legal/" not in idx
+        assert 'href="style.css"' in idx and f'href="qa/{qa_file}"' in idx
+        assert f'src="assets/{route_id}_m1.svg"' in idx and f'src="assets/{route_id}_m1_alt.svg"' in idx
+        assert f'href="{root_up}data/eula/DIRECT_B2B_EULA_TEMPLATE.md"' in idx
+        assert f'href="{root_up}index.html">Root</a>' in idx and f'href="{cat_up}index.html">Catalog</a>' in idx
+        assert 'href="../index.html">Parent</a>' in idx and crumb_tok in idx
+        assert f'<a href="{root_up}index.html">Home</a><span class="sep" aria-hidden="true">/</span><a href="{cat_up}index.html">{cat_lbl}</a>' in idx
+        assert (root / "assets" / f"{route_id}_m1.svg").is_file() and (root / "assets" / f"{route_id}_m1_alt.svg").is_file()
+        assert (root / "qa" / qa_file).is_file()
+        return idx
+
     for slug, route_id in (("brussels-uccle", "dr_sample_brussels_free"), ("arlon-lux-border", "dr_sample_arlon_lux_border")):
         s_root = pub_dir / "samples" / slug
-        sample_idx = (s_root / "index.html").read_text(encoding="utf-8")
-        assert '<html lang="en">' in sample_idx and "../../../style.css" not in sample_idx
-        assert "../../../../../data/" not in sample_idx and "../../../../../legal/" not in sample_idx
-        assert 'href="style.css"' in sample_idx and 'href="qa/sample_01_address_grid_res12.txt"' in sample_idx
-        assert f'src="assets/{route_id}_m1.svg"' in sample_idx and f'src="assets/{route_id}_m1_alt.svg"' in sample_idx
-        assert 'href="../../data/eula/DIRECT_B2B_EULA_TEMPLATE.md"' in sample_idx
-        assert 'href="../../index.html">Root</a>' in sample_idx and 'href="../index.html">Catalog</a>' in sample_idx
-        assert 'href="../index.html">Parent</a>' in sample_idx and 'href="../../../index.html"' not in sample_idx
-        assert '<a href="../../index.html">Home</a><span class="sep" aria-hidden="true">/</span><a href="../index.html">Free Samples</a>' in sample_idx
-        assert '<span class="crumb-current" aria-current="page">' in sample_idx
-        assert (s_root / "assets" / f"{route_id}_m1.svg").is_file() and (s_root / "assets" / f"{route_id}_m1_alt.svg").is_file()
-        assert (s_root / "qa" / "sample_01_address_grid_res12.txt").is_file()
+        sample_idx = _check_mp(s_root, route_id, "sample_01_address_grid_res12.txt", "../../", "../", "Free Samples", '<span class="crumb-current" aria-current="page">')
+        assert 'href="../../../index.html"' not in sample_idx
         table_html = (s_root / "sample_01_address_grid_res12.html").read_text(encoding="utf-8")
         assert "../../../style.css" not in table_html and 'href="style.css"' in table_html
         assert 'href="qa/sample_01_address_grid_res12.txt"' in table_html and '<a href="index.html">' in table_html
 
-
-def assert_pro_full_mini_portals(pub_dir: Path, index_html: str, datasets_idx: str) -> None:
-    """Verify PRO_FULL dataset detail cards, rewritten mini-portals, breadcrumbs, and sample links."""
-    pro_checks = (
+    for slug, route_id, exp_smp in (
         ("benelux-fr-de", "dr_corridor_public", "arlon-lux-border"),
         ("belgium-national", "dr_be_public", "brussels-uccle"),
         ("luxembourg-greater-region", "dr_lu_cb_public", "arlon-lux-border"),
-    )
-    for slug, route_id, expected_sample_slug in pro_checks:
+    ):
         assert f'href="datasets/{slug}/portal/index.html"' in index_html and f'href="../datasets/{slug}/portal/index.html"' in datasets_idx
         detail_html = (pub_dir / "datasets" / slug / "index.html").read_text(encoding="utf-8")
         assert "13 official" not in detail_html and f'href="../../datasets/{slug}/portal/index.html"' in detail_html
-        assert f'href="../../samples/{expected_sample_slug}/index.html">Try Free Sample (' in detail_html
+        assert f'href="../../samples/{exp_smp}/index.html">Try Free Sample (' in detail_html
         detail_fig = detail_html.split('<figure class="map-frame">', 1)[1].split("</figure>", 1)[0]
         assert 'width="1600" height="900"' in detail_fig and 'decoding="async"' in detail_fig and '<figcaption class="map-caption">' in detail_fig
         p_root = pub_dir / "datasets" / slug / "portal"
-        pro_idx = (p_root / "index.html").read_text(encoding="utf-8")
-        assert '<html lang="en">' in pro_idx and "../../../style.css" not in pro_idx
-        assert "../../../../../data/" not in pro_idx and "../../../../../legal/" not in pro_idx
-        assert 'href="style.css"' in pro_idx and 'href="qa/pro_full_04_urban_poles_ref.txt"' in pro_idx
-        assert f'src="assets/{route_id}_m1.svg"' in pro_idx and f'src="assets/{route_id}_m1_alt.svg"' in pro_idx
-        assert 'href="../../../data/eula/DIRECT_B2B_EULA_TEMPLATE.md"' in pro_idx
-        assert 'href="../../../index.html">Root</a>' in pro_idx and 'href="../../index.html">Catalog</a>' in pro_idx
-        assert 'href="../index.html">Parent</a>' in pro_idx
-        assert '<a href="../../../index.html">Home</a><span class="sep" aria-hidden="true">/</span><a href="../../index.html">Datasets</a>' in pro_idx
-        assert '<span class="crumb-current" aria-current="page">Interactive Mini-Portal</span>' in pro_idx
-        assert (p_root / "assets" / f"{route_id}_m1.svg").is_file() and (p_root / "assets" / f"{route_id}_m1_alt.svg").is_file()
-        assert (p_root / "qa" / "pro_full_04_urban_poles_ref.txt").is_file()
+        _check_mp(p_root, route_id, "pro_full_04_urban_poles_ref.txt", "../../../", "../../", "Datasets", '<span class="crumb-current" aria-current="page">Interactive Mini-Portal</span>')
         pro_tbl = (p_root / "pro_full_04_urban_poles_ref.html").read_text(encoding="utf-8")
         assert 'href="qa/pro_full_04_urban_poles_ref.txt"' in pro_tbl and "free_sample/FREE_SAMPLE/" not in pro_tbl
-        assert f'href="../../../samples/{expected_sample_slug}/index.html#sql-sample_m6"' in pro_tbl and '<a href="index.html">Interactive Mini-Portal</a>' in pro_tbl
+        assert f'href="../../../samples/{exp_smp}/index.html#sql-sample_m6"' in pro_tbl and '<a href="index.html">Interactive Mini-Portal</a>' in pro_tbl
 
 
-def assert_jinja_pages_a11y_and_seo(pub_dir: Path) -> None:
-    """Verify HTML5 landmarks, ARIA, images, external link security, and SEO/OG tags across JINJA_PAGES."""
+def assert_public_a11y_seo_and_catalog(ws: Path, cfg: Mapping[str, Any], pub_dir: Path) -> None:
+    """Verify JINJA_PAGES landmarks/ARIA/SEO, sitemap.xml, site.css palette, YAML/INI parity, and mini-portal SEO/CSS."""
     for page_rel in JINJA_PAGES:
         txt = (pub_dir / page_rel).read_text(encoding="utf-8")
         assert '<html lang="en">' in txt and txt.endswith("\n"), page_rel
-        for landmark in ("<header", "</header>", "<nav", "</nav>", '<main id="main-content"', "</main>", "<footer", "</footer>"):
-            assert landmark in txt, f"{page_rel} missing {landmark}"
+        assert all(lm in txt for lm in ("<header", "</header>", "<nav", "</nav>", '<main id="main-content"', "</main>", "<footer", "</footer>")), page_rel
         assert txt.count("<h1") == 1 and txt.count("</h1>") == 1, page_rel
         assert 'aria-label="Primary navigation"' in txt and '<a class="skip-link" href="#main-content">' in txt, page_rel
-        if page_rel == "index.html":
-            assert txt.count('aria-current="page"') == 1
-        else:
-            assert 'aria-label="Breadcrumb"' in txt and '<span class="crumb-current" aria-current="page">' in txt and txt.count('aria-current="page"') == 2
-        imgs = re.findall(r"<img\b[^>]*>", txt)
-        assert len(imgs) >= (2 if page_rel in MAP_IMG_PAGES else 1), page_rel
-        for tag in imgs:
-            assert re.search(r'\balt="[^"]+"', tag), f"{page_rel} empty/missing alt: {tag}"
-            assert re.search(r'\bwidth="\d+"', tag) and re.search(r'\bheight="\d+"', tag), f"{page_rel} missing dims: {tag}"
-        ext_links = re.findall(r'<a\b[^>]*target="_blank"[^>]*>', txt)
-        assert any("https://www.linkedin.com/in/roland-civet/" in tag for tag in ext_links), page_rel
-        for tag in ext_links:
-            rel_m = re.search(r'\brel="([^"]+)"', tag)
-            assert rel_m is not None and {"noopener", "noreferrer"}.issubset(set(rel_m.group(1).split())), tag
+        assert (txt.count('aria-current="page"') == 1) if page_rel == "index.html" else (
+            'aria-label="Breadcrumb"' in txt and '<span class="crumb-current" aria-current="page">' in txt and txt.count('aria-current="page"') == 2
+        )
+        imgs, ext_links = re.findall(r"<img\b[^>]*>", txt), re.findall(r'<a\b[^>]*target="_blank"[^>]*>', txt)
+        assert len(imgs) >= (2 if page_rel in MAP_IMG_PAGES else 1) and all(re.search(r'\balt="[^"]+"', t) and re.search(r'\bwidth="\d+"', t) and re.search(r'\bheight="\d+"', t) for t in imgs), page_rel
+        assert any("https://www.linkedin.com/in/roland-civet/" in t for t in ext_links), page_rel
+        assert all((m := re.search(r'\brel="([^"]+)"', t)) is not None and {"noopener", "noreferrer"}.issubset(set(m.group(1).split())) for t in ext_links), page_rel
         assert re.search(r'\bclass="\s*"', txt) is None and '<meta name="theme-color" content="#0B1120">' in txt, page_rel
-        assert re.search(r'<meta name="description" content="[^"]+">', txt) is not None
-        assert re.search(r'<link rel="canonical" href="https://isfyou\.com/[^"]*">', txt) is not None
-        for meta_tok in ('property="og:type"', 'property="og:site_name"', 'property="og:title"', 'property="og:description"', 'property="og:url"', 'name="twitter:card"'):
-            assert meta_tok in txt, f"{page_rel} missing {meta_tok}"
-
-
-def assert_sitemap_css_catalog_and_mini_portals(ws: Path, cfg: Mapping[str, Any], pub_dir: Path) -> None:
-    """Verify sitemap.xml, site.css palette, YAML/INI catalog parity, and mini-portal SEO/CSS stripping."""
-    sitemap_txt = (pub_dir / "sitemap.xml").read_text(encoding="utf-8")
-    ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+        assert re.search(r'<meta name="description" content="[^"]+">', txt) is not None and re.search(r'<link rel="canonical" href="https://isfyou\.com/[^"]*">', txt) is not None
+        assert all(tok in txt for tok in ('property="og:type"', 'property="og:site_name"', 'property="og:title"', 'property="og:description"', 'property="og:url"', 'name="twitter:card"')), page_rel
+    sitemap_txt, ns = (pub_dir / "sitemap.xml").read_text(encoding="utf-8"), "{http://www.sitemaps.org/schemas/sitemap/0.9}"
     sm_root = ET.fromstring(sitemap_txt)
     url_nodes = sm_root.findall(f"{ns}url")
     locs = [u.findtext(f"{ns}loc") or "" for u in url_nodes]
@@ -152,15 +126,12 @@ def assert_sitemap_css_catalog_and_mini_portals(ws: Path, cfg: Mapping[str, Any]
     css_txt = (pub_dir / "assets/css/site.css").read_text(encoding="utf-8")
     assert all(tok in css_txt for tok in ("#0B1120", "#22D3EE", ":focus-visible", "@media (max-width: 640px)", "@media (prefers-reduced-motion: reduce)"))
     assert all(hx not in css_txt.upper() for hx in ("#CC79A7", "#332288", "#882255"))
-
     catalog = yaml.safe_load((ws / "config/site_public_catalog.yaml").read_text(encoding="utf-8"))
     assert len(catalog["public_datasets"]) == 3 and all(d["sku_id"] == "PRO_FULL" for d in catalog["public_datasets"])
-    assert len(catalog["public_samples"]) == 2 and all(s["sku_id"] == "FREE_SAMPLE" for s in catalog["public_samples"])
-    assert len(catalog["legal_documents"]) == 3
+    assert len(catalog["public_samples"]) == 2 and all(s["sku_id"] == "FREE_SAMPLE" for s in catalog["public_samples"]) and len(catalog["legal_documents"]) == 3
     ini_pub = [t.strip() for t in str(cfg["public_scope.allowed_public_territories"]).split(",") if t.strip()]
     ini_smp = [t.strip() for t in str(cfg["public_scope.allowed_sample_territories"]).split(",") if t.strip()]
     assert [d["territory_slug"] for d in catalog["public_datasets"]] == ini_pub and [s["territory_slug"] for s in catalog["public_samples"]] == ini_smp
-
     mp_dirs = [*(pub_dir / "samples" / s for s in ("brussels-uccle", "arlon-lux-border")),
                *(pub_dir / "datasets" / s / "portal" for s in ("benelux-fr-de", "belgium-national", "luxembourg-greater-region"))]
     mp_htmls = sorted(p for d in mp_dirs for p in d.glob("*.html"))
@@ -170,11 +141,8 @@ def assert_sitemap_css_catalog_and_mini_portals(ws: Path, cfg: Mapping[str, Any]
         exp_canon = f"https://isfyou.com/{rel_p[:-10]}" if hp.name == "index.html" else f"https://isfyou.com/{rel_p}"
         assert len(re.findall(r'<meta name="description" content="[^"]+">', htxt)) == 1, rel_p
         assert htxt.count(f'<link rel="canonical" href="{exp_canon}">') == 1 and htxt.count('rel="canonical"') == 1, rel_p
-        if hp.name == "index.html":
-            assert exp_canon in expected_locs and exp_canon in locs
-    for d in mp_dirs:
-        mp_css = (d / "style.css").read_text(encoding="utf-8")
-        assert ".badge-private" not in mp_css and ".badge-public" in mp_css and ".badge-free_sample" in mp_css
+        assert hp.name != "index.html" or (exp_canon in expected_locs and exp_canon in locs)
+    assert all(".badge-private" not in t and ".badge-public" in t and ".badge-free_sample" in t for t in ((d / "style.css").read_text(encoding="utf-8") for d in mp_dirs))
     assert ".badge-private" in (ws / "data/pins/v1.03.01/exports/release_v1.03.01/datarade/docs/portal/style.css").read_text(encoding="utf-8")
 
 

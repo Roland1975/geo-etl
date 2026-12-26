@@ -15,19 +15,14 @@ from tools.build_portal import BuildPortalTool, main as build_portal_main
 from tools.publish_public import PublishPublicTool
 
 
-def test_BUILDER_BUILD_03_processor_targets_and_cli(
-    builder_workspace: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_BUILDER_BUILD_03_processor_targets_and_cli(builder_workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """[BUILDER-BUILD-03] Verifies public/all build targets, Fail-Fast target rejection, and BuildPortalTool CLI."""
     cfg = load_config(builder_workspace)
     proc = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg)
     assert not hasattr(proc, "build_private_dist")
-
     res_pub = proc.run_build(target="public")
     assert res_pub["target"] == "public" and "private" not in res_pub
-    assert res_pub["public"]["rendered_pages_count"] == 10 and res_pub["public"]["sample_pages_count"] == 4
-    assert res_pub["public"]["dataset_portal_pages_count"] == 6
+    assert res_pub["public"]["rendered_pages_count"] == 10 and res_pub["public"]["sample_pages_count"] == 4 and res_pub["public"]["dataset_portal_pages_count"] == 6
     pub_dir = Path(res_pub["public"]["public_dist_dir"])
     assert list(pub_dir.rglob("*.parquet")) == []
     assert len(list((pub_dir / "samples/arlon-lux-border/assets").glob("dr_sample_arlon_lux_border_*.svg"))) == 2
@@ -41,28 +36,19 @@ def test_BUILDER_BUILD_03_processor_targets_and_cli(
     assert res_all["public"]["rendered_pages_count"] == 10 and res_all["public"]["dataset_portal_pages_count"] == 6
     assert res_all["public"]["sample_pages_count"] == res_all["datarade"]["sample_pages_count"] == 4
     assert res_all["datarade"]["listings_count"] == 3 and res_all["datarade"]["guards_status"] == "PASS"
-
-    pub_all_dir = Path(res_all["public"]["public_dist_dir"])
-    dr_all_dir = Path(res_all["datarade"]["datarade_dist_dir"])
+    pub_all_dir, dr_all_dir = Path(res_all["public"]["public_dist_dir"]), Path(res_all["datarade"]["datarade_dist_dir"])
     assert list(pub_all_dir.rglob("*.parquet")) == [] and list(dr_all_dir.rglob("*.parquet")) == []
-    pro_slugs = {"benelux-fr-de", "belgium-national", "luxembourg-greater-region"}
+    pro_slugs, sample_slugs = {"benelux-fr-de", "belgium-national", "luxembourg-greater-region"}, {"brussels-uccle", "arlon-lux-border"}
     assert {p.name for p in (pub_all_dir / "datasets").iterdir() if p.is_dir()} == pro_slugs
     assert {p.stem for p in (dr_all_dir / "listings").glob("*.json")} == pro_slugs
     for slug in sorted(pro_slugs):
-        assert (pub_all_dir / f"datasets/{slug}/index.html").is_file()
-        assert (pub_all_dir / f"datasets/{slug}/portal/index.html").is_file()
+        assert (pub_all_dir / f"datasets/{slug}/index.html").is_file() and (pub_all_dir / f"datasets/{slug}/portal/index.html").is_file()
         assert (dr_all_dir / f"listings/{slug}.md").is_file()
         js_doc = json.loads((dr_all_dir / f"listings/{slug}.json").read_text(encoding="utf-8"))
-        assert js_doc["slug"] == slug and js_doc["sku_id"] == "PRO_FULL"
-        assert js_doc["gtfs_operators_count"] == 13 and js_doc["crs"] == "OGC:CRS84"
-    sample_slugs = {"brussels-uccle", "arlon-lux-border"}
+        assert js_doc["slug"] == slug and js_doc["sku_id"] == "PRO_FULL" and js_doc["gtfs_operators_count"] == 13 and js_doc["crs"] == "OGC:CRS84"
     assert {p.name for p in (pub_all_dir / "samples").iterdir() if p.is_dir()} == sample_slugs
     assert {p.name for p in (dr_all_dir / "samples").iterdir() if p.is_dir()} == sample_slugs
-    for sub, fname in (
-        ("attribution", "ATTRIBUTION_AND_LICENSES.txt"),
-        ("eula", "DIRECT_B2B_EULA_TEMPLATE.md"),
-        ("privacy", "PRIVACY_GDPR_STATEMENT.md"),
-    ):
+    for sub, fname in (("attribution", "ATTRIBUTION_AND_LICENSES.txt"), ("eula", "DIRECT_B2B_EULA_TEMPLATE.md"), ("privacy", "PRIVACY_GDPR_STATEMENT.md")):
         assert (pub_all_dir / f"data/{sub}/{fname}").read_text(encoding="utf-8") == (dr_all_dir / f"legal/{fname}").read_text(encoding="utf-8")
     with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*Invalid build target"):
         proc.run_build(target="private")
@@ -98,13 +84,12 @@ def test_BUILDER_BUILD_03_base_builder_hygiene_and_io_utilities(builder_workspac
     assert written.read_text(encoding="utf-8") == "OGC:CRS84 #0B1120\n" and list(target_dir.glob("*.tmp.*")) == []
     assert builder.sha256_file(written) == hashlib.sha256(b"OGC:CRS84 #0B1120\n").hexdigest()
     assert builder.format_compact_count(14_968_592) == "14.97M" and builder.format_compact_count(48_000) == "48.0k" and builder.format_compact_count(820) == "820"
-    ok_out = builder_workspace / "data/isfyou-builder/dist/public"
+    ok_out, rel_site = builder_workspace / "data/isfyou-builder/dist/public", builder_workspace / "site_out_local"
     assert builder.assert_confined_output_dir(ok_out, "ok") == ok_out.resolve()
-    rel_site = builder_workspace / "site_out_local"
     b_local = BaseBuilder(root_dir=builder_workspace, config={**cfg, "paths.site_out_dir": rel_site.as_posix()})
     for bad_dir in (
-        builder_workspace, builder_workspace.parent / "escape", builder_workspace / "data",
-        builder_workspace / "data/pins", builder_workspace / "data/common", builder_workspace / "data/ssot", Path("/site_out"),
+        builder_workspace, builder_workspace.parent / "escape", builder_workspace / "data", builder_workspace / "data/pins",
+        builder_workspace / "data/common", builder_workspace / "data/ssot", Path("/site_out"),
         builder_workspace / "core", builder_workspace / "config", builder_workspace / "data/batches", ok_out.parent,
     ):
         with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\]"):
@@ -130,21 +115,19 @@ def test_BUILDER_BUILD_03_mini_portal_fail_fast_guards(builder_workspace: Path) 
     """[BUILDER-BUILD-03] Verifies Fail-Fast rejection for PRIVATE_OFFER, invalid portal_kind, and traversal paths."""
     cfg = load_config(builder_workspace)
     proc = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg)
-    datarade_dir = proc.resolve_exports_release_dir()["datarade_dir"]
-    out_dir = builder_workspace / "data/isfyou-builder/dist/public_guard_check"
+    datarade_dir, out_dir = proc.resolve_exports_release_dir()["datarade_dir"], builder_workspace / "data/isfyou-builder/dist/public_guard_check"
     base_entry = {
         "slug": "be-guard", "territory_slug": "be_national", "route_id": "dr_be_public", "title": "Belgium National",
-        "sku_id": "PRO_FULL", "portal_entry_rel": "datasets/belgium-national/portal/index.html",
-        "source_portal_subpath": "docs/portal/be_national/public/PRO_FULL",
+        "sku_id": "PRO_FULL", "portal_entry_rel": "datasets/belgium-national/portal/index.html", "source_portal_subpath": "docs/portal/be_national/public/PRO_FULL",
     }
-    with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*Unsupported public mini-portal kind"):
-        proc._copy_and_rewrite_mini_portal(datarade_dir, base_entry, out_dir, "private", {})
-    with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*sku_id"):
-        proc._copy_and_rewrite_mini_portal(datarade_dir, {**base_entry, "sku_id": "PRIVATE_OFFER"}, out_dir, "public", {})
-    with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*portal_entry_rel"):
-        proc._copy_and_rewrite_mini_portal(datarade_dir, {**base_entry, "portal_entry_rel": "../escape/index.html"}, out_dir, "public", {})
-    with pytest.raises(FileNotFoundError, match=r"\[BUILDER-BUILD-03\].*Missing upstream mini-portal directory"):
-        proc._copy_and_rewrite_mini_portal(datarade_dir, {**base_entry, "source_portal_subpath": "docs/portal/missing/public/PRO_FULL"}, out_dir, "public", {})
+    for exc_cls, pat, overrides, pkind in (
+        (ValueError, r"\[BUILDER-BUILD-03\].*Unsupported public mini-portal kind", {}, "private"),
+        (ValueError, r"\[BUILDER-BUILD-03\].*sku_id", {"sku_id": "PRIVATE_OFFER"}, "public"),
+        (ValueError, r"\[BUILDER-BUILD-03\].*portal_entry_rel", {"portal_entry_rel": "../escape/index.html"}, "public"),
+        (FileNotFoundError, r"\[BUILDER-BUILD-03\].*Missing upstream mini-portal directory", {"source_portal_subpath": "docs/portal/missing/public/PRO_FULL"}, "public"),
+    ):
+        with pytest.raises(exc_cls, match=pat):
+            proc._copy_and_rewrite_mini_portal(datarade_dir, {**base_entry, **overrides}, out_dir, pkind, {})
     ctx = proc.load_upstream_context()
     for bad_raw in ("../escape.txt", "/tmp/abs.txt", ""):
         bad_cat = {**ctx["catalog"], "legal_documents": [{**ctx["catalog"]["legal_documents"][0], "datarade_raw_rel_path": bad_raw}]}
@@ -160,55 +143,37 @@ def test_BUILDER_BUILD_03_mini_portal_fail_fast_guards(builder_workspace: Path) 
 
 def test_BUILDER_BUILD_03_datarade_kit_artifacts_and_manifest(builder_workspace: Path) -> None:
     """[BUILDER-BUILD-03] Verifies build-datarade editorial kit layout, IP filtering, sample links, and SHA-256 seal."""
-    cfg = load_config(builder_workspace)
-    proc = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg)
-    res = proc.run_build(target="datarade")
-    dr = res["datarade"]
+    proc = PortalBuilderProcessor(root_dir=builder_workspace, config=load_config(builder_workspace))
+    dr = proc.run_build(target="datarade")["datarade"]
     kit_dir = Path(dr["datarade_dist_dir"])
-
-    assert kit_dir.name == "v1.03.01_b775-lot327.2"
-    assert list(kit_dir.parent.glob("*.tmp.*")) == [] and list(kit_dir.parent.glob("*.bak.*")) == []
-    assert dr["listings_count"] == 3 and dr["catalog_files_count"] == 3
-    assert dr["sample_pages_count"] == 4 and dr["legal_files_count"] == 3 and dr["guards_status"] == "PASS"
-
+    assert kit_dir.name == "v1.03.01_b775-lot327.2" and list(kit_dir.parent.glob("*.tmp.*")) == [] and list(kit_dir.parent.glob("*.bak.*")) == []
+    assert dr["listings_count"] == 3 and dr["catalog_files_count"] == 3 and dr["sample_pages_count"] == 4 and dr["legal_files_count"] == 3 and dr["guards_status"] == "PASS"
     for slug in ("benelux-fr-de", "belgium-national", "luxembourg-greater-region"):
         md_txt = (kit_dir / f"listings/{slug}.md").read_text(encoding="utf-8")
         js_doc = json.loads((kit_dir / f"listings/{slug}.json").read_text(encoding="utf-8"))
-        assert js_doc["exposure_mode"] == "PUBLIC_LISTING" and js_doc["sku_id"] == "PRO_FULL"
-        assert js_doc["gtfs_operators_count"] == 13 and js_doc["crs"] == "OGC:CRS84"
-        assert js_doc["pricing_hint"].startswith("Starts at EUR ")
-        assert "0 PII" in md_txt and "PUBLIC_LISTING" in md_txt
+        assert js_doc["exposure_mode"] == "PUBLIC_LISTING" and js_doc["sku_id"] == "PRO_FULL" and js_doc["gtfs_operators_count"] == 13 and js_doc["crs"] == "OGC:CRS84"
+        assert js_doc["pricing_hint"].startswith("Starts at EUR ") and "0 PII" in md_txt and "PUBLIC_LISTING" in md_txt
     assert (kit_dir / "listings/README.md").is_file()
-
-    dd_txt = (kit_dir / "catalog/DATA_DICTIONARY.csv").read_text(encoding="utf-8")
+    dd_txt, matrix_txt = (kit_dir / "catalog/DATA_DICTIONARY.csv").read_text(encoding="utf-8"), (kit_dir / "catalog/PUBLIC_OFFERS_AND_COVERAGE_MATRIX.md").read_text(encoding="utf-8")
     assert "verticals_pipe" not in dd_txt and "V1_PROPTECH" not in dd_txt and "col_name" in dd_txt
-    matrix_txt = (kit_dir / "catalog/PUBLIC_OFFERS_AND_COVERAGE_MATRIX.md").read_text(encoding="utf-8")
     assert "PUBLIC_LISTING" in matrix_txt and "FREE_SAMPLE" in matrix_txt and "PRIVATE_OFFER" not in matrix_txt
     gj_doc = json.loads((kit_dir / "catalog/territory_boundaries_public.geojson").read_text(encoding="utf-8"))
-    gj_slugs = {f["properties"]["territory_slug"] for f in gj_doc["features"]}
-    assert len(gj_doc["features"]) == 5 and "scheldt_brabant_crossborder" not in gj_slugs
-
+    assert len(gj_doc["features"]) == 5 and "scheldt_brabant_crossborder" not in {f["properties"]["territory_slug"] for f in gj_doc["features"]}
     assert (kit_dir / "assets/01_layers_res12.png").is_file() and (kit_dir / "assets/06_build_vs_buy.svg").is_file()
-    assert not (kit_dir / "assets/05_map_scheldt_brabant_crossborder.svg").exists()
-    assert (kit_dir / "assets/portal_previews/dr_corridor_public_m1.png").is_file()
-    assert not (kit_dir / "assets/portal_previews/dr_be_v1_proptech_m1.png").exists()
-
-    assert list(kit_dir.rglob("*.parquet")) == []
+    assert not (kit_dir / "assets/05_map_scheldt_brabant_crossborder.svg").exists() and (kit_dir / "assets/portal_previews/dr_corridor_public_m1.png").is_file()
+    assert not (kit_dir / "assets/portal_previews/dr_be_v1_proptech_m1.png").exists() and list(kit_dir.rglob("*.parquet")) == []
     for sm_slug, rid in (("brussels-uccle", "dr_sample_brussels_free"), ("arlon-lux-border", "dr_sample_arlon_lux_border")):
         idx_html = (kit_dir / f"samples/{sm_slug}/index.html").read_text(encoding="utf-8")
         assert "../../../../" not in idx_html and "../../legal/DIRECT_B2B_EULA_TEMPLATE.md" in idx_html
         assert "../../listings/README.md" in idx_html and 'href="qa/sample_01_address_grid_res12.txt"' in idx_html
-        assert (kit_dir / f"samples/{sm_slug}/assets/{rid}_m1.svg").is_file()
-        assert (kit_dir / f"samples/{sm_slug}/qa/sample_01_address_grid_res12.txt").is_file()
+        assert (kit_dir / f"samples/{sm_slug}/assets/{rid}_m1.svg").is_file() and (kit_dir / f"samples/{sm_slug}/qa/sample_01_address_grid_res12.txt").is_file()
         assert ".badge-private" not in (kit_dir / f"samples/{sm_slug}/style.css").read_text(encoding="utf-8")
     for l_name in ("ATTRIBUTION_AND_LICENSES.txt", "DIRECT_B2B_EULA_TEMPLATE.md", "PRIVACY_GDPR_STATEMENT.md"):
         assert (kit_dir / "legal" / l_name).is_file()
-
     mf = json.loads(Path(dr["manifest_path"]).read_text(encoding="utf-8"))
     assert mf["schema_version"] == "datarade_editorial_kit_v1" and mf["guards"]["status"] == "PASS"
     assert mf["file_count"] == len(mf["files"]) and dr["total_files_count"] == mf["file_count"] + 1
-    for entry in mf["files"]:
-        assert proc.sha256_file(kit_dir / entry["path"]) == entry["sha256"]
+    assert all(proc.sha256_file(kit_dir / entry["path"]) == entry["sha256"] for entry in mf["files"])
     expected_bundle = hashlib.sha256("\n".join(f"{e['path']}:{e['sha256']}" for e in mf["files"]).encode("utf-8")).hexdigest()
     assert mf["bundle_sha256"] == expected_bundle == dr["bundle_sha256"]
 
