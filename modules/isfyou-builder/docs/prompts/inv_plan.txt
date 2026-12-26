@@ -3,7 +3,7 @@
 Mode lecture seule monophase (`MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN`) : `0` mutation de code ou config, `0` édition de `docs/ssot/prompt_initio.txt`/`PROMPT_FILE`, `0` rejeu ETL (`COMMIT_SHA=READ_ONLY_PLAN`).
 Étanchéité `[GLOBAL-ARC-31]`/`[TOOL-DEVEX-07]` : `0` `git` (hôte), `0` outil parent, `0` AWS (`0` `aws-cli`, `0` `~/.aws`), `:ro` couple actif `({release_id}, {build_id})` (`config/ini/portal_build.ini`, `meta_prompt.yaml`).
 Contrat Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire ou rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
-1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml`, `AGENTS.md` et `config/agent_harness_contract.yaml`.
+1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml` et `config/agent_harness_contract.yaml`.
 2. Lis `/app/tmp/repo_tree.txt` **en 1 tour par tranches parallèles de 200 lignes jusqu'à EOF** afin de relever les chemins et cotes fractales exacts.
 3. Ancre-toi sur les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) en inspectant les cibles et le couple `:ro` actif `({release_id}, {build_id})`.
 4. Écris directement `REPORT_FILE` (`<!-- REPORT_FILE -->` ; phase `run` sautée via `[SKIP RUN MONOPHASE]`) : constats sourcés, cotes fractales, découpage séquentiel atomique et bloc `AUTO_PLAN_MANIFEST` obligatoire à `EXIT 0` (`target: isfyou-builder`, `<= 12` fichiers hors `docs/`, `0 OVER`, `requires_etl_replay: false`, `validation_cmd: make check-q`, `0` chevron dans les champs texte).

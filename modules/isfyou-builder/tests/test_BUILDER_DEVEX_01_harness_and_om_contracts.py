@@ -109,9 +109,13 @@ def test_BUILDER_DEVEX_01_prompt_templates_and_kv_cache() -> None:
         assert dch.GIT_CMD_RE.search(p_txt) is None and all(bad not in p_txt for bad in dch.FORBIDDEN_PARENT_TOOLS)
         assert all(tok in p_txt for tok in ("START_TS", "END_TS", "Single-Writer", "/app/tmp/repo_tree.txt", "[TÉLÉMÉTRIE FIN]"))
         assert "\n- BUILD=" in p_txt
+        assert dch.AGENTS_REREAD_RE.search(p_txt) is None, f"Redundant O(1) AGENTS.md read in {rel}"
         static_prefix, dynamic_suffix = p_txt.split("\n- BUILD=", 1)
         assert "[TÉLÉMÉTRIE FIN]" in static_prefix and re.search(r"\{[A-Z0-9_]+\}", static_prefix) is None
         assert (len(static_prefix) / len(p_txt)) > 0.85 and all(ph in ("\n- BUILD=" + dynamic_suffix) for ph in required_ph)
+    assert "Respecte `meta_prompt.yaml` et `AGENTS.md`" in dch.read_rel("docs/prompts/run_write.txt")
+    assert all(dch.AGENTS_REREAD_RE.search(bad) is not None for bad in ("lis `meta_prompt.yaml` et `AGENTS.md`", "relis AGENTS.md"))
+    assert all(dch.AGENTS_REREAD_RE.search(ok) is None for ok in ("Respecte `meta_prompt.yaml` et `AGENTS.md`", "lis `meta_prompt.yaml`"))
 
     prompt_files = [dch.MODULE_ROOT / "docs/ssot/prompt_initio.txt", *sorted((dch.MODULE_ROOT / "docs/prompts").glob("*.txt"))]
     assert len(prompt_files) == 10, f"Expected 10 prompt files, found {len(prompt_files)}"
@@ -150,6 +154,9 @@ def test_BUILDER_DEVEX_01_generic_om_catalog_001_to_007() -> None:
         assert not missing_toks, f"Missing OM {om_id} token(s) in {rel}: {missing_toks}"
         if om_id == "001":
             assert re.search(r"(?:`?0`?|aucune)\s+alt[ée]ration[^\n]*prompt_initio\.txt", txt, re.IGNORECASE)
+            assert dch.OM001_AUTO_EXCLUDE_RE.search(txt) is not None, "Missing OM 001 auto-exclusion rule for 002..007"
+            assert dch.OM001_AUTO_EXCLUDE_RE.search("auto-exclut 001 pour auditer 002..007") is not None
+            assert dch.OM001_AUTO_EXCLUDE_RE.search('om_targets="all" pour audit complet 001..007') is None
         if om_id == "002":
             assert re.search(r"(?:jamais|interdi\w+)[^\n]*latest|latest[^\n]*(?:jamais|interdi\w+)", txt, re.IGNORECASE)
         if om_id == "004":
@@ -202,7 +209,10 @@ def test_BUILDER_DEVEX_01_readme_and_guides_coherence() -> None:
     portal_doc = dch.read_rel("docs/guides/public_portal.md")
     logo_tokens = ("logo_master.jpeg", "config/static/img/logo.jpeg", "720x200", "100 000", "360x100", "3.4", "3.8", "SOF0", "SOF2")
     assert all(tok in portal_doc for tok in logo_tokens), "Missing logo guard/regeneration token(s) in public_portal.md"
-    assert "001..007" in readme_txt and "007_plan_medium_isolation_etancheite_module.md" in dch.read_rel("docs/guides/devex_qa_and_harness.md")
+    devex_doc = dch.read_rel("docs/guides/devex_qa_and_harness.md")
+    assert "001..007" in readme_txt and "007_plan_medium_isolation_etancheite_module.md" in devex_doc
+    assert dch.OM001_AUTO_EXCLUDE_RE.search(devex_doc) is not None and 'om_targets="001"' in devex_doc and "002..007" in devex_doc
+    assert all(scope in devex_doc for scope in ("geo-etl", "modules/isfyou-builder", "../isfyou-site"))
 
 
 def test_BUILDER_DEVEX_01_repo_tree_excludes_data_and_marks_fractals(tmp_path: Path) -> None:

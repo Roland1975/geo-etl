@@ -3,7 +3,7 @@
 Discipline d'investigation : lecture seule stricte hors `PROMPT_FILE` (ne jamais modifier `docs/ssot/prompt_initio.txt` ni aucun fichier applicatif durant `inv`).
 Étanchéité stricte `[GLOBAL-ARC-31]` / `[TOOL-DEVEX-07]` : `0` commande `git` dans le conteneur (le suivi de version et le commit sont orchestrés côté hôte), `0` outil du dépôt parent, `0` accès AWS (`0` `aws-cli`, `0` `~/.aws`), lecture `:ro` exclusive du couple actif `({release_id}, {build_id})` (`config/ini/portal_build.ini`, `meta_prompt.yaml`).
 Contrat Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire ou rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
-1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml`, `AGENTS.md` et `config/agent_harness_contract.yaml`.
+1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml` et `config/agent_harness_contract.yaml`.
 2. Lis `/app/tmp/repo_tree.txt` **en 1 tour par tranches parallèles de 200 lignes jusqu'à EOF** afin de cartographier le périmètre et vérifier les cotes fractales.
 3. Exploite les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) en inspectant directement les fichiers cibles dans `/app` et les sources `:ro` nécessaires.
 4. Rédige l'OM complet `MODE: WRITE_COMMIT | MUTATIONS: ALLOWED` in-place dans la zone custom de `PROMPT_FILE` : chemins exacts, invariants fractals (`<= 12` fichiers hors `docs/`, `0 OVER`), contraintes de confinement IP (`build-public`, `build-datarade`, `audit-public`), validation autonome `make check-q` et critères d'acceptation vérifiables.

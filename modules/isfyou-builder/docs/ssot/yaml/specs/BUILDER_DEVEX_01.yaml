@@ -18,16 +18,18 @@ specifications:
       3) Gouvernance IA (AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml
       incluant generic_modes, gabarits om_read|om_plan|om_write + 6 sections canoniques,
       audit_cmd et locked_upstream_couple_ro), docs/ssot/prompt_initio.txt, 9 prompts
-      docs/prompts/{om,inv,run}_{read,plan,write}.txt (préfixe statique KV-cache > 85 %),
-      catalogue de 7 OM génériques docs/missions/001..007_*.md (001 synchro pre-flight avec
-      filtrage om_targets, 005 hygiène AST/fractales near=0/over=0, 006 tests/templates/UX
-      portails avec make audit-public et {release_id}/{build_id}, 007 isolation/étanchéité
-      module, confinement /site_out et audit IP) et suite documentaire
-      (README.md, docs/guides/*) protégés par contrôle dynamique de parité du couple amont actif
-      (portal_build.ini/meta_prompt.yaml), parité exacte docs/missions/0[0-4][0-9]_*.md, verrou
-      regex snake_case ^[a-z][a-z0-9_]*\.md$ sur docs/guides/* (0 référence résiduelle GUIDE_*.md),
-      garde anti-chevrons, garde-fou de cohérence doc (cibles Makefile, secrets, procédure logo
-      JPEG stdlib) et gardes anti-dérive (0 couple obsolète, 0 outil parent geo-etl, 0 placeholder,
+      docs/prompts/{om,inv,run}_{read,plan,write}.txt (KV-cache > 85 %, < 2 500 B, 0 double
+      lecture O(1) AGENTS.md dans les 6 prompts inv/run, ligne normative run_write.txt intacte),
+      catalogue 7 OM génériques docs/missions/001..007_*.md (001 synchro pre-flight miroir 3
+      périmètres geo-etl/modules/isfyou-builder/../isfyou-site : om_targets="all"/omis auto-exclut
+      001 vers 002..007, ciblage explicite om_targets="001" maintenu ; 005 hygiène AST/fractales
+      near=0/over=0 ; 006 tests/templates/UX portails avec make audit-public et
+      {release_id}/{build_id} ; 007 isolation/étanchéité module, confinement /site_out et audit
+      IP) et suite documentaire (README.md, docs/guides/*) protégés par parité dynamique du couple
+      amont actif (portal_build.ini/meta_prompt.yaml), parité exacte docs/missions/0[0-4][0-9]_*.md,
+      verrou regex snake_case ^[a-z][a-z0-9_]*\.md$ sur docs/guides/* (0 référence résiduelle
+      GUIDE_*.md), garde anti-chevrons, cohérence doc (cibles Makefile, secrets, logo JPEG stdlib)
+      et gardes anti-dérive (0 couple obsolète, 0 outil parent geo-etl, 0 placeholder,
       audit-public 004, immutabilité 001 + om_targets, helpers/near=0 005).
     implementation: "Dockerfile, requirements.txt, mypy.ini, pytest.ini, .gitignore, .dockerignore, Makefile, makefiles/00_helpers.mk, makefiles/01_build.mk, makefiles/02_publish.mk, tools/repo_tree.py, AGENTS.md, meta_prompt.yaml, config/agent_harness_contract.yaml, docs/ssot/prompt_initio.txt, docs/prompts/*, docs/missions/00[1-7]_*.md, README.md, docs/guides/*"
     test_binding: ["test_BUILDER_DEVEX_01_harness_and_om_contracts.py"]

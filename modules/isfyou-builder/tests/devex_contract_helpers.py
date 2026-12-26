@@ -22,6 +22,8 @@ ANGLE_PLACEHOLDER_RE = re.compile(r"<[A-Za-zÀ-ÿ0-9_][A-Za-zÀ-ÿ0-9_.|/\s-]*>"
 HARDCODED_VERSION_OR_BUILD_RE = re.compile(r"(?<![A-Za-z0-9])(?:v\d+\.\d+(?:\.\d+)?|b\d+-lot\d+(?:\.\d+)?)(?![0-9])")
 GUIDE_SNAKE_CASE_RE = re.compile(r"^[a-z][a-z0-9_]*\.md$")
 LEGACY_GUIDE_REF_RE = re.compile(r"\bGUIDE_[A-Z0-9_]+\.md\b")
+AGENTS_REREAD_RE = re.compile(r"\b(?:lis|lire|relis|relire)\b[^\n]*AGENTS\.md", re.IGNORECASE)
+OM001_AUTO_EXCLUDE_RE = re.compile(r"auto-exclu\w*[^\n]*001[^\n]*002\.\.007|001[^\n]*auto-exclu\w*[^\n]*002\.\.007", re.IGNORECASE)
 
 REQUIRED_HARNESS_FILES: Tuple[str, ...] = (
     "Dockerfile", "requirements.txt", "mypy.ini", "pytest.ini", ".gitignore", ".dockerignore",
@@ -68,7 +70,10 @@ EXPECTED_GENERIC_OMS: Dict[str, Tuple[str, str, str]] = {
     "docs/missions/007_plan_medium_isolation_etancheite_module.md": ("007", "READ_ONLY_PLAN", "om_plan"),
 }
 OM_REQUIRED_TOKENS: Dict[str, Tuple[str, ...]] = {
-    "001": ("001..007", "docs/ssot/prompt_initio.txt", "docs/prompts/*", "om_targets"),
+    "001": (
+        "001..007", "002..007", 'om_targets="001"', "geo-etl", "modules/isfyou-builder", "../isfyou-site",
+        "docs/ssot/prompt_initio.txt", "docs/prompts/*", "om_targets",
+    ),
     "002": (
         "tests/devex_contract_helpers.py", "tests/site_audit_helpers.py", "om_targets", "near=0, over=0",
         "docs/guides/public_portal.md", "docs/guides/datarade_editorial_kit.md", "docs/guides/devex_qa_and_harness.md",

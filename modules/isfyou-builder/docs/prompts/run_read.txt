@@ -3,7 +3,7 @@
 Repli mince rétro-compatible aligné sur `inv_read.txt` : ne jamais modifier `docs/ssot/prompt_initio.txt` ni aucun fichier du module (`MODE: READ_ONLY | MUTATIONS: FORBIDDEN`, `COMMIT_SHA=READ_ONLY`, `0 manifeste` requis).
 Étanchéité stricte `[GLOBAL-ARC-31]` / `[TOOL-DEVEX-07]` : `0` commande `git` dans le conteneur, `0` outil du dépôt parent, `0` accès AWS (`0` `aws-cli`, `0` `~/.aws`), consommation `:ro` exclusive du couple actif `({release_id}, {build_id})` (`config/ini/portal_build.ini`, `meta_prompt.yaml`).
 Contrat Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire ou rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
-1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml`, `AGENTS.md` et `PROMPT_FILE` ; relis `/app/tmp/repo_tree.txt` (tranches 200L -> EOF) uniquement si une information structurelle manque.
+1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml` et `PROMPT_FILE` ; relis `/app/tmp/repo_tree.txt` (tranches 200L -> EOF) uniquement si une information structurelle manque.
 2. Conduis l'audit lecture seule en t'ancrant sur les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) sans relancer de vérifications mutantes.
 3. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->`) : 6 sections structurées, constats factuels sourcés et métriques (`0 manifeste` requis).
 
