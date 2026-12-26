@@ -19,9 +19,9 @@ class TestToolDevex07AwsCliAndAgyIsolation(BaseGeoETLTest):
     def test_TOOL_DEVEX_07_aws_cli_and_agy_isolation(self) -> None:
         repo_root = Path(__file__).resolve().parents[3]
 
-        # 1) AGENTS.md (<= 8000 B): AWS [TOOL-DEVEX-07] & Self-Healing/Auto-Resume [TOOL-DEVEX-16] locks
+        # 1) AGENTS.md (<= 7000 B): AWS [TOOL-DEVEX-07] & Self-Healing/Auto-Resume [TOOL-DEVEX-16] locks
         agents_path = repo_root / "AGENTS.md"
-        assert agents_path.stat().st_size <= 8000
+        assert agents_path.stat().st_size <= 7000
         agents_txt = agents_path.read_text(encoding="utf-8")
         for tok in (
             "TOOL-DEVEX-07", "/home/ubuntu/.aws/credentials", "*accessKeys*.csv", "--dryrun", '--exclude "*.txt"',

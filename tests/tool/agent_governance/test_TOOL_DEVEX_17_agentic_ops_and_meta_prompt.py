@@ -49,7 +49,7 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
         mp_doc = yaml.safe_load(mp_raw)
         assert "auto_spawn_read_only_contract" not in mp_doc
         assert mp_doc["agent_harness_contract"]["contract_file"] == "config/agent_harness_contract.yaml"
-        assert (repo_root / "AGENTS.md").stat().st_size <= 8_000
+        assert (repo_root / "AGENTS.md").stat().st_size <= 7_000
         pitfalls = mp_doc["known_pitfalls"]
         assert 10 <= len(pitfalls) <= 14, f"[TOOL-DEVEX-17] Expected 10..14 transverse pitfalls, got {len(pitfalls)}"
         t_contracts = mp_doc["telemetry_parquet_contracts"]

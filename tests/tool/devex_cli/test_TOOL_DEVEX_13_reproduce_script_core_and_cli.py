@@ -199,7 +199,7 @@ class TestToolDevex13ReproduceScriptCoreAndCli(BaseGeoETLTest):
 
         meta_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         meta_doc = yaml.safe_load(meta_txt)
-        assert len(meta_txt.encode("utf-8")) <= 20000 and len(meta_txt.splitlines()) <= 175 and (repo_root / "AGENTS.md").stat().st_size <= 8000
+        assert len(meta_txt.encode("utf-8")) <= 20000 and len(meta_txt.splitlines()) <= 175 and (repo_root / "AGENTS.md").stat().st_size <= 7000
         assert any(r["id"] == "OPS_E2E_REPRODUCE_HARNESS" for r in meta_doc["ai_directives"]["methodology_and_memory_limits"])
         assert "reproduce_e2e_forward.sh" in (repo_root / "docs/prompts/run_write.txt").read_text(encoding="utf-8")
         assert "TOOL-DEVEX-13" in meta_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["specs"]

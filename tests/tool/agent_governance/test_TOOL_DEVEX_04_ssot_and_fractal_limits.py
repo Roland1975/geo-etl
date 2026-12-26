@@ -19,7 +19,7 @@ class TestToolDevex04SsotAndFractalLimits(BaseGeoETLTest):
             assert not Path(obsolete_rel).exists(), f"Obsolete DevEx artifact still present: {obsolete_rel}"
 
         meta_raw = Path("meta_prompt.yaml").read_text(encoding="utf-8")
-        assert len(meta_raw.splitlines()) <= 135 and _META_PROMPT_MAX_BYTES == 20000 and _AGENTS_MD_MAX_BYTES == 8000 and len(meta_raw.encode("utf-8")) <= _META_PROMPT_MAX_BYTES and len(Path("AGENTS.md").read_bytes()) <= _AGENTS_MD_MAX_BYTES
+        assert len(meta_raw.splitlines()) <= 135 and _META_PROMPT_MAX_BYTES == 20000 and _AGENTS_MD_MAX_BYTES == 7000 and len(meta_raw.encode("utf-8")) <= _META_PROMPT_MAX_BYTES and len(Path("AGENTS.md").read_bytes()) <= _AGENTS_MD_MAX_BYTES
         sim_mp = self.tmp_path / "sim_meta_bytes"; sim_mp.mkdir(parents=True, exist_ok=True)
         (sim_mp / "meta_prompt.yaml").write_bytes(b"# meta_prompt.yaml\n" + b"a" * (_META_PROMPT_MAX_BYTES - 19))
         (sim_mp / "AGENTS.md").write_bytes(b"# AGENTS.md\n" + b"a" * (_AGENTS_MD_MAX_BYTES - 12))

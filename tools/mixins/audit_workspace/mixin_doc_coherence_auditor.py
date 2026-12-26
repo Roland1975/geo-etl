@@ -25,7 +25,7 @@ _PURGED_MISSION_REFS = ("tools/build_datalake.py", "make datalake-build", "make 
 _BANNED_CRS_RE = re.compile(r"\bEPSG:(?:3812|4326)\b", re.IGNORECASE)
 _GENERIC_OM_STALE_RE = re.compile(r"(?:\b2x12\b|pillars_memory_limit_gb\s*=\s*32\b|\b24/24\b|`?001`?\.\.`?024`?|telemetry_heartbeats\.parquet[`\s(]*`?29\b)", re.IGNORECASE)
 _META_PROMPT_MAX_BYTES = 20000
-_AGENTS_MD_MAX_BYTES = 8000
+_AGENTS_MD_MAX_BYTES = 7000
 _STRUCTURED_MISSION_NAME_RE = re.compile(r"^(\d{3})_(read|plan|write)_(high|medium)_[a-z0-9_]+\.md$")
 _FILENAME_MODE_MAP = {"read": "READ_ONLY", "plan": "READ_ONLY_PLAN", "write": "WRITE_COMMIT"}
 _GUIDE_CATEGORIES = frozenset({"infra", "theory", "ssot_csv", "pipeline_iso", "qa_and_exports", "devex_batch"})

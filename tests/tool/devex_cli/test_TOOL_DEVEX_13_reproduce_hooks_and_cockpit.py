@@ -172,7 +172,7 @@ class TestToolDevex13ReproduceHooksAndCockpit(BaseGeoETLTest):
 
         meta_txt = (repo_root / "meta_prompt.yaml").read_text(encoding="utf-8")
         meta_doc = yaml.safe_load(meta_txt)
-        assert len(meta_txt.splitlines()) <= 175 and len(meta_txt.encode("utf-8")) <= 20000 and (repo_root / "AGENTS.md").stat().st_size <= 8000
+        assert len(meta_txt.splitlines()) <= 175 and len(meta_txt.encode("utf-8")) <= 20000 and (repo_root / "AGENTS.md").stat().st_size <= 7000
         assert "tests/tool/devex_cli/test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py" in meta_doc["spec_routing_index"]["add_or_update_cli_tool_or_test"]["transverse_files"]
         for spec_p, tokens in (
             ("docs/ssot/yaml/specs/tool/TOOL_DEVEX_13.yaml", ("refresh_after_promote", "test_TOOL_DEVEX_13_reproduce_hooks_and_cockpit.py", "reproduce_e2e.sh")),
