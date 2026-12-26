@@ -20,9 +20,7 @@ class ToggleCliActionsMixin:
     """[TOOL-DEVEX-01], [TOOL-DEVEX-05], [GLOBAL-CFG-2] & [GLOBAL-ARC-35] Orthogonal override file generation and console audit mixin."""
 
     @classmethod
-    def _resolve_and_validate_dataset_bounds(
-        cls: Any, resolved_toi: str, dataset_override: Optional[str], base_config: Dict[str, Any],
-    ) -> str:
+    def _resolve_and_validate_dataset_bounds(cls: Any, resolved_toi: str, dataset_override: Optional[str], base_config: Dict[str, Any]) -> str:
         spec = load_perimeter_spec(base_config, resolved_toi, require_enabled=True)
         toi_k = f"global.toi_{resolved_toi}"
         if toi_k in base_config: toi_bbox = base_config[toi_k]
@@ -51,38 +49,24 @@ class ToggleCliActionsMixin:
         return resolved_dataset
 
     @classmethod
-    def generate_override_file(
-        cls: Any, active_stages: Set[str], execution_order: List[Any], ini_dir_name: str = "ini",
-        override_dir: Optional[Path] = None, toi_override: Optional[str] = None,
-        dataset_override: Optional[str] = None, release_override: Optional[str] = None,
-        runs_base_dir: Optional[Path] = None, input_fn: Optional[Callable[[str], str]] = None,
-        dag_name: Optional[str] = None, osm_release_override: Optional[str] = None,
-        gtfs_release_override: Optional[str] = None, gtfs_profile_override: Optional[str] = None,
-        lean_mode: bool = False, drop_override: Optional[str] = None,
-        baseline_run_override: Optional[str] = None, graph_hash_override: Optional[str] = None,
-        res6_scope_override: Optional[str] = None, catalog_version_override: Optional[str] = None,
-    ) -> Path:
+    def generate_override_file(cls: Any, active_stages: Set[str], execution_order: List[Any], ini_dir_name: str = "ini", override_dir: Optional[Path] = None, toi_override: Optional[str] = None, dataset_override: Optional[str] = None, release_override: Optional[str] = None, runs_base_dir: Optional[Path] = None, input_fn: Optional[Callable[[str], str]] = None, dag_name: Optional[str] = None, osm_release_override: Optional[str] = None, gtfs_release_override: Optional[str] = None, gtfs_profile_override: Optional[str] = None, lean_mode: bool = False, drop_override: Optional[str] = None, baseline_run_override: Optional[str] = None, graph_hash_override: Optional[str] = None, res6_scope_override: Optional[str] = None, catalog_version_override: Optional[str] = None) -> Path:
         base_config = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         extra_global_lines: List[str] = []
         if drop_override is not None and str(drop_override).strip():
             clean_drop = str(drop_override).strip().strip('"').strip("'")
-            base_config["global.active_infra_drop"] = clean_drop
-            extra_global_lines.append(f'active_infra_drop = "{clean_drop}"')
+            base_config["global.active_infra_drop"] = clean_drop; extra_global_lines.append(f'active_infra_drop = "{clean_drop}"')
             if osm_release_override is None or not str(osm_release_override).strip(): osm_release_override = clean_drop
             if gtfs_release_override is None or not str(gtfs_release_override).strip(): gtfs_release_override = clean_drop
         if osm_release_override is not None and str(osm_release_override).strip():
             clean_osm = str(osm_release_override).strip().strip('"').strip("'")
-            base_config["global.osm_release"] = clean_osm
-            extra_global_lines.append(f'osm_release = "{clean_osm}"')
+            base_config["global.osm_release"] = clean_osm; extra_global_lines.append(f'osm_release = "{clean_osm}"')
             if "global.valhalla_osm_pbf_path" in base_config:
                 orig_pbf = Path(str(base_config["global.valhalla_osm_pbf_path"]).strip().strip('"').strip("'"))
                 new_pbf = (orig_pbf.parents[1] / clean_osm / orig_pbf.name).as_posix()
-                base_config["global.valhalla_osm_pbf_path"] = new_pbf
-                extra_global_lines.append(f'valhalla_osm_pbf_path = "{new_pbf}"')
+                base_config["global.valhalla_osm_pbf_path"] = new_pbf; extra_global_lines.append(f'valhalla_osm_pbf_path = "{new_pbf}"')
         if gtfs_release_override is not None and str(gtfs_release_override).strip():
             clean_gtfs = str(gtfs_release_override).strip().strip('"').strip("'")
-            base_config["global.gtfs_release"] = clean_gtfs
-            extra_global_lines.append(f'gtfs_release = "{clean_gtfs}"')
+            base_config["global.gtfs_release"] = clean_gtfs; extra_global_lines.append(f'gtfs_release = "{clean_gtfs}"')
         if "dag.execution_order" not in base_config: base_config["dag.execution_order"] = execution_order
         dag_spec = get_dag_spec(base_config, dag_name)
         clean_catalog_version: Optional[str] = None
@@ -104,15 +88,8 @@ class ToggleCliActionsMixin:
         override_path = target_override_dir / f"{prefix}_{datetime.now().strftime('%Y%m%d%H%M%S')}_override.ini"
         header_block = f"; {override_path.as_posix()}"
         target_runs_dir = runs_base_dir if runs_base_dir is not None else Path(str(base_config["global.output_base_dir"]))
-        pin_res = cls.resolve_lineage_pinning_overrides(
-            base_config=base_config, runs_base_dir=target_runs_dir,
-            baseline_run_override=baseline_run_override, graph_hash_override=graph_hash_override,
-            res6_scope_override=res6_scope_override, toi_override=toi_override,
-            dataset_override=dataset_override, release_override=release_override,
-            gtfs_profile_override=gtfs_profile_override,
-        )
-        toi_override, dataset_override = pin_res["toi_override"], pin_res["dataset_override"]
-        release_override, gtfs_profile_override = pin_res["release_override"], pin_res["gtfs_profile_override"]
+        pin_res = cls.resolve_lineage_pinning_overrides(base_config=base_config, runs_base_dir=target_runs_dir, baseline_run_override=baseline_run_override, graph_hash_override=graph_hash_override, res6_scope_override=res6_scope_override, toi_override=toi_override, dataset_override=dataset_override, release_override=release_override, gtfs_profile_override=gtfs_profile_override)
+        toi_override, dataset_override, release_override, gtfs_profile_override = pin_res["toi_override"], pin_res["dataset_override"], pin_res["release_override"], pin_res["gtfs_profile_override"]
         extra_global_lines.extend(pin_res["extra_global_lines"])
 
         resolved_toi = cls._resolve_override_param(toi_override.strip() if toi_override else None, "global.active_toi", base_config, "").strip().strip('"').strip("'")
@@ -181,20 +158,12 @@ class ToggleCliActionsMixin:
             cli_keys = {ln.split("=", 1)[0].strip() for ln in extra_global_lines}
             extra_global_lines = [ln for ln in p_glob if ln.split("=", 1)[0].strip() not in cli_keys] + extra_global_lines
         chosen_cache: Dict[Tuple[str, ...], Path] = {}
-        sections_blocks = cls.build_override_sections(
-            normalized_order=normalized_order, active_stages=active_stages, base_config=base_config,
-            header_block=header_block, resolved_toi=resolved_toi, target_runs_dir=target_runs_dir,
-            triplet_glob=triplet_glob, chosen_cache=chosen_cache, input_fn=input_fn,
-            extra_global_lines=extra_global_lines, stage_headers=stage_headers,
-        )
+        sections_blocks = cls.build_override_sections(normalized_order=normalized_order, active_stages=active_stages, base_config=base_config, header_block=header_block, resolved_toi=resolved_toi, target_runs_dir=target_runs_dir, triplet_glob=triplet_glob, chosen_cache=chosen_cache, input_fn=input_fn, extra_global_lines=extra_global_lines, stage_headers=stage_headers)
         override_path.write_text("\n\n".join(sections_blocks) + "\n", encoding="utf-8")
         return override_path
 
     @staticmethod
-    def print_audit(
-        execution_order: List[Any], ini_dir_name: str = "ini",
-        override_dir: Optional[Path] = None, dag_name: Optional[str] = None,
-    ) -> None:
+    def print_audit(execution_order: List[Any], ini_dir_name: str = "ini", override_dir: Optional[Path] = None, dag_name: Optional[str] = None) -> None:
         base_cfg = load_config(ini_dir_name=ini_dir_name, apply_override=False)
         if "dag.execution_order" not in base_cfg: base_cfg["dag.execution_order"] = execution_order
         dag_spec = get_dag_spec(base_cfg, dag_name)

@@ -1,13 +1,11 @@
 # tools/build_transit_baseline.py
 
-import argparse
-import logging
+import argparse, ast, configparser, logging, sys
 from pathlib import Path
-import sys
 from typing import Any, Dict, Optional
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from config.settings import StrictConfig, get_latest_override_file, load_config
+from config.settings import CONFIG, StrictConfig, get_latest_override_file, load_config
 from core.utils.execution.exec_infra_locks import infra_swap_lock, restart_valhalla_services
 from core.utils.utils_execution import prune_valhalla_cache
 from tools.base_tool import BaseCLITool
@@ -15,7 +13,6 @@ from tools.mixins.build_transit_baseline import (
     GtfsCatalogMixin, GtfsExporterMixin, GtfsPrunerMixin, GtfsQueriesMixin,
     InfraCacheAdminMixin, InfraCachePurgeMixin, InfraLifecycleMixin,
 )
-from tools.reproduce_script import ReproduceScriptTool
 
 logger = logging.getLogger(__name__)
 
@@ -29,14 +26,34 @@ class TransitBaselineTool(
     @classmethod
     def load_infra_config(cls, ini_dir_name: str = "ini", override_dir_name: Optional[str] = None) -> StrictConfig:
         """[GLOBAL-ARC-52] [REG-VAL-06] Resolve INFRA DAG config identically to main.py --dag infra."""
-        if override_dir_name is not None:
-            ov_dir = Path(override_dir_name)
-        elif ini_dir_name == "ini":
-            ov_dir = Path(__file__).resolve().parent.parent / "override"
-        else:
-            ov_dir = Path(ini_dir_name) / "override"
+        ov_dir = Path(override_dir_name) if override_dir_name is not None else ((Path(__file__).resolve().parent.parent / "override") if ini_dir_name == "ini" else (Path(ini_dir_name) / "override"))
         latest_ov = get_latest_override_file(ov_dir, dag_prefix="INFRA")
-        cfg = load_config(ini_dir_name=ini_dir_name, override_dir_name=override_dir_name, apply_override=True, dag_name="infra")
+        cfg: Optional[StrictConfig] = None
+        if ini_dir_name == "ini" and latest_ov is None:
+            cfg = load_config(ini_dir_name=ini_dir_name, override_dir_name=override_dir_name, apply_override=False, dag_name="infra")
+        elif ini_dir_name == "ini" and latest_ov is not None:
+            ov_parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
+            ov_parser.read(str(latest_ov), encoding="utf-8")
+            has_csv_ov = any(ov_parser.has_option("global", k) for k in ("perimeters_toi_cfg_csv", "gtfs_profiles_cfg_csv", "gtfs_prune_polygons_cfg_csv"))
+            if not ov_parser.has_option("engine", "active_profile") and not ov_parser.has_section("perimeters_toi") and not ov_parser.has_option("dags.infra", "engine_profile") and not has_csv_ov:
+                base_cfg = load_config(ini_dir_name="ini", override_dir_name=override_dir_name, apply_override=False, dag_name="infra")
+                for section in ov_parser.sections():
+                    for key, value in ov_parser.items(section):
+                        v_str = value.strip()
+                        v_low = v_str.lower()
+                        if v_low.startswith("true") and (len(v_low) == 4 or v_low[4] in (";", "#", " ")): parsed: Any = True
+                        elif v_low.startswith("false") and (len(v_low) == 5 or v_low[5] in (";", "#", " ")): parsed = False
+                        else:
+                            try: parsed = ast.literal_eval(v_str)
+                            except (ValueError, SyntaxError): parsed = v_str
+                        base_cfg[f"{section}.{key}"] = parsed
+                active_toi = str(base_cfg["global.active_toi"])
+                base_cfg["global.toi_name"], toi_key = active_toi, f"global.toi_{active_toi}"
+                if toi_key in base_cfg: base_cfg["global.toi"], cfg = base_cfg[toi_key], base_cfg
+                elif toi_key in CONFIG and str(base_cfg["global.active_gtfs_profile"]) == str(CONFIG["global.active_gtfs_profile"]):
+                    base_cfg[toi_key] = list(CONFIG[toi_key]); base_cfg["global.toi"], cfg = base_cfg[toi_key], base_cfg
+        if cfg is None:
+            cfg = load_config(ini_dir_name=ini_dir_name, override_dir_name=override_dir_name, apply_override=True, dag_name="infra")
         ov_label = latest_ov.as_posix() if latest_ov is not None else "BASE_INI_ONLY"
         logger.info(f"[GLOBAL-ARC-52] [REG-VAL-06] TransitBaselineTool config loaded (dag=infra, override={ov_label}).")
         return cfg
@@ -73,6 +90,7 @@ class TransitBaselineTool(
     ) -> None:
         active_cfg = config_override if config_override is not None else self.config
         if infra_promote is not None:
+            from tools.reproduce_script import ReproduceScriptTool
             res = self.promote_infra_profile(active_cfg, infra_promote)
             logger.info(f"[REG-VAL-11] [GLOBAL-ARC-52] Infra promoted: profile={res['profile_id']} rev={res['revision_id']} docker_recreated={res['docker_recreated']}")
             try:

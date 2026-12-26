@@ -1,25 +1,13 @@
 # tools/sandbox_validator.py
 
-import argparse
-import json
-import logging
+import argparse, json, logging, sys, time
 from pathlib import Path
-import sys
-import time
 from typing import Any, Dict, List, Optional, Sequence
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from tools.base_tool import BaseCLITool
-from tools.mixins.sandbox_validator import (
-    ALL_SANDBOX_GATES,
-    TEST_GUIDE_REF,
-    SandboxBusinessSqlMixin,
-    SandboxFlatPortalMixin,
-    SandboxGisAssetsMixin,
-    SandboxLakehouseSqlMixin,
-    SandboxPortalOrchestratorMixin,
-)
+from tools.mixins.sandbox_validator import ALL_SANDBOX_GATES, TEST_GUIDE_REF, SandboxBusinessSqlMixin, SandboxFlatPortalMixin, SandboxGisAssetsMixin, SandboxLakehouseSqlMixin, SandboxPortalOrchestratorMixin
 
 logger = logging.getLogger(__name__)
 
@@ -29,93 +17,39 @@ class SandboxValidatorTool(SandboxBusinessSqlMixin, SandboxFlatPortalMixin, Sand
 
     @staticmethod
     def _resolve_gates(gates_arg: Optional[str], skip_spark: bool) -> List[str]:
-        if not gates_arg or gates_arg.strip().lower() == "all":
-            selected = list(ALL_SANDBOX_GATES)
+        if not gates_arg or gates_arg.strip().lower() == "all": selected = list(ALL_SANDBOX_GATES)
         else:
             selected = []
             for raw_tok in gates_arg.split(","):
                 tok = raw_tok.strip().lower()
-                if not tok:
-                    continue
-                expanded = ["1a", "1b"] if tok == "1" else [tok]
-                for g in expanded:
-                    if g not in ALL_SANDBOX_GATES:
-                        raise ValueError(f"[REG-EXP-04] Unknown sandbox gate '{g}'. Allowed: {', '.join(ALL_SANDBOX_GATES)}, 1, all.")
-                    if g not in selected:
-                        selected.append(g)
-        if not selected:
-            raise ValueError("[REG-EXP-04] Empty sandbox gates selection.")
-        if skip_spark and "1b" in selected:
-            selected = [g for g in selected if g != "1b"]
-        return selected
+                if not tok: continue
+                for g in (["1a", "1b"] if tok == "1" else [tok]):
+                    if g not in ALL_SANDBOX_GATES: raise ValueError(f"[REG-EXP-04] Unknown sandbox gate '{g}'. Allowed: {', '.join(ALL_SANDBOX_GATES)}, 1, all.")
+                    if g not in selected: selected.append(g)
+        if not selected: raise ValueError("[REG-EXP-04] Empty sandbox gates selection.")
+        return [g for g in selected if g != "1b"] if (skip_spark and "1b" in selected) else selected
 
-    def _run_gate(
-        self,
-        gate_id: str,
-        release_dir: Path,
-        out_dir: Path,
-        manifest: Dict[str, Any],
-        sample_only: bool,
-        notebook_timeout_sec: int,
-        portal: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        if gate_id == "1a":
-            return self.validate_arrow_types_zorder_and_metadata(release_dir, manifest, portal=portal)
-        if gate_id == "1b":
-            return self.validate_pyspark_delta_and_iceberg(release_dir, out_dir, manifest, sample_only=sample_only, portal=portal)
-        if gate_id == "2":
-            return self.validate_sql_dialects_and_h3_ast(release_dir, portal=portal)
-        if gate_id == "3":
-            return self.validate_notebooks_headless(release_dir, out_dir, timeout_sec=notebook_timeout_sec, portal=portal)
+    def _run_gate(self, gate_id: str, release_dir: Path, out_dir: Path, manifest: Dict[str, Any], sample_only: bool, notebook_timeout_sec: int, portal: Optional[str] = None) -> Dict[str, Any]:
+        if gate_id == "1a": return self.validate_arrow_types_zorder_and_metadata(release_dir, manifest, portal=portal)
+        if gate_id == "1b": return self.validate_pyspark_delta_and_iceberg(release_dir, out_dir, manifest, sample_only=sample_only, portal=portal)
+        if gate_id == "2": return self.validate_sql_dialects_and_h3_ast(release_dir, portal=portal)
+        if gate_id == "3": return self.validate_notebooks_headless(release_dir, out_dir, timeout_sec=notebook_timeout_sec, portal=portal)
         if gate_id == "4":
             r4a = self.validate_geoparquet_11(release_dir, portal=portal, portal_manifest=manifest if portal else None)
             r4b = self.validate_gpkg_and_csv_gz(release_dir, portal=portal, portal_manifest=manifest if portal else None)
-            if r4a.get("status") == "SKIPPED" and r4b.get("status") == "SKIPPED":
-                return {"status": "SKIPPED", "reason": f"Portal '{portal}' has no GeoParquet/GPKG/CSV rollup formats", "geoparquet": r4a, "gpkg_and_csv": r4b}
+            if r4a.get("status") == "SKIPPED" and r4b.get("status") == "SKIPPED": return {"status": "SKIPPED", "reason": f"Portal '{portal}' has no GeoParquet/GPKG/CSV rollup formats", "geoparquet": r4a, "gpkg_and_csv": r4b}
             return {"status": "PASS", "geoparquet": r4a, "gpkg_and_csv": r4b}
-        if gate_id == "5":
-            return self.rasterize_and_validate_svg_assets(release_dir, out_dir, portal=portal, portal_manifest=manifest if portal else None)
+        if gate_id == "5": return self.rasterize_and_validate_svg_assets(release_dir, out_dir, portal=portal, portal_manifest=manifest if portal else None)
         raise ValueError(f"[REG-EXP-04] Unsupported sandbox gate '{gate_id}'.")
 
-    def execute(  # type: ignore[override]
-        self,
-        release_dir: Path,
-        out_dir: Path,
-        report_path: Optional[Path] = None,
-        portals: Optional[str] = None,
-        gates: Optional[str] = None,
-        sample_only: bool = False,
-        skip_spark: bool = False,
-        notebook_timeout_sec: int = 180,
-        json_output: bool = False,
-    ) -> Dict[str, Any]:
-        t0 = time.monotonic()
-        rel_dir = Path(release_dir).resolve()
-        work_out = Path(out_dir).resolve()
+    def execute(self, release_dir: Path, out_dir: Path, report_path: Optional[Path] = None, portals: Optional[str] = None, gates: Optional[str] = None, sample_only: bool = False, skip_spark: bool = False, notebook_timeout_sec: int = 180, json_output: bool = False) -> Dict[str, Any]:  # type: ignore[override]
+        t0, rel_dir, work_out = time.monotonic(), Path(release_dir).resolve(), Path(out_dir).resolve()
         work_out.mkdir(parents=True, exist_ok=True)
         final_report = Path(report_path).resolve() if report_path is not None else (work_out / "sandbox_validation_report.json")
-        active_portals = self.resolve_portals(portals)
-        active_gates = self._resolve_gates(gates, skip_spark=skip_spark)
+        active_portals, active_gates = self.resolve_portals(portals), self._resolve_gates(gates, skip_spark=skip_spark)
         cmd_inv = self.build_command_inventory(rel_dir, work_out, active_portals, active_gates, sample_only, skip_spark, notebook_timeout_sec)
 
-        report: Dict[str, Any] = {
-            "spec_id": "REG-EXP-04",
-            "release_dir": rel_dir.as_posix(),
-            "out_dir": work_out.as_posix(),
-            "portals_requested": active_portals,
-            "gates_requested": active_gates,
-            "sample_only": bool(sample_only),
-            "skip_spark": bool(skip_spark),
-            "status": "FAIL",
-            "global_status": "FAIL",
-            "exit_code": 1,
-            "portals": {},
-            "internal_qa": {},
-            "gates": {},
-            "command_inventory": cmd_inv,
-            "test_guide_ref": TEST_GUIDE_REF,
-            "elapsed_s": 0.0,
-        }
+        report: Dict[str, Any] = {"spec_id": "REG-EXP-04", "release_dir": rel_dir.as_posix(), "out_dir": work_out.as_posix(), "portals_requested": active_portals, "gates_requested": active_gates, "sample_only": bool(sample_only), "skip_spark": bool(skip_spark), "status": "FAIL", "global_status": "FAIL", "exit_code": 1, "portals": {}, "internal_qa": {}, "gates": {}, "command_inventory": cmd_inv, "test_guide_ref": TEST_GUIDE_REF, "elapsed_s": 0.0}
         current_portal, current_gate = "root", "manifest"
         try:
             root_manifest = self.load_release_manifest(rel_dir)
@@ -188,17 +122,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--notebook-timeout-sec", type=int, default=180, help="Per-notebook nbconvert execution timeout in seconds.")
     parser.add_argument("--json", action="store_true", dest="json_output", help="Emit full JSON report to stdout.")
     args = parser.parse_args(argv)
-    SandboxValidatorTool().execute(
-        release_dir=Path(args.release_dir),
-        out_dir=Path(args.out_dir),
-        report_path=Path(args.report_path) if args.report_path else None,
-        portals=args.portals,
-        gates=args.gates,
-        sample_only=bool(args.sample_only),
-        skip_spark=bool(args.skip_spark),
-        notebook_timeout_sec=int(args.notebook_timeout_sec),
-        json_output=bool(args.json_output),
-    )
+    SandboxValidatorTool().execute(release_dir=Path(args.release_dir), out_dir=Path(args.out_dir), report_path=Path(args.report_path) if args.report_path else None, portals=args.portals, gates=args.gates, sample_only=bool(args.sample_only), skip_spark=bool(args.skip_spark), notebook_timeout_sec=int(args.notebook_timeout_sec), json_output=bool(args.json_output))
     return 0
 
 

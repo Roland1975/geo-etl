@@ -23,21 +23,15 @@ class SandboxGisAssetsMixin:
     def load_release_manifest(cls: Any, release_dir: Path, portal: Optional[str] = None) -> Dict[str, Any]:
         """Loads and validates root or portal release_manifest.json enforcing OGC:CRS84 and file inventory integrity."""
         mf_path = (Path(release_dir) / portal / "manifests" / "release_manifest.json") if portal else (Path(release_dir) / "manifests" / "release_manifest.json")
-        if not mf_path.is_file():
-            raise FileNotFoundError(f"[REG-EXP-04] Missing release manifest: {mf_path.as_posix()}")
+        if not mf_path.is_file(): raise FileNotFoundError(f"[REG-EXP-04] Missing release manifest: {mf_path.as_posix()}")
         raw = mf_path.read_text(encoding="utf-8")
-        if _BANNED_CRS_RE.search(raw):
-            raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Banned legacy CRS found in {mf_path.as_posix()}.")
+        if _BANNED_CRS_RE.search(raw): raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Banned legacy CRS found in {mf_path.as_posix()}.")
         data = json.loads(raw)
         missing = [k for k in ("catalog_version", "crs", "files", "files_count") if k not in data]
-        if missing:
-            raise KeyError(f"[REG-EXP-04] Missing required keys in release_manifest.json: {missing}")
-        if str(data["crs"]) != "OGC:CRS84":
-            raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Invalid manifest CRS '{data['crs']}', expected 'OGC:CRS84'.")
-        if not isinstance(data["files"], list) or int(data["files_count"]) != len(data["files"]) or len(data["files"]) == 0:
-            raise ValueError(f"[REG-EXP-04] Manifest files_count={data['files_count']} inconsistent with files len={len(data['files'])}.")
-        if portal is not None and str(data.get("portal", "")).strip().lower() != portal:
-            raise ValueError(f"[REG-EXP-04] Manifest portal mismatch: expected '{portal}', got {data.get('portal')!r}.")
+        if missing: raise KeyError(f"[REG-EXP-04] Missing required keys in release_manifest.json: {missing}")
+        if str(data["crs"]) != "OGC:CRS84": raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Invalid manifest CRS '{data['crs']}', expected 'OGC:CRS84'.")
+        if not isinstance(data["files"], list) or int(data["files_count"]) != len(data["files"]) or len(data["files"]) == 0: raise ValueError(f"[REG-EXP-04] Manifest files_count={data['files_count']} inconsistent with files len={len(data['files'])}.")
+        if portal is not None and str(data.get("portal", "")).strip().lower() != portal: raise ValueError(f"[REG-EXP-04] Manifest portal mismatch: expected '{portal}', got {data.get('portal')!r}.")
         return dict(data)
 
     @classmethod
@@ -47,49 +41,35 @@ class SandboxGisAssetsMixin:
         if portal and portal_manifest is not None:
             req_fmts = {str(f) for f in portal_manifest["required_formats"]}
             allowed_res = tuple(r for r in ("res9", "res8") if f"geoparquet_{r}" in req_fmts)
-            if not allowed_res:
-                return {"status": "SKIPPED", "reason": f"No GeoParquet format for portal '{portal}'", "geoparquet_files": 0, "total_rows": 0}
+            if not allowed_res: return {"status": "SKIPPED", "reason": f"No GeoParquet format for portal '{portal}'", "geoparquet_files": 0, "total_rows": 0}
             base_dir, dd_path = rel_root / portal, rel_root / portal / "docs" / "DATA_DICTIONARY.csv"
             gpq_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".geoparquet")) if any(p.stem == f"rollup_geo_{r}" or p.stem.endswith(f"_06_neighborhood_{r}") for r in allowed_res))
-            if not dd_path.is_file():
-                raise FileNotFoundError(f"[REG-EXP-04] Gate 4a missing DATA_DICTIONARY.csv: {dd_path.as_posix()}")
-            with dd_path.open("r", encoding="utf-8", newline="") as fh:
-                dict_cols = {str(r["col_name"]).strip() for r in csv.DictReader(fh) if r.get("col_name")}
-            if not dict_cols:
-                raise ValueError(f"[REG-EXP-04] Gate 4a empty DATA_DICTIONARY.csv at {dd_path.as_posix()}.")
+            if not dd_path.is_file(): raise FileNotFoundError(f"[REG-EXP-04] Gate 4a missing DATA_DICTIONARY.csv: {dd_path.as_posix()}")
+            with dd_path.open("r", encoding="utf-8", newline="") as fh: dict_cols = {str(r["col_name"]).strip() for r in csv.DictReader(fh) if r.get("col_name")}
+            if not dict_cols: raise ValueError(f"[REG-EXP-04] Gate 4a empty DATA_DICTIONARY.csv at {dd_path.as_posix()}.")
         else:
             gpq_files = sorted((rel_root / "data/rollups/geoparquet").rglob("*.geoparquet")) if (rel_root / "data/rollups/geoparquet").is_dir() else (sorted((rel_root / "data").rglob("*.geoparquet")) if (rel_root / "data").is_dir() else [])
-        try:
-            import geopandas as gpd
-        except ImportError as exc:
-            raise RuntimeError(f"[REG-EXP-04] Missing geopandas dependency for Gate 4a: {exc}") from exc
-        if not gpq_files:
-            raise ValueError(f"[REG-EXP-04] Gate 4a failed: no .geoparquet files found for portal '{portal or 'root'}'.")
+        try: import geopandas as gpd
+        except ImportError as exc: raise RuntimeError(f"[REG-EXP-04] Missing geopandas dependency for Gate 4a: {exc}") from exc
+        if not gpq_files: raise ValueError(f"[REG-EXP-04] Gate 4a failed: no .geoparquet files found for portal '{portal or 'root'}'.")
         total_rows = 0
         for gpq in gpq_files:
-            if not gpq.is_file():
-                raise FileNotFoundError(f"[REG-EXP-04] Gate 4a missing GeoParquet file: {gpq.as_posix()}")
+            if not gpq.is_file(): raise FileNotFoundError(f"[REG-EXP-04] Gate 4a missing GeoParquet file: {gpq.as_posix()}")
             rel, pf = gpq.relative_to(rel_root).as_posix(), pq.ParquetFile(gpq.as_posix())
             md, kv = pf.metadata, (pf.metadata.metadata or {})
-            if b"geo" not in kv:
-                raise ValueError(f"[REG-EXP-04] Gate 4a missing 'geo' footer metadata in {rel}.")
+            if b"geo" not in kv: raise ValueError(f"[REG-EXP-04] Gate 4a missing 'geo' footer metadata in {rel}.")
             geo_raw = kv[b"geo"].decode("utf-8")
-            if _BANNED_CRS_RE.search(geo_raw):
-                raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4a banned CRS in GeoParquet footer {rel}.")
+            if _BANNED_CRS_RE.search(geo_raw): raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4a banned CRS in GeoParquet footer {rel}.")
             geo = json.loads(geo_raw)
             gcol = geo.get("columns", {}).get("geometry", {})
             crs_id = gcol.get("crs", {}).get("id", {})
-            if geo.get("version") != "1.1.0" or geo.get("primary_column") != "geometry":
-                raise ValueError(f"[REG-EXP-04] Gate 4a invalid GeoParquet version/primary_column in {rel}: {geo.get('version')}/{geo.get('primary_column')}")
-            if crs_id != {"authority": "OGC", "code": "CRS84"} or not gcol.get("bbox") or "bbox" not in gcol.get("covering", {}):
-                raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4a invalid CRS/bbox/covering in {rel}: crs_id={crs_id}")
+            if geo.get("version") != "1.1.0" or geo.get("primary_column") != "geometry": raise ValueError(f"[REG-EXP-04] Gate 4a invalid GeoParquet version/primary_column in {rel}: {geo.get('version')}/{geo.get('primary_column')}")
+            if crs_id != {"authority": "OGC", "code": "CRS84"} or not gcol.get("bbox") or "bbox" not in gcol.get("covering", {}): raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4a invalid CRS/bbox/covering in {rel}: crs_id={crs_id}")
             if dict_cols:
                 unk = [c for c in pf.schema_arrow.names if c not in _GEOPARQUET_TECH_COLS and c not in dict_cols and not any(c.endswith(s) and c[:-len(s)] in dict_cols for s in _ROLLUP_AGG_SUFFIXES)]
-                if unk:
-                    raise ValueError(f"[REG-EXP-04] Gate 4a GeoParquet columns absent from DATA_DICTIONARY.csv in {rel}: {unk}")
+                if unk: raise ValueError(f"[REG-EXP-04] Gate 4a GeoParquet columns absent from DATA_DICTIONARY.csv in {rel}: {unk}")
             gdf = gpd.read_parquet(gpq.as_posix())
-            if len(gdf) != int(md.num_rows) or int(gdf.geometry.isna().sum()) > 0 or not bool(gdf.geometry.is_valid.all()):
-                raise ValueError(f"[REG-EXP-04] Gate 4a invalid/null geometry or row mismatch in {rel}.")
+            if len(gdf) != int(md.num_rows) or int(gdf.geometry.isna().sum()) > 0 or not bool(gdf.geometry.is_valid.all()): raise ValueError(f"[REG-EXP-04] Gate 4a invalid/null geometry or row mismatch in {rel}.")
             if gpq.stem.startswith("rollup_geo_"):
                 scalar_stem = gpq.stem.replace("rollup_geo_", "rollup_")
                 scalar_pq = (rel_root / portal if portal else rel_root) / "data/rollups/parquet" / scalar_stem / gpq.parent.name / f"{scalar_stem}.parquet"
@@ -104,8 +84,7 @@ class SandboxGisAssetsMixin:
         if portal and portal_manifest is not None:
             req_fmts = {str(f) for f in portal_manifest["required_formats"]}
             allowed_gpkg, allowed_csv = tuple(r for r in ("res9", "res8") if f"gpkg_{r}" in req_fmts), tuple(r for r in ("res9", "res8") if f"csv_{r}" in req_fmts)
-            if not allowed_gpkg and not allowed_csv:
-                return {"status": "SKIPPED", "reason": f"No GPKG/CSV formats for portal '{portal}'", "gpkg_files": 0, "csv_gz_files": 0}
+            if not allowed_gpkg and not allowed_csv: return {"status": "SKIPPED", "reason": f"No GPKG/CSV formats for portal '{portal}'", "gpkg_files": 0, "csv_gz_files": 0}
             base_dir, dd_path = rel_root / portal, rel_root / portal / "docs" / "DATA_DICTIONARY.csv"
             gpkg_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".gpkg")) if any(p.stem == f"rollup_{r}" or p.stem.endswith(f"_06_neighborhood_{r}") for r in allowed_gpkg))
             csv_files = sorted(p for p in ((base_dir / str(e["path"])).resolve() for e in portal_manifest["files"] if str(e["path"]).endswith(".csv.gz")) if any(p.name[:-7] == f"rollup_{r}" or p.name[:-7].endswith(f"_06_neighborhood_{r}") for r in allowed_csv))
@@ -113,41 +92,29 @@ class SandboxGisAssetsMixin:
             dd_path, allowed_gpkg, allowed_csv = rel_root / "docs" / "DATA_DICTIONARY.csv", ("res9", "res8"), ("res9", "res8")
             gpkg_files = sorted((rel_root / "data/rollups/gpkg").rglob("*.gpkg")) if (rel_root / "data/rollups/gpkg").is_dir() else []
             csv_files = sorted((rel_root / "data/rollups/csv_gz").rglob("*.csv.gz")) if (rel_root / "data/rollups/csv_gz").is_dir() else []
-        try:
-            import pyogrio, pyproj
-        except ImportError as exc:
-            raise RuntimeError(f"[REG-EXP-04] Missing pyogrio/pyproj dependency for Gate 4b: {exc}") from exc
-        if not dd_path.is_file():
-            raise FileNotFoundError(f"[REG-EXP-04] Gate 4b missing DATA_DICTIONARY.csv: {dd_path.as_posix()}")
-        with dd_path.open("r", encoding="utf-8", newline="") as fh:
-            dict_cols: Set[str] = {str(r["col_name"]).strip() for r in csv.DictReader(fh) if r.get("col_name")}
-        if not dict_cols:
-            raise ValueError(f"[REG-EXP-04] Gate 4b empty DATA_DICTIONARY.csv at {dd_path.as_posix()}.")
+        try: import pyogrio, pyproj
+        except ImportError as exc: raise RuntimeError(f"[REG-EXP-04] Missing pyogrio/pyproj dependency for Gate 4b: {exc}") from exc
+        if not dd_path.is_file(): raise FileNotFoundError(f"[REG-EXP-04] Gate 4b missing DATA_DICTIONARY.csv: {dd_path.as_posix()}")
+        with dd_path.open("r", encoding="utf-8", newline="") as fh: dict_cols: Set[str] = {str(r["col_name"]).strip() for r in csv.DictReader(fh) if r.get("col_name")}
+        if not dict_cols: raise ValueError(f"[REG-EXP-04] Gate 4b empty DATA_DICTIONARY.csv at {dd_path.as_posix()}.")
         crs84, gpkg_rows, csv_rows = pyproj.CRS.from_user_input("OGC:CRS84"), 0, 0
-        if (allowed_gpkg and not gpkg_files) or (allowed_csv and not csv_files):
-            raise ValueError(f"[REG-EXP-04] Gate 4b missing expected .gpkg/.csv.gz files for portal '{portal or 'root'}'.")
+        if (allowed_gpkg and not gpkg_files) or (allowed_csv and not csv_files): raise ValueError(f"[REG-EXP-04] Gate 4b missing expected .gpkg/.csv.gz files for portal '{portal or 'root'}'.")
         for gp in gpkg_files:
             rel, gdf = gp.relative_to(rel_root).as_posix(), pyogrio.read_dataframe(gp.as_posix())
-            if gdf.crs is None or not gdf.crs.equals(crs84) or gdf.crs.to_authority() != ("OGC", "CRS84") or [ax.direction.lower() for ax in gdf.crs.axis_info] != ["east", "north"]:
-                raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4b invalid GPKG CRS/axis order in {rel}: {gdf.crs}")
+            if gdf.crs is None or not gdf.crs.equals(crs84) or gdf.crs.to_authority() != ("OGC", "CRS84") or [ax.direction.lower() for ax in gdf.crs.axis_info] != ["east", "north"]: raise ValueError(f"[REG-EXP-04] [GLOBAL-ARC-10] Gate 4b invalid GPKG CRS/axis order in {rel}: {gdf.crs}")
             ref_pq = ((rel_root / portal if portal else rel_root) / "data/rollups/parquet" / gp.stem / gp.parent.name / f"{gp.stem}.parquet") if gp.stem.startswith("rollup_") else gp.with_suffix(".geoparquet")
-            if not ref_pq.is_file() or len(gdf) != int(pq.read_metadata(ref_pq.as_posix()).num_rows) or (not gp.stem.startswith("rollup_") and [c for c in gdf.columns if c not in _GEOPARQUET_TECH_COLS] != [c for c in pq.read_schema(ref_pq.as_posix()).names if c not in _GEOPARQUET_TECH_COLS]):
-                raise ValueError(f"[REG-EXP-04] Gate 4b GPKG parity mismatch for {rel}.")
+            if not ref_pq.is_file() or len(gdf) != int(pq.read_metadata(ref_pq.as_posix()).num_rows) or (not gp.stem.startswith("rollup_") and [c for c in gdf.columns if c not in _GEOPARQUET_TECH_COLS] != [c for c in pq.read_schema(ref_pq.as_posix()).names if c not in _GEOPARQUET_TECH_COLS]): raise ValueError(f"[REG-EXP-04] Gate 4b GPKG parity mismatch for {rel}.")
             gpkg_rows += len(gdf)
         for cp in csv_files:
             rel, stem = cp.relative_to(rel_root).as_posix(), cp.name[:-7]
             ref_pq = ((rel_root / portal if portal else rel_root) / "data/rollups/parquet" / stem / cp.parent.name / f"{stem}.parquet") if stem.startswith("rollup_") else (cp.parent / f"{stem}.geoparquet")
-            if not ref_pq.is_file():
-                raise FileNotFoundError(f"[REG-EXP-04] Gate 4b missing reference Parquet for {rel}: {ref_pq.as_posix()}")
+            if not ref_pq.is_file(): raise FileNotFoundError(f"[REG-EXP-04] Gate 4b missing reference Parquet for {rel}: {ref_pq.as_posix()}")
             exp_cols, exp_rows = (pq.read_schema(ref_pq.as_posix()).names if stem.startswith("rollup_") else [c for c in pq.read_schema(ref_pq.as_posix()).names if c not in _GEOPARQUET_TECH_COLS]), int(pq.read_metadata(ref_pq.as_posix()).num_rows)
             with gzip.open(cp, "rt", encoding="utf-8", newline="") as gfh:
-                reader = csv.reader(gfh)
-                header, row_cnt = next(reader, None), sum(1 for _ in reader)
-            if header is None or header != exp_cols or row_cnt != exp_rows:
-                raise ValueError(f"[REG-EXP-04] Gate 4b CSV header/row mismatch for {rel}: rows={row_cnt} vs {exp_rows}.")
+                reader = csv.reader(gfh); header, row_cnt = next(reader, None), sum(1 for _ in reader)
+            if header is None or header != exp_cols or row_cnt != exp_rows: raise ValueError(f"[REG-EXP-04] Gate 4b CSV header/row mismatch for {rel}: rows={row_cnt} vs {exp_rows}.")
             unk = [c for c in header if c not in dict_cols and not any(c.endswith(s) and c[:-len(s)] in dict_cols for s in _ROLLUP_AGG_SUFFIXES)]
-            if unk:
-                raise ValueError(f"[REG-EXP-04] Gate 4b CSV columns absent from DATA_DICTIONARY.csv in {rel}: {unk}")
+            if unk: raise ValueError(f"[REG-EXP-04] Gate 4b CSV columns absent from DATA_DICTIONARY.csv in {rel}: {unk}")
             csv_rows += row_cnt
         return {"status": "PASS", "gpkg_files": len(gpkg_files), "csv_gz_files": len(csv_files), "gpkg_rows": gpkg_rows, "csv_rows": csv_rows}
 

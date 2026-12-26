@@ -22,24 +22,10 @@ class CockpitDetailPagesMixin:
         page_p, rels, der = out_dir / cls.detail_page_relpath("ov_ds", dk), index["relations"], (ds_rec.get("derived_manifests") or {})
         ds_dir: Path = ctx["ov_ds_dir_map"].get(dk) or (ctx["ov_manifest_p"].parent.parent / rel / ds_name)
         dm_fp = (ds_dir / "dataset_manifest.json") if (ds_dir / "dataset_manifest.json").is_file() else None
-        der_rows = [
-            f'<tr><td><code>{e(skey, quote=True)}</code></td><td><span class="badge {_BADGE_MAP.get(dst, "badge-arch")}">{e(dst, quote=True)}</span></td>'
-            f'<td>{int(dm.get("artifacts_count") or 0)}</td><td>{int(dm.get("total_rows") or 0):,}</td><td>{float(dm.get("total_size_mb") or 0.0):.3f}</td><td>{int(dm.get("derived_csvs_count") or 0)}</td>'
-            f'<td>{f"<a href={chr(34)}{e(cls.rel_fs_href(page_p, mp), quote=True)}{chr(34)}><code>{e(mp.name, quote=True)}</code></a>" if (dm.get("path") and mp.is_file()) else "-"}</td></tr>'
-            for skey, _, _ in OVERTURE_DERIVED_MANIFEST_SPECS for dm in [der.get(skey) or {}]
-            for dst, mp in [(str(dm.get("status") or "MISSING"), root_dir / str(dm.get("path") or "") if dm.get("path") else Path(""))]
-        ]
+        der_rows = [f'<tr><td><code>{e(skey, quote=True)}</code></td><td><span class="badge {_BADGE_MAP.get(dst, "badge-arch")}">{e(dst, quote=True)}</span></td><td>{int(dm.get("artifacts_count") or 0)}</td><td>{int(dm.get("total_rows") or 0):,}</td><td>{float(dm.get("total_size_mb") or 0.0):.3f}</td><td>{int(dm.get("derived_csvs_count") or 0)}</td><td>{f"<a href={chr(34)}{e(cls.rel_fs_href(page_p, mp), quote=True)}{chr(34)}><code>{e(mp.name, quote=True)}</code></a>" if (dm.get("path") and mp.is_file()) else "-"}</td></tr>' for skey, _, _ in OVERTURE_DERIVED_MANIFEST_SPECS for dm in [der.get(skey) or {}] for dst, mp in [(str(dm.get("status") or "MISSING"), root_dir / str(dm.get("path") or "") if dm.get("path") else Path(""))]]
         flinks = ([f'<a class="link-pill" href="{e(cls.rel_fs_href(page_p, ds_dir), quote=True)}">Dataset Dir</a>'] if ds_dir.is_dir() else []) + ([f'<a class="link-pill" href="{e(cls.rel_fs_href(page_p, dm_fp), quote=True)}">dataset_manifest.json</a>'] if dm_fp is not None else [])
         q_ds = quote(ds_name or dk, safe="")
-        rel_blocks = [
-            f'<div><strong>{title_r} ({len(items_r)})</strong> &middot; <a class="kpi-sub" href="{e(flt_href, quote=True)}">Filter table &rarr;</a><div class="link-list">{"".join(f"<a class={chr(34)}link-pill{chr(34)} href={chr(34)}{e(cls.detail_page_relpath(kind_r, x).split(chr(47), 1)[1], quote=True)}{chr(34)}>{e(x, quote=True)}</a>" if x in valid_s else f"<span class={chr(34)}chip{chr(34)}>{e(x, quote=True)}</span>" for x in items_r) or "<span class=kpi-sub>None</span>"}</div></div>'
-            for title_r, kind_r, items_r, valid_s, flt_href in (
-                ("OVERTURE Runs", "ov_run", rels["ov_to_overture_runs"].get(dk, []), ctx["idx_runs"], f"../overture.html?q={q_ds}"),
-                ("INFRA Revisions", "infra_rev", rels["ov_to_infra_revisions"].get(dk, []), ctx["idx_revs"], f"../infra.html?q={q_ds}"),
-                ("INFRA Runs", "infra_run", rels["ov_to_infra_runs"].get(dk, []), ctx["idx_runs"], f"../infra.html?q={q_ds}"),
-                ("ISO Runs", "iso", rels["ov_to_iso_runs"].get(dk, []), ctx["idx_runs"], f"../iso.html?q={q_ds}"),
-            )
-        ]
+        rel_blocks = [f'<div><strong>{title_r} ({len(items_r)})</strong> &middot; <a class="kpi-sub" href="{e(flt_href, quote=True)}">Filter table &rarr;</a><div class="link-list">{"".join(f"<a class={chr(34)}link-pill{chr(34)} href={chr(34)}{e(cls.detail_page_relpath(kind_r, x).split(chr(47), 1)[1], quote=True)}{chr(34)}>{e(x, quote=True)}</a>" if x in valid_s else f"<span class={chr(34)}chip{chr(34)}>{e(x, quote=True)}</span>" for x in items_r) or "<span class=kpi-sub>None</span>"}</div></div>' for title_r, kind_r, items_r, valid_s, flt_href in (("OVERTURE Runs", "ov_run", rels["ov_to_overture_runs"].get(dk, []), ctx["idx_runs"], f"../overture.html?q={q_ds}"), ("INFRA Revisions", "infra_rev", rels["ov_to_infra_revisions"].get(dk, []), ctx["idx_revs"], f"../infra.html?q={q_ds}"), ("INFRA Runs", "infra_run", rels["ov_to_infra_runs"].get(dk, []), ctx["idx_runs"], f"../infra.html?q={q_ds}"), ("ISO Runs", "iso", rels["ov_to_iso_runs"].get(dk, []), ctx["idx_runs"], f"../iso.html?q={q_ds}"))]
         o_mp = root_dir / str((der.get("origins") or {}).get("path") or "") if (der.get("origins") or {}).get("path") else Path("")
         r_mp = root_dir / str((der.get("routing") or {}).get("path") or "") if (der.get("routing") or {}).get("path") else Path("")
         oh_h = cls.render_entity_link("file", str(ds_rec.get("overture_origins_hash") or ""), page_p, 1, ctx, fallback_path=o_mp if o_mp.is_file() else (r_mp if r_mp.is_file() else dm_fp)) if ds_rec.get("overture_origins_hash") else "<code>-</code>"
@@ -64,12 +50,7 @@ class CockpitDetailPagesMixin:
         e, ctx = html.escape, (link_ctx if link_ctx is not None else cls.build_link_context(index, root_dir))
         rev_id, inf, rels = str(rev_rec["revision_id"]), index["infra"], index["relations"]
         page_p, r_h, a_h = out_dir / cls.detail_page_relpath("infra_rev", rev_id), (rev_rec.get("hashes") or {}), (inf.get("hashes") or {})
-        diff_rows = [
-            f'<tr><td><code>{e(k, quote=True)}</code></td><td>{cls.render_hash_link(k, rv, page_p, 1, ctx)}</td><td>{cls.render_hash_link(k, av, page_p, 1, ctx, is_active_col=True)}</td><td><span class="badge {_BADGE_MAP.get(st, "badge-arch")}">{st}</span></td></tr>'
-            for k in CANONICAL_9_HASH_KEYS
-            for rv, av in [(str(r_h.get(k) or "").strip().lower(), str(a_h.get(k) or "").strip().lower())]
-            for st in ["MISSING" if not rv else ("MATCH" if (av and rv == av) else "MISMATCH")]
-        ]
+        diff_rows = [f'<tr><td><code>{e(k, quote=True)}</code></td><td>{cls.render_hash_link(k, rv, page_p, 1, ctx)}</td><td>{cls.render_hash_link(k, av, page_p, 1, ctx, is_active_col=True)}</td><td><span class="badge {_BADGE_MAP.get(st, "badge-arch")}">{st}</span></td></tr>' for k in CANONICAL_9_HASH_KEYS for rv, av in [(str(r_h.get(k) or "").strip().lower(), str(a_h.get(k) or "").strip().lower())] for st in ["MISSING" if not rv else ("MATCH" if (av and rv == av) else "MISMATCH")]]
         tbl_dirs: Mapping[str, Path] = ctx["infra_table_dirs"]
         if rev_id == str(inf.get("revision_id") or ""):
             h3_r = "".join(f'<tr><td>{cls.render_entity_link("file", tn, page_p, 1, ctx, fallback_path=tbl_dirs[tn]) if (tn in tbl_dirs and tbl_dirs[tn].is_dir()) else f"<code>{e(tn, quote=True)}</code>"}</td><td>{int(t.get("covered") or 0)}/{int(t.get("expected") or 0)}</td><td>{int(t.get("sentinels") or 0)}</td><td>{int(t.get("stale_hash") or 0)}</td><td>{int(t.get("rows") or 0):,}</td><td>{float(t.get("size_mb") or 0.0):.3f}</td></tr>' for tn in _INFRA_VIEWS for t in [inf["tables"].get(tn) or {}])
@@ -104,13 +85,7 @@ class CockpitDetailPagesMixin:
         coh_d: Mapping[str, Any] = run_rec.get("coherence") or {}
         fb_src, fb_keys = str(coh_d.get("lineage_fallback_source") or "").strip(), set(coh_d.get("fallback_keys") or [])
         toi_note, fb_tag = ' <span class="kpi-sub">(TOI-scoped)</span>', ' <span class="kpi-sub">(fallback)</span>'
-        diff_rows = [
-            f'<tr><td><code>{e(str(row["key"]), quote=True)}</code>{toi_note if row["key"] == "cache_res6_hash" else (fb_tag if row["key"] in fb_keys else "")}</td>'
-            f'<td>{cls.render_hash_link(str(row["key"]), str(row.get("run_value") or ""), out_path, depth, ctx, is_snapshot=is_snap, run_rec=run_rec, relations=rels)}</td>'
-            f'<td>{cls.render_hash_link(str(row["key"]), str(row.get("active_value") or ""), out_path, depth, ctx, is_snapshot=is_snap, is_active_col=True, run_rec=run_rec, relations=rels)}</td>'
-            f'<td><span class="badge {_BADGE_MAP.get(str(row.get("status") or "N/A"), "badge-arch")}">{e(str(row.get("status") or "N/A"), quote=True)}</span></td></tr>'
-            for row in (coh_d.get("matrix") or [])
-        ]
+        diff_rows = [f'<tr><td><code>{e(str(row["key"]), quote=True)}</code>{toi_note if row["key"] == "cache_res6_hash" else (fb_tag if row["key"] in fb_keys else "")}</td><td>{cls.render_hash_link(str(row["key"]), str(row.get("run_value") or ""), out_path, depth, ctx, is_snapshot=is_snap, run_rec=run_rec, relations=rels)}</td><td>{cls.render_hash_link(str(row["key"]), str(row.get("active_value") or ""), out_path, depth, ctx, is_snapshot=is_snap, is_active_col=True, run_rec=run_rec, relations=rels)}</td><td><span class="badge {_BADGE_MAP.get(str(row.get("status") or "N/A"), "badge-arch")}">{e(str(row.get("status") or "N/A"), quote=True)}</span></td></tr>' for row in (coh_d.get("matrix") or [])]
         res6_scope, tbl_dirs = list(run_rec.get("res6_scope") or []), ctx["infra_table_dirs"]
         tiles_prev = " ".join(f'<span class="chip">{e(t, quote=True)}</span>' for t in res6_scope[:64]) or '<span class="kpi-sub">No tiles recorded</span>'
         h3_parts = [f'<p>Run H3 Res 6 scope: <strong>{len(res6_scope)}</strong> tiles (metric count: {int(run_rec.get("res6_tiles_count") or 0)}).</p>']
@@ -141,12 +116,7 @@ class CockpitDetailPagesMixin:
 
         rel_html: List[str] = []
         for g_lbl, pairs in rel_groups:
-            pills = [
-                f'<a class="link-pill" href="{e(href, quote=True)}">{e(item_id, quote=True)}</a>' if (is_val and (depth >= 1 or (out_path.parent / href).is_file())) else f'<span class="chip">{e(item_id, quote=True)}</span>'
-                for knd, item_id in pairs
-                for href in [cls.detail_page_relpath(knd, item_id).split("/", 1)[1] if depth == 1 else cls.detail_page_relpath(knd, item_id)]
-                for is_val in [(item_id in ctx["idx_ds"]) if knd == "ov_ds" else ((item_id in ctx["idx_revs"]) if knd == "infra_rev" else (item_id in ctx["idx_runs"]))]
-            ]
+            pills = [f'<a class="link-pill" href="{e(href, quote=True)}">{e(item_id, quote=True)}</a>' if (is_val and (depth >= 1 or (out_path.parent / href).is_file())) else f'<span class="chip">{e(item_id, quote=True)}</span>' for knd, item_id in pairs for href in [cls.detail_page_relpath(knd, item_id).split("/", 1)[1] if depth == 1 else cls.detail_page_relpath(knd, item_id)] for is_val in [(item_id in ctx["idx_ds"]) if knd == "ov_ds" else ((item_id in ctx["idx_revs"]) if knd == "infra_rev" else (item_id in ctx["idx_runs"]))]]
             rel_html.append(f'<div><strong>{e(g_lbl, quote=True)} ({len(pairs)})</strong><div class="link-list">{"".join(pills) or "<span class=kpi-sub>None</span>"}</div></div>')
 
         rdir, flinks = root_dir / str(run_rec.get("run_rel_path") or ""), []
@@ -188,8 +158,7 @@ class CockpitDetailPagesMixin:
             '<section class="card"><h2>Direct Relative Disk Links</h2><div class="link-list">' + ("".join(flinks) or '<span class="kpi-sub">None found on disk</span>') + "</div></section>",
             '<section class="card"><h2>Bidirectional 1-N Relations</h2>' + "".join(rel_html) + "</section>",
         ])
-        meta_ctx: Dict[str, Any] = dict(index["summary"])
-        meta_ctx["is_snapshot"] = is_snap
+        meta_ctx: Dict[str, Any] = {**index["summary"], "is_snapshot": is_snap}
         return cls.write_text_atomic(out_path, cls.render_page_shell(f"Run Detail — {rid}", act_nav, body, depth=depth, meta=meta_ctx))
 
     @classmethod

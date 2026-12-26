@@ -1,12 +1,8 @@
 # tools/mixins/overture_admin/mixin_overture_bootstrap.py
 
-import csv
+import csv, json, logging, os, re
 from datetime import datetime, timezone
-import json
-import logging
-import os
 from pathlib import Path
-import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.engine import get_duckdb_connection
@@ -30,47 +26,32 @@ class OvertureBootstrapMixin:
         if active_link is not None and target_rel is not None:
             active_link.parent.mkdir(parents=True, exist_ok=True)
             tmp_link = active_link.parent / f".{active_link.name}.tmp.{os.getpid()}"
-            try:
-                tmp_link.unlink(missing_ok=True)
-                os.symlink(target_rel, tmp_link)
-                os.replace(tmp_link, active_link)
+            try: tmp_link.unlink(missing_ok=True); os.symlink(target_rel, tmp_link); os.replace(tmp_link, active_link)
             except Exception as exc:
-                tmp_link.unlink(missing_ok=True)
-                logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic symlink swap {active_link} -> {target_rel}: {exc}")
-                raise RuntimeError(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic symlink swap {active_link} -> {target_rel}: {exc}") from exc
+                tmp_link.unlink(missing_ok=True); tagged_msg = f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic symlink swap {active_link} -> {target_rel}: {exc}"
+                logger.error(tagged_msg); raise RuntimeError(tagged_msg) from exc
         serialized = json.dumps(payload, indent=2, sort_keys=True) + "\n"
         for out_p in out_paths:
             out_p.parent.mkdir(parents=True, exist_ok=True)
             tmp_p = out_p.parent / f".{out_p.name}.tmp.{os.getpid()}"
-            try:
-                tmp_p.write_text(serialized, encoding="utf-8")
-                os.replace(tmp_p, out_p)
+            try: tmp_p.write_text(serialized, encoding="utf-8"); os.replace(tmp_p, out_p)
             except Exception as exc:
-                tmp_p.unlink(missing_ok=True)
-                logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic JSON write {out_p}: {exc}")
-                raise RuntimeError(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic JSON write {out_p}: {exc}") from exc
+                tmp_p.unlink(missing_ok=True); tagged_msg = f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic JSON write {out_p}: {exc}"
+                logger.error(tagged_msg); raise RuntimeError(tagged_msg) from exc
 
     @classmethod
     def _sync_ingest_ini_release_atomic(cls: Any, target_release: str, ini_path: Optional[Path] = None) -> Path:
         target_ini = ini_path if ini_path is not None else Path("config/ini/global_routing_cube.ini")
         if not target_ini.is_file():
-            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {target_ini.as_posix()}")
-            raise FileNotFoundError(f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {target_ini.as_posix()}")
+            tagged_msg = f"[REG-DL-03] [GLOBAL-ARC-27] Missing ingest INI file for --sync-ini: {target_ini.as_posix()}"; logger.error(tagged_msg); raise FileNotFoundError(tagged_msg)
         raw = target_ini.read_text(encoding="utf-8")
         if not _INI_RELEASE_RE.search(raw):
-            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Key 'overture_release' not found in {target_ini.as_posix()}.")
-            raise ValueError(f"[REG-DL-03] [GLOBAL-ARC-27] Key 'overture_release' not found in {target_ini.as_posix()}.")
-        bak_path = target_ini.with_name(f"{target_ini.name}.bak")
-        updated = _INI_RELEASE_RE.sub(f"overture_release = {target_release}", raw, count=1)
-        tmp_p = target_ini.parent / f".{target_ini.name}.tmp.{os.getpid()}"
-        try:
-            bak_path.write_text(raw, encoding="utf-8")
-            tmp_p.write_text(updated, encoding="utf-8")
-            os.replace(tmp_p, target_ini)
+            tagged_msg = f"[REG-DL-03] [GLOBAL-ARC-27] Key 'overture_release' not found in {target_ini.as_posix()}."; logger.error(tagged_msg); raise ValueError(tagged_msg)
+        bak_path, updated, tmp_p = target_ini.with_name(f"{target_ini.name}.bak"), _INI_RELEASE_RE.sub(f"overture_release = {target_release}", raw, count=1), target_ini.parent / f".{target_ini.name}.tmp.{os.getpid()}"
+        try: bak_path.write_text(raw, encoding="utf-8"); tmp_p.write_text(updated, encoding="utf-8"); os.replace(tmp_p, target_ini)
         except Exception as exc:
-            tmp_p.unlink(missing_ok=True)
-            logger.error(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic INI sync on {target_ini.as_posix()}: {exc}")
-            raise RuntimeError(f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic INI sync on {target_ini.as_posix()}: {exc}") from exc
+            tmp_p.unlink(missing_ok=True); tagged_msg = f"[REG-DL-03] [GLOBAL-ARC-27] Failed atomic INI sync on {target_ini.as_posix()}: {exc}"
+            logger.error(tagged_msg); raise RuntimeError(tagged_msg) from exc
         return target_ini
 
     @classmethod
@@ -133,45 +114,26 @@ class OvertureBootstrapMixin:
                 ds_sv = ds_man_sv = str(d_res["schema_version"])
                 ds_man_extra = {**d_res["sections"], **{k: d_res[k] for k in ("overture_origins_hash", "overture_targets_hash", "road_magnets_cfg_sha256", "brands_cfg_sha256") if k in d_res}}
                 ds_sum_extra = dict(ds_man_extra)
-            datasets_manifests[ds_name] = {
-                "schema_version": ds_man_sv, "release": release, "dataset": ds_name,
-                "producer_run_id": "BOOTSTRAP", "contract_compatible": True, "diff_severity": "INFO",
-                "promotion_eligible": True, "schemas_present": sorted(files_map.keys()),
-                "files": files_map, "bootstrapped_at_utc": now_iso, **trace, **ds_man_extra,
-            }
-            datasets_summary[ds_name] = {
-                "schema_version": ds_sv, "contract_compatible": True, "diff_severity": "INFO", "schemas_count": len(files_map),
-                "total_rows": total_rows, "dataset_manifest": (ds_dir / "dataset_manifest.json").as_posix(), **trace, **ds_sum_extra,
-            }
+            datasets_manifests[ds_name] = {"schema_version": ds_man_sv, "release": release, "dataset": ds_name, "producer_run_id": "BOOTSTRAP", "contract_compatible": True, "diff_severity": "INFO", "promotion_eligible": True, "schemas_present": sorted(files_map.keys()), "files": files_map, "bootstrapped_at_utc": now_iso, **trace, **ds_man_extra}
+            datasets_summary[ds_name] = {"schema_version": ds_sv, "contract_compatible": True, "diff_severity": "INFO", "schemas_count": len(files_map), "total_rows": total_rows, "dataset_manifest": (ds_dir / "dataset_manifest.json").as_posix(), **trace, **ds_sum_extra}
             ascii_rows.append((ds_name, str(len(files_map)), f"{total_rows:,}", "OK", "DRY_RUN" if dry_run else "WRITE"))
 
         top_sv = "overture_v3" if any(m.get("schema_version") == "overture_v3" for m in datasets_summary.values()) else ("overture_v2" if any(m.get("schema_version") == "overture_v2" for m in datasets_summary.values()) else "overture_v1")
         print(f"=== 🌍 OVERTURE BOOTSTRAP ({release}, {top_sv}) [{'DRY-RUN' if dry_run else 'LIVE'}] ===\n" + format_ascii_table(("Dataset", "Schemas", "Total_Rows", "Stage00_8", "Mode"), ascii_rows))
-        if dry_run:
-            return {"action": "bootstrap", "dry_run": True, "schema_version": top_sv, "release": release, "datasets": sorted(datasets_summary.keys())}
+        if dry_run: return {"action": "bootstrap", "dry_run": True, "schema_version": top_sv, "release": release, "datasets": sorted(datasets_summary.keys())}
 
         manifests_dir = manifest_path.parent
         rev_dir, rel_dir = manifests_dir / "revisions", manifests_dir / "releases"
         with overture_swap_lock(config, exclusive=True):
             prev_doc = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
             prev_rev: Optional[str] = prev_doc["revision_id"].strip() if isinstance(prev_doc, dict) and isinstance(prev_doc.get("revision_id"), str) and prev_doc["revision_id"].strip() else None
-            for ds_name, ds_man in datasets_manifests.items():
-                cls._atomic_write_json_and_symlink(ds_man, [release_dir / ds_name / "dataset_manifest.json"])
-            base_rev, seq = f"OVERTURE_REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{release}", 1
-            rev_id = base_rev
-            while (rev_dir / f"{rev_id}.json").exists():
-                rev_id, seq = f"{base_rev}_{seq}", seq + 1
-            global_payload: Dict[str, Any] = {
-                "schema_version": top_sv, "active_release": release, "revision_id": rev_id,
-                "previous_revision_id": prev_rev, "producer_run_id": "BOOTSTRAP",
-                "updated_at_utc": now_iso, **trace, "datasets": datasets_summary,
-            }
+            for ds_name, ds_man in datasets_manifests.items(): cls._atomic_write_json_and_symlink(ds_man, [release_dir / ds_name / "dataset_manifest.json"])
+            base_rev, seq = f"OVERTURE_REV_{now_utc.strftime('%Y%m%dT%H%M%S')}_{release}", 1; rev_id = base_rev
+            while (rev_dir / f"{rev_id}.json").exists(): rev_id, seq = f"{base_rev}_{seq}", seq + 1
+            global_payload: Dict[str, Any] = {"schema_version": top_sv, "active_release": release, "revision_id": rev_id, "previous_revision_id": prev_rev, "producer_run_id": "BOOTSTRAP", "updated_at_utc": now_iso, **trace, "datasets": datasets_summary}
             cls._atomic_write_json_and_symlink(dict(global_payload, release=release, producer_action="bootstrap"), [release_dir / "release_manifest.json"])
             cls._atomic_write_json_and_symlink(global_payload, [rev_dir / f"{rev_id}.json", rel_dir / f"{release}.json", manifest_path], active_link=base_dir / "active", target_rel=release)
-        return {
-            "action": "bootstrap", "dry_run": False, "schema_version": top_sv, "release": release, "revision_id": rev_id,
-            "previous_revision_id": prev_rev, "datasets": sorted(datasets_summary.keys()), "manifest_path": manifest_path.as_posix(),
-        }
+        return {"action": "bootstrap", "dry_run": False, "schema_version": top_sv, "release": release, "revision_id": rev_id, "previous_revision_id": prev_rev, "datasets": sorted(datasets_summary.keys()), "manifest_path": manifest_path.as_posix()}
 
     @classmethod
     def render_overture_diff_summary(cls: Any, config: Dict[str, Any], release_override: Optional[str] = None, baseline_override: Optional[str] = None, dataset_override: Optional[str] = None) -> Dict[str, Any]:
@@ -189,18 +151,7 @@ class OvertureBootstrapMixin:
             finally:
                 conn.close()
         diff_doc: Dict[str, Any] = json.loads(diff_path.read_text(encoding="utf-8"))
-        hdr_rows: List[Tuple[str, ...]] = [
-            ("candidate_release", str(diff_doc.get("candidate_release", release))),
-            ("candidate_dataset", str(diff_doc.get("candidate_dataset", dataset))),
-            ("baseline_release", str(diff_doc.get("baseline_release") or "NONE (BOOTSTRAP)")),
-            ("diff_mode", str(diff_doc.get("diff_mode", "UNKNOWN"))),
-            ("diff_severity", str(diff_doc.get("diff_severity", "UNKNOWN"))),
-            ("promotion_eligible", str(diff_doc.get("promotion_eligible", False))),
-            ("force_warn_allowed", str(diff_doc.get("force_warn_allowed", False))),
-        ]
-        schema_rows: List[Tuple[str, ...]] = [
-            (sk, str(sd.get("tier", "")), str(sd.get("severity", "")), str(sd.get("baseline_rows", 0)), str(sd.get("candidate_rows", 0)), f"{sd['delta_rows_pct']:+.2f}%" if sd.get("delta_rows_pct") is not None else "N/A")
-            for sk, sd in sorted(diff_doc.get("schemas", {}).items())
-        ]
+        hdr_rows: List[Tuple[str, ...]] = [("candidate_release", str(diff_doc.get("candidate_release", release))), ("candidate_dataset", str(diff_doc.get("candidate_dataset", dataset))), ("baseline_release", str(diff_doc.get("baseline_release") or "NONE (BOOTSTRAP)")), ("diff_mode", str(diff_doc.get("diff_mode", "UNKNOWN"))), ("diff_severity", str(diff_doc.get("diff_severity", "UNKNOWN"))), ("promotion_eligible", str(diff_doc.get("promotion_eligible", False))), ("force_warn_allowed", str(diff_doc.get("force_warn_allowed", False)))]
+        schema_rows: List[Tuple[str, ...]] = [(sk, str(sd.get("tier", "")), str(sd.get("severity", "")), str(sd.get("baseline_rows", 0)), str(sd.get("candidate_rows", 0)), f"{sd['delta_rows_pct']:+.2f}%" if sd.get("delta_rows_pct") is not None else "N/A") for sk, sd in sorted(diff_doc.get("schemas", {}).items())]
         print("=== 📊 OVERTURE DIFF SUMMARY ===\n" + format_ascii_table(("Metric", "Value"), hdr_rows) + "\n" + format_ascii_table(("Schema", "Tier", "Severity", "Base_Rows", "Cand_Rows", "Delta_Pct"), schema_rows))
         return diff_doc

@@ -1,13 +1,15 @@
 # tools/mixins/build_transit_baseline/mixin_gtfs_exporter.py
 
-import logging
-import os
+from concurrent.futures import ThreadPoolExecutor
+import json, logging, os, shutil
 from pathlib import Path
-import shutil
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core.engine import get_duckdb_connection
 from core.logic_infra_swap_and_healthcheck import check_valhalla_multimodal_health as _core_check_valhalla_multimodal_health
+from core.utils.config.infra_prepared_resolver import resolve_infra_prepared_gtfs_source_path
+from core.utils.config.ssot_footprint_preflight import load_gtfs_sources_cfg
+from core.utils.execution.exec_gtfs_catalog import _FEED_SHA256_CACHE, compute_feed_sha256
 from core.utils.execution.exec_gtfs_profiles import compute_gtfs_bundle_fingerprint, resolve_active_gtfs_profile
 
 logger = logging.getLogger(__name__)
@@ -16,28 +18,67 @@ logger = logging.getLogger(__name__)
 class GtfsExporterMixin:
     """[REG-GTFS-01], [REG-VAL-06], [REG-VAL-10] & [GLOBAL-ARC-27] Multi-operator GTFS Parquet extractor, baseline orchestrator and Valhalla multimodal health guard mixin."""
 
-    @classmethod
-    def check_valhalla_multimodal_health(
-        cls: Any,
-        config: Dict[str, Any],
-        osm_pbf_path: Optional[Path] = None,
-        check_http: bool = True,
-        quiet_errors: bool = False,
-    ) -> Dict[str, Any]:
-        return _core_check_valhalla_multimodal_health(
-            config,
-            osm_pbf_path=osm_pbf_path,
-            check_http=check_http,
-            quiet_errors=quiet_errors,
-        )
+    @staticmethod
+    def _prewarm_gtfs_feed_sha256_cache(config: Mapping[str, Any]) -> Dict[str, int]:
+        """[TOOL-DEVEX-03] [REG-GTFS-01] Read-only stat-validated prewarm of _FEED_SHA256_CACHE with parallel cold fallback."""
+        manifest_ops: Dict[str, Tuple[str, str]] = {}
+        manifest_mtime_ns = 0
+        try:
+            manifest_p = Path(str(config["global.infra_manifest_path"]).strip().strip('"').strip("'"))
+            tb_base = Path(str(config["global.transit_baseline_dir"]).strip().strip('"').strip("'"))
+            if manifest_p.is_file():
+                mdoc = json.loads(manifest_p.read_text(encoding="utf-8"))
+                bh = str(mdoc.get("gtfs_bundle_hash") or "").strip() if isinstance(mdoc, dict) else ""
+                tbm_p = tb_base / bh / "transit_baseline_manifest.json" if bh else None
+                if tbm_p is not None and tbm_p.is_file():
+                    manifest_mtime_ns = tbm_p.stat().st_mtime_ns
+                    tbm = json.loads(tbm_p.read_text(encoding="utf-8"))
+                    for entry in (tbm.get("operators_resolved") or []) if isinstance(tbm, dict) else []:
+                        if isinstance(entry, dict):
+                            op_n, r_tag, f_sha = str(entry.get("operator_name") or "").strip(), str(entry.get("resolved_release_tag") or "").strip(), str(entry.get("feed_sha256") or "").strip()
+                            if op_n and r_tag and f_sha: manifest_ops[op_n] = (r_tag, f_sha)
+        except (OSError, ValueError, KeyError) as exc: logger.debug("[TOOL-DEVEX-03] GTFS prewarm manifest read skipped: %s", exc)
+        try:
+            sources = [r for r in load_gtfs_sources_cfg(config) if r["enabled"] == "true"]
+            gtfs_root: Optional[Path] = Path(str(config["global.gtfs_root_dir"]).strip().strip('"').strip("'")) if "global.gtfs_root_dir" in config else None
+        except (OSError, ValueError, KeyError) as exc:
+            logger.debug("[TOOL-DEVEX-03] GTFS prewarm sources skipped: %s", exc); return {"warm": 0, "hashed": 0}
+        warm = 0
+        cold_list: List[Path] = []
+        for op_row in sources:
+            op_name, folder, prim_tag, fb_tag = op_row["operator_name"], op_row["folder_name"], op_row["operator_release_tag"], op_row["fallback_release_tag"]
+            op_meta = manifest_ops.get(op_name)
+            tags_to_check = [fb_tag] if (op_meta is not None and fb_tag != "NONE" and fb_tag != prim_tag and op_meta[0] == fb_tag) else [prim_tag]
+            for tag in tags_to_check:
+                src_p = resolve_infra_prepared_gtfs_source_path(config, gtfs_root, tag, folder)
+                if src_p.is_file():
+                    st = src_p.stat()
+                    if st.st_size <= 0: continue
+                    cache_key: Tuple[Any, ...] = (src_p.resolve().as_posix(), st.st_size, st.st_mtime_ns)
+                    if cache_key in _FEED_SHA256_CACHE: continue
+                    if op_meta is not None and op_meta[0] == tag and op_meta[1] and st.st_mtime_ns + 1_000_000_000 < manifest_mtime_ns:
+                        _FEED_SHA256_CACHE[cache_key] = op_meta[1]; warm += 1
+                    else: cold_list.append(src_p)
+                elif src_p.is_dir():
+                    txt_files = sorted((p for p in src_p.rglob("*.txt") if p.is_file()), key=lambda p: p.relative_to(src_p).as_posix())
+                    if not txt_files: continue
+                    stats_sig = tuple((tf.relative_to(src_p).as_posix(), tf.stat().st_size, tf.stat().st_mtime_ns) for tf in txt_files)
+                    cache_key = (src_p.resolve().as_posix(), stats_sig)
+                    if cache_key in _FEED_SHA256_CACHE: continue
+                    if op_meta is not None and op_meta[0] == tag and op_meta[1] and src_p.stat().st_mtime_ns + 1_000_000_000 < manifest_mtime_ns and all(m_ns + 1_000_000_000 < manifest_mtime_ns for _, _, m_ns in stats_sig):
+                        _FEED_SHA256_CACHE[cache_key] = op_meta[1]; warm += 1
+                    else: cold_list.append(src_p)
+        cold_uniq = list(dict.fromkeys(cold_list))
+        if cold_uniq:
+            with ThreadPoolExecutor(max_workers=min(8, len(cold_uniq))) as pool: list(pool.map(compute_feed_sha256, cold_uniq))
+        return {"warm": warm, "hashed": len(cold_uniq)}
 
     @classmethod
-    def _extract_gtfs_parquets(
-        cls: Any,
-        config: Dict[str, Any],
-        baseline_dir: Path,
-        gtfs_source_dir: Optional[Path] = None,
-    ) -> None:
+    def check_valhalla_multimodal_health(cls: Any, config: Dict[str, Any], osm_pbf_path: Optional[Path] = None, check_http: bool = True, quiet_errors: bool = False) -> Dict[str, Any]:
+        return _core_check_valhalla_multimodal_health(config, osm_pbf_path=osm_pbf_path, check_http=check_http, quiet_errors=quiet_errors)
+
+    @classmethod
+    def _extract_gtfs_parquets(cls: Any, config: Dict[str, Any], baseline_dir: Path, gtfs_source_dir: Optional[Path] = None) -> None:
         active_profile = resolve_active_gtfs_profile(config)
         min_stops = int(active_profile["gtfs_min_stops_per_trip"])
         rg_size = int(config["global.parquet_row_group_size"])
