@@ -1,5 +1,4 @@
 # config/agent_harness_contract.yaml
-
 auto_spawn_read_only_contract:
   spec_id: ORCH-BATCH-01
   parent_spec_id: TOOL-DEVEX-07
@@ -11,33 +10,31 @@ auto_spawn_read_only_contract:
   mission_catalog_conventions:
     generic_range: "001..049 (Git, pérennes ; 0XX_{read|plan|write}_{high|medium}_{slug}.md)"
     oneshot_range: "050..999 (gitignorées, manuelles/auto-spawn WRITE_COMMIT depth=1)"
-    archive_dir: "docs/missions/_archive/"
+    archive_dir: docs/missions/_archive/
     generic_modes:
-      "001": {mode: "READ_ONLY_PLAN", template: "om_plan"}
-      "002": {mode: "READ_ONLY_PLAN", template: "om_plan"}
-      "003": {mode: "READ_ONLY_PLAN", template: "om_plan"}
-      "004": {mode: "READ_ONLY_PLAN", template: "om_plan"}
-      "005": {mode: "READ_ONLY_PLAN", template: "om_plan"}
-      "006": {mode: "READ_ONLY", template: "om_read"}
-      "007": {mode: "READ_ONLY_PLAN", template: "om_plan"}
+      "001": {mode: READ_ONLY_PLAN, template: om_plan}
+      "002": {mode: READ_ONLY_PLAN, template: om_plan}
+      "003": {mode: READ_ONLY_PLAN, template: om_plan}
+      "004": {mode: READ_ONLY_PLAN, template: om_plan}
+      "005": {mode: READ_ONLY_PLAN, template: om_plan}
+      "006": {mode: READ_ONLY, template: om_read}
+      "007": {mode: READ_ONLY_PLAN, template: om_plan}
     header_lines: 4
-    canonical_sections: ["Contexte", "Faits & Mesures", "Rapports Sources", "Objectif & Invariants", "Pistes d'Exploration", "Validation"]
+    canonical_sections: [Contexte, Faits & Mesures, Rapports Sources, Objectif & Invariants, Pistes d'Exploration, Validation]
   max_spawn_depth: 1
   max_non_doc_files_normative: 12
   max_non_doc_files_fail_fast: 15
-  no_op_clean_status: "NO_OP_CLEAN"
-  no_op_clean_rule: "En READ_ONLY_PLAN sans écart détecté, émettre status: NO_OP_CLEAN, missions: [] et reason non vide afin de clore le lot sans bloquer la file."
-  split_1_to_n_rule: "Cible <=12 fichiers hors docs/, 0 OVER, 1 axe par sous-lot WRITE_COMMIT ; scinder >12 Depth-First (depth=1). Fail-Fast [ORCH-BATCH-01] si >15."
-  iso_replay_rule: "requires_etl_replay: true strict [ORCH-BATCH-01] sur cible supports_etl_replay=true ; 4 jetons validation_cmd (make iso-activate, make etl, make capsule-inspect, compare=) ; 0 directive RO."
-  placeholder_hygiene_rule: "0 chevron dans title, context_source, validation_cmd, objectives et yaml_template ; utiliser exclusivement la syntaxe {var} (Fail-Fast [ORCH-BATCH-01])."
+  no_op_clean_status: NO_OP_CLEAN
+  no_op_clean_rule: "READ_ONLY_PLAN sans écart : émettre status: NO_OP_CLEAN, missions: [] et reason non vide (clôture sans bloquer)."
+  split_1_to_n_rule: "<=12 fichiers hors docs/, 0 OVER, 1 axe/sous-lot WRITE_COMMIT ; >12 scinder Depth-First (depth=1) ; >15 Fail-Fast [ORCH-BATCH-01]."
+  iso_replay_rule: "requires_etl_replay: true [ORCH-BATCH-01] si supports_etl_replay=true ; 4 jetons (make iso-activate, make etl, make capsule-inspect, compare=) ; 0 RO."
+  placeholder_hygiene_rule: "0 chevron (title, context_source, validation_cmd, objectives, yaml_template) ; {var} exclusif (Fail-Fast [ORCH-BATCH-01])."
   fractal_header_3_lines:
     line_1: "# docs/missions/{id}_{slug}.md"
     line_2: "# Mission {id} [{MODE}] — {title}"
     line_3: "<!-- MODE: {MODE} | MUTATIONS: {MUTATIONS} | DELIVERABLE: final_report.md -->"
-    line_4: "<!-- OM_TEMPLATE: {om_read|om_plan|om_write} --> (+ 6 sections canoniques : Contexte, Faits & Mesures, Rapports Sources, Objectif & Invariants, Pistes d'Exploration, Validation ; make om-lint == 0 ; unicité slug Fail-Fast)"
-  manifest_markers:
-    start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->"
-    end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"
+    line_4: "<!-- OM_TEMPLATE: {om_read|om_plan|om_write} --> (+ 6 sections : Contexte, Faits & Mesures, Rapports Sources, Objectif & Invariants, Pistes d'Exploration, Validation ; om-lint == 0 ; slug unique)"
+  manifest_markers: {start: "<!-- >>> [AUTO_PLAN_MANIFEST_START] -->", end: "<!-- <<< [AUTO_PLAN_MANIFEST_END] -->"}
   yaml_template: |
     mode: WRITE_COMMIT
     # inv_model: "gemini-4-neon-high"  # opt
@@ -59,111 +56,100 @@ auto_spawn_read_only_contract:
           - "{spec_id}"
         requires_etl_replay: false
         validation_cmd: "{validation_cmd}"
-
 workspace_targets:
   spec_id: ORCH-BATCH-01
   default_target: geo-etl
   batch_dir_prefixes: [ISO, INFRA, OVERTURE, EXP]
   targets:
     geo-etl:
-      root_rel: "."
-      missions_rel: "docs/missions"
+      root_rel: .
+      missions_rel: docs/missions
       allowed_git_prefixes: []
-      forbidden_git_prefixes: ["modules/", "orchestrator/"]
+      forbidden_git_prefixes: [modules/, orchestrator/]
       docker_container: null
       supports_etl_replay: true
-      qa_command: "make check-q"
-      qa_stamp_command: "python3 tools/check_qa.py --check-stamp"
+      qa_command: make check-q
+      qa_stamp_command: python3 tools/check_qa.py --check-stamp
       smoke_command: null
-      tree_command: "make tree"
-      sync_headers_command: "python3 tools/sync_headers.py"
-      ssot_publish_command: "python3 tools/publish_ssot.py"
-      pythonpath_rel: "."
-      prompts_rel: "docs/prompts"
+      tree_command: make tree
+      sync_headers_command: python3 tools/sync_headers.py
+      ssot_publish_command: python3 tools/publish_ssot.py
+      pythonpath_rel: .
+      prompts_rel: docs/prompts
       replay_policy:
         spec_id: TOOL-DEVEX-17
         dual_sentinels: [brussels_ring2_res6, westhoek_rural_ring1_res6]
         corridor_full_toi: benelux_fr_de
         excluded_nano_sentinels: [uccle_churchill, uccle_commune, colfontaine_commune]
-        devex_path_prefixes: ["tools/", "tests/", "docs/", "makefiles/"]
-        devex_exact_files:
-          - "meta_prompt.yaml"
-          - "AGENTS.md"
-          - "config/agent_harness_contract.yaml"
-          - "config/audit_rules.yaml"
-          - ".gitignore"
-          - "mypy.ini"
-          - "README.md"
-        release_closure_exemption:
-          allowed_non_devex_files: ["config/ini/exp_build_canonical_packs.ini"]
-          required_validation_tokens: ["make pin", "make check-q"]
+        devex_path_prefixes: [tools/, tests/, docs/, makefiles/]
+        devex_exact_files: [meta_prompt.yaml, AGENTS.md, config/agent_harness_contract.yaml, config/audit_rules.yaml, .gitignore, mypy.ini, README.md]
+        release_closure_exemption: {allowed_non_devex_files: [config/ini/exp_build_canonical_packs.ini], required_validation_tokens: [make pin, make check-q]}
         docker_compose_module_exemption:
-          allowed_non_devex_files: ["docker-compose.yml"]
+          allowed_non_devex_files: [docker-compose.yml]
           required_manifest_flag: "docker_compose_scope: module_service_only"
-          required_validation_tokens: ["docker compose config", "make check-q"]
-          forbidden_services: ["valhalla", "valhalla-2"]
+          required_validation_tokens: [docker compose config, make check-q]
+          forbidden_services: [valhalla, valhalla-2]
         dags:
           exports:
             path_regex: '^(?:core/(?:logic_exp_|mixins/exp_|sql/exp_|utils/(?:config|dag)/exports_)|executors/exec_exp_|config/(?:ini/(?:exp_|exports_dag\.ini)|csv/commercial_|contracts/contract_exp_|templates/exports/))'
             pre_hook: null
             use_dual_sentinels: false
             cross_dag_replay: false
-            required_validation_tokens: ["make exp-activate", "make exports"]
-            alt_validation_tokens: ["make exp-docs"]
+            required_validation_tokens: [make exp-activate, make exports]
+            alt_validation_tokens: [make exp-docs]
           infra:
             path_regex: '^(?:docker-compose\.yml$|core/(?:logic_infra_|mixins/infra_|sql/infra_|utils/(?:config/infra_|dag/infra_|geometry/infra_|execution/(?:exec_infra_|exec_valhalla_|exec_gtfs_)))|executors/exec_infra_|config/(?:ini/infra_|contracts/contract_(?:infra_|valhalla_)|csv/(?:gtfs_|osm_|valhalla_)))'
-            pre_hook: "make valhalla-restart"
+            pre_hook: make valhalla-restart
             use_dual_sentinels: true
             cross_dag_replay: false
-            required_validation_tokens: ["make infra-activate", "make infra"]
+            required_validation_tokens: [make infra-activate, make infra]
           overture:
             path_regex: '^(?:core/(?:logic_overture_|mixins/overture_|sql/overture_|utils/(?:dag/overture_|execution/exec_overture_))|executors/exec_overture_|config/(?:ini/overture_|contracts/(?:contract_overture_|ingest_overture_)|csv/(?:ingest_overture_|division_levels_|building_3d_|street_lexical_|poi_to_building_|filter_entity_)))'
-            pre_hook: "make valhalla-stop"
+            pre_hook: make valhalla-stop
             use_dual_sentinels: true
             cross_dag_replay: false
-            required_validation_tokens: ["make overture-activate", "make overture"]
+            required_validation_tokens: [make overture-activate, make overture]
           iso:
             path_regex: null
-            pre_hook: "make valhalla-stop"
+            pre_hook: make valhalla-stop
             use_dual_sentinels: true
             cross_dag_replay: false
-            required_validation_tokens: ["make iso-activate", "make etl", "make capsule-inspect", "compare="]
+            required_validation_tokens: [make iso-activate, make etl, make capsule-inspect, compare=]
         run_discovery_paths:
-          perimeters_toi_csv: "config/csv/perimeters_toi_cfg.csv"
-          routing_cube_ini: "config/ini/global_routing_cube.ini"
-          crossborder_perimeters_ini: "config/ini/global_crossborder_perimeters.ini"
-          overture_manifest_json: "data/in/overture/manifests/overture_manifest.json"
+          perimeters_toi_csv: config/csv/perimeters_toi_cfg.csv
+          routing_cube_ini: config/ini/global_routing_cube.ini
+          crossborder_perimeters_ini: config/ini/global_crossborder_perimeters.ini
+          overture_manifest_json: data/in/overture/manifests/overture_manifest.json
     isfyou-builder:
-      root_rel: "modules/isfyou-builder"
-      missions_rel: "modules/isfyou-builder/docs/missions"
-      allowed_git_prefixes: ["modules/isfyou-builder/"]
+      root_rel: modules/isfyou-builder
+      missions_rel: modules/isfyou-builder/docs/missions
+      allowed_git_prefixes: [modules/isfyou-builder/]
       forbidden_git_prefixes: []
-      docker_container: "isfyou-builder"
+      docker_container: isfyou-builder
       supports_etl_replay: false
-      qa_command: "make check-q"
+      qa_command: make check-q
       qa_stamp_command: null
       smoke_command: null
-      tree_command: "make tree"
+      tree_command: make tree
       sync_headers_command: null
       ssot_publish_command: null
-      pythonpath_rel: "modules/isfyou-builder"
-      prompts_rel: "modules/isfyou-builder/docs/prompts"
+      pythonpath_rel: modules/isfyou-builder
+      prompts_rel: modules/isfyou-builder/docs/prompts
     orchestrator:
-      root_rel: "orchestrator"
-      missions_rel: "orchestrator/docs/missions"
-      allowed_git_prefixes: ["orchestrator/"]
+      root_rel: orchestrator
+      missions_rel: orchestrator/docs/missions
+      allowed_git_prefixes: [orchestrator/]
       forbidden_git_prefixes: []
       docker_container: null
       supports_etl_replay: false
-      qa_command: "make check-q"
+      qa_command: make check-q
       qa_stamp_command: null
       smoke_command: null
-      tree_command: "make tree"
-      sync_headers_command: "python3 tools/sync_headers.py"
+      tree_command: make tree
+      sync_headers_command: python3 tools/sync_headers.py
       ssot_publish_command: null
-      pythonpath_rel: "orchestrator"
-      prompts_rel: "orchestrator/docs/prompts"
-
+      pythonpath_rel: orchestrator
+      prompts_rel: orchestrator/docs/prompts
 ssot_publication_contract:
   spec_id: TOOL-DEVEX-17
   master_repo: geo-etl
@@ -174,25 +160,6 @@ ssot_publication_contract:
   default_scope: full
   pin_symlink_active: false
   publish_hook_key: ssot_publish_command
-  trigger_path_prefixes:
-    - "docs/ssot/yaml/specs/"
-    - "docs/ssot/yaml/pipeline/"
-    - "docs/prompts/"
-  trigger_exact_files:
-    - "meta_prompt.yaml"
-    - "AGENTS.md"
-    - "config/agent_harness_contract.yaml"
-    - "config/audit_rules.yaml"
-    - "docs/ssot/prompt_initio.txt"
-  consumer_pin_schema:
-    schema_version: "1.0"
-    default_filename: ".ssot-pin.json"
-    required_fields:
-      - schema_version
-      - source_repo
-      - build_id
-      - source_scope
-      - bundle_sha256
-      - git_commit
-      - snapshot_rel_path
-      - pinned_at_utc
+  trigger_path_prefixes: [docs/ssot/yaml/specs/, docs/ssot/yaml/pipeline/, docs/prompts/]
+  trigger_exact_files: [meta_prompt.yaml, AGENTS.md, config/agent_harness_contract.yaml, config/audit_rules.yaml, docs/ssot/prompt_initio.txt]
+  consumer_pin_schema: {schema_version: "1.0", default_filename: .ssot-pin.json, required_fields: [schema_version, source_repo, build_id, source_scope, bundle_sha256, git_commit, snapshot_rel_path, pinned_at_utc]}

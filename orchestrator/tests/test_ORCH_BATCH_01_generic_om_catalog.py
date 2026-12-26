@@ -129,7 +129,9 @@ def test_generic_om_catalog_security_etl_angle_guard_and_clauses() -> None:
 
 def test_generic_om_catalog_contract_and_governance_parity() -> None:
     """[ORCH-BATCH-01] Verifies declarative parity across agent_harness_contract.yaml, ORCH_BATCH_01, ORCH_ARC_01, AGENTS, meta_prompt."""
-    contract_doc: Any = yaml.safe_load((ORCH_ROOT / "config/agent_harness_contract.yaml").read_text(encoding="utf-8"))
+    contract_raw = (ORCH_ROOT / "config/agent_harness_contract.yaml").read_text(encoding="utf-8")
+    assert len(contract_raw.encode("utf-8")) <= 10_500
+    contract_doc: Any = yaml.safe_load(contract_raw)
     assert isinstance(contract_doc, dict) and set(contract_doc.keys()) == {
         "auto_spawn_read_only_contract", "workspace_targets", "ssot_publication_contract",
     }
@@ -161,12 +163,12 @@ def test_generic_om_catalog_contract_and_governance_parity() -> None:
     assert "007_plan_high_isolation_etancheite_orchestrator.md" in str(arc_entry["implementation"])
 
     agents_txt = (ORCH_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    assert len(agents_txt.encode("utf-8")) <= 8_000
+    assert len(agents_txt.encode("utf-8")) <= 5_500
     for tok in ("`12` suites hermétiques", "`ORCH_BATCH_01.yaml` (`7` suites)", "`ORCH_AGY_01.yaml` (`2` suites)", "docs/missions/001..007_*.md", "om_plan", "om_read"):
         assert tok in agents_txt, f"[ORCH-BATCH-01] Missing '{tok}' in AGENTS.md"
 
     mp_raw = (ORCH_ROOT / "meta_prompt.yaml").read_text(encoding="utf-8")
-    assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 14_000
+    assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 5_500
     mp_doc: Any = yaml.safe_load(mp_raw)
     assert mp_doc["paths"]["generic_om_catalog"] == "docs/missions/001..007_*.md"
     assert "12 suites hermétiques" in mp_raw and "ORCH-BATCH-01 : 7" in mp_raw and "ORCH-AGY-01 : 2" in mp_raw

@@ -170,11 +170,12 @@ def test_standalone_module_importability_without_cycles() -> None:
 
 
 def test_governance_ceilings_and_ssot_orch_bijection() -> None:
-    """[ORCH-ARC-01] Validates AGENTS.md/meta_prompt.yaml ceilings, 4 SSOT YAML specs, and ORCH-* tag/test bijection."""
+    """[ORCH-ARC-01] Validates AGENTS.md/meta_prompt.yaml/contract ceilings, 4 SSOT YAML specs, and ORCH-* bijection."""
     agents_raw = (ORCH_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    assert len(agents_raw.encode("utf-8")) <= 8_000 and all(kw in agents_raw for kw in ("Strangler Fig", "repo_tree.txt", "orchestrator/", "AWS_*", "Single-Writer", "ORCH-ARC-01"))
+    assert len(agents_raw.encode("utf-8")) <= 5_500 and all(kw in agents_raw for kw in ("Strangler Fig", "repo_tree.txt", "orchestrator/", "AWS_*", "Single-Writer", "ORCH-ARC-01"))
     mp_raw = (ORCH_ROOT / "meta_prompt.yaml").read_text(encoding="utf-8")
-    assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 14_000
+    assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 5_500
+    assert len((ORCH_ROOT / "config/agent_harness_contract.yaml").read_bytes()) <= 10_500
     mp_doc: Any = yaml.safe_load(mp_raw)
     assert isinstance(mp_doc, dict) and {"document", "ai_directives", "ast_symbol_tree_guide", "cli_investigation_routing", "ssot_governance", "paths", "agent_harness_contract"}.issubset(mp_doc.keys())
     specs_dir, expected_counts = ORCH_ROOT / "docs/ssot/yaml/specs", {"ORCH-ARC-01": 3, "ORCH-AGY-01": 2, "ORCH-BATCH-01": 7}
