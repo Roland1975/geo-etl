@@ -2,7 +2,7 @@
 # [ORCH-ARC-01] [ORCH-BATCH-01] Autonomous orchestrator QA, OM, and multi-target batch CLI (100% EN)
 
 .DEFAULT_GOAL := help
-PYTHON := python3
+PYTHON := python3 -P
 PYTHONPATH := $(CURDIR)
 
 .PHONY: help mypy test sync-headers budget tree check-q clean \
