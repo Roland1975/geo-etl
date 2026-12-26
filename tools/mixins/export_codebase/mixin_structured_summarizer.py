@@ -14,6 +14,7 @@ _STAGE_INI_BOILERPLATE = ("enabled", "executor", "depends_on")
 _MAX_SQL_CREATES = 2
 _MAX_SQL_PARAMS = 1
 _MAX_INI_KEYS = 3
+_MAX_INI_DEPS = 2
 _MAX_CSV_COLS = 6
 _MAX_SPEC_BINDINGS = 1
 _MAX_CONTRACTS_INLINE = 4
@@ -87,7 +88,11 @@ class ExportStructuredSummarizerMixin:
             dep_m = re.search(r"^\s*depends_on\s*=\s*(\[[^\]]*\])", raw_txt, flags=re.MULTILINE | re.DOTALL)
             if dep_m:
                 keys = [k for k in keys if k not in _STAGE_INI_BOILERPLATE]
-            dep_s = (" depends_on=" + re.sub(r'["\s]+', "", dep_m.group(1))) if dep_m else ""
+                deps = [d for d in re.sub(r'["\'\s\[\]]+', "", dep_m.group(1)).split(",") if d]
+                dep_inner = ",".join(deps[:_MAX_INI_DEPS]) + (f",+{len(deps) - _MAX_INI_DEPS}" if len(deps) > _MAX_INI_DEPS else "")
+                dep_s = f" depends_on=[{dep_inner}]"
+            else:
+                dep_s = ""
             loads_s = f" loads={loads_cnt}" if loads_cnt else ""
             sec_s = "" if secs in ([fpath.stem], [fpath.stem.removeprefix("iso_")], [fpath.stem.removeprefix("common_")]) else f" sections=[{','.join(secs)}]"
             keys_s = ",".join(keys[:_MAX_INI_KEYS]) + (f",+{len(keys) - _MAX_INI_KEYS}" if len(keys) > _MAX_INI_KEYS else "")

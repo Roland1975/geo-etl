@@ -10,8 +10,8 @@ Single-Writer sur `LOG_FILE` : `orchestrator/tools/agy_run.py` est l'UNIQUE écr
 
 [TÉLÉMÉTRIE FIN] Fusionne `END_TS` dans ta dernière commande et affiche `=== RAPPORT DE CLÔTURE ===` concis (`<= 15` L, `0` tableau dupliquant `REPORT_FILE`) : début/fin/durée, `REPORT_FILE`, `0 mutation Git` (`COMMIT_SHA=READ_ONLY_PLAN`), nb sous-lots.
 
-{AUTO_PLAN_BLOCK}
 - BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
 - PROMPT_FILE={PROMPT_FILE} | REPORT_FILE={REPORT_FILE}
+{AUTO_PLAN_BLOCK}
 Besoin / Brouillon :
 {DRAFT_CONTENT}

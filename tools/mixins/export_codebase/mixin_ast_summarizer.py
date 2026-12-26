@@ -16,7 +16,8 @@ _EXPORTS_HEAD = 1
 _MAX_BASES_INLINE = 2
 _BASES_HEAD = 1
 _MAX_CLASS_METHODS = 6
-_MAX_INLINE_AST_LINE = 220
+_MAX_INLINE_AST_LINE = 180
+_MAX_TAGS_PER_GROUP = 6
 
 
 class ExportAstSummarizerMixin:
@@ -156,7 +157,12 @@ class ExportAstSummarizerMixin:
             for t in (x.strip("[]") for x in raw_tags):
                 p, _, sfx = t.rpartition("-")
                 tg_grp.setdefault(p, []).append(sfx)
-            tags_s = " tags=[" + ";".join(f"{p}-{','.join(sorted(v, key=lambda s: (0, int(s)) if s.isdigit() else (1, s)))}" if p else ",".join(v) for p, v in tg_grp.items()) + "]"
+            tg_parts: List[str] = []
+            for p, v in tg_grp.items():
+                sv = sorted(v, key=lambda s: (0, int(s)) if s.isdigit() else (1, s))
+                body = ",".join(sv[:_MAX_TAGS_PER_GROUP]) + (f",+{len(sv) - _MAX_TAGS_PER_GROUP}" if len(sv) > _MAX_TAGS_PER_GROUP else "")
+                tg_parts.append(f"{p}-{body}" if p else body)
+            tags_s = " tags=[" + ";".join(tg_parts) + "]"
         else:
             tags_s = ""
 

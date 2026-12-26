@@ -80,10 +80,14 @@ class TestToolDevex17AgenticOpsAndMetaPrompt(BaseGeoETLTest):
             static_prefix = p_txt.split("\n- BUILD=", 1)[0]
             static_ratio = (len(static_prefix) / len(p_txt)) * 100.0
             assert static_ratio > 85.0, f"[TOOL-DEVEX-17] KV static ratio <= 85% on {p_name}.txt ({static_ratio:.1f}%)"
+            if p_name in ("inv_plan", "run_plan"):
+                assert static_ratio > 92.0, f"[TOOL-DEVEX-17] KV static ratio <= 92% on {p_name}.txt ({static_ratio:.1f}%)"
+                assert "\n- PROMPT_FILE={PROMPT_FILE} | REPORT_FILE={REPORT_FILE}\n{AUTO_PLAN_BLOCK}" in p_txt, f"[TOOL-DEVEX-17] {{AUTO_PLAN_BLOCK}} must follow PROMPT_FILE/REPORT_FILE in {p_name}.txt"
+            assert "{AUTO_PLAN_BLOCK}" not in static_prefix, f"[TOOL-DEVEX-17] Dynamic var {{AUTO_PLAN_BLOCK}} leaked into static prefix of {p_name}.txt"
             for d_var in dyn_vars:
                 assert d_var not in static_prefix, f"[TOOL-DEVEX-17] Dynamic var {d_var} leaked into static prefix of {p_name}.txt"
-            render_a = p_txt.replace("{AUTO_PLAN_BLOCK}", "AUTO_PLAN_STATIC_BLOCK")
-            render_b = render_a
+            render_a = p_txt.replace("{AUTO_PLAN_BLOCK}", "AUTO_PLAN_PAYLOAD_V1")
+            render_b = p_txt.replace("{AUTO_PLAN_BLOCK}", "AUTO_PLAN_PAYLOAD_V2_DISTINCT")
             for idx, d_var in enumerate(dyn_vars):
                 render_a = render_a.replace(d_var, f"VAL_A_{idx}")
                 render_b = render_b.replace(d_var, f"VAL_B_{idx}_DIFFERENT")

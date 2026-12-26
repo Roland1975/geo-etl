@@ -9,6 +9,6 @@ Contrat Single-Writer sur `LOG_FILE` : `orchestrator/tools/agy_run.py` est l'UNI
 
 [TÉLÉMÉTRIE FIN] Fusionne `END_TS` dans ta dernière commande de contrôle et affiche directement un bloc `=== RAPPORT DE CLÔTURE ===` concis (`<= 15` lignes, `0` tableau Markdown large dupliquant `REPORT_FILE`) : début/fin/durée, `REPORT_FILE`, `0 mutation Git` (`COMMIT_SHA=READ_ONLY_PLAN`) et nb de sous-lots `WRITE_COMMIT`.
 
-{AUTO_PLAN_BLOCK}
 - BUILD={BUILD_ID} | OM_SLUG={OM_SLUG} | LOG_FILE={LOG_FILE}
 - PROMPT_FILE={PROMPT_FILE} | REPORT_FILE={REPORT_FILE}
+{AUTO_PLAN_BLOCK}

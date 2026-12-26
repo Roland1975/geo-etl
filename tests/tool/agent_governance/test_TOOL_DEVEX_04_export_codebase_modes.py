@@ -12,7 +12,9 @@ from tools.audit_workspace import AuditWorkspaceTool
 from tools.export_codebase import EXCLUDED_DIRS, ExportCodebaseTool, build_active_exclusions, collect_filtered_files, export_codebase, get_physical_files, should_skip_export_file, sync_repo_tree
 from tools.mixins.audit_fractal.mixin_workspace_scanner import SKIP_DIRS, WorkspaceScannerMixin
 from tools.mixins.export_codebase import ExportAstSummarizerMixin, ExportStructuredSummarizerMixin
+from tools.mixins.export_codebase.mixin_ast_summarizer import _MAX_INLINE_AST_LINE, _MAX_TAGS_PER_GROUP
 from tools.mixins.export_codebase.mixin_section_writer import _DEFAULT_FRACTAL_CEILINGS
+from tools.mixins.export_codebase.mixin_structured_summarizer import _MAX_INI_DEPS
 from tools.mixins.impact_graph.mixin_python_ast_impact import _BASENAME_SKIP_DIRS, PythonAstImpactMixin
 from tools.mixins.sync_headers.mixin_header_synchronizer import EXCLUDED_DIRS as HDR_EXCLUDED_DIRS
 from tools.sync_headers import VERSION_LINE_RE, sync_all_headers, validate_file_header
@@ -63,7 +65,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert len(t_lines) <= 1380 and tree_bytes <= 192000 and tree_bytes <= 176000
         for st in range(0, len(t_lines), 200):
             slice_bytes = sum(len(f"{st + i + 1}: ".encode("utf-8")) + len(ln.encode("utf-8")) for i, ln in enumerate(t_lines[st : st + 200]))
-            assert slice_bytes < 36000 and slice_bytes < 32000 and slice_bytes < 30000, f"Slice L{st + 1}..{st + 200} exceeded 30000 B: {slice_bytes} B"
+            assert slice_bytes < 36000 and slice_bytes < 32000 and slice_bytes < 30000 and slice_bytes < 28500, f"Slice L{st + 1}..{st + 200} exceeded 28500 B: {slice_bytes} B"
         assert ExportAstSummarizerMixin in ExportCodebaseTool.__mro__ and ExportStructuredSummarizerMixin in ExportCodebaseTool.__mro__
         t_plain = tree_txt.splitlines()
         pcv_line = next(ln for ln in t_plain if "class ParquetContractValidator" in ln)
@@ -76,7 +78,7 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         usp_line = next(ln for ln in t_plain if ln.startswith("core/udfs/udfs_spatial.py "))
         assert "exports(" not in uex_line and "exports=[" not in uex_line and "exports(" in uex_pkg_line and ",+" in uex_pkg_line and "exports(" in usp_line and ",+" in usp_line
         tt_ini_line = next(ln for ln in t_plain if ln.startswith("config/ini/iso_compute_tt_matrix_res12.ini "))
-        assert "depends_on=[" in tt_ini_line and "sections=[" not in tt_ini_line
+        assert "depends_on=[enrich_gtfs_layer_res12,build_daas_index_res12,+3]" in tt_ini_line and "sections=[" not in tt_ini_line
         tt_keys_part = tt_ini_line.split("keys=[", 1)[1]
         assert all(bp not in tt_keys_part for bp in ("enabled", "executor", "depends_on"))
         sp17_line = next(ln for ln in t_plain if ln.startswith(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_17.yaml "))
@@ -92,7 +94,9 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         bp_sql_line = next(ln for ln in t_plain if ln.startswith("core/sql/backprop_tt_edges_res12/02_backprop_res12_edges.sql "))
         eng_line = next(ln for ln in t_plain if ln.startswith("core/engine.py "))
         assert "creates=[" in gtfs_sql_line and "creates=[]" not in gtfs_sql_line and "creates=[tmp_bp_res11_edges,{out_edges_table}]" in bp_sql_line and "creates=[]" not in bp_sql_line
-        assert "tags=[GLOBAL-ARC-1,10,23,25,27,42]" in eng_line and not any("tags=[" in ln for ln in t_plain if ln.startswith(("tests/", "core/sql/")) or "/mixins/" in ln.split(" ", 1)[0])
+        bt_line = next(ln for ln in t_plain if ln.startswith("tools/base_tool.py "))
+        assert _MAX_INLINE_AST_LINE == 180 and _MAX_TAGS_PER_GROUP == 6 and _MAX_INI_DEPS == 2 and "TOOL-DEVEX-01,02,03,04,05,06,+11" in bt_line
+        assert "tags=[GLOBAL-ARC-1,10,23,25,27,42]" in eng_line and ",+" not in eng_line.split("tags=[", 1)[1].split("]", 1)[0] and not any("tags=[" in ln for ln in t_plain if ln.startswith(("tests/", "core/sql/")) or "/mixins/" in ln.split(" ", 1)[0])
         assert all(any("tags=[" in ln for ln in t_plain if ln.startswith(pfx)) for pfx in ("config/", "core/audit/", "core/udfs/", "core/utils/", "core/logic_", "executors/", "tools/", "main.py ", "makefiles/", "docker-compose.yml "))
         m07_line = next(ln for ln in t_plain if ln.startswith("docs/missions/007_plan_medium_agy_forensics_et_guardrails.md "))
         m01_line = next(ln for ln in t_plain if ln.startswith("docs/missions/001_plan_high_synchronisation_missions_generiques.md "))
@@ -159,6 +163,12 @@ class TestToolDevex04ExportCodebaseModes(BaseGeoETLTest):
         assert " p=2 " in ssot_sp2 and "qa_role=" not in ssot_pl_same and "keys=[alpha,beta,gamma,+1]" in ini_sum
         assert "[WRITE_COMMIT] — A very long descriptive mission titl..." in md_sum and "Mission 049" not in md_sum
         assert "class PubCls: def run(1)" in cls_sum and "__init__" not in cls_sum and "_helper" not in cls_sum and "class PrivOnly: def _only_priv()" in cls_sum and "- ~gamma_delta" in tst_sum
+        (self.tmp_path / "config/ini/mock_many_deps.ini").write_text("; config/ini/mock_many_deps.ini\n[mock_many_deps]\ndepends_on = [\"s0\", \"s1\", \"s2\", \"s3\"]\n", encoding="utf-8")
+        (self.tmp_path / "config/ini/mock_empty_deps.ini").write_text("; config/ini/mock_empty_deps.ini\n[mock_empty_deps]\ndepends_on = []\n", encoding="utf-8")
+        (self.tmp_path / "tools/demo_tags_wrap.py").write_text("# tools/demo_tags_wrap.py\n# " + " ".join(f"[TOOL-MOCK-0{i}]" for i in range(1, 9)) + "\nclass VeryLongDemoClassNameForInlineWrapCheck:\n    def very_long_method_name_forcing_two_lines_over_180_chars(self, a: int, b: int) -> int: return a + b\n", encoding="utf-8")
+        assert "depends_on=[s0,s1,+2]" in ExportCodebaseTool.summarize_repo_file_ast("config/ini/mock_many_deps.ini", ceilings, root_dir=self.tmp_path)[0] and "depends_on=[]" in ExportCodebaseTool.summarize_repo_file_ast("config/ini/mock_empty_deps.ini", ceilings, root_dir=self.tmp_path)[0]
+        wrap_lines = ExportCodebaseTool.summarize_repo_file_ast("tools/demo_tags_wrap.py", ceilings, root_dir=self.tmp_path)
+        assert len(wrap_lines) == 2 and "tags=[TOOL-MOCK-01,02,03,04,05,06,+2]" in wrap_lines[0] and len(wrap_lines[0]) + 3 + len(wrap_lines[1].strip()) > _MAX_INLINE_AST_LINE
         tool_specs = sorted(Path(f"docs/{ver}/yaml/specs/tool").glob("TOOL_*.yaml"))
         assert tool_specs and all(sp.stat().st_size < 46080 for sp in tool_specs) and Path(f"docs/{ver}/yaml/specs/tool/TOOL_DEVEX_07.yaml").stat().st_size <= 28000
 
