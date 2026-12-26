@@ -10,6 +10,7 @@ from typing import Any, Dict, Tuple
 
 BANNED_VIOLET_HEX_CODES: Tuple[str, ...] = ("#CC79A7", "#332288", "#882255")
 BANNED_CRS_RE = re.compile(r"\b(?:EPSG:(?:4326|3812)|WGS\s*84)\b", re.IGNORECASE)
+SAFE_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
 
 class BaseBuilder:
@@ -24,12 +25,17 @@ class BaseBuilder:
         return cand if cand.is_absolute() else (self.root_dir / cand)
 
     def assert_confined_output_dir(self, out_dir: Path, label: str) -> Path:
-        resolved_out = Path(out_dir).resolve()
-        root_resolved = self.root_dir.resolve()
-        if resolved_out == root_resolved or not resolved_out.is_relative_to(root_resolved):
+        raw_out = Path(out_dir)
+        if raw_out.is_symlink():
             raise ValueError(
-                f"[BUILDER-ARCH-01] Output directory '{label}' must stay strictly inside module root "
-                f"'{root_resolved.as_posix()}': got '{resolved_out.as_posix()}'."
+                f"[BUILDER-ARCH-01] Output directory '{label}' must not be a symlink: '{raw_out.as_posix()}'."
+            )
+        dist_root = (self.root_dir / "data" / "isfyou-builder" / "dist").resolve()
+        resolved_out = raw_out.resolve()
+        if resolved_out == dist_root or not resolved_out.is_relative_to(dist_root):
+            raise ValueError(
+                f"[BUILDER-ARCH-01] Output directory '{label}' must stay strictly inside '{dist_root.as_posix()}': "
+                f"got '{resolved_out.as_posix()}'."
             )
         for key in ("sources.pins_root_dir", "sources.common_root_dir", "sources.ssot_root_dir", "paths.site_out_dir"):
             prot = self.resolve_path(str(self.config[key])).resolve()
@@ -39,6 +45,43 @@ class BaseBuilder:
                     f"overlaps protected directory '{key}' ('{prot.as_posix()}')."
                 )
         return resolved_out
+
+    @staticmethod
+    def validate_safe_slug(raw_slug: str, label: str = "slug") -> str:
+        slug = str(raw_slug).strip()
+        if not SAFE_SLUG_RE.fullmatch(slug):
+            raise ValueError(
+                f"[BUILDER-BUILD-03] Unsafe {label} '{raw_slug}' (expected [A-Za-z0-9][A-Za-z0-9_-]*)."
+            )
+        return slug
+
+    @staticmethod
+    def resolve_confined_subpath(
+        root_dir: Path, raw_rel: str, label: str, single_filename: bool = False,
+    ) -> Path:
+        rel = str(raw_rel).strip()
+        if not rel or "\\" in rel or "\x00" in rel:
+            raise ValueError(f"[BUILDER-BUILD-03] Unsafe relative path for '{label}': '{raw_rel}'.")
+        rel_p = Path(rel)
+        if rel_p.is_absolute() or ".." in rel_p.parts:
+            raise ValueError(f"[BUILDER-BUILD-03] Path traversal or absolute path forbidden for '{label}': '{raw_rel}'.")
+        if single_filename and ("/" in rel or len(rel_p.parts) != 1 or rel_p.name in ("", ".", "..")):
+            raise ValueError(f"[BUILDER-BUILD-03] Expected single filename for '{label}': '{raw_rel}'.")
+        root_res = Path(root_dir).resolve()
+        cur = root_res
+        for part in rel_p.parts:
+            cur = cur / part
+            if cur.is_symlink():
+                raise ValueError(f"[BUILDER-BUILD-03] Forbidden symlink in '{label}': '{raw_rel}'.")
+        cand = root_res / rel_p
+        if cand.is_symlink():
+            raise ValueError(f"[BUILDER-BUILD-03] Forbidden symlink in '{label}': '{raw_rel}'.")
+        resolved = cand.resolve()
+        if resolved == root_res or not resolved.is_relative_to(root_res):
+            raise ValueError(
+                f"[BUILDER-BUILD-03] Path '{label}' ('{raw_rel}') escapes root '{root_res.as_posix()}'."
+            )
+        return resolved
 
     def assert_text_hygiene(self, content: str, label: str) -> None:
         if BANNED_CRS_RE.search(content):

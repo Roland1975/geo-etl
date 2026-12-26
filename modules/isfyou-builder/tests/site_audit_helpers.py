@@ -3,9 +3,11 @@
 
 from pathlib import Path
 import re
+import shutil
 import struct
 from typing import Any, List, Mapping, Set, Tuple
 import xml.etree.ElementTree as ET
+import pytest
 import yaml
 
 from core.portal_guards import (
@@ -174,3 +176,78 @@ def assert_sitemap_css_catalog_and_mini_portals(ws: Path, cfg: Mapping[str, Any]
         mp_css = (d / "style.css").read_text(encoding="utf-8")
         assert ".badge-private" not in mp_css and ".badge-public" in mp_css and ".badge-free_sample" in mp_css
     assert ".badge-private" in (ws / "data/pins/v1.03.01/exports/release_v1.03.01/datarade/docs/portal/style.css").read_text(encoding="utf-8")
+
+
+def assert_builder_confinement_and_traversal_guards(ws: Path, cfg: Mapping[str, Any], proc: Any) -> None:
+    """Verify static symlink blocks and YAML traversal/slug guards in Public and Datarade mixins."""
+    def _expect(pat: str, fn: Any, *args: Any) -> None:
+        with pytest.raises(ValueError, match=pat):
+            fn(*args)
+
+    ctx, out_dir, proc_cls = proc.load_upstream_context(), ws / "data/isfyou-builder/dist/guard_probe_out", type(proc)
+    datarade_dir, st_copy, st_sym = ctx["paths"]["datarade_dir"], ws / "tmp_static_copy", ws / "tmp_static_sym"
+    shutil.copytree(ws / "config/static", st_copy)
+    st_sym.symlink_to(st_copy)
+    try:
+        p_sym = proc_cls(root_dir=ws, config={**cfg, "paths.static_assets_dir": st_sym.as_posix()})
+        p_st = proc_cls(root_dir=ws, config={**cfg, "paths.static_assets_dir": st_copy.as_posix()})
+        _expect(r"\[BUILDER-BUILD-03\].*symlink", p_sym._copy_static_and_legal_assets, datarade_dir, ctx["catalog"], out_dir)
+        shutil.rmtree(st_copy / "js")
+        for sym_rel, sym_tgt in (("js", st_copy / "css"), ("css/f.css", st_copy / "css/site.css"), ("css/b.css", ws / "missing.css"), ("css/d", ws / "config")):
+            sp = st_copy / sym_rel
+            sp.symlink_to(sym_tgt)
+            try:
+                _expect(r"\[BUILDER-BUILD-03\].*symlink", p_st._copy_static_and_legal_assets, datarade_dir, ctx["catalog"], out_dir)
+            finally:
+                sp.unlink(missing_ok=True)
+    finally:
+        st_sym.unlink(missing_ok=True)
+        shutil.rmtree(st_copy, ignore_errors=True)
+
+    sym_legal, sym_map = datarade_dir / "legal/sym_l.txt", datarade_dir / "assets/sym_m.svg"
+    sym_legal.symlink_to(ws / "config/site_public_catalog.yaml")
+    sym_map.symlink_to(ws / "config/site_public_catalog.yaml")
+    try:
+        for bad_leg in ("../escape.txt", "sub/a.txt", "/etc/passwd", "a\\b.txt", "", "sym_l.txt"):
+            cat_l = {**ctx["catalog"], "legal_documents": [{**ctx["catalog"]["legal_documents"][0], "source_legal_filename": bad_leg}]}
+            _expect(r"\[BUILDER-BUILD-03\]", proc._copy_static_and_legal_assets, datarade_dir, cat_l, out_dir)
+            _expect(r"\[BUILDER-BUILD-03\]", proc._copy_editorial_assets_samples_and_legal, {**ctx, "catalog": cat_l}, out_dir)
+        for mkey, bad_map in ((k, v) for k in ("map_png_source", "map_svg_source") for v in ("../../escape.svg", "/tmp/abs.png", "assets\\x.png", "assets/sym_m.svg")):
+            cat_m = {**ctx["catalog"], "public_datasets": [{**ctx["catalog"]["public_datasets"][0], mkey: bad_map}]}
+            _expect(r"\[BUILDER-BUILD-03\]", proc._copy_static_and_legal_assets, datarade_dir, cat_m, out_dir)
+            _expect(r"\[BUILDER-BUILD-03\]", proc._copy_editorial_assets_samples_and_legal, {**ctx, "catalog": cat_m}, out_dir)
+        assets_info = proc._copy_static_and_legal_assets(datarade_dir, ctx["catalog"], out_dir)
+        for bad_slug in ("../escape", "a/b", "a\\b", ".hidden", ""):
+            cat_ds = {**ctx["catalog"], "public_datasets": [{**ctx["catalog"]["public_datasets"][0], "slug": bad_slug}]}
+            cat_sm = {**ctx["catalog"], "public_samples": [{**ctx["catalog"]["public_samples"][0], "slug": bad_slug}]}
+            _expect(r"\[BUILDER-BUILD-03\]", proc._copy_static_and_legal_assets, datarade_dir, cat_ds, out_dir)
+            for c_mut in (cat_ds, cat_sm):
+                _expect(r"\[BUILDER-BUILD-03\]", proc._render_public_jinja_pages, {**ctx, "catalog": c_mut}, assets_info, out_dir)
+                _expect(r"\[BUILDER-BUILD-03\]", proc._write_listings_and_catalog, {**ctx, "catalog": c_mut}, out_dir)
+                _expect(r"\[BUILDER-BUILD-03\]", proc._copy_editorial_assets_samples_and_legal, {**ctx, "catalog": c_mut}, out_dir)
+    finally:
+        sym_legal.unlink(missing_ok=True)
+        sym_map.unlink(missing_ok=True)
+
+
+def assert_publish_dst_confinement_guards(ws: Path, cfg: Mapping[str, Any], pub_tool_cls: Any, seen_cmds: List[List[str]]) -> None:
+    """Verify publish-public rejects symlink destinations and overlaps with external sources.* roots."""
+    calls_before, sym_ok, sym_brk = len(seen_cmds), ws.parent / "sym_site_out", ws.parent / "sym_site_broken"
+    sym_ok.symlink_to(ws.parent / "isfyou_site_out")
+    sym_brk.symlink_to(ws.parent / "missing_site_target")
+    try:
+        for sym_dst in (sym_ok, sym_brk):
+            with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*symlink"):
+                pub_tool_cls(root_dir=ws, config=dict(cfg)).execute(apply=False, dst_override=sym_dst.as_posix())
+    finally:
+        for sp in (sym_ok, sym_brk):
+            sp.unlink(missing_ok=True)
+    ext_parent = ws.parent / "ext_sources_guard"
+    for key in ("sources.pins_root_dir", "sources.common_root_dir", "sources.ssot_root_dir"):
+        ext_root = ext_parent / key.split(".")[1]
+        (ext_root / "child").mkdir(parents=True, exist_ok=True)
+        tool_ext = pub_tool_cls(root_dir=ws, config={**cfg, key: ext_root.as_posix()})
+        for bad_dst in (ext_root, ext_root / "child", ext_parent):
+            with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\].*overlap"):
+                tool_ext.execute(apply=False, dst_override=bad_dst.as_posix())
+    assert len(seen_cmds) == calls_before

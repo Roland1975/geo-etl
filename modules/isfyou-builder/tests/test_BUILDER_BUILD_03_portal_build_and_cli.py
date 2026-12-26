@@ -8,6 +8,7 @@ import pytest
 from config.settings import load_config
 from core.base_builder import BaseBuilder
 from core.logic_build_portal import PortalBuilderProcessor
+from tests.site_audit_helpers import assert_builder_confinement_and_traversal_guards
 from tools.build_portal import BuildPortalTool, main as build_portal_main
 from tools.publish_public import PublishPublicTool
 
@@ -102,11 +103,25 @@ def test_BUILDER_BUILD_03_base_builder_hygiene_and_io_utilities(builder_workspac
     for bad_dir in (
         builder_workspace, builder_workspace.parent / "escape", builder_workspace / "data",
         builder_workspace / "data/pins", builder_workspace / "data/common", builder_workspace / "data/ssot", Path("/site_out"),
+        builder_workspace / "core", builder_workspace / "config", builder_workspace / "data/batches", ok_out.parent,
     ):
         with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\]"):
             builder.assert_confined_output_dir(bad_dir, "bad")
     with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\]"):
         b_local.assert_confined_output_dir(rel_site / "sub", "bad_site_out")
+    ok_out.parent.mkdir(parents=True, exist_ok=True)
+    sym_out, prot_parent, prot_leaf = ok_out.parent / "sym_public", ok_out.parent / "prot_zone", ok_out.parent / "prot_zone/inner"
+    sym_out.symlink_to(ok_out)
+    try:
+        with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*symlink"):
+            builder.assert_confined_output_dir(sym_out, "sym_out")
+    finally:
+        sym_out.unlink(missing_ok=True)
+    for pkey in ("sources.pins_root_dir", "sources.common_root_dir", "sources.ssot_root_dir", "paths.site_out_dir"):
+        b_prot = BaseBuilder(root_dir=builder_workspace, config={**cfg, pkey: prot_leaf.as_posix()})
+        for cand in (prot_leaf, prot_leaf / "sub", prot_parent):
+            with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*overlaps"):
+                b_prot.assert_confined_output_dir(cand, "overlap")
 
 
 def test_BUILDER_BUILD_03_mini_portal_fail_fast_guards(builder_workspace: Path) -> None:
@@ -138,6 +153,7 @@ def test_BUILDER_BUILD_03_mini_portal_fail_fast_guards(builder_workspace: Path) 
         bad_info = {**assets_info, "legal_entries": [{**assets_info["legal_entries"][0], "html_page_rel_path": bad_html}]}
         with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*html_page_rel_path"):
             proc._render_public_jinja_pages(ctx, bad_info, out_dir)
+    assert_builder_confinement_and_traversal_guards(builder_workspace, cfg, proc)
 
 
 def test_BUILDER_BUILD_03_datarade_kit_artifacts_and_manifest(builder_workspace: Path) -> None:

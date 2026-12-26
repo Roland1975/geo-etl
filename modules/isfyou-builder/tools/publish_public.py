@@ -100,18 +100,31 @@ class PublishPublicTool(BaseCLITool):
             print(colorize(mode_msg, ANSI_BOLD_YELLOW))
 
         raw_dst = dst_override if dst_override else str(self.config["paths.site_out_dir"])
-        dst_dir = (Path(raw_dst) if Path(raw_dst).is_absolute() else (self.root_dir / raw_dst)).resolve()
-        root_resolved = self.root_dir.resolve()
-        if (
-            dst_dir.is_relative_to(src_dir)
-            or src_dir.is_relative_to(dst_dir)
-            or dst_dir.is_relative_to(root_resolved)
-            or root_resolved.is_relative_to(dst_dir)
-        ):
+        raw_dst_path = Path(raw_dst) if Path(raw_dst).is_absolute() else (self.root_dir / raw_dst)
+        if raw_dst_path.is_symlink():
             raise ValueError(
-                f"[BUILDER-PUB-04] Destination directory '{dst_dir.as_posix()}' must not overlap "
-                f"source '{src_dir.as_posix()}' or module root '{root_resolved.as_posix()}'."
+                f"[BUILDER-PUB-04] Destination directory must not be a symlink: '{raw_dst_path.as_posix()}'."
             )
+        dst_dir = raw_dst_path.resolve()
+        root_resolved = self.root_dir.resolve()
+        protected_dirs: List[Tuple[str, Path]] = [
+            ("source", src_dir),
+            ("module root", root_resolved),
+            *(
+                (
+                    key,
+                    (Path(raw_val) if Path(raw_val).is_absolute() else (self.root_dir / raw_val)).resolve(),
+                )
+                for key in ("sources.pins_root_dir", "sources.common_root_dir", "sources.ssot_root_dir")
+                for raw_val in (str(self.config[key]).strip(),)
+            ),
+        ]
+        for prot_label, prot_dir in protected_dirs:
+            if dst_dir.is_relative_to(prot_dir) or prot_dir.is_relative_to(dst_dir):
+                raise ValueError(
+                    f"[BUILDER-PUB-04] Destination directory '{dst_dir.as_posix()}' must not overlap "
+                    f"{prot_label} '{prot_dir.as_posix()}'."
+                )
 
         audit = self.audit_public_dist(src_dir)
         if not dst_dir.is_dir():

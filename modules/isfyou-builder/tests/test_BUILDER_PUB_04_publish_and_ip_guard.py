@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from core.portal_guards import LOGO_REL_PATH, audit_public_logo, parse_jpeg_dimensions
-from tests.site_audit_helpers import build_synthetic_jpeg
+from tests.site_audit_helpers import assert_publish_dst_confinement_guards, build_synthetic_jpeg
 from tools.publish_public import PublishPublicTool, main as publish_public_main
 
 
@@ -54,6 +54,7 @@ def test_BUILDER_PUB_04_publish_dry_run_apply_and_cli(
         with pytest.raises(ValueError, match=r"\[BUILDER-PUB-04\]"):
             pub_tool.execute(apply=False, dst_override=bad_dst.as_posix())
     assert len(seen_cmds) == calls_before
+    assert_publish_dst_confinement_guards(ws, cfg, PublishPublicTool, seen_cmds)
 
 
 def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(

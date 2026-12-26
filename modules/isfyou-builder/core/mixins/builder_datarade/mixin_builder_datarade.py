@@ -27,7 +27,8 @@ class BuilderDataradeMixin:
         sample_matrix_rows: List[str] = []
         sample_caveat_lines: List[str] = []
         for sm in catalog["public_samples"]:
-            slug, t_slug, rid, sku = str(sm["slug"]).strip(), str(sm["territory_slug"]).strip(), str(sm["route_id"]).strip(), str(sm["sku_id"]).strip()
+            slug = self.validate_safe_slug(str(sm["slug"]), "public_samples.slug")
+            t_slug, rid, sku = str(sm["territory_slug"]).strip(), str(sm["route_id"]).strip(), str(sm["sku_id"]).strip()
             route = routing_index.get(rid)
             if route is None or route.get("exposure_mode") != "FREE_SAMPLE" or sku != "FREE_SAMPLE" or route.get("sku_id") != "FREE_SAMPLE":
                 raise ValueError(f"[BUILDER-BUILD-03] Invalid FREE_SAMPLE contract for sample route '{rid}'.")
@@ -44,12 +45,13 @@ class BuilderDataradeMixin:
             caveat_note = str(m.get("bounds_caveat_note", "")).strip() or "OGC:CRS84 free evaluation sample slice."
             sample_caveat_lines.append(f"- **{sm['title']} (`{t_slug}`)**: {caveat_note}")
 
-        default_sample_slug = str(catalog["public_samples"][0]["slug"]).strip()
+        default_sample_slug = self.validate_safe_slug(str(catalog["public_samples"][0]["slug"]), "public_samples.slug")
         readme_rows: List[str] = []
         matrix_rows: List[str] = []
         caveat_lines: List[str] = []
         for ds in catalog["public_datasets"]:
-            slug, t_slug, rid, sku = str(ds["slug"]).strip(), str(ds["territory_slug"]).strip(), str(ds["route_id"]).strip(), str(ds["sku_id"]).strip()
+            slug = self.validate_safe_slug(str(ds["slug"]), "public_datasets.slug")
+            t_slug, rid, sku = str(ds["territory_slug"]).strip(), str(ds["route_id"]).strip(), str(ds["sku_id"]).strip()
             route = routing_index.get(rid)
             if route is None or route.get("exposure_mode") != "PUBLIC_LISTING" or sku != "PRO_FULL" or route.get("sku_id") != "PRO_FULL":
                 raise ValueError(f"[BUILDER-BUILD-03] Invalid PUBLIC_LISTING contract for dataset route '{rid}'.")
@@ -142,22 +144,27 @@ class BuilderDataradeMixin:
     def _copy_editorial_assets_samples_and_legal(self: Any, upstream_ctx: Mapping[str, Any], out_dir: Path) -> Dict[str, int]:
         """2. Copies allowlisted public visuals, legal files, and rewritten FREE_SAMPLE mini-portals (0 Parquet)."""
         datarade_dir, catalog = upstream_ctx["paths"]["datarade_dir"], upstream_ctx["catalog"]
+        for ds in catalog["public_datasets"]:
+            self.validate_safe_slug(str(ds["slug"]), "public_datasets.slug")
+            for key in ("map_png_source", "map_svg_source"):
+                self.resolve_confined_subpath(datarade_dir, str(ds[key]), key)
         assets_count = copy_allowlisted_datarade_assets(datarade_dir, catalog, out_dir, self.copy_file_clean)
         for doc in catalog["legal_documents"]:
             fname = str(doc["source_legal_filename"]).strip()
-            src_legal = datarade_dir / "legal" / fname
+            src_legal = self.resolve_confined_subpath(datarade_dir / "legal", fname, "source_legal_filename", single_filename=True)
+            dst_legal = self.resolve_confined_subpath(out_dir / "legal", fname, "source_legal_filename", single_filename=True)
             if not src_legal.is_file():
                 raise FileNotFoundError(f"[BUILDER-BUILD-03] Missing upstream legal file: '{src_legal.as_posix()}'.")
-            self.atomic_write_text(out_dir / "legal" / fname, src_legal.read_text(encoding="utf-8"), check_hygiene=True)
-        sample_pages_count = sum(
-            len(copy_and_rewrite_mini_portal(
+            self.atomic_write_text(dst_legal, src_legal.read_text(encoding="utf-8"), check_hygiene=True)
+        sample_pages_count = 0
+        for sm in catalog["public_samples"]:
+            sm_slug = self.validate_safe_slug(str(sm["slug"]), "public_samples.slug")
+            sample_pages_count += len(copy_and_rewrite_mini_portal(
                 datarade_dir, sm, out_dir, "free_sample", self.copy_file_clean, self.atomic_write_text,
                 "datarade_free_sample", parent_link_map=DATARADE_PARENT_LINK_MAP,
-                eula_target="../../legal/DIRECT_B2B_EULA_TEMPLATE.md", dst_rel_override=f"samples/{str(sm['slug']).strip()}",
+                eula_target="../../legal/DIRECT_B2B_EULA_TEMPLATE.md", dst_rel_override=f"samples/{sm_slug}",
                 strip_private_css=True,
             ))
-            for sm in catalog["public_samples"]
-        )
         return {"assets_count": assets_count, "sample_pages_count": sample_pages_count, "legal_files_count": len(catalog["legal_documents"])}
 
     def _audit_and_seal_datarade_kit(self: Any, upstream_ctx: Mapping[str, Any], out_dir: Path, counts: Mapping[str, int]) -> Dict[str, Any]:

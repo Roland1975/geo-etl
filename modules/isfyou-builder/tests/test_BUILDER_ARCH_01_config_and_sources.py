@@ -76,6 +76,43 @@ def test_BUILDER_ARCH_01_triangle_happy_path_and_latest_guards(tmp_path: Path) -
         with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*RELEASE"):
             proc.validate_ssot_snapshot()
 
+    for bad_bid in ("../escape", "a/b", "a\\b", "b1..b2", ".hidden"):
+        bad_cfg = load_config(ws)
+        bad_cfg["sources.build_id"] = bad_bid
+        bad_proc = PortalBuilderProcessor(root_dir=ws, config=bad_cfg)
+        with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\]"):
+            bad_proc.resolve_exports_release_dir()
+        with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\]"):
+            bad_proc.validate_ssot_snapshot()
+
+    for root_key, child_name, err_pat in (
+        ("sources.common_root_dir", "v1.03.01_b775-lot327.2", r"\[BUILDER-ARCH-01\].*common_root"),
+        ("sources.ssot_root_dir", "b775-lot327.2", r"\[BUILDER-ARCH-01\].*ssot_root"),
+    ):
+        ext_target = tmp_path / f"escape_{child_name}"
+        sym_root = tmp_path / f"sym_root_{child_name}"
+        ext_target.mkdir()
+        sym_root.mkdir()
+        (sym_root / child_name).symlink_to(ext_target)
+        bad_cfg = load_config(ws)
+        bad_cfg[root_key] = sym_root.as_posix()
+        bad_proc = PortalBuilderProcessor(root_dir=ws, config=bad_cfg)
+        with pytest.raises(ValueError, match=err_pat):
+            bad_proc.resolve_exports_release_dir()
+        with pytest.raises(ValueError, match=err_pat):
+            bad_proc.validate_ssot_snapshot()
+
+    latest_run = tmp_path / "latest" / "run_20261223_000000"
+    (latest_run / "release_v1.03.01" / "datarade").mkdir(parents=True)
+    via_latest = ws / "data/pins/v1.03.01/exports_via_latest"
+    via_latest.symlink_to(latest_run)
+    try:
+        with mutated_json(pin_path, lambda d: d["exports"].__setitem__("symlink", "exports_via_latest")):
+            with pytest.raises(ValueError, match=r"\[BUILDER-ARCH-01\].*latest"):
+                proc.resolve_exports_release_dir()
+    finally:
+        via_latest.unlink(missing_ok=True)
+
 
 def test_BUILDER_ARCH_01_certification_sha256_and_ssot_parity(tmp_path: Path) -> None:
     """[BUILDER-ARCH-01] Verifies Stage 40 certification, 14-file SHA-256 integrity, and 3-way SSOT parity."""

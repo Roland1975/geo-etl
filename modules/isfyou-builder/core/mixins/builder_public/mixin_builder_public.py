@@ -18,28 +18,37 @@ class BuilderPublicMixin:
     ) -> Dict[str, Any]:
         """1. Copies CSS/JS/logo, lightweight coverage maps, and exact Datarade legal files into dist/public/."""
         static_dir = self.resolve_path(str(self.config["paths.static_assets_dir"]))
+        if static_dir.is_symlink():
+            raise ValueError(f"[BUILDER-BUILD-03] Forbidden symlink for static assets directory: '{static_dir.as_posix()}'.")
         if not static_dir.is_dir():
             raise FileNotFoundError(f"[BUILDER-SITE-02] Missing static assets directory: '{static_dir.as_posix()}'.")
         max_bytes = int(self.config["public_scope.max_public_asset_bytes"])
         for sub in ("css", "js", "img"):
             src_sub = static_dir / sub
+            if src_sub.is_symlink():
+                raise ValueError(f"[BUILDER-BUILD-03] Forbidden symlink for static subdir: '{src_sub.as_posix()}'.")
             if not src_sub.is_dir():
                 continue
-            for item in [p for p in sorted(src_sub.rglob("*")) if p.is_file()]:
+            for item in sorted(src_sub.rglob("*")):
+                if item.is_symlink():
+                    raise ValueError(f"[BUILDER-BUILD-03] Forbidden symlink in static assets: '{item.as_posix()}'.")
+                if not item.is_file():
+                    continue
                 if item.stat().st_size > max_bytes:
                     raise ValueError(f"[BUILDER-SITE-02] Static asset '{item.name}' exceeds max_public_asset_bytes ({max_bytes}).")
                 self.copy_file_clean(item, out_dir / "assets" / sub / item.relative_to(src_sub))
 
         map_rel_by_slug: Dict[str, Optional[str]] = {}
         for ds in catalog["public_datasets"]:
+            ds_slug = self.validate_safe_slug(str(ds["slug"]), "public_datasets.slug")
+            map_cands = [self.resolve_confined_subpath(datarade_dir, str(ds[key]), key) for key in ("map_png_source", "map_svg_source")]
             chosen_rel: Optional[str] = None
-            for key in ("map_png_source", "map_svg_source"):
-                cand = datarade_dir / str(ds[key])
+            for cand in map_cands:
                 if cand.is_file() and cand.stat().st_size <= max_bytes:
                     self.copy_file_clean(cand, out_dir / "assets" / "img" / cand.name)
                     chosen_rel = f"assets/img/{cand.name}"
                     break
-            map_rel_by_slug[str(ds["slug"])] = chosen_rel
+            map_rel_by_slug[ds_slug] = chosen_rel
 
         samples_map_rel: Optional[str] = None
         for fname in ("05_map_samples.png", "05_map_samples.svg"):
@@ -50,16 +59,13 @@ class BuilderPublicMixin:
                 break
 
         legal_entries: List[Dict[str, Any]] = []
-        out_resolved = out_dir.resolve()
         for doc in catalog["legal_documents"]:
-            src_legal = datarade_dir / "legal" / str(doc["source_legal_filename"])
+            src_legal = self.resolve_confined_subpath(
+                datarade_dir / "legal", str(doc["source_legal_filename"]), "source_legal_filename", single_filename=True,
+            )
             if not src_legal.is_file():
                 raise FileNotFoundError(f"[BUILDER-SITE-02] Missing upstream legal file: '{src_legal.as_posix()}'.")
-            raw_rel = str(doc["datarade_raw_rel_path"]).strip()
-            raw_rel_p = Path(raw_rel)
-            dst_legal = (out_resolved / raw_rel_p).resolve()
-            if not raw_rel or raw_rel_p.is_absolute() or ".." in raw_rel_p.parts or not dst_legal.is_relative_to(out_resolved) or dst_legal == out_resolved:
-                raise ValueError(f"[BUILDER-BUILD-03] Unsafe datarade_raw_rel_path '{raw_rel}' for legal document.")
+            dst_legal = self.resolve_confined_subpath(out_dir, str(doc["datarade_raw_rel_path"]), "datarade_raw_rel_path")
             raw_text = src_legal.read_text(encoding="utf-8")
             self.atomic_write_text(dst_legal, raw_text, check_hygiene=True)
             legal_entries.append({**doc, "raw_text": raw_text})
@@ -100,6 +106,7 @@ class BuilderPublicMixin:
         samples_view: List[Dict[str, Any]] = [
             {
                 **sm,
+                "slug": self.validate_safe_slug(str(sm["slug"]), "public_samples.slug"),
                 "res12_display": self.format_compact_count(int(metrics[str(sm["territory_slug"])]["res12_cells"])),
                 "res9_display": self.format_compact_count(int(metrics[str(sm["territory_slug"])]["res9_cells"])),
             }
@@ -110,7 +117,8 @@ class BuilderPublicMixin:
         routing_index = ctx.get("routing_index", {})
         datasets_view: List[Dict[str, Any]] = [
             {
-                **ds, "map_img_rel": assets_info["map_rel_by_slug"][str(ds["slug"])],
+                **ds, "slug": (ds_slug := self.validate_safe_slug(str(ds["slug"]), "public_datasets.slug")),
+                "map_img_rel": assets_info["map_rel_by_slug"][ds_slug],
                 "paired_sample": samples_by_territory.get(
                     str(routing_index.get(str(ds["route_id"]), {}).get("sample_territory_slug", "")).strip(),
                     default_sample,
@@ -141,13 +149,8 @@ class BuilderPublicMixin:
         rendered_pages: List[str] = []
         home_crumb = {"label": "Home", "href": "index.html"}
 
-        out_resolved = out_dir.resolve()
         for lg in assets_info["legal_entries"]:
-            lg_rel = str(lg["html_page_rel_path"]).strip()
-            lg_p = Path(lg_rel)
-            lg_dst = (out_resolved / lg_p).resolve()
-            if not lg_rel or lg_p.is_absolute() or ".." in lg_p.parts or not lg_dst.is_relative_to(out_resolved) or lg_dst == out_resolved:
-                raise ValueError(f"[BUILDER-BUILD-03] Unsafe html_page_rel_path '{lg_rel}' for legal document.")
+            self.resolve_confined_subpath(out_dir, str(lg["html_page_rel_path"]), "html_page_rel_path")
 
         page_jobs: List[Dict[str, Any]] = [
             {

@@ -16,6 +16,7 @@ from core.mixins.builder_sources.manifest_validators import (
 
 LATEST_RE = re.compile(r"(?:^|[/\\._-])latest(?:$|[/\\._-])", re.IGNORECASE)
 RELEASE_ID_RE = re.compile(r"^v\d+\.\d{1,2}(?:\.\d{2})?$")
+BUILD_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 def _read_csv_rows(csv_path: Path, missing_label: str) -> List[Dict[str, str]]:
@@ -38,16 +39,30 @@ def load_strict_sources_config(config: Dict[str, Any], resolve_path: Callable[[s
     release_id, build_id = values["release_id"], values["build_id"]
     if not RELEASE_ID_RE.fullmatch(release_id):
         raise ValueError(f"[BUILDER-ARCH-01] Invalid release_id format '{release_id}' (expected vX.XX or vX.XX.YY).")
+    if not BUILD_ID_RE.fullmatch(build_id) or ".." in build_id:
+        raise ValueError(f"[BUILDER-ARCH-01] Invalid build_id format '{build_id}'.")
     pins_root = resolve_path(values["pins_root_dir"])
     common_root = resolve_path(values["common_root_dir"])
     ssot_root = resolve_path(values["ssot_root_dir"])
+    common_root_res = common_root.resolve()
+    ssot_root_res = ssot_root.resolve()
+    common_dir = (common_root / f"{release_id}_{build_id}").resolve()
+    ssot_dir = (ssot_root / build_id).resolve()
+    if common_dir == common_root_res or not common_dir.is_relative_to(common_root_res):
+        raise ValueError(
+            f"[BUILDER-ARCH-01] Resolved common_dir '{common_dir.as_posix()}' escapes common_root '{common_root_res.as_posix()}'."
+        )
+    if ssot_dir == ssot_root_res or not ssot_dir.is_relative_to(ssot_root_res):
+        raise ValueError(
+            f"[BUILDER-ARCH-01] Resolved ssot_dir '{ssot_dir.as_posix()}' escapes ssot_root '{ssot_root_res.as_posix()}'."
+        )
     pin_dir = pins_root / release_id
     return {
         "release_id": release_id, "build_id": build_id, "pins_root": pins_root,
         "common_root": common_root, "ssot_root": ssot_root, "pin_dir": pin_dir,
         "release_pin_path": pin_dir / "release.json",
-        "common_dir": (common_root / f"{release_id}_{build_id}").resolve(),
-        "ssot_dir": (ssot_root / build_id).resolve(),
+        "common_dir": common_dir,
+        "ssot_dir": ssot_dir,
     }
 
 
@@ -101,7 +116,7 @@ def resolve_validated_exports_paths(src_cfg: Dict[str, Any], pin_doc: Dict[str, 
     if not exports_path.exists():
         raise FileNotFoundError(f"[BUILDER-ARCH-01] Locked exports pin does not exist: '{exports_path.as_posix()}'.")
     run_dir = exports_path.resolve()
-    if LATEST_RE.search(run_dir.name):
+    if any(LATEST_RE.search(part) for part in run_dir.parts):
         raise ValueError(f"[BUILDER-ARCH-01] Resolved exports directory must not use 'latest': '{run_dir.as_posix()}'.")
     release_dir = run_dir / f"release_{release_id}"
     datarade_dir = release_dir / "datarade"
