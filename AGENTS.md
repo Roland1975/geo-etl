@@ -22,10 +22,10 @@ Complète `meta_prompt.yaml` (ingénierie, fractales, CLI) : règles métier tra
 - **0 mutation AWS/S3 autonome** : `cp`/`sync`/`mv`/`rm`/`rb`/`mb`/`put-*`/`delete-*` interdits sans accord humain ; uploads commerciaux humains après `--dryrun`, `--exclude "*.txt"`, sans `--delete`.
 - **Isolation headless (`orchestrator/tools/agy_run.py`)** : `build_isolated_agy_env()` purge `AWS_*` enfant + `AWS_SHARED_CREDENTIALS_FILE=/dev/null`, `AWS_CONFIG_FILE=/dev/null`, `AWS_EC2_METADATA_DISABLED=true` (`0` mutation `os.environ`, shells intacts) ; `redact_aws_secrets()` masque `AKIA`/`ASIA` (`[REDACTED_AWS_ACCESS_KEY_ID]`) et `aws_secret_access_key`/`aws_session_token` (`[REDACTED_AWS_SECRET]`) dans `_emit_dual()` (`log_f`/`raw_f`/`stdout`) et `raw_handle` (`_read_until_prompt_ready()`).
 
-## [Isolation Monorepo — geo-etl/modules/* ([GLOBAL-ARC-31])]
-- **AST** : `0` import `modules.*` (`geo-etl`), `0` import cross-périmètre/évasion `sys.path` dans `modules/*` (homonymes OK ; `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py`).
-- **QA** : `modules/` exclu (`export_codebase`/`sync_headers`/`audit_fractal`/`audit_workspace`/`audit_dead_refs`/`impact_graph`), `0` `--profile module`, AST `--root-dir modules/<mod>`.
-- **DevEx** : `config/agent_harness_contract.yaml` (`.gitignore`, `mypy.ini`, `docker_compose_scope: module_service_only`, `0` `valhalla`/`valhalla-2`).
+## [Isolation Monorepo — geo-etl / orchestrator/ / modules/* ([GLOBAL-ARC-31])]
+- **AST 3 blocs** : `0` import `modules.*`/`orchestrator.*` (`geo-etl`), `0` import cross-périmètre (`executors`/`geo_etl`/`modules`/`orchestrator`) ni évasion/réflexion `sys.path`/`site.addsitedir` (alias suivis, homonymes locaux OK ; `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_modules_isolation.py` & `tests/global_arc/utils_and_guardrails/test_GLOBAL_ARC_31_monorepo_orchestrator_isolation.py`).
+- **QA & Makefiles** : `modules/` & `orchestrator/` exclus des outils racine (`export_codebase`/`sync_headers`/`audit_fractal`/`audit_workspace`/`audit_dead_refs`/`impact_graph`/`check_qa`), délégation `makefiles/00_helpers.mk` (`om-*`) & `makefiles/05_batch.mk` (`batch-*`) en `python3 -P`, `make clean` confiné (`config core executors tests tools`), `0` `--profile module`, AST `--root-dir`.
+- **DevEx & Confinement** : `config/agent_harness_contract.yaml` (`workspace_targets` 3 blocs, `forbidden_git_prefixes: ["modules/", "orchestrator/"]`, `.gitignore`, `.dockerignore` AWS, `mypy.ini`, `docker_compose_scope: module_service_only`, `0` `valhalla`/`valhalla-2`).
 
 ## Références Normatives SSOT
 - Guide : `docs/guides/devex_batch/agy_batch_debugging_and_recovery.md`

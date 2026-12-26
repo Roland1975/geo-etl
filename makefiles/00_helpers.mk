@@ -379,8 +379,8 @@ clean:
 	@echo "=================================================="
 	@echo "🧹 CLEANING CACHES AND ARTIFACTS..."
 	@echo "=================================================="
-	rm -rf .mypy_cache .pytest_cache tmp/.check_qa_stamp.json tmp/sessions tmp/agy_logs tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
-	find . -type d -name "__pycache__" -exec rm -rf {} +
+	rm -rf __pycache__ .mypy_cache .pytest_cache tmp/.check_qa_stamp.json tmp/sessions tmp/agy_logs tmp/draft_* tmp/run_lot*.sh tmp/run_night_batch*.sh tmp/setup_lot*.sh tmp/create_lot*.sh tmp/*.md tmp/*.md__
+	find config core executors tests tools -type d -name "__pycache__" -exec rm -rf {} +
 	@echo "✅ Environment cleaned."
 
 # Purpose: Remove dynamic override/*_override.ini files while preserving override/.gitkeep
@@ -417,7 +417,7 @@ datalake-clean:
 om-read:
 	@SLUG="$(if $(filter command line,$(origin slug)),$(slug),)"; \
 	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-read slug=<snake_case> [target=<name>] [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
-	PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/om_manager.py read --slug "$$SLUG" \
+	PYTHONPATH=$(CURDIR)/orchestrator python3 -P orchestrator/tools/om_manager.py read --slug "$$SLUG" \
 		$(if $(filter command line,$(origin target)),--target "$(target)",) \
 		$(if $(filter command line,$(origin body)),--body "$(body)",) \
 		$(if $(filter command line,$(origin from_lot)),--from-lot "$(from_lot)",) \
@@ -432,7 +432,7 @@ om-read:
 om-plan:
 	@SLUG="$(if $(filter command line,$(origin slug)),$(slug),)"; \
 	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-plan slug=<snake_case> [target=<name>] [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
-	PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/om_manager.py plan --slug "$$SLUG" \
+	PYTHONPATH=$(CURDIR)/orchestrator python3 -P orchestrator/tools/om_manager.py plan --slug "$$SLUG" \
 		$(if $(filter command line,$(origin target)),--target "$(target)",) \
 		$(if $(filter command line,$(origin body)),--body "$(body)",) \
 		$(if $(filter command line,$(origin from_lot)),--from-lot "$(from_lot)",) \
@@ -447,7 +447,7 @@ om-plan:
 om-write:
 	@SLUG="$(if $(filter command line,$(origin slug)),$(slug),)"; \
 	if [ -z "$$SLUG" ]; then echo "❌ Usage: make om-write slug=<snake_case> [target=<name>] [body=<path>] [from_lot=<176.1,177.0>] [title=\"...\"] [dryrun=1]"; exit 1; fi; \
-	PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/om_manager.py write --slug "$$SLUG" \
+	PYTHONPATH=$(CURDIR)/orchestrator python3 -P orchestrator/tools/om_manager.py write --slug "$$SLUG" \
 		$(if $(filter command line,$(origin target)),--target "$(target)",) \
 		$(if $(filter command line,$(origin body)),--body "$(body)",) \
 		$(if $(filter command line,$(origin from_lot)),--from-lot "$(from_lot)",) \
@@ -462,7 +462,7 @@ om-write:
 #   make om-lint target=isfyou-builder id=050
 #   make om-lint file=docs/missions/001_plan_high_synchronisation_missions_generiques.md
 om-lint:
-	@PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/om_manager.py lint \
+	@PYTHONPATH=$(CURDIR)/orchestrator python3 -P orchestrator/tools/om_manager.py lint \
 		$(if $(filter command line,$(origin target)),--target "$(target)",) \
 		$(if $(filter command line,$(origin id)),--id "$(id)",) \
 		$(if $(filter command line,$(origin lot)),--lot "$(lot)",) \

@@ -35,6 +35,11 @@ class TestToolDevex07AwsCliAndAgyIsolation(BaseGeoETLTest):
             "self_heal_events.jsonl", "BATCH_QUEUE_SCHEMA", "BATCH_STATE_SCHEMA", "TOOL_DEVEX_16.yaml",
         ):
             assert tok in agents_txt, f"[TOOL-DEVEX-16] Missing self-heal lock token in AGENTS.md: {tok}"
+        for tok in (
+            "GLOBAL-ARC-31", "orchestrator/", "modules/*", "forbidden_git_prefixes", "python3 -P",
+            "test_GLOBAL_ARC_31_monorepo_modules_isolation.py", "test_GLOBAL_ARC_31_monorepo_orchestrator_isolation.py",
+        ):
+            assert tok in agents_txt, f"[GLOBAL-ARC-31] Missing 3-block isolation token in AGENTS.md: {tok}"
 
         # 2) config/agent_harness_contract.yaml: auto_spawn, workspace_targets & ssot_publication_contract
         contract_doc = yaml.safe_load((repo_root / "config/agent_harness_contract.yaml").read_text(encoding="utf-8"))
@@ -65,32 +70,43 @@ class TestToolDevex07AwsCliAndAgyIsolation(BaseGeoETLTest):
         batch_sections = re.split(r"(?m)^([a-z0-9_-]+):\s*$", mk_batch)
         batch_recipes = {batch_sections[i]: batch_sections[i + 1] for i in range(1, len(batch_sections) - 1, 2)}
         for tgt in batch_targets:
-            assert "PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/batch_scheduler.py" in batch_recipes[tgt], f"Target {tgt} missing orchestrator delegation"
+            assert "PYTHONPATH=$(CURDIR)/orchestrator python3 -P orchestrator/tools/batch_scheduler.py" in batch_recipes[tgt], f"Target {tgt} missing orchestrator delegation"
 
         mk_helpers = (repo_root / "makefiles/00_helpers.mk").read_text(encoding="utf-8")
         assert legacy_script_re.search(mk_helpers) is None
+        assert "python3 orchestrator/tools/" not in mk_batch and "python3 orchestrator/tools/" not in mk_helpers
         helper_sections = re.split(r"(?m)^([a-z0-9_-]+):\s*$", mk_helpers)
         helper_recipes = {helper_sections[i]: helper_sections[i + 1] for i in range(1, len(helper_sections) - 1, 2)}
         for om_tgt in ("om-read", "om-plan", "om-write", "om-lint"):
-            assert "PYTHONPATH=$(CURDIR)/orchestrator python3 orchestrator/tools/om_manager.py" in helper_recipes[om_tgt], f"Target {om_tgt} missing orchestrator delegation"
+            assert "PYTHONPATH=$(CURDIR)/orchestrator python3 -P orchestrator/tools/om_manager.py" in helper_recipes[om_tgt], f"Target {om_tgt} missing orchestrator delegation"
 
         iso_env = _isolated_batch_env(self.tmp_path)
-        exp_batch_cmd = f"PYTHONPATH={repo_root}/orchestrator python3 orchestrator/tools/batch_scheduler.py"
-        exp_om_cmd = f"PYTHONPATH={repo_root}/orchestrator python3 orchestrator/tools/om_manager.py"
+        exp_batch_cmd = f"PYTHONPATH={repo_root}/orchestrator python3 -P orchestrator/tools/batch_scheduler.py"
+        exp_om_cmd = f"PYTHONPATH={repo_root}/orchestrator python3 -P orchestrator/tools/om_manager.py"
         for plan_cmd, exp_sub in (
             (["make", "-n", "batch-plan", "ids=001"], f"{exp_batch_cmd} plan"),
             (["make", "-n", "batch-plan", "resume=1", "lot=1.0"], f"{exp_batch_cmd} resume"),
         ):
             res = subprocess.run(plan_cmd, cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-            assert exp_sub in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected make -n output for {plan_cmd}: {res.stdout}"
+            assert exp_sub in res.stdout and "python3 orchestrator/tools/" not in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected make -n output for {plan_cmd}: {res.stdout}"
         for tgt in (t for t in batch_targets if t != "batch-plan"):
             res = subprocess.run(["make", "-n", tgt, "lot=1.0", "status=DONE"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-            assert exp_batch_cmd in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected make -n output for {tgt}: {res.stdout}"
+            assert exp_batch_cmd in res.stdout and "python3 orchestrator/tools/" not in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected make -n output for {tgt}: {res.stdout}"
             if tgt == "batch-tail":
                 assert f"{exp_batch_cmd} resolve-log" in res.stdout and f"{exp_batch_cmd} status" in res.stdout
+        for bare_tgt in ("batch-stop", "batch-status"):
+            res = subprocess.run(["make", "-n", bare_tgt], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
+            assert exp_batch_cmd in res.stdout and "python3 orchestrator/tools/" not in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected bare make -n output for {bare_tgt}: {res.stdout}"
         for om_tgt in ("om-read", "om-plan", "om-write", "om-lint"):
             res = subprocess.run(["make", "-n", om_tgt, "slug=demo", "id=001"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True)
-            assert exp_om_cmd in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected make -n output for {om_tgt}: {res.stdout}"
+            assert exp_om_cmd in res.stdout and "python3 orchestrator/tools/" not in res.stdout and legacy_script_re.search(res.stdout) is None, f"Unexpected make -n output for {om_tgt}: {res.stdout}"
+        clean_find = 'find config core executors tests tools -type d -name "__pycache__" -exec rm -rf {} +'
+        clean_dry = subprocess.run(["make", "-n", "clean"], cwd=str(repo_root), env=iso_env, capture_output=True, text=True, check=True).stdout
+        for clean_txt in (helper_recipes["clean"], clean_dry):
+            for req in ("rm -rf __pycache__", "tmp/.check_qa_stamp.json", clean_find):
+                assert req in clean_txt, f"[TOOL-DEVEX-07] Missing confined clean token: {req}"
+            for banned in ("find . ", "modules/", "orchestrator/", "data/"):
+                assert banned not in clean_txt, f"[TOOL-DEVEX-07] Forbidden clean scope token: {banned}"
 
         # 4) Runbook docs/guides/devex_batch/agy_batch_debugging_and_recovery.md governance tokens
         guide_txt = (repo_root / "docs/guides/devex_batch/agy_batch_debugging_and_recovery.md").read_text(encoding="utf-8")
@@ -113,6 +129,7 @@ class TestToolDevex07AwsCliAndAgyIsolation(BaseGeoETLTest):
             if exp_id == "TOOL-DEVEX-07":
                 assert "AGENTS.md" in entry["implementation"]
                 assert "test_TOOL_DEVEX_07_aws_cli_and_agy_isolation.py" in entry["test_binding"]
+                assert "python3 -P" in entry["description"] and "make clean" in entry["description"]
 
         prod_cfg = self.get_prod_config()
         assert int(prod_cfg["batch.max_self_heal_attempts"]) == 2
