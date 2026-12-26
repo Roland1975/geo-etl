@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Dict, IO, Mapping, Optional, Tuple
 
 _ISOLATED_AWS_ENV: Dict[str, str] = {"AWS_SHARED_CREDENTIALS_FILE": "/dev/null", "AWS_CONFIG_FILE": "/dev/null", "AWS_EC2_METADATA_DISABLED": "true"}
+_ISOLATED_AGY_CLI_ENV: Dict[str, str] = {"AGY_CLI_HIDE_ACCOUNT_INFO": "1", "AGY_CLI_DISABLE_AUTO_UPDATE": "1", "AGY_CLI_DISABLE_LATEX": "1"}
 _AWS_ACCESS_KEY_RE = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 _AWS_SECRET_ASSIGN_RE = re.compile(r"(?i)(\b(?:aws_secret_access_key|aws_session_token)\b[\"'`]*\s*[:=]\s*[\"'`]?)([^\s\"'`,;}{)\]]+)")
 _VER_DIR_RE = re.compile(r"^v(\d+)\.(\d+)([a-z]?)$")
@@ -44,9 +45,9 @@ def _write_all(fd: int, payload: bytes) -> None:
 
 
 def build_isolated_agy_env(base_env: Optional[Mapping[str, str]] = None, root_dir: Optional[Path] = None) -> Dict[str, str]:
-    """[ORCH-AGY-01] Strip AWS_* vars and pin null AWS credential/config paths for headless agy sessions."""
+    """[ORCH-AGY-01] Strip AWS_* vars and pin null AWS credential/config paths and AGY CLI guards for headless sessions."""
     src_env = os.environ if base_env is None else base_env
-    env = {**{k: v for k, v in src_env.items() if not k.upper().startswith("AWS_")}, **_ISOLATED_AWS_ENV, "TZ": "Europe/Brussels"}
+    env = {**{k: v for k, v in src_env.items() if not k.upper().startswith("AWS_")}, **_ISOLATED_AWS_ENV, **_ISOLATED_AGY_CLI_ENV, "TZ": "Europe/Brussels"}
     if root_dir is not None:
         env["PYTHONPATH"] = str(Path(root_dir).resolve())
     return env
@@ -191,7 +192,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 __all__ = [
-    "_AWS_ACCESS_KEY_RE", "_AWS_SECRET_ASSIGN_RE", "_ISOLATED_AWS_ENV", "_VER_DIR_RE", "_emit_dual", "_sync_target_repo_tree",
+    "_AWS_ACCESS_KEY_RE", "_AWS_SECRET_ASSIGN_RE", "_ISOLATED_AGY_CLI_ENV", "_ISOLATED_AWS_ENV", "_VER_DIR_RE", "_emit_dual", "_sync_target_repo_tree",
     "_write_all", "build_arg_parser", "build_auto_continuation_message", "build_isolated_agy_env", "detect_latest_version",
     "install_sighup_shield", "redact_aws_secrets", "verify_workspace_trusted",
 ]

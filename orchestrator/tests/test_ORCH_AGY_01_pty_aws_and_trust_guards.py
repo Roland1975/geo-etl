@@ -42,11 +42,14 @@ def test_aws_env_isolation_and_secret_redaction(tmp_path: Path, monkeypatch: pyt
     """[ORCH-AGY-01] Verifies case-insensitive AWS_* stripping, zero os.environ mutation, and dual redaction."""
     fake_akia, fake_asia = "AKIA" + "0123456789ABCDEF", "ASIA" + "FEDCBA9876543210"
     fake_secret, fake_token = "SyntheticSecretValue987654321", "SyntheticSessionTokenXYZ123"
+    expected_agy = {"AGY_CLI_HIDE_ACCOUNT_INFO": "1", "AGY_CLI_DISABLE_AUTO_UPDATE": "1", "AGY_CLI_DISABLE_LATEX": "1"}
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", fake_akia); monkeypatch.setenv("SAFE_SENTINEL", "keep_me")
-    base_env: Dict[str, str] = {"AWS_ACCESS_KEY_ID": fake_akia, "aws_secret_access_key": fake_secret, "Aws_Session_Token": fake_token, "KEEP_VAR": "preserved"}
+    for k in expected_agy: monkeypatch.setenv(k, "0")
+    base_env: Dict[str, str] = {"AWS_ACCESS_KEY_ID": fake_akia, "aws_secret_access_key": fake_secret, "Aws_Session_Token": fake_token, "KEEP_VAR": "preserved", **{k: "0" for k in expected_agy}}
     base_snapshot = dict(base_env)
     isolated = build_isolated_agy_env(base_env=base_env, root_dir=tmp_path)
     assert base_env == base_snapshot and os.environ["AWS_ACCESS_KEY_ID"] == fake_akia
+    assert all(os.environ[k] == "0" and isolated[k] == "1" for k in expected_agy)
     assert isolated["KEEP_VAR"] == "preserved" and isolated["TZ"] == "Europe/Brussels"
     assert isolated["AWS_SHARED_CREDENTIALS_FILE"] == "/dev/null" and isolated["AWS_CONFIG_FILE"] == "/dev/null"
     assert isolated["AWS_EC2_METADATA_DISABLED"] == "true" and isolated["PYTHONPATH"] == str(tmp_path.resolve())
@@ -196,7 +199,8 @@ def test_sync_target_repo_tree_hooks_and_docker_exec_cmd(tmp_path: Path, monkeyp
 def test_docker_exec_host_env_and_extra_env_aws_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
     """[ORCH-AGY-01] Verifies build_isolated_agy_env() pinning across assert, cleanup, and run_container_command."""
     expected_aws = {"AWS_SHARED_CREDENTIALS_FILE": "/dev/null", "AWS_CONFIG_FILE": "/dev/null", "AWS_EC2_METADATA_DISABLED": "true"}
-    for k, v in (("AWS_ACCESS_KEY_ID", "AKIA" + "4444555566667777"), ("aws_secret_access_key", "DropSec"), ("Aws_Session_Token", "DropTok")):
+    expected_agy = {"AGY_CLI_HIDE_ACCOUNT_INFO": "1", "AGY_CLI_DISABLE_AUTO_UPDATE": "1", "AGY_CLI_DISABLE_LATEX": "1"}
+    for k, v in (("AWS_ACCESS_KEY_ID", "AKIA" + "4444555566667777"), ("aws_secret_access_key", "DropSec"), ("Aws_Session_Token", "DropTok"), *((ak, "0") for ak in expected_agy)):
         monkeypatch.setenv(k, v)
     calls: List[Dict[str, Any]] = []
 
@@ -211,7 +215,9 @@ def test_docker_exec_host_env_and_extra_env_aws_isolation(monkeypatch: pytest.Mo
     assert cln["ok"] is True and cln["matched_pids"] == 1
     res = AgyDockerExecMixin.run_container_command("isfyou-builder", "echo ok", extra_env={"AWS_SECRET_ACCESS_KEY": "drop1", "aws_profile": "drop2", "AWS_CONFIG_FILE": "/bad", "APP_ENV": "prod"})
     assert res.returncode == 0 and len(calls) == 3
-    for call in calls: assert {k: v for k, v in call["env"].items() if k.upper().startswith("AWS_")} == expected_aws
+    for call in calls:
+        assert {k: v for k, v in call["env"].items() if k.upper().startswith("AWS_")} == expected_aws
+        assert {k: call["env"].get(k) for k in expected_agy} == expected_agy
     run_cmd = calls[2]["cmd"]
     for base_k, base_v in DOCKER_EXEC_BASE_ENV: assert f"{base_k}={base_v}" in run_cmd
     assert "APP_ENV=prod" in run_cmd and not any(tok in item for item in run_cmd for tok in ("drop1", "drop2", "/bad"))
