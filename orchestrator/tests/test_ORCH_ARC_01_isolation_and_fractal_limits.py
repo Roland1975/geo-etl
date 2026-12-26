@@ -24,22 +24,10 @@ _OM_SECTIONS: Tuple[str, ...] = ("## Contexte", "## Faits & Mesures", "## Rappor
 _PROMPT_PLACEHOLDERS: Dict[str, Tuple[str, ...]] = {"inv_read.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{DRAFT_CONTENT}"), "inv_write.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{DRAFT_CONTENT}"), "inv_plan.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}", "{DRAFT_CONTENT}"), "run_read.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}"), "run_plan.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}"), "run_write.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}")}
 
 
-def _iter_py_files(packages: Tuple[str, ...]) -> List[Path]:
-    return [p for pkg in packages if (ORCH_ROOT / pkg).is_dir() for p in sorted((ORCH_ROOT / pkg).rglob("*.py")) if "__pycache__" not in p.parts]
-
-
-def _has_local_module(root: Path, dotted: str) -> bool:
-    parts = [p for p in dotted.split(".") if p]
-    return bool(parts) and (root.joinpath(*parts, "__init__.py").is_file() or root.joinpath(*parts[:-1], f"{parts[-1]}.py").is_file())
-
-
-def _is_sys_path_expr(node: ast.AST, sys_aliases: Set[str]) -> bool:
-    return _is_sys_path_expr(node.value, sys_aliases) if isinstance(node, ast.Subscript) else (isinstance(node, ast.Attribute) and node.attr == "path" and isinstance(node.value, ast.Name) and node.value.id in sys_aliases)
-
-
-def _is_os_banned(name: str) -> bool:
-    return name in {"system", "popen"} or name.startswith(("exec", "spawn"))
-
+def _iter_py_files(packages: Tuple[str, ...]) -> List[Path]: return [p for pkg in packages if (ORCH_ROOT / pkg).is_dir() for p in sorted((ORCH_ROOT / pkg).rglob("*.py")) if "__pycache__" not in p.parts]
+def _has_local_module(root: Path, dotted: str) -> bool: parts = [p for p in dotted.split(".") if p]; return bool(parts) and (root.joinpath(*parts, "__init__.py").is_file() or root.joinpath(*parts[:-1], f"{parts[-1]}.py").is_file())
+def _is_sys_path_expr(node: ast.AST, sys_aliases: Set[str]) -> bool: return _is_sys_path_expr(node.value, sys_aliases) if isinstance(node, ast.Subscript) else (isinstance(node, ast.Attribute) and node.attr == "path" and isinstance(node.value, ast.Name) and node.value.id in sys_aliases)
+def _is_os_banned(name: str) -> bool: return name in {"system", "popen"} or name.startswith(("exec", "spawn"))
 
 def _collect_tagged_vars(scope: ast.AST) -> Set[str]:
     tagged: Set[str] = set()
@@ -47,7 +35,6 @@ def _collect_tagged_vars(scope: ast.AST) -> Set[str]:
         if isinstance(node, ast.Assign) and _ORCH_TAG_RE.search(ast.unparse(node.value)): tagged.update(t.id for t in node.targets if isinstance(t, ast.Name))
         elif isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name) and _ORCH_TAG_RE.search(ast.unparse(node.value)): tagged.add(node.target.id)
     return tagged
-
 
 def test_headers_fractal_budgets_ini_hygiene_and_mixins() -> None:
     """[ORCH-ARC-01] Verifies 1-line headers, 0 OVER fractal budgets, INI inline comment hygiene, and mixin def caps."""
@@ -69,7 +56,6 @@ def test_headers_fractal_budgets_ini_hygiene_and_mixins() -> None:
             m_cnt = sum(1 for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)))
             assert 1 <= m_cnt <= 4, f"[ORCH-ARC-01] Mixin class '{rel}:{node.name}' methods {m_cnt} outside 1..4."
 
-
 def test_ast_fail_fast_guards_in_config_and_tools() -> None:
     """[ORCH-ARC-01] Forbids config.get(), bare/untagged raise (config/tools), and bare except: (config/tools/tests)."""
     violations: List[str] = []
@@ -89,11 +75,9 @@ def test_ast_fail_fast_guards_in_config_and_tools() -> None:
                     if not _ORCH_TAG_RE.search(exc_src) and not (ref_names & mod_tagged): violations.append(f"{rel}:{node.lineno}: untagged raise '{exc_src}'")
     assert violations == [], f"[ORCH-ARC-01] Fail-Fast AST violations: {violations}"
 
-
 @functools.lru_cache(maxsize=64)
 def _pkg_exports(root: Path, module: str) -> Optional[FrozenSet[str]]:
-    init_p = root.joinpath(*module.split("."), "__init__.py")
-    if not init_p.is_file(): return None
+    if not (init_p := root.joinpath(*module.split("."), "__init__.py")).is_file(): return None
     exports: Set[str] = set()
     for n in ast.parse(init_p.read_text(encoding="utf-8"), filename=init_p.as_posix()).body:
         if isinstance(n, ast.Import): exports.update(a.asname or a.name.split(".", 1)[0] for a in n.names)
@@ -103,12 +87,9 @@ def _pkg_exports(root: Path, module: str) -> Optional[FrozenSet[str]]:
         elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name): exports.add(n.target.id)
     return frozenset(exports)
 
-
 def _audit_ast_isolation(src: str, rel: str, root: Path, *, is_prod: bool = False) -> List[str]:
-    violations, rel_pkg_parts = ([] if not (is_prod and (m := _FORBIDDEN_AWS_REF_RE.search(src))) else [f"{rel}: forbidden AWS ref '{m.group(0)}'"]), Path(rel).parts[:-1]
-    tree = ast.parse(src, filename=rel)
-    sys_al, site_al, addsitedir_al, ilib_al, imp_fn_al = {"sys"}, {"site"}, {"addsitedir"}, {"importlib"}, {"__import__", "import_module"}
-    sp_al, sp_run_al, sp_ban_al, os_al, os_ban_al = {"subprocess"}, set(), set(), {"os"}, set()
+    violations, rel_pkg_parts, tree = ([] if not (is_prod and (m := _FORBIDDEN_AWS_REF_RE.search(src))) else [f"{rel}: forbidden AWS ref '{m.group(0)}'"]), Path(rel).parts[:-1], ast.parse(src, filename=rel)
+    sys_al, site_al, addsitedir_al, ilib_al, imp_fn_al, sp_al, sp_run_al, sp_ban_al, os_al, os_ban_al = {"sys"}, {"site"}, {"addsitedir"}, {"importlib"}, {"__import__", "import_module"}, {"subprocess"}, set(), set(), {"os"}, set()
     mod_al: Dict[str, Set[str]] = {"sys": sys_al, "site": site_al, "importlib": ilib_al, "subprocess": sp_al, "os": os_al}
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
@@ -169,26 +150,19 @@ def _audit_ast_isolation(src: str, rel: str, root: Path, *, is_prod: bool = Fals
         elif isinstance(node, ast.AugAssign) and _is_sys_path_expr(node.target, sys_al): violations.append(f"{rel}:{node.lineno}: forbidden sys.path augmented assignment")
     return violations
 
-
 def test_ast_isolation_homonyms_relative_imports_and_sys_path() -> None:
     """[ORCH-ARC-01] Enforces Strangler Fig AST isolation, aliases, dynamic/homonym/sys.path/site, AWS refs, and subprocess/os guards."""
     violations = [v for py_file in _iter_py_files(("config", "tools", "tests")) for rel_p in (py_file.relative_to(ORCH_ROOT),) for v in _audit_ast_isolation(py_file.read_text(encoding="utf-8"), rel_p.as_posix(), ORCH_ROOT, is_prod=rel_p.parts[0] in {"config", "tools"})]
     assert violations == [], f"[ORCH-ARC-01] AST isolation violations: {violations}"
     for snip, prod, tok in (
-        ("import importlib as il\nil.import_module('boto3.session')", False, "banned dynamic import"), ("import_module('tools.missing_mod')", False, "missing local homonym"),
-        ("__import__(name='modules.isfyou')", False, "banned dynamic import"), ("from importlib import import_module as im\nim(var)", True, "non-constant dynamic import"), ("__import__(mod)", True, "non-constant dynamic import"),
-        ("from sys import path", False, "sys.path"), ("import sys as s\ns.path.insert(0, '/app')", False, "sys.path"), ("import sys as s\ns.path[0] = '/app'", False, "sys.path"), ("import sys\ngetattr(sys, 'path')", False, "sys.path"), ("import sys as s\ngetattr(s, 'path')", False, "sys.path"), ("import sys as s\nsetattr(s, 'path', [])", False, "sys.path"), ("import sys\ngetattr(sys, attr)", True, "sys.path"),
-        ("from site import addsitedir\naddsitedir('/tmp')", False, "addsitedir"), ("import site as st\nst.addsitedir('/tmp')", False, "addsitedir"),
-        ("def f():\n    from tools import publish_ssot", False, "tools.publish_ssot"), ("def f():\n    from tools import check_qa", False, "tools.check_qa"),
-        ("P = '~/.aws/credentials'", True, "AWS ref"), ("CMD = 'aws s3 ls'", True, "AWS ref"), ("CMD = 'aws configure list'", True, "AWS ref"), ("CMD = 'aws secretsmanager list-secrets'", True, "AWS ref"), ("F = 'credentials_prod.csv'", True, "AWS ref"),
-        ("import subprocess as sp\nsp.run(['bash', 'x.sh'])", True, "missing explicit env="), ("from subprocess import Popen as P\nP(['echo'])", True, "missing explicit env="), ("import subprocess\nsubprocess.Popen(['echo', 'hi'], env=None)", True, "missing explicit env="),
-        ("import subprocess\nsubprocess.call(['id'])", True, "forbidden subprocess"), ("import subprocess as sp\nsp.check_call(['id'])", True, "forbidden subprocess"), ("import subprocess\nsubprocess.check_output(['id'])", True, "forbidden subprocess"), ("from subprocess import call\ncall(['id'])", True, "forbidden subprocess"), ("from subprocess import *", True, "forbidden subprocess"),
+        ("import importlib as il\nil.import_module('boto3.session')", False, "banned dynamic import"), ("import_module('tools.missing_mod')", False, "missing local homonym"), ("__import__(name='modules.isfyou')", False, "banned dynamic import"), ("from importlib import import_module as im\nim(var)", True, "non-constant dynamic import"), ("__import__(mod)", True, "non-constant dynamic import"), ("from sys import path", False, "sys.path"), ("import sys as s\ns.path.insert(0, '/app')", False, "sys.path"), ("import sys as s\ns.path[0] = '/app'", False, "sys.path"), ("import sys\ngetattr(sys, 'path')", False, "sys.path"), ("import sys as s\ngetattr(s, 'path')", False, "sys.path"), ("import sys as s\nsetattr(s, 'path', [])", False, "sys.path"), ("import sys\ngetattr(sys, attr)", True, "sys.path"),
+        ("from site import addsitedir\naddsitedir('/tmp')", False, "addsitedir"), ("import site as st\nst.addsitedir('/tmp')", False, "addsitedir"), ("def f():\n    from tools import publish_ssot", False, "tools.publish_ssot"), ("def f():\n    from tools import check_qa", False, "tools.check_qa"), ("P = '~/.aws/credentials'", True, "AWS ref"), ("CMD = 'aws s3 ls'", True, "AWS ref"), ("CMD = 'aws configure list'", True, "AWS ref"), ("CMD = 'aws secretsmanager list-secrets'", True, "AWS ref"), ("F = 'credentials_prod.csv'", True, "AWS ref"),
+        ("import subprocess as sp\nsp.run(['bash', 'x.sh'])", True, "missing explicit env="), ("from subprocess import Popen as P\nP(['echo'])", True, "missing explicit env="), ("import subprocess\nsubprocess.Popen(['echo', 'hi'], env=None)", True, "missing explicit env="), ("import subprocess\nsubprocess.call(['id'])", True, "forbidden subprocess"), ("import subprocess as sp\nsp.check_call(['id'])", True, "forbidden subprocess"), ("import subprocess\nsubprocess.check_output(['id'])", True, "forbidden subprocess"), ("from subprocess import call\ncall(['id'])", True, "forbidden subprocess"), ("from subprocess import *", True, "forbidden subprocess"),
         ("import os\nos.system('ls')", True, "forbidden os"), ("import os as o\no.popen('ls')", True, "forbidden os"), ("import os\nos.execvp('sh', ['sh'])", True, "forbidden os"), ("import os\nos.spawnl(0, 'sh', 'sh')", True, "forbidden os"), ("from os import system as run_sh\nrun_sh('ls')", True, "forbidden os"), ("from os import *", True, "forbidden os"),
     ):
         assert any(tok in v for v in _audit_ast_isolation(snip, "tools/probe.py", ORCH_ROOT, is_prod=prod)), f"Expected '{tok}' for: {snip}"
     for ok_snip, prod in (("import subprocess\nfor g in (['git', 'status'],):\n    subprocess.run(g)\n", True), ("from subprocess import run as r\nr(['echo', 'ok'], env={})\n", True), ("import importlib\nimportlib.import_module(var)\n", False)):
         assert _audit_ast_isolation(ok_snip, "tools/ok.py", ORCH_ROOT, is_prod=prod) == []
-
 
 def test_standalone_module_importability_without_cycles() -> None:
     """[ORCH-ARC-01] Verifies every config/ and tools/ module imports standalone without cycles and under python3 -P from /app."""
@@ -202,14 +176,11 @@ def test_standalone_module_importability_without_cycles() -> None:
     proc_p = subprocess.run([sys.executable, "-P", "-c", p_code, json.dumps(modules), str(ORCH_ROOT.resolve()), str(ORCH_ROOT.parent.resolve())], cwd=str(ORCH_ROOT.parent), env={**clean_env, "PYTHONPATH": str(ORCH_ROOT.resolve())}, capture_output=True, text=True, check=False)
     assert proc_p.returncode == 0, f"[ORCH-ARC-01] python3 -P homonym probe failed:\n{proc_p.stderr}"
 
-
 def test_governance_ceilings_and_ssot_orch_bijection() -> None:
     """[ORCH-ARC-01] Validates AGENTS.md/meta_prompt.yaml/contract ceilings, 4 SSOT YAML specs, and ORCH-* bijection."""
-    agents_raw = (ORCH_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    agents_raw, mp_raw = (ORCH_ROOT / "AGENTS.md").read_text(encoding="utf-8"), (ORCH_ROOT / "meta_prompt.yaml").read_text(encoding="utf-8")
     assert len(agents_raw.encode("utf-8")) <= 5_500 and all(kw in agents_raw for kw in ("Strangler Fig", "repo_tree.txt", "orchestrator/", "AWS_*", "Single-Writer", "ORCH-ARC-01"))
-    mp_raw = (ORCH_ROOT / "meta_prompt.yaml").read_text(encoding="utf-8")
-    assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 5_500
-    assert len((ORCH_ROOT / "config/agent_harness_contract.yaml").read_bytes()) <= 10_500
+    assert len(mp_raw.splitlines()) <= 135 and len(mp_raw.encode("utf-8")) <= 5_500 and len((ORCH_ROOT / "config/agent_harness_contract.yaml").read_bytes()) <= 10_500
     mp_doc: Any = yaml.safe_load(mp_raw)
     assert isinstance(mp_doc, dict) and {"document", "ai_directives", "ast_symbol_tree_guide", "cli_investigation_routing", "ssot_governance", "paths", "agent_harness_contract"}.issubset(mp_doc.keys())
     specs_dir, expected_counts = ORCH_ROOT / "docs/ssot/yaml/specs", {"ORCH-ARC-01": 3, "ORCH-AGY-01": 2, "ORCH-BATCH-01": 7}
@@ -230,7 +201,6 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
     assert len(actual_tests) == 12 and active_bindings == actual_tests
     found_tags: Set[str] = {tag for rel in get_physical_files(ORCH_ROOT) for tag in _ORCH_TAG_RE.findall((ORCH_ROOT / rel).read_text(encoding="utf-8", errors="replace"))}
     assert found_tags <= known_spec_ids and active_spec_ids <= found_tags
-
 
 def test_prompt_initio_and_prompts_integrity_and_kv_cache() -> None:
     """[ORCH-ARC-01] Verifies prompt_initio markers, 3 OM templates, and 6 KV-cache (>85%) inv/run prompts."""

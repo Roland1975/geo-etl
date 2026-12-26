@@ -2,7 +2,7 @@
 """[ORCH-BATCH-01] Detached FIFO batch queue supervisor worker with Fail-Fast, flock, 5A SHA capture, and 1x auto-resume."""
 
 import fcntl, os, signal, subprocess, sys, time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import pyarrow.parquet as pq
 import yaml
 
@@ -14,13 +14,7 @@ from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_materializer import DEQUEUE_GUARD_ERROR_CODES
 from tools.mixins.batch_scheduler.mixin_batch_resume_recovery import AUTO_RESUME_ACTIVE_ENV
 
-_STRIP_MAKE_ENV_KEYS = frozenset({
-    "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out",
-    "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after",
-    "timeout", "idle_timeout", "slug", "body", "from_lot", "dryrun", "file", "title", "keep_recent",
-    "compact", "prune_orphans", "min_age_hours", "target", "om_targets",
-})
-
+_STRIP_MAKE_ENV_KEYS = frozenset({"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "id", "lot", "ids", "runs", "status", "out", "dry_run", "resume", "reinv", "bg", "model", "inv_model", "run_model", "effort", "head", "after", "timeout", "idle_timeout", "slug", "body", "from_lot", "dryrun", "file", "title", "keep_recent", "compact", "prune_orphans", "min_age_hours", "target", "om_targets"})
 
 class BatchWorkerMixin:
     """[ORCH-BATCH-01] Orthogonal mixin supervising sequential FIFO drainage, 5A SHA reconciliation, and bounded auto-resume."""
@@ -37,8 +31,7 @@ class BatchWorkerMixin:
     def _on_worker_signal(self: Any, _signum: int, _frame: Any) -> None:
         """[ORCH-BATCH-01] Handles SIGTERM by propagating graceful termination to the active child batch script."""
         self._worker_abort = True
-        proc = getattr(self, "_active_child_proc", None)
-        if proc is not None and proc.poll() is None:
+        if (proc := getattr(self, "_active_child_proc", None)) is not None and proc.poll() is None:
             try: os.killpg(proc.pid, signal.SIGTERM)
             except OSError:
                 try: proc.terminate()
@@ -75,8 +68,7 @@ class BatchWorkerMixin:
             wlock_f.close(); signal.signal(signal.SIGTERM, prev_sigterm)
             raise RuntimeError("[ORCH-BATCH-01] Fail-Fast: Batch worker lock already held.") from exc
         my_pid, first_turn, final_rc = os.getpid(), True, 0
-        pending_ar: Optional[Dict[str, Any]] = None
-        ar_attempts: Dict[str, int] = {}; ar_sigs: Dict[str, str] = {}; lot_pre_heads: Dict[str, Optional[str]] = {}
+        pending_ar: Optional[Dict[str, Any]] = None; ar_attempts: Dict[str, int] = {}; ar_sigs: Dict[str, str] = {}; lot_pre_heads: Dict[str, Optional[str]] = {}
         active_pid_path.write_text(f"{my_pid}\n", encoding="utf-8")
         try:
             while True:
@@ -93,73 +85,60 @@ class BatchWorkerMixin:
                 is_resume, is_reinv, use_ov = bool(is_auto_resume or (first_turn and resume)), bool(not is_auto_resume and first_turn and reinv), first_turn
                 first_turn = False; batch_id = str(target["batch_id"])
                 prev_status, prev_rc, prev_err = str(target.get("status") or ""), int(target.get("exit_code") or 0), str(target.get("error_reason") or "")
-                batch_dir, now_iso = batches_dir / batch_id, now_brussels().strftime("%Y-%m-%d %H:%M:%S")
-                script_path = batch_dir / "run_batch.sh"
+                batch_dir, now_iso = batches_dir / batch_id, now_brussels().strftime("%Y-%m-%d %H:%M:%S"); script_path = batch_dir / "run_batch.sh"
+                fail_info: Optional[Tuple[Dict[str, Any], str, str]] = None; live_build_id = ""
                 if not is_resume:
                     try: self._check_git_clean()
                     except RuntimeError as exc:
-                        if hasattr(self, "write_dequeue_failure_artifacts"):
-                            self.write_dequeue_failure_artifacts(batch_id, target, exc, error_code="preflight_failed_at_dequeue")
-                        write_failure_diagnosis(batch_dir, target, exit_code=1, error_reason="git_dirty", repo_root=repo_root, target_root=resolve_batch_target_root(batch_dir, target, repo_root, getattr(self, "resolve_target_spec", None), orch_root), raw_error=str(exc), started_at=str(target.get("started_at") or now_iso), ended_at=now_iso)
-                        self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "git_dirty"})
-                        final_rc = 1; break
-                rank_idx = next((i for i, r in enumerate(rows, start=1) if str(r["batch_id"]) == batch_id), 1)
-                cur_bid, b_seq = str(target.get("build_id") or "").strip(), parse_build_seq(batch_id)
-                live_build_id = cur_bid or format_build_id(b_seq if b_seq is not None else rank_idx, int(target["lot"]), int(target.get("lot_minor") or 0))
-                if not bool(target.get("materialized", True)):
+                        if hasattr(self, "write_dequeue_failure_artifacts"): self.write_dequeue_failure_artifacts(batch_id, target, exc, error_code="preflight_failed_at_dequeue")
+                        fail_info = (target, "git_dirty", str(exc))
+                if fail_info is None:
+                    rank_idx = next((i for i, r in enumerate(rows, start=1) if str(r["batch_id"]) == batch_id), 1)
+                    cur_bid, b_seq = str(target.get("build_id") or "").strip(), parse_build_seq(batch_id)
+                    live_build_id = cur_bid or format_build_id(b_seq if b_seq is not None else rank_idx, int(target["lot"]), int(target.get("lot_minor") or 0))
+                if fail_info is None and not bool(target.get("materialized", True)):
                     self._dequeue_diag_done_id: Optional[str] = None
                     try: self.materialize_batch(target, live_build_id=live_build_id)
                     except (ValueError, FileNotFoundError, RuntimeError) as exc:
                         row_snap = {**target, "build_id": live_build_id}
-                        if getattr(self, "_dequeue_diag_done_id", None) != batch_id and hasattr(self, "write_dequeue_failure_artifacts"):
-                            self.write_dequeue_failure_artifacts(batch_id, row_snap, exc)
-                        eff_err = next((c for c in DEQUEUE_GUARD_ERROR_CODES if c in str(exc)), "") or "materialize_failed"
-                        write_failure_diagnosis(batch_dir, row_snap, exit_code=1, error_reason=eff_err, repo_root=repo_root, target_root=resolve_batch_target_root(batch_dir, row_snap, repo_root, getattr(self, "resolve_target_spec", None), orch_root), raw_error=str(exc), started_at=str(target.get("started_at") or now_iso), ended_at=now_iso)
-                        self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": eff_err})
-                        final_rc = 1; break
-                if not script_path.is_file():
+                        if getattr(self, "_dequeue_diag_done_id", None) != batch_id and hasattr(self, "write_dequeue_failure_artifacts"): self.write_dequeue_failure_artifacts(batch_id, row_snap, exc)
+                        fail_info = (row_snap, next((c for c in DEQUEUE_GUARD_ERROR_CODES if c in str(exc)), "") or "materialize_failed", str(exc))
+                if fail_info is None and not script_path.is_file():
                     row_snap, miss_err = {**target, "build_id": live_build_id}, f"[ORCH-BATCH-01] missing_run_script: {script_path.as_posix()}"
-                    if hasattr(self, "write_dequeue_failure_artifacts"):
-                        self.write_dequeue_failure_artifacts(batch_id, row_snap, FileNotFoundError(miss_err), error_code="preflight_failed_at_dequeue")
-                    write_failure_diagnosis(batch_dir, row_snap, exit_code=1, error_reason="missing_run_script", repo_root=repo_root, target_root=resolve_batch_target_root(batch_dir, row_snap, repo_root, getattr(self, "resolve_target_spec", None), orch_root), raw_error=miss_err, started_at=str(target.get("started_at") or now_iso), ended_at=now_iso)
-                    self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "missing_run_script"})
+                    if hasattr(self, "write_dequeue_failure_artifacts"): self.write_dequeue_failure_artifacts(batch_id, row_snap, FileNotFoundError(miss_err), error_code="preflight_failed_at_dequeue")
+                    fail_info = (row_snap, "missing_run_script", miss_err)
+                if fail_info is not None:
+                    f_snap, f_reason, f_raw = fail_info
+                    write_failure_diagnosis(batch_dir, f_snap, exit_code=1, error_reason=f_reason, repo_root=repo_root, target_root=resolve_batch_target_root(batch_dir, f_snap, repo_root, getattr(self, "resolve_target_spec", None), orch_root), raw_error=f_raw, started_at=str(target.get("started_at") or now_iso), ended_at=now_iso)
+                    self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": f_reason})
                     final_rc = 1; break
                 self.mutate_queue_row(batch_id, updates={"status": "RUNNING", "build_id": live_build_id, "started_at": now_iso, "ended_at": "", "duration_s": 0.0, "pid": my_pid, "exit_code": 0, "error_reason": ""})
                 if (plan_p := batch_dir / "batch_plan.yaml").is_file() and isinstance((plan_doc := yaml.safe_load(plan_p.read_text(encoding="utf-8"))), dict):
                     plan_doc["build_id"] = live_build_id; tmp_plan = batch_dir / f"batch_plan.yaml.tmp.{my_pid}"
-                    tmp_plan.write_text(yaml.safe_dump(plan_doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
-                    os.replace(tmp_plan, plan_p); self.write_lot_context_md(batch_dir, plan_doc)
+                    tmp_plan.write_text(yaml.safe_dump(plan_doc, sort_keys=False, allow_unicode=True), encoding="utf-8"); os.replace(tmp_plan, plan_p); self.write_lot_context_md(batch_dir, plan_doc)
                 if is_resume and (is_auto_resume or prev_status in ("FAILED", "ABORTED")):
-                    ar_lbl = f"auto_resume_attempt_{cur_ar['attempt']}/{cur_ar['max_attempts']}" if cur_ar is not None else "manual_resume"
-                    ar_rc = int(cur_ar["exit_code"]) if cur_ar is not None else (prev_rc or 1)
-                    ar_err = str(cur_ar["error_reason"]) if cur_ar is not None else (prev_err or "batch_script_failed")
+                    ar_lbl, ar_rc, ar_err = (f"auto_resume_attempt_{cur_ar['attempt']}/{cur_ar['max_attempts']}", int(cur_ar["exit_code"]), str(cur_ar["error_reason"])) if cur_ar is not None else ("manual_resume", prev_rc or 1, prev_err or "batch_script_failed")
                     self.prepare_resume_context(batch_dir, {**target, "status": "FAILED" if is_auto_resume else prev_status}, attempt_label=ar_lbl, exit_code=ar_rc, error_reason=ar_err)
                 elif not is_resume: self.clear_resume_contexts(batch_dir)
                 env = {k: v for k, v in build_isolated_agy_env().items() if k not in _STRIP_MAKE_ENV_KEYS}
                 env.update({"BATCH_SUPERVISED": "1", "BATCH_RESUME": "1" if is_resume else "0", "BATCH_REINV": "1" if is_reinv else "0", "BATCH_BUILD_ID": live_build_id, "GEO_ETL_BUILD_ID": live_build_id, "TZ": "Europe/Brussels"})
                 if is_auto_resume: env[AUTO_RESUME_ACTIVE_ENV] = "1"
                 if use_ov:
-                    has_m, has_im, has_rm, has_ef = bool(model and model.strip()), bool(inv_model and inv_model.strip()), bool(run_model and run_model.strip()), bool(effort and effort.strip())
+                    has_m, has_im, has_rm, has_ef = (bool(v and v.strip()) for v in (model, inv_model, run_model, effort))
                     if has_m or has_im or has_rm or has_ef:
-                        c_im, c_ie, c_rm, c_re = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
-                        exp_eff = (effort or "").strip().lower()
-                        eff_inv = exp_eff or (c_ie if c_im.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
-                        eff_run = exp_eff or (c_re if c_rm.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")
+                        c_im, c_ie, c_rm, c_re = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort); exp_eff = (effort or "").strip().lower()
+                        eff_inv, eff_run = (exp_eff or (c_ie if c_im.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else "")), (exp_eff or (c_re if c_rm.rsplit("-", 1)[-1].lower() not in VALID_EFFORT_LEVELS else ""))
                         if has_m: env["BATCH_MODEL"] = c_im if not has_im else AgySettingsMixin.resolve_model_and_effort(model, effort)[0]
                         if has_im or has_m: env["BATCH_INV_MODEL"], env["BATCH_INV_EFFORT"] = c_im, eff_inv
                         elif has_ef: env["BATCH_INV_EFFORT"] = exp_eff
                         if has_rm or has_m: env["BATCH_RUN_MODEL"], env["BATCH_RUN_EFFORT"] = c_rm, eff_run
                         elif has_ef: env["BATCH_RUN_EFFORT"] = exp_eff
-                        if has_ef: env["BATCH_EFFORT"] = exp_eff
-                        elif has_m: env["BATCH_EFFORT"] = eff_inv
+                        if has_ef or has_m: env["BATCH_EFFORT"] = exp_eff if has_ef else eff_inv
                     if timeout is not None: env["BATCH_TIMEOUT"] = str(AgySettingsMixin.resolve_batch_timeout("max", override=timeout))
                     if idle_timeout is not None: env["BATCH_IDLE_TIMEOUT"] = str(AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout))
                 if batch_id not in lot_pre_heads:
-                    pre_head: Optional[str] = None
-                    if (repo_root / ".git").exists():
-                        h_proc = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_root), capture_output=True, text=True, timeout=15, check=False)
-                        if h_proc.returncode == 0 and h_proc.stdout.strip(): pre_head = h_proc.stdout.strip()
-                    lot_pre_heads[batch_id] = pre_head
+                    h_proc = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_root), capture_output=True, text=True, timeout=15, check=False) if (repo_root / ".git").exists() else None
+                    lot_pre_heads[batch_id] = h_proc.stdout.strip() if (h_proc is not None and h_proc.returncode == 0 and h_proc.stdout.strip()) else None
                 master_log, log_mode, t_run_start = batch_dir / "batch_master.log", ("a" if is_resume else "w"), time.monotonic()
                 with open(master_log, log_mode, encoding="utf-8") as log_f:
                     proc = subprocess.Popen(["bash", script_path.as_posix()], cwd=str(repo_root), env=env, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, close_fds=True, start_new_session=True)
@@ -182,11 +161,8 @@ class BatchWorkerMixin:
                             sh_p = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(repo_root), capture_output=True, text=True, timeout=15, check=False)
                             if sh_p.returncode == 0 and sh_p.stdout.strip():
                                 reconciled_sha = sh_p.stdout.strip()
-                                if (state_p := batch_dir / "batch_state.parquet").is_file():
-                                    s_rows = pq.read_table(state_p).to_pylist()
-                                    done_rows = [r for r in s_rows if str(r.get("status") or "") == "DONE"]
-                                    if done_rows and str(done_rows[-1].get("commit_sha") or "").strip() in ("", "NO_CHANGES"):
-                                        done_rows[-1]["commit_sha"] = reconciled_sha; self.write_state_parquet_atomic(batch_dir, s_rows)
+                                if (state_p := batch_dir / "batch_state.parquet").is_file() and (s_rows := pq.read_table(state_p).to_pylist()) and (done_rows := [r for r in s_rows if str(r.get("status") or "") == "DONE"]) and str(done_rows[-1].get("commit_sha") or "").strip() in ("", "NO_CHANGES"):
+                                    done_rows[-1]["commit_sha"] = reconciled_sha; self.write_state_parquet_atomic(batch_dir, s_rows)
                     self.sync_queue_commit_sha(batch_id, batch_dir, commit_sha=reconciled_sha)
                     self.maybe_auto_publish_ssot(batch_id, batch_dir, pre_lot_head=lot_pre_heads.get(batch_id), build_id=live_build_id, master_log=master_log)
                     continue

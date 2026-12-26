@@ -22,14 +22,12 @@ def check_git_porcelain_dirty(repo_root: Path) -> List[str]:
 def has_prior_tier1_spawn_event(batch_dir: Path, seq: str) -> bool:
     """[ORCH-BATCH-01] Checks whether the latest spawn self-heal event for seq was already Tier-1."""
     from tools.mixins.batch_scheduler.mixin_batch_exit_classifier import SELF_HEAL_EVENTS_FILENAME
-    ev_path = batch_dir / SELF_HEAL_EVENTS_FILENAME
-    if not ev_path.is_file(): return False
+    if not (ev_path := batch_dir / SELF_HEAL_EVENTS_FILENAME).is_file(): return False
     for raw_ln in reversed(ev_path.read_text(encoding="utf-8", errors="replace").splitlines()):
         if not raw_ln.strip(): continue
         try: ev_d = json.loads(raw_ln)
         except json.JSONDecodeError: continue
-        if isinstance(ev_d, dict) and str(ev_d.get("seq") or "") == str(seq) and str(ev_d.get("phase") or "").strip().lower() == "spawn":
-            return int(ev_d.get("tier") or 0) == 1
+        if isinstance(ev_d, dict) and str(ev_d.get("seq") or "") == str(seq) and str(ev_d.get("phase") or "").strip().lower() == "spawn": return int(ev_d.get("tier") or 0) == 1
     return False
 
 def format_timeout_log(exc: BaseException, label: str, timeout_sec: float) -> str:
@@ -53,8 +51,7 @@ def run_target_qa_cmd(cmd: str, target_root: Path, target_pythonpath: Path, targ
 
 def resolve_batch_started_epoch(bdir: Path, q_row: Optional[Mapping[str, Any]] = None, p_doc: Any = None) -> float:
     """[ORCH-BATCH-01] Resolves Brussels epoch start timestamp from q_row.started_at, plan.created_at, or plan mtime."""
-    plan_p = bdir / "batch_plan.yaml"
-    plan_map: Mapping[str, Any] = p_doc if isinstance(p_doc, Mapping) else safe_load_yaml_dict(plan_p)
+    plan_p = bdir / "batch_plan.yaml"; plan_map: Mapping[str, Any] = p_doc if isinstance(p_doc, Mapping) else safe_load_yaml_dict(plan_p)
     for raw_ts in (q_row.get("started_at") if isinstance(q_row, Mapping) else "", plan_map.get("created_at", "")):
         if (ts_s := str(raw_ts or "").strip()):
             try: return datetime.strptime(ts_s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=BRUSSELS_TZ).timestamp()
@@ -64,9 +61,7 @@ def resolve_batch_started_epoch(bdir: Path, q_row: Optional[Mapping[str, Any]] =
 
 def resolve_batch_target_root(bdir: Path, q_row: Mapping[str, Any], repo_root: Path, resolve_target_spec_fn: Optional[Callable[..., Dict[str, Any]]] = None, orch_root: Optional[Path] = None) -> Optional[Path]:
     """[ORCH-BATCH-01] Resolves isolated target root directory without falling back to repo_root for non-geo-etl lots."""
-    p_doc = safe_load_yaml_dict(bdir / "batch_plan.yaml")
-    if (t_rel := str(p_doc.get("target_root_rel") or "").strip()):
-        return repo_root.resolve() if t_rel == "." else (repo_root / t_rel).resolve()
+    if (t_rel := str(safe_load_yaml_dict(bdir / "batch_plan.yaml").get("target_root_rel") or "").strip()): return repo_root.resolve() if t_rel == "." else (repo_root / t_rel).resolve()
     tgt = infer_batch_target(dict(q_row), batch_dir=bdir)
     if resolve_target_spec_fn is not None:
         try: return Path(str(resolve_target_spec_fn(repo_root, target_ref=tgt, orchestrator_root=orch_root)["root_dir"])).resolve()
@@ -77,15 +72,12 @@ def read_fresh_target_error_report(t_root: Optional[Path], bdir: Path, *, q_row:
     """[ORCH-BATCH-01] Reads t_root/tmp/last_error_report.txt strictly if target-confined and mtime >= batch start."""
     if t_root is None or not (qa_p := t_root / "tmp/last_error_report.txt").is_file(): return ""
     eff_min = float(min_mtime) if min_mtime is not None else resolve_batch_started_epoch(bdir, q_row, p_doc)
-    try:
-        if eff_min > 0.0 and qa_p.stat().st_mtime < eff_min: return ""
-        return qa_p.read_text(encoding="utf-8", errors="replace").strip()
+    try: return "" if (eff_min > 0.0 and qa_p.stat().st_mtime < eff_min) else qa_p.read_text(encoding="utf-8", errors="replace").strip()
     except OSError: return ""
 
 def snapshot_brain_conv_ids(brain_dir: Optional[Path] = None) -> Set[str]:
     """[ORCH-BATCH-01] Captures existing AGY brain conversation directory names without raising on OSError."""
-    base = brain_dir if brain_dir is not None else (Path(eb) if (eb := os.environ.get("AGY_BRAIN_DIR", "").strip()) else Path.home() / ".gemini/antigravity-cli/brain")
-    ids: Set[str] = set()
+    base = brain_dir if brain_dir is not None else (Path(eb) if (eb := os.environ.get("AGY_BRAIN_DIR", "").strip()) else Path.home() / ".gemini/antigravity-cli/brain"); ids: Set[str] = set()
     try:
         if base.is_dir():
             with os.scandir(base) as it:
@@ -93,7 +85,7 @@ def snapshot_brain_conv_ids(brain_dir: Optional[Path] = None) -> Set[str]:
                     try:
                         if ent.is_dir(follow_symlinks=False): ids.add(ent.name)
                     except OSError: continue
-    except OSError: return ids
+    except OSError: pass
     return ids
 
 def collect_heal_diagnostics(*, phase_norm: str, mode_norm: str, stderr_text: str, error_report_text: str, bdir: Path, step_dir: Path, rep_target: Path, rel_target: str, t_root: Path, repo_root: Path, orch_root: Path, ssot_dir: Optional[Path], eff_target: str, p_doc: Any, max_stderr_chars: int, extract_manifest_fn: Callable[..., Any], read_queue_rows_fn: Optional[Callable[..., List[Dict[str, Any]]]] = None) -> Tuple[str, str]:
@@ -132,13 +124,10 @@ def run_agy_heal_pass(prompt: str, log_path: Path, timeout_sec: float, attempt: 
     from tools.mixins.batch_scheduler.mixin_batch_exit_classifier import SELF_HEAL_ACTIVE_ENV
     iso_env = {**build_isolated_agy_env(root_dir=target_pythonpath), SELF_HEAL_ACTIVE_ENV: "1"}
     if tier2_runner is not None: return int(tier2_runner(prompt=prompt, log_path=log_path, timeout_sec=timeout_sec, env=iso_env, attempt=attempt, max_attempts=max_attempts))
-    has_sfx = "-" in run_model and run_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS
-    effort_args = ["--effort", run_effort] if run_effort and not has_sfx else []
+    effort_args = ["--effort", run_effort] if run_effort and not ("-" in run_model and run_model.rsplit("-", 1)[-1].lower() in VALID_EFFORT_LEVELS) else []
     flags = ["--dangerously-skip-permissions", "--model", run_model, *effort_args, "--disable-slash-commands", "--print-timeout", f"{max(1, int(timeout_sec))}s", "--print", prompt]
-    if target_container: proc = AgyDockerExecMixin.run_container_command(target_container, ["agy", *flags], workdir="/app", extra_env={SELF_HEAL_ACTIVE_ENV: "1"}, timeout_s=timeout_sec)
-    else: proc = subprocess.run([AgySettingsMixin._resolve_agy_binary(), *flags], cwd=str(target_root), env=iso_env, capture_output=True, text=True, timeout=timeout_sec, check=False)
-    log_path.write_text(redact_aws_secrets((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")), encoding="utf-8")
-    return int(proc.returncode)
+    proc = AgyDockerExecMixin.run_container_command(target_container, ["agy", *flags], workdir="/app", extra_env={SELF_HEAL_ACTIVE_ENV: "1"}, timeout_s=timeout_sec) if target_container else subprocess.run([AgySettingsMixin._resolve_agy_binary(), *flags], cwd=str(target_root), env=iso_env, capture_output=True, text=True, timeout=timeout_sec, check=False)
+    log_path.write_text(redact_aws_secrets((proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")), encoding="utf-8"); return int(proc.returncode)
 
 def verify_run_deliverable_closed(rep_target: Path, step_dir: Path, heal_log: Path, mode_norm: str, rc: int, *, repo_root: Path, eff_target: str, orch_root: Path, extract_manifest_fn: Callable[..., Any]) -> Tuple[bool, str]:
     """[ORCH-BATCH-01] Verifies final_report.md, optional AUTO_PLAN_MANIFEST, and closure markers."""
@@ -178,31 +167,17 @@ def write_failure_diagnosis(batch_dir: Path, q_row: Mapping[str, Any], *, exit_c
                 if isinstance((ev := json.loads(raw_ln)), dict): ev_list.append(ev)
             except json.JSONDecodeError: continue
         if ev_list: sources.append(SELF_HEAL_EVENTS_FILENAME); chunks.append(f"[{SELF_HEAL_EVENTS_FILENAME}] " + "; ".join(f"T{e.get('tier', 0)}:{e.get('phase', '')}:{e.get('reason', '')}={e.get('verdict', '')}" for e in ev_list[-3:]))
-    fresh_qa = read_fresh_target_error_report(t_root, bdir, q_row={**dict(q_row), **({"started_at": eff_start} if eff_start else {})}, p_doc=p_doc)
-    if fresh_qa: sources.append("tmp/last_error_report.txt"); chunks.append(f"[tmp/last_error_report.txt]\n{fresh_qa[:_MAX_DIAG_EXCERPT_CHARS]}")
+    if (fresh_qa := read_fresh_target_error_report(t_root, bdir, q_row={**dict(q_row), **({"started_at": eff_start} if eff_start else {})}, p_doc=p_doc)): sources.append("tmp/last_error_report.txt"); chunks.append(f"[tmp/last_error_report.txt]\n{fresh_qa[:_MAX_DIAG_EXCERPT_CHARS]}")
     low_all, code = "\n".join([err_r, *chunks]).lower(), int(exit_code)
-    f_cls, f_sub = (
-        ("pre_boot_harness", "git_dirty") if (err_r == "git_dirty" or "git working tree is not clean" in low_all)
-        else ("pre_boot_harness", "missing_run_script") if err_r == "missing_run_script"
-        else ("pre_boot_harness", "dequeue_lint") if (err_r in _DEQUEUE_SUBTYPE_CODES or any(c in low_all for c in _DEQUEUE_SUBTYPE_CODES))
-        else ("pre_boot_harness", "pty_preboot_guard") if any(k in low_all for k in (PTY_WORKSPACE_TRUST_MARKER.lower(), "workspace trust", "do you trust"))
-        else ("pre_boot_harness", "pty_startup_stall") if (PTY_STARTUP_STALL_MARKER.lower() in low_all or "pty_startup_stall" in low_all)
-        else ("pre_boot_harness", "docker_not_running") if any(k in low_all for k in ("docker container", "is not running", "docker daemon"))
-        else ("runtime_qa", "read_only_confinement_breach") if (err_r == "read_only_git_dirty" or any(k in low_all for k in _RO_BREACH_TOKS))
-        else ("runtime_qa", "signal_abort") if (code in FATAL_SIGNAL_EXIT_CODES or err_r == "stopped_by_user")
-        else ("runtime_qa", "quota_exhausted") if any(k in low_all for k in _QUOTA_TOKS)
-        else ("runtime_qa", "phase_timeout") if any(k in low_all for k in _TIMEOUT_TOKS)
-        else ("runtime_qa", "spawn_manifest_error") if any(k in low_all for k in ("auto_plan_manifest", "batch_spawn_plan", "max_spawn_depth", "spawn_plan_from_report", "spawn_manifest"))
-        else ("runtime_qa", "qa_failure") if (fresh_qa or any(k in low_all for k in ("make check-q", "tmp/last_error_report.txt", "pytest", "mypy", "budget audit", "qa failed", "qa_failure")))
-        else ("runtime_qa", "deliverable_incomplete") if any(k in low_all for k in ("final_report.md", "rapport de clôture", "télémétrie fin", "missing closure", "deliverable_incomplete"))
-        else ("runtime_qa", "runtime_error")
-    )
-    payload: Dict[str, Any] = {
-        "schema_version": 1, "batch_id": str(q_row.get("batch_id") or bdir.name), "build_id": str(q_row.get("build_id") or p_doc.get("build_id") or ""),
-        "lot": int(q_row.get("lot") or p_doc.get("lot") or 0), "lot_minor": int(q_row.get("lot_minor") or p_doc.get("lot_minor") or 0),
-        "target": eff_target, "exit_code": code, "error_reason": err_r, "failure_class": f_cls, "failure_subtype": f_sub,
-        "started_at": eff_start, "ended_at": eff_end, "diagnosed_at": now_brussels().strftime("%Y-%m-%d %H:%M:%S"),
-        "self_heal_events_count": len(ev_list), "sources_checked": sources, "excerpt": redact_aws_secrets("\n".join(chunks).strip())[:_MAX_DIAG_EXCERPT_CHARS],
-    }
-    atomic_write_json(bdir / FAILURE_DIAGNOSIS_FILENAME, payload, rule_tag="[ORCH-BATCH-01]")
-    return payload
+    f_cls, f_sub = next(((c, s) for cond, c, s in (
+        (err_r == "git_dirty" or "git working tree is not clean" in low_all, "pre_boot_harness", "git_dirty"), (err_r == "missing_run_script", "pre_boot_harness", "missing_run_script"),
+        (err_r in _DEQUEUE_SUBTYPE_CODES or any(c in low_all for c in _DEQUEUE_SUBTYPE_CODES), "pre_boot_harness", "dequeue_lint"), (any(k in low_all for k in (PTY_WORKSPACE_TRUST_MARKER.lower(), "workspace trust", "do you trust")), "pre_boot_harness", "pty_preboot_guard"),
+        (PTY_STARTUP_STALL_MARKER.lower() in low_all or "pty_startup_stall" in low_all, "pre_boot_harness", "pty_startup_stall"), (any(k in low_all for k in ("docker container", "is not running", "docker daemon")), "pre_boot_harness", "docker_not_running"),
+        (err_r == "read_only_git_dirty" or any(k in low_all for k in _RO_BREACH_TOKS), "runtime_qa", "read_only_confinement_breach"), (code in FATAL_SIGNAL_EXIT_CODES or err_r == "stopped_by_user", "runtime_qa", "signal_abort"),
+        (any(k in low_all for k in _QUOTA_TOKS), "runtime_qa", "quota_exhausted"), (any(k in low_all for k in _TIMEOUT_TOKS), "runtime_qa", "phase_timeout"),
+        (any(k in low_all for k in ("auto_plan_manifest", "batch_spawn_plan", "max_spawn_depth", "spawn_plan_from_report", "spawn_manifest")), "runtime_qa", "spawn_manifest_error"),
+        (bool(fresh_qa) or any(k in low_all for k in ("make check-q", "tmp/last_error_report.txt", "pytest", "mypy", "budget audit", "qa failed", "qa_failure")), "runtime_qa", "qa_failure"),
+        (any(k in low_all for k in ("final_report.md", "rapport de clôture", "télémétrie fin", "missing closure", "deliverable_incomplete")), "runtime_qa", "deliverable_incomplete"),
+    ) if cond), ("runtime_qa", "runtime_error"))
+    payload: Dict[str, Any] = {"schema_version": 1, "batch_id": str(q_row.get("batch_id") or bdir.name), "build_id": str(q_row.get("build_id") or p_doc.get("build_id") or ""), "lot": int(q_row.get("lot") or p_doc.get("lot") or 0), "lot_minor": int(q_row.get("lot_minor") or p_doc.get("lot_minor") or 0), "target": eff_target, "exit_code": code, "error_reason": err_r, "failure_class": f_cls, "failure_subtype": f_sub, "started_at": eff_start, "ended_at": eff_end, "diagnosed_at": now_brussels().strftime("%Y-%m-%d %H:%M:%S"), "self_heal_events_count": len(ev_list), "sources_checked": sources, "excerpt": redact_aws_secrets("\n".join(chunks).strip())[:_MAX_DIAG_EXCERPT_CHARS]}
+    atomic_write_json(bdir / FAILURE_DIAGNOSIS_FILENAME, payload, rule_tag="[ORCH-BATCH-01]"); return payload

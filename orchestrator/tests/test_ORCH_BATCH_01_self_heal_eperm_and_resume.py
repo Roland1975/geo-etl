@@ -9,25 +9,17 @@ import pytest, yaml
 from tools.base_tool import now_brussels, resolve_orchestrator_root
 from tools.batch_heal_helpers import FAILURE_DIAGNOSIS_FILENAME, collect_heal_diagnostics, read_fresh_target_error_report, write_failure_diagnosis
 from tools.batch_scheduler import BatchSchedulerTool
-from tools.mixins.batch_scheduler import (
-    AGY_BRAIN_DIR_ENV, AUTO_RESUME_ACTIVE_ENV, EPERM_FORK_EXEC_TOKEN, KV_TELEMETRY_FILENAME, MAX_AUTO_RESUME_ENV,
-    PTY_STARTUP_STALL_MARKER, PTY_WORKSPACE_TRUST_MARKER, RESUME_CONTEXT_FILENAME, SELF_HEAL_ACTIVE_ENV,
-    SELF_HEAL_EVENTS_FILENAME, AgyPromptContractMixin, AgySettingsMixin, BatchExitClassifierMixin,
-    BatchKvTelemetryMixin, BatchResumeRecoveryMixin, BatchSelfHealRunnerMixin, BatchTelemetryMixin,
-)
+from tools.mixins.batch_scheduler import AGY_BRAIN_DIR_ENV, AUTO_RESUME_ACTIVE_ENV, EPERM_FORK_EXEC_TOKEN, KV_TELEMETRY_FILENAME, MAX_AUTO_RESUME_ENV, PTY_STARTUP_STALL_MARKER, PTY_WORKSPACE_TRUST_MARKER, RESUME_CONTEXT_FILENAME, SELF_HEAL_ACTIVE_ENV, SELF_HEAL_EVENTS_FILENAME, AgyPromptContractMixin, AgySettingsMixin, BatchExitClassifierMixin, BatchKvTelemetryMixin, BatchResumeRecoveryMixin, BatchSelfHealRunnerMixin, BatchTelemetryMixin
 
 ORCH_ROOT: Path = resolve_orchestrator_root()
 
 def _setup_heal_repo(tmp_path: Path) -> tuple[Path, Path]:
     repo, orch = tmp_path / "repo", tmp_path / "repo/orchestrator"
     for d in (orch / "config/ini", orch / "docs/missions", orch / "docs/ssot"): d.mkdir(parents=True)
-    for rel_f in ("config/agent_harness_contract.yaml", "config/ini/orchestrator.ini", "meta_prompt.yaml", "docs/ssot/prompt_initio.txt"):
-        shutil.copy2(ORCH_ROOT / rel_f, orch / rel_f)
-    shutil.copytree(ORCH_ROOT / "docs/prompts", orch / "docs/prompts")
-    (repo / ".gitignore").write_text("data/\ntmp/\norchestrator/tmp/\nmodules/\n", encoding="utf-8")
+    for rel_f in ("config/agent_harness_contract.yaml", "config/ini/orchestrator.ini", "meta_prompt.yaml", "docs/ssot/prompt_initio.txt"): shutil.copy2(ORCH_ROOT / rel_f, orch / rel_f)
+    shutil.copytree(ORCH_ROOT / "docs/prompts", orch / "docs/prompts"); (repo / ".gitignore").write_text("data/\ntmp/\norchestrator/tmp/\nmodules/\n", encoding="utf-8")
     (orch / "docs/missions/050_sample.md").write_text("# docs/missions/050_sample.md\n# Mission 050 [WRITE_COMMIT] — Sample\n<!-- MODE: WRITE_COMMIT | MUTATIONS: ALLOWED | DELIVERABLE: final_report.md -->\n<!-- OM_TEMPLATE: om_write -->\n\n## Contexte\n- C\n## Faits & Mesures\n- F\n## Rapports Sources\n- N/A\n## Objectif & Invariants\n- O\n## Pistes d'Exploration\n- `tools/a.py`\n## Validation\n- `make check-q`\n", encoding="utf-8")
-    for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@e.com"], ["git", "config", "user.name", "T"], ["git", "add", "-A"], ["git", "commit", "-q", "-m", "init"]):
-        subprocess.run(gcmd, cwd=str(repo), check=True)
+    for gcmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@e.com"], ["git", "config", "user.name", "T"], ["git", "add", "-A"], ["git", "commit", "-q", "-m", "init"]): subprocess.run(gcmd, cwd=str(repo), check=True)
     return repo, orch
 
 def test_exit_classifier_taxonomy_and_om_sanitizer(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -59,21 +51,15 @@ def test_eperm_1x_agy_flags_order_confinement_and_summary(tmp_path: Path, monkey
     monkeypatch.delenv(SELF_HEAL_ACTIVE_ENV, raising=False); monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIA" + "5555666677778888")
     monkeypatch.setenv(AGY_BRAIN_DIR_ENV, (tmp_path / "empty_brain").as_posix())
     repo, orch = _setup_heal_repo(tmp_path); tool = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo)
-    bdir = repo / "data/batches/b0001-lot340.1__orchestrator__20261223_190000"
-    sdir = bdir / "01__050_sample"; sdir.mkdir(parents=True)
-    (bdir / "batch_plan.yaml").write_text(yaml.safe_dump({"target": "orchestrator"}), encoding="utf-8")
-    (sdir / "run_thinking.log").write_text("ORIGINAL_RUN_LOG\n", encoding="utf-8")
+    bdir = repo / "data/batches/b0001-lot340.1__orchestrator__20261223_190000"; sdir = bdir / "01__050_sample"; sdir.mkdir(parents=True)
+    (bdir / "batch_plan.yaml").write_text(yaml.safe_dump({"target": "orchestrator"}), encoding="utf-8"); (sdir / "run_thinking.log").write_text("ORIGINAL_RUN_LOG\n", encoding="utf-8")
     captured_cmds: List[Dict[str, Any]] = []; real_run = subprocess.run
-
     def _mock_run(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if isinstance(cmd, list) and cmd and cmd[0] == "/fake/agy":
-            captured_cmds.append({"cmd": list(cmd), "env": dict(kwargs.get("env") or {})})
-            (sdir / "final_report.md").write_text("# Healed Report\n", encoding="utf-8")
+            captured_cmds.append({"cmd": list(cmd), "env": dict(kwargs.get("env") or {})}); (sdir / "final_report.md").write_text("# Healed Report\n", encoding="utf-8")
             return subprocess.CompletedProcess(cmd, 0, stdout="=== RAPPORT DE CLÔTURE ===\n", stderr="")
         return real_run(cmd, **kwargs)
-
-    monkeypatch.setattr(AgySettingsMixin, "_resolve_agy_binary", staticmethod(lambda: "/fake/agy"))
-    monkeypatch.setattr(subprocess, "run", _mock_run)
+    monkeypatch.setattr(AgySettingsMixin, "_resolve_agy_binary", staticmethod(lambda: "/fake/agy")); monkeypatch.setattr(subprocess, "run", _mock_run)
     assert tool.run_self_heal_recovery(bdir, "01", "sample", "run", "WRITE_COMMIT", 1, stderr_text=EPERM_FORK_EXEC_TOKEN, target="orchestrator") == 0 and len(captured_cmds) == 1
     cmd0, env0 = captured_cmds[0]["cmd"], captured_cmds[0]["env"]
     assert cmd0.index("--disable-slash-commands") < cmd0.index("--print-timeout") < cmd0.index("--print") and cmd0[cmd0.index("--print-timeout") + 1].endswith("s")
@@ -81,14 +67,11 @@ def test_eperm_1x_agy_flags_order_confinement_and_summary(tmp_path: Path, monkey
     assert (sdir / "heal_attempt1.log").is_file() and (sdir / "run_thinking.log").read_text(encoding="utf-8") == "ORIGINAL_RUN_LOG\n"
     t1_again = tool.apply_tier1_deterministic_heal("run", "WRITE_COMMIT", bdir, "01", stderr_text=EPERM_FORK_EXEC_TOKEN)
     assert t1_again["healed"] is False and t1_again["action"] == "transient_eperm_retry_already_used"
-
-    def _dirty_ro(**_kw: Any) -> int:
-        (orch / "docs/missions/050_sample.md").write_text("dirty\n", encoding="utf-8"); return 0
+    def _dirty_ro(**_kw: Any) -> int: (orch / "docs/missions/050_sample.md").write_text("dirty\n", encoding="utf-8"); return 0
     assert tool.run_self_heal_recovery(bdir, "02", "plan_bad", "run", "READ_ONLY_PLAN", 1, stderr_text="missing closure", tier2_runner=_dirty_ro, target="orchestrator") == 1
     assert [json.loads(ln) for ln in (bdir / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()][-1]["reason"] == "read_only_plan_confinement_breach"
     subprocess.run(["git", "checkout", "--", "."], cwd=str(repo), check=True)
-    def _out_of_scope(**_kw: Any) -> int:
-        (repo / "outside_root.txt").write_text("breach\n", encoding="utf-8"); return 0
+    def _out_of_scope(**_kw: Any) -> int: (repo / "outside_root.txt").write_text("breach\n", encoding="utf-8"); return 0
     assert tool.run_self_heal_recovery(bdir, "03", "wc_bad", "run", "WRITE_COMMIT", 1, stderr_text="missing closure", tier2_runner=_out_of_scope, target="orchestrator") == 1
     assert [json.loads(ln) for ln in (bdir / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()][-1]["reason"] == "target_scope_confinement_breach"
     (repo / "outside_root.txt").unlink(missing_ok=True)
@@ -188,12 +171,9 @@ def test_failure_diagnosis_taxonomy_and_worker_fail_fast_dequeue(tmp_path: Path,
     repo, orch = _setup_heal_repo(tmp_path); tool = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo)
     diag_dir = tmp_path / "diag_only_capsule"; diag_dir.mkdir(parents=True)
     cases = [
-        ("om_lint_failed_at_dequeue", 1, "", "pre_boot_harness", "dequeue_lint"), ("git_dirty", 1, "git working tree is not clean", "pre_boot_harness", "git_dirty"),
-        ("missing_run_script", 1, "", "pre_boot_harness", "missing_run_script"), ("batch_script_failed", 1, f"{PTY_WORKSPACE_TRUST_MARKER} Do you trust", "pre_boot_harness", "pty_preboot_guard"),
-        ("batch_script_failed", 1, f"{PTY_STARTUP_STALL_MARKER} stalled", "pre_boot_harness", "pty_startup_stall"), ("batch_script_failed", 1, "Docker container is not running", "pre_boot_harness", "docker_not_running"),
-        ("batch_script_failed", 1, "mypy failed during make check-q", "runtime_qa", "qa_failure"), ("batch_script_failed", 1, "AUTO_PLAN_MANIFEST invalid", "runtime_qa", "spawn_manifest_error"),
-        ("batch_script_failed", 1, "missing closure for final_report.md", "runtime_qa", "deliverable_incomplete"), ("batch_script_failed", 124, "TimeoutError: global phase timeout", "runtime_qa", "phase_timeout"),
-        ("batch_script_failed", 1, "Weekly Limit Remaining 0%", "runtime_qa", "quota_exhausted"), ("batch_script_failed", 137, "killed", "runtime_qa", "signal_abort"),
+        ("om_lint_failed_at_dequeue", 1, "", "pre_boot_harness", "dequeue_lint"), ("git_dirty", 1, "git working tree is not clean", "pre_boot_harness", "git_dirty"), ("missing_run_script", 1, "", "pre_boot_harness", "missing_run_script"), ("batch_script_failed", 1, f"{PTY_WORKSPACE_TRUST_MARKER} Do you trust", "pre_boot_harness", "pty_preboot_guard"),
+        ("batch_script_failed", 1, f"{PTY_STARTUP_STALL_MARKER} stalled", "pre_boot_harness", "pty_startup_stall"), ("batch_script_failed", 1, "Docker container is not running", "pre_boot_harness", "docker_not_running"), ("batch_script_failed", 1, "mypy failed during make check-q", "runtime_qa", "qa_failure"), ("batch_script_failed", 1, "AUTO_PLAN_MANIFEST invalid", "runtime_qa", "spawn_manifest_error"),
+        ("batch_script_failed", 1, "missing closure for final_report.md", "runtime_qa", "deliverable_incomplete"), ("batch_script_failed", 124, "TimeoutError: global phase timeout", "runtime_qa", "phase_timeout"), ("batch_script_failed", 1, "Weekly Limit Remaining 0%", "runtime_qa", "quota_exhausted"), ("batch_script_failed", 137, "killed", "runtime_qa", "signal_abort"),
         ("read_only_git_dirty", 1, "read_only_plan_confinement_breach", "runtime_qa", "read_only_confinement_breach"), ("batch_script_failed", 1, "AKIAIOSFODNN7EXAMPLE aws_secret_access_key=supersecret", "runtime_qa", "runtime_error"),
     ]
     for err_r, rc_v, raw_e, exp_c, exp_s in cases:
@@ -203,16 +183,13 @@ def test_failure_diagnosis_taxonomy_and_worker_fail_fast_dequeue(tmp_path: Path,
     assert "AKIAIOSFODNN7EXAMPLE" not in saved["excerpt"] and "[REDACTED_AWS_ACCESS_KEY_ID]" in saved["excerpt"] and "[REDACTED_AWS_SECRET]" in saved["excerpt"]
     (orch / "docs/missions/051_ok.md").write_text((orch / "docs/missions/050_sample.md").read_text(encoding="utf-8").replace("050_sample", "051_ok").replace("Mission 050", "Mission 051"), encoding="utf-8")
     subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True); subprocess.run(["git", "commit", "-q", "-m", "add 051"], cwd=str(repo), check=True)
-    b1 = tool.plan_batch("050", target="orchestrator", materialize=False, auto_start=False)
-    b2 = tool.plan_batch("051", target="orchestrator", materialize=False, auto_start=False)
+    b1, b2 = tool.plan_batch("050", target="orchestrator", materialize=False, auto_start=False), tool.plan_batch("051", target="orchestrator", materialize=False, auto_start=False)
     (orch / "docs/missions/050_sample.md").write_text((orch / "docs/missions/050_sample.md").read_text(encoding="utf-8").replace("\n- O\n", "\n- TODO broken\n"), encoding="utf-8")
-    subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True); subprocess.run(["git", "commit", "-q", "-m", "break 050"], cwd=str(repo), check=True)
-    assert tool.run_worker_loop() == 1
+    subprocess.run(["git", "add", "-A"], cwd=str(repo), check=True); subprocess.run(["git", "commit", "-q", "-m", "break 050"], cwd=str(repo), check=True); assert tool.run_worker_loop() == 1
     q_map = {r["batch_id"]: r for r in tool.read_queue_rows()}
     assert q_map[b1.name]["status"] == "FAILED" and q_map[b1.name]["error_reason"] == "om_lint_failed_at_dequeue" and q_map[b2.name]["status"] == "QUEUED"
     assert (json.loads((b1 / FAILURE_DIAGNOSIS_FILENAME).read_text(encoding="utf-8"))["failure_class"], json.loads((b1 / FAILURE_DIAGNOSIS_FILENAME).read_text(encoding="utf-8"))["failure_subtype"]) == ("pre_boot_harness", "dequeue_lint")
-    tool.cancel_batch(b2.name)
-    b3 = tool.plan_batch("051", target="orchestrator", materialize=True, auto_start=False)
+    tool.cancel_batch(b2.name); b3 = tool.plan_batch("051", target="orchestrator", materialize=True, auto_start=False)
     (b3 / "run_batch.sh").write_text('#!/usr/bin/env bash\nset -euo pipefail\necho "mypy failed" >&2\nexit 137\n', encoding="utf-8"); os.chmod(b3 / "run_batch.sh", 0o755)
     assert tool.run_worker_loop(start_batch_id=b3.name) == 137 and (b3 / FAILURE_DIAGNOSIS_FILENAME).is_file()
     (b3 / "run_batch.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8"); os.chmod(b3 / "run_batch.sh", 0o755)
@@ -220,35 +197,26 @@ def test_failure_diagnosis_taxonomy_and_worker_fail_fast_dequeue(tmp_path: Path,
 
 def test_tier1_tier2_kv_telemetry_capture_and_passes_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """[ORCH-BATCH-01] Verifies Tier-1/Tier-2 kv_telemetry.json capture, heal detail summary, and PASSES fallback."""
-    monkeypatch.delenv(SELF_HEAL_ACTIVE_ENV, raising=False)
-    brain_dir = tmp_path / "brain"; (brain_dir / "old-conv").mkdir(parents=True)
-    monkeypatch.setenv(AGY_BRAIN_DIR_ENV, brain_dir.as_posix())
+    monkeypatch.delenv(SELF_HEAL_ACTIVE_ENV, raising=False); brain_dir = tmp_path / "brain"; (brain_dir / "old-conv").mkdir(parents=True); monkeypatch.setenv(AGY_BRAIN_DIR_ENV, brain_dir.as_posix())
     repo, orch = _setup_heal_repo(tmp_path); tool = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo)
     bdir = repo / "data/batches/b0005-lot389.1__orchestrator__20261226_010000"; sdir = bdir / "01__050_sample"; sdir.mkdir(parents=True)
-    (bdir / "batch_plan.yaml").write_text(yaml.safe_dump({"target": "orchestrator", "build_id": "b0005-lot389.1"}), encoding="utf-8")
-    (sdir / "run_thinking.log").write_text("ORIG\n", encoding="utf-8")
-    call_n = {"i": 0}
+    (bdir / "batch_plan.yaml").write_text(yaml.safe_dump({"target": "orchestrator", "build_id": "b0005-lot389.1"}), encoding="utf-8"); (sdir / "run_thinking.log").write_text("ORIG\n", encoding="utf-8"); call_n = {"i": 0}
     def _runner(prompt: str, log_path: Path, **_kw: Any) -> int:
-        call_n["i"] += 1; idx = call_n["i"]
-        log_path.write_text("heal output without ran bullet\n=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
+        call_n["i"] += 1; idx = call_n["i"]; log_path.write_text("heal output without ran bullet\n=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
         if idx in (1, 2):
             cdir = brain_dir / f"fresh-conv-{idx}/.system_generated/logs"; cdir.mkdir(parents=True)
             lines = [json.dumps({"type": "USER_INPUT", "content": prompt}), json.dumps({"type": "PLANNER_RESPONSE", "input_tokens": 200, "cache_read_tokens": 800, "output_tokens": 100, "model": "gemini-4-neon-high"})]
             (cdir / "transcript_full.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8"); (cdir / "transcript.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
         if idx == 2: (sdir / "final_report.md").write_text("# Closed\n", encoding="utf-8")
         return 0
-    assert tool.run_self_heal_recovery(bdir, "01", "sample", "run", "WRITE_COMMIT", 1, stderr_text=EPERM_FORK_EXEC_TOKEN, tier2_runner=_runner, target="orchestrator") == 0
-    assert (sdir / "run_thinking.log").read_text(encoding="utf-8") == "ORIG\n"
+    assert tool.run_self_heal_recovery(bdir, "01", "sample", "run", "WRITE_COMMIT", 1, stderr_text=EPERM_FORK_EXEC_TOKEN, tier2_runner=_runner, target="orchestrator") == 0 and (sdir / "run_thinking.log").read_text(encoding="utf-8") == "ORIG\n"
     kv_doc = json.loads((sdir / KV_TELEMETRY_FILENAME).read_text(encoding="utf-8"))
     assert kv_doc["kv_src"] == "agy_transcript" and "heal_t1" in kv_doc["phases"] and "heal_t2_1" in kv_doc["phases"]
-    det = tool.summarize_batch_kv_telemetry(bdir, detail=True) or ""
-    assert "heal_t1=80%" in det and "heal_t2_1=80%" in det
-    sdir_pfx = bdir / "02__051_pfx"; sdir_pfx.mkdir(parents=True)
-    BatchKvTelemetryMixin.capture_phase_kv_telemetry(sdir_pfx, "heal_t2_1", "prompt\n- BUILD=b1", "step_dir=nonexistent/path", brain_dir=brain_dir)
+    det = tool.summarize_batch_kv_telemetry(bdir, detail=True) or ""; assert "heal_t1=80%" in det and "heal_t2_1=80%" in det
+    sdir_pfx = bdir / "02__051_pfx"; sdir_pfx.mkdir(parents=True); BatchKvTelemetryMixin.capture_phase_kv_telemetry(sdir_pfx, "heal_t2_1", "prompt\n- BUILD=b1", "step_dir=nonexistent/path", brain_dir=brain_dir)
     assert json.loads((sdir_pfx / KV_TELEMETRY_FILENAME).read_text(encoding="utf-8"))["kv_src"] == "proxy_pfx"
-    sd_kv = tmp_path / "step_kv"; sd_kv.mkdir()
+    sd_kv, sd_hl = tmp_path / "step_kv", tmp_path / "step_hl"; sd_kv.mkdir(); sd_hl.mkdir()
     (sd_kv / KV_TELEMETRY_FILENAME).write_text(json.dumps({"turns": 4, "cached_tok": 1000, "uncached_tok": 250, "output_tok": 50}), encoding="utf-8")
     assert BatchTelemetryMixin.summarize_step_telemetry(sd_kv) == (4, 1300)
-    sd_hl = tmp_path / "step_hl"; sd_hl.mkdir()
     (sd_hl / "heal_attempt1.log").write_text("tier2 pass one\n", encoding="utf-8"); (sd_hl / "heal_attempt2.log").write_text("tier2 pass two\n", encoding="utf-8"); (sd_hl / "heal_attempt3.log").write_text("", encoding="utf-8")
     assert BatchTelemetryMixin.summarize_step_telemetry(sd_hl)[0] == 2

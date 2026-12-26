@@ -21,8 +21,7 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
 
     def __init__(self, root_dir: Optional[Path] = None, config: Optional[Dict[str, Any]] = None, ssot_dir: Optional[Path] = None, orchestrator_root: Optional[Path] = None, repo_root: Optional[Path] = None) -> None:
         if orchestrator_root is not None:
-            orch_p = Path(orchestrator_root).resolve()
-            if not orch_p.is_dir(): raise FileNotFoundError(f"[ORCH-BATCH-01] Orchestrator root directory does not exist: '{orch_p.as_posix()}'.")
+            if not (orch_p := Path(orchestrator_root).resolve()).is_dir(): raise FileNotFoundError(f"[ORCH-BATCH-01] Orchestrator root directory does not exist: '{orch_p.as_posix()}'.")
         elif root_dir is not None and ((Path(root_dir) / "config/ini/orchestrator.ini").is_file() or (Path(root_dir) / "config/agent_harness_contract.yaml").is_file()): orch_p = Path(root_dir).resolve()
         else: orch_p = resolve_orchestrator_root()
         if repo_root is not None: repo_p, r_lbl = Path(repo_root).resolve(), "Repository root"
@@ -40,30 +39,25 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
             return int(lot_override)
         batches_dir = self.repo_root / "data/batches"; found: List[int] = []
         if batches_dir.is_dir():
-            scan_roots = [r for r in (batches_dir, batches_dir / "_archive", batches_dir / "archived") if r.is_dir()]
-            found.extend(parsed[0] for root in scan_roots for pat in ("b*-lot*", "*_lot*") for d in root.glob(pat) if d.is_dir() and (parsed := parse_lot_from_name(d.name)) is not None)
+            found.extend(parsed[0] for root in (batches_dir, batches_dir / "_archive", batches_dir / "archived") if root.is_dir() for pat in ("b*-lot*", "*_lot*") for d in root.glob(pat) if d.is_dir() and (parsed := parse_lot_from_name(d.name)) is not None)
             rows_src = q_rows if q_rows is not None else (pq.read_table(batches_dir / "batch_queue.parquet").to_pylist() if (batches_dir / "batch_queue.parquet").is_file() else [])
             found.extend(int(r["lot"]) for r in rows_src if r.get("lot") is not None)
         return max(found, default=0) + 1
 
     def resolve_mission_queue(self, ids_str: str, target_root: Optional[Path] = None) -> List[Tuple[str, str, str, Path]]:
-        tokens = [t.strip() for t in (ids_str or "").split(",") if t.strip()]
-        if not tokens: raise ValueError("[ORCH-BATCH-01] --ids must contain at least one mission ID (e.g. '001,002').")
-        missions_dir = (Path(target_root) if target_root is not None else self.repo_root) / "docs/missions"
-        if not missions_dir.is_dir(): raise FileNotFoundError(f"[ORCH-BATCH-01] Missions directory not found: {missions_dir.as_posix()}")
+        if not (tokens := [t.strip() for t in (ids_str or "").split(",") if t.strip()]): raise ValueError("[ORCH-BATCH-01] --ids must contain at least one mission ID (e.g. '001,002').")
+        if not (missions_dir := (Path(target_root) if target_root is not None else self.repo_root) / "docs/missions").is_dir(): raise FileNotFoundError(f"[ORCH-BATCH-01] Missions directory not found: {missions_dir.as_posix()}")
         queue: List[Tuple[str, str, str, Path]] = []
         for idx, raw_tok in enumerate(tokens, start=1):
             if not raw_tok.isdigit() or not (1 <= int(raw_tok) <= 999): raise ValueError(f"[ORCH-BATCH-01] Invalid mission ID token '{raw_tok}'. Expected 1..999 number.")
-            src_id = f"{int(raw_tok):03d}"
-            matches = [p for p in sorted(missions_dir.glob(f"{src_id}_*.md")) if p.is_file() and _MISSION_FILE_RE.match(p.name)]
+            src_id = f"{int(raw_tok):03d}"; matches = [p for p in sorted(missions_dir.glob(f"{src_id}_*.md")) if p.is_file() and _MISSION_FILE_RE.match(p.name)]
             if len(matches) != 1 or (m := _MISSION_FILE_RE.match(matches[0].name)) is None: raise ValueError(f"[ORCH-BATCH-01] Expected exactly 1 mission file for ID '{src_id}' in {missions_dir.as_posix()}, found {len(matches)}.")
             queue.append((f"{idx:02d}", src_id, m.group(2), matches[0]))
         return queue
 
     def resolve_om_targets(self, om_targets_str: Optional[str], target_root: Optional[Path] = None, exclude_ids: Optional[Sequence[str]] = None) -> List[Tuple[str, str, Path]]:
         if om_targets_str is None: return []
-        missions_dir = (Path(target_root) if target_root is not None else self.repo_root) / "docs/missions"
-        if not missions_dir.is_dir(): raise FileNotFoundError(f"[ORCH-BATCH-01] Missions directory not found for om_targets: {missions_dir.as_posix()}")
+        if not (missions_dir := (Path(target_root) if target_root is not None else self.repo_root) / "docs/missions").is_dir(): raise FileNotFoundError(f"[ORCH-BATCH-01] Missions directory not found for om_targets: {missions_dir.as_posix()}")
         raw_parts = str(om_targets_str).split(","); resolved: List[Tuple[str, str, Path]] = []; seen: set[str] = set()
         if len(raw_parts) == 1 and raw_parts[0].strip().lower() == "all":
             excluded = {f"{int(str(tok).strip()):03d}" for tok in (exclude_ids or ()) if str(tok).strip().isdigit()}
@@ -77,8 +71,7 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
         if any(p.strip().lower() == "all" for p in raw_parts): raise ValueError(f"[ORCH-BATCH-01] Invalid om_targets '{om_targets_str}': 'all' cannot be combined with other tokens or IDs.")
         for raw_tok in raw_parts:
             if not (tok := raw_tok.strip()) or not tok.isdigit() or not (1 <= int(tok) <= 49): raise ValueError(f"[ORCH-BATCH-01] Invalid om_targets token '{raw_tok}'. Expected pure digits in 001..049 or 'all'.")
-            src_id = f"{int(tok):03d}"
-            if src_id in seen: raise ValueError(f"[ORCH-BATCH-01] Duplicate om_targets ID '{src_id}'.")
+            if (src_id := f"{int(tok):03d}") in seen: raise ValueError(f"[ORCH-BATCH-01] Duplicate om_targets ID '{src_id}'.")
             seen.add(src_id); matches = [p for p in sorted(missions_dir.glob(f"{src_id}_*.md")) if p.is_file() and _MISSION_FILE_RE.match(p.name)]
             if len(matches) != 1 or (m := _MISSION_FILE_RE.match(matches[0].name)) is None: raise ValueError(f"[ORCH-BATCH-01] Expected exactly 1 generic OM file for '{src_id}' in {missions_dir.as_posix()}, found {len(matches)}.")
             resolved.append((src_id, m.group(2), matches[0]))
@@ -88,7 +81,6 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
         res = subprocess.run(["git", "status", "--porcelain"], cwd=str(self.repo_root), capture_output=True, text=True, check=False)
         if res.returncode != 0: raise RuntimeError(f"[ORCH-BATCH-01] Failed to inspect Git status: {res.stderr.strip()}")
         if res.stdout.strip(): raise RuntimeError(f"[ORCH-BATCH-01] Fail-Fast: Git working tree is not clean:\n{res.stdout.strip()}")
-
     def _check_no_active_pid(self) -> None:
         if (pid := self.get_active_worker_pid()) is not None: raise RuntimeError(f"[ORCH-BATCH-01] Fail-Fast: Active runner process already running (PID={pid} in data/batches/batch_active.pid).")
 
@@ -111,23 +103,19 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
         for _, _, _, src_path in queue: om_linter.lint_mission_file(src_path, preflight=True, spawn_depth=int(spawn_depth))
         enq_paths, enq_sha = self.snapshot_enqueued_missions(queue); mission_ids = ",".join(s for _, s, _, _ in queue)
         launch_cmd = self.build_batch_plan_command(mission_ids, exp_inv, exp_run, runs_str=(runs_str if t_spec["supports_etl_replay"] else None), target_runs=target_runs, effort=effort, timeout=eff_to, idle_timeout=eff_ito, target=t_spec["name"], om_targets=("all" if (om_targets is not None and str(om_targets).strip().lower() == "all") else ([m[0] for m in resolved_omt] or None)))
-        batches_dir = self.repo_root / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
-        lock_path, q_path, spawned_pid, worker_pid = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet", None, None
+        batches_dir = self.repo_root / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True); lock_path, q_path, spawned_pid, worker_pid = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet", None, None
         with open(lock_path, "a+", encoding="utf-8") as lock_f:
             fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
             try:
                 q_rows = pq.read_table(q_path).to_pylist() if q_path.is_file() else self.bootstrap_queue_from_batches()
-                after_bid = str(self.resolve_batch_targets(after, rows=q_rows)[-1]["batch_id"]) if (after and after.strip()) else ""; worker_pid = self.get_active_worker_pid()
+                after_bid, worker_pid = (str(self.resolve_batch_targets(after, rows=q_rows)[-1]["batch_id"]) if (after and after.strip()) else ""), self.get_active_worker_pid()
                 if worker_pid is None: self._check_git_clean(); self._check_no_active_pid()
                 if lot_minor_override is not None and int(lot_minor_override) < 0: raise ValueError(f"[ORCH-BATCH-01] lot_minor_override must be non-negative, got {lot_minor_override}.")
                 p_bid = str(parent_batch_id or "").strip(); p_parsed = self.parse_lot_from_name(p_bid) if p_bid else None
                 parent_lot = (p_parsed[0] if p_parsed is not None else next((int(r["lot"]) for r in q_rows if str(r.get("batch_id") or "") == p_bid), 0)) if (int(spawn_depth) > 0 and p_bid) else 0
-                if int(spawn_depth) > 0 and parent_lot > 0:
-                    lot_num = self.detect_next_lot_number(lot_override=lot_override, q_rows=q_rows) if lot_override is not None else parent_lot
-                    lot_minor = int(lot_minor_override) if lot_minor_override is not None else (self.detect_next_lot_minor(lot_num, q_rows=q_rows) if lot_num == parent_lot else 0)
-                else: lot_num, lot_minor = self.detect_next_lot_number(lot_override=lot_override, q_rows=q_rows), (int(lot_minor_override) if lot_minor_override is not None else 0)
-                now_dt = now_brussels(); now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S")
-                build_id = format_build_id(allocate_next_build_seq(q_rows, batches_dir=batches_dir), lot_num, lot_minor)
+                lot_num = (self.detect_next_lot_number(lot_override=lot_override, q_rows=q_rows) if (lot_override is not None or not (int(spawn_depth) > 0 and parent_lot > 0)) else parent_lot)
+                lot_minor = int(lot_minor_override) if lot_minor_override is not None else (self.detect_next_lot_minor(lot_num, q_rows=q_rows) if (int(spawn_depth) > 0 and parent_lot > 0 and lot_num == parent_lot) else 0)
+                now_dt = now_brussels(); now_iso = now_dt.strftime("%Y-%m-%d %H:%M:%S"); build_id = format_build_id(allocate_next_build_seq(q_rows, batches_dir=batches_dir), lot_num, lot_minor)
                 batch_id = f"{build_id}__{t_spec['name']}__{now_dt.strftime('%Y%m%d_%H%M%S')}"; batch_dir, batch_path = batches_dir / batch_id, f"data/batches/{batch_id}"
                 new_row: Dict[str, Any] = {"batch_id": batch_id, "lot": lot_num, "status": "QUEUED", "missions_count": len(queue), "mission_ids": mission_ids, "inv_model": c_inv_m, "run_model": c_run_m, "queued_at": now_iso, "started_at": "", "ended_at": "", "duration_s": 0.0, "pid": 0, "exit_code": 0, "error_reason": "", "batch_path": batch_path, "launch_command": launch_cmd, "spawn_depth": int(spawn_depth), "fail_fast_lot": bool(fail_fast_lot), "parent_batch_id": str(parent_batch_id or ""), "lot_minor": lot_minor, "parent_lot": parent_lot, "queue_rank": 0.0, "commit_sha": "", "build_id": build_id, "enqueued_paths": enq_paths, "enqueued_sha256": enq_sha, "materialized": bool(materialize), "parent_report": str(parent_report_rel or ""), "parent_seq": str(parent_seq or "")}
                 ordered_q = self.order_queue_rows(q_rows, insert_row=new_row, head=head, after_batch_id=after_bid or None); inserted_row = next(r for r in ordered_q if str(r["batch_id"]) == batch_id)
@@ -141,21 +129,20 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
         return batch_dir
 
     def update_step_state(self, batch_dir: Path, seq: str, status: str, exit_code: Optional[int] = None, commit_sha: Optional[str] = None) -> Path:
-        state_path = batch_dir / "batch_state.parquet"
-        if not state_path.is_file(): raise FileNotFoundError(f"[ORCH-BATCH-01] batch_state.parquet not found in {batch_dir.as_posix()}")
+        if not (state_path := batch_dir / "batch_state.parquet").is_file(): raise FileNotFoundError(f"[ORCH-BATCH-01] batch_state.parquet not found in {batch_dir.as_posix()}")
         rows, now_iso, matched = pq.read_table(state_path).to_pylist(), now_brussels().strftime("%Y-%m-%d %H:%M:%S"), False
         for r in rows:
             r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
-            if r["seq"] == seq:
-                matched = True
-                if status == "RUNNING_INV": r["started_at"], r["ended_at"], r["duration_s"], r["exit_code"] = now_iso, "", 0.0, 0
-                elif status == "RUNNING_RUN": r["started_at"], r["ended_at"], r["exit_code"] = r["started_at"] or now_iso, "", 0
-                elif status in ("DONE", "FAILED", "ABORTED"):
-                    r["started_at"], r["ended_at"] = r["started_at"] or now_iso, now_iso
-                    r["duration_s"] = round(max(0.0, (datetime.strptime(now_iso, "%Y-%m-%d %H:%M:%S") - datetime.strptime(str(r["started_at"]), "%Y-%m-%d %H:%M:%S")).total_seconds()), 2)
-                    r["exit_code"] = int(exit_code) if exit_code is not None else (-15 if status == "ABORTED" else (1 if status == "FAILED" else 0))
-                    if commit_sha is not None: r["commit_sha"] = str(commit_sha)
-                r["status"] = status
+            if r["seq"] != seq: continue
+            matched = True
+            if status == "RUNNING_INV": r["started_at"], r["ended_at"], r["duration_s"], r["exit_code"] = now_iso, "", 0.0, 0
+            elif status == "RUNNING_RUN": r["started_at"], r["ended_at"], r["exit_code"] = r["started_at"] or now_iso, "", 0
+            elif status in ("DONE", "FAILED", "ABORTED"):
+                r["started_at"], r["ended_at"] = r["started_at"] or now_iso, now_iso
+                r["duration_s"] = round(max(0.0, (datetime.strptime(now_iso, "%Y-%m-%d %H:%M:%S") - datetime.strptime(str(r["started_at"]), "%Y-%m-%d %H:%M:%S")).total_seconds()), 2)
+                r["exit_code"] = int(exit_code) if exit_code is not None else (-15 if status == "ABORTED" else (1 if status == "FAILED" else 0))
+                if commit_sha is not None: r["commit_sha"] = str(commit_sha)
+            r["status"] = status
         if not matched: raise ValueError(f"[ORCH-BATCH-01] Sequence '{seq}' not found in {state_path.as_posix()}")
         self.write_state_parquet_atomic(batch_dir, rows)
         t_rows: List[Tuple[str, ...]] = [(str(r["seq"]), str(r["source_id"]), str(r["slug"]), self.resolve_om_type(batch_dir, step_row=r), str(r["status"]), str(r["started_at"]), str(r["ended_at"]), f"{round(float(r['duration_s']) / 60.0, 2):.2f}", str(r["commit_sha"]), str(r["exit_code"])) for r in rows]
@@ -172,11 +159,10 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
                 raise ValueError(str(exc) if "[ORCH-BATCH-01]" in str(exc) else f"[ORCH-BATCH-01] {exc}") from exc
             target = targets[0] if len(targets) == 1 else next((r for r in targets if r["status"] not in ("DONE", "CANCELLED", "ARCHIVED")), targets[0])
         else:
-            resumable = [r for r in rows if r["status"] in ("FAILED", "ABORTED")]; target = resumable[-1] if resumable else next((r for r in rows if r["status"] == "QUEUED"), None)
+            res = [r for r in rows if r["status"] in ("FAILED", "ABORTED")]; target = res[-1] if res else next((r for r in rows if r["status"] == "QUEUED"), None)
         if target is None: raise RuntimeError("[ORCH-BATCH-01] Fail-Fast: No FAILED, ABORTED or QUEUED batch found to resume.")
         if target["status"] in ("DONE", "CANCELLED", "ARCHIVED"): raise RuntimeError(f"[ORCH-BATCH-01] Fail-Fast: Cannot resume batch '{target['batch_id']}' with terminal status '{target['status']}'.")
-        target_id, is_mat = str(target["batch_id"]), bool(target.get("materialized", True))
-        batch_dir, state_path = self.repo_root / "data/batches" / target_id, self.repo_root / "data/batches" / target_id / "batch_state.parquet"
+        target_id, is_mat = str(target["batch_id"]), bool(target.get("materialized", True)); batch_dir = self.repo_root / "data/batches" / target_id; state_path = batch_dir / "batch_state.parquet"
         if is_mat and (not batch_dir.is_dir() or not (batch_dir / "run_batch.sh").is_file() or not state_path.is_file()): raise FileNotFoundError(f"[ORCH-BATCH-01] Invalid or incomplete batch directory: {batch_dir.as_posix()}")
         if any(bool(v and v.strip()) for v in (model, inv_model, run_model, effort)):
             c_im, _, c_rm, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort); has_im, has_rm = bool((inv_model and inv_model.strip()) or (model and model.strip())), bool((run_model and run_model.strip()) or (model and model.strip()))
@@ -184,9 +170,7 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
                 s_rows = pq.read_table(state_path).to_pylist()
                 for r in s_rows:
                     r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
-                    if r["status"] != "DONE":
-                        if has_im: r["inv_model"] = c_im
-                        if has_rm: r["run_model"] = c_rm
+                    if r["status"] != "DONE": r["inv_model"], r["run_model"] = (c_im if has_im else r["inv_model"]), (c_rm if has_rm else r["run_model"])
                 self.write_state_parquet_atomic(batch_dir, s_rows)
             if (plan_p := batch_dir / "batch_plan.yaml").is_file() and (has_im or has_rm) and isinstance((plan_doc := yaml.safe_load(plan_p.read_text(encoding="utf-8"))), dict):
                 if has_im: plan_doc["inv_model"], plan_doc["explicit_inv_model"] = c_im, c_im
@@ -201,7 +185,6 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
         if not bg: return self.run_worker_loop(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model, timeout=eff_to, idle_timeout=eff_ito)
         pid = self.spawn_detached_worker(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model, timeout=eff_to, idle_timeout=eff_ito)
         print(f"🚀 [BATCH RESUMED BG] Target={target_id} | Worker PID={pid} | Follow: make batch-tail"); return 0
-
     def execute(self, *args: Any, **kwargs: Any) -> Any: return self.plan_batch(*args, **kwargs)
 
 __all__ = ["BATCH_QUEUE_SCHEMA", "BATCH_STATE_SCHEMA", "VALID_QUEUE_STATUSES", "BatchSchedulerTool", "DEFAULT_AGY_INV_MODEL", "DEFAULT_AGY_MODEL", "DEFAULT_AGY_RUN_MODEL", "STEP_LOG_FILES", "main"]

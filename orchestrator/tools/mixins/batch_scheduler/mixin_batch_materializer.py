@@ -6,9 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from tools.base_tool import now_brussels
-from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
-    AgyPromptContractMixin, _MODE_PROMPT_SUFFIX, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE,
-)
+from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import AgyPromptContractMixin, _MODE_PROMPT_SUFFIX, _MODE_RO_PLAN_RE, _MODE_RO_PURE_RE, _MODE_WRITE_RE
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 STEP_LOG_FILES = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinking.log")
@@ -17,62 +15,42 @@ OM_TARGETS_START_MARKER = "<!-- >>> [OM_TARGETS_START] -->"
 OM_TARGETS_END_MARKER = "<!-- <<< [OM_TARGETS_END] -->"
 _LAUNCH_KV_RE = re.compile(r'\b(inv_model|run_model|runs|effort|timeout|idle_timeout|target|om_targets)="([^"]*)"')
 
-
 class BatchMaterializerMixin:
     """[ORCH-BATCH-01] Orthogonal mixin materializing batch capsules JIT with Fail-Fast dequeue and om_targets guards."""
 
     def snapshot_enqueued_missions(self: Any, queue: List[Tuple[str, str, str, Path]]) -> Tuple[str, str]:
         """[ORCH-BATCH-01] Snapshots repo-relative mission paths and SHA-256 digests at enqueue time."""
         repo_root = getattr(self, "repo_root", self.root_dir).resolve()
-        rel_paths = [
-            p.resolve().relative_to(repo_root).as_posix() if p.resolve().is_relative_to(repo_root) else f"docs/missions/{p.name}"
-            for _, _, _, p in queue
-        ]
-        shas = ",".join(hashlib.sha256(p.read_bytes()).hexdigest() for _, _, _, p in queue)
-        return ",".join(rel_paths), shas
+        rel_paths = [p.resolve().relative_to(repo_root).as_posix() if p.resolve().is_relative_to(repo_root) else f"docs/missions/{p.name}" for _, _, _, p in queue]
+        return ",".join(rel_paths), ",".join(hashlib.sha256(p.read_bytes()).hexdigest() for _, _, _, p in queue)
 
     def validate_and_resolve_dequeue_missions(self: Any, q_row: Dict[str, Any]) -> List[Tuple[str, str, str, Path]]:
         """[ORCH-BATCH-01] Validates mission paths, pre-flight lint, and optional om_targets at dequeue time."""
         from tools.om_manager import OmManagerTool
-
         repo_root, orch_root = getattr(self, "repo_root", self.root_dir), getattr(self, "orchestrator_root", self.root_dir)
         ids_str, spawn_depth = str(q_row.get("mission_ids") or "").strip(), int(q_row.get("spawn_depth") or 0)
-        enq_paths = [p.strip() for p in str(q_row.get("enqueued_paths") or "").split(",") if p.strip()]
-        enq_shas = [h.strip() for h in str(q_row.get("enqueued_sha256") or "").split(",") if h.strip()]
-        if not ids_str:
-            raise FileNotFoundError("[ORCH-BATCH-01] missing_mission_at_dequeue: empty mission_ids in queue row.")
+        enq_paths, enq_shas = [p.strip() for p in str(q_row.get("enqueued_paths") or "").split(",") if p.strip()], [h.strip() for h in str(q_row.get("enqueued_sha256") or "").split(",") if h.strip()]
+        if not ids_str: raise FileNotFoundError("[ORCH-BATCH-01] missing_mission_at_dequeue: empty mission_ids in queue row.")
         ov = self._parse_launch_overrides(str(q_row.get("launch_command") or ""))
-        t_spec = self.resolve_target_spec(repo_root, target_ref=ov["target"], orchestrator_root=orch_root)
-        t_root = Path(t_spec["root_dir"])
-        if ov["om_targets"] is not None:
-            caller_ids = [t.strip() for t in ids_str.split(",") if t.strip()]
-            self.resolve_om_targets(ov["om_targets"], target_root=t_root, exclude_ids=caller_ids)
-        try:
-            queue: List[Tuple[str, str, str, Path]] = self.resolve_mission_queue(ids_str, target_root=t_root)
+        t_spec = self.resolve_target_spec(repo_root, target_ref=ov["target"], orchestrator_root=orch_root); t_root = Path(t_spec["root_dir"])
+        if ov["om_targets"] is not None: self.resolve_om_targets(ov["om_targets"], target_root=t_root, exclude_ids=[t.strip() for t in ids_str.split(",") if t.strip()])
+        try: queue: List[Tuple[str, str, str, Path]] = self.resolve_mission_queue(ids_str, target_root=t_root)
         except (FileNotFoundError, ValueError) as exc:
-            if isinstance(exc, FileNotFoundError) or "found 0" in str(exc):
-                raise FileNotFoundError(f"[ORCH-BATCH-01] missing_mission_at_dequeue: {exc}") from exc
+            if isinstance(exc, FileNotFoundError) or "found 0" in str(exc): raise FileNotFoundError(f"[ORCH-BATCH-01] missing_mission_at_dequeue: {exc}") from exc
             raise ValueError(f"[ORCH-BATCH-01] mission_path_drift_at_dequeue: {exc}") from exc
-        if enq_paths and len(enq_paths) != len(queue):
-            raise ValueError(f"[ORCH-BATCH-01] mission_path_drift_at_dequeue: expected {len(enq_paths)} mission(s), resolved {len(queue)}.")
+        if enq_paths and len(enq_paths) != len(queue): raise ValueError(f"[ORCH-BATCH-01] mission_path_drift_at_dequeue: expected {len(enq_paths)} mission(s), resolved {len(queue)}.")
         om_linter = OmManagerTool(root_dir=t_root, ssot_dir=self.ssot_dir, target=t_spec["name"], orchestrator_root=orch_root, repo_root=repo_root)
         root_res, expected_m_dir = repo_root.resolve(), (t_root / "docs/missions").resolve()
         for idx, (_, src_id, _, src_path) in enumerate(queue):
-            p_res = src_path.resolve()
-            cur_rel = p_res.relative_to(root_res).as_posix() if p_res.is_relative_to(root_res) else f"docs/missions/{src_path.name}"
+            p_res = src_path.resolve(); cur_rel = p_res.relative_to(root_res).as_posix() if p_res.is_relative_to(root_res) else f"docs/missions/{src_path.name}"
             if idx < len(enq_paths) and enq_paths[idx] != cur_rel:
                 enq_p, cur_p = Path(enq_paths[idx]), Path(cur_rel)
-                can_jit_fallback = (
-                    enq_p.parent == cur_p.parent and (repo_root / enq_p).resolve().parent == expected_m_dir
-                    and enq_p.name.startswith(f"{src_id}_") and cur_p.name.startswith(f"{src_id}_") and not (repo_root / enq_p).exists()
-                )
-                if not can_jit_fallback:
-                    raise ValueError(f"[ORCH-BATCH-01] mission_path_drift_at_dequeue: mission {src_id} drifted from '{enq_paths[idx]}' to '{cur_rel}'.")
+                can_jit_fallback = enq_p.parent == cur_p.parent and (repo_root / enq_p).resolve().parent == expected_m_dir and enq_p.name.startswith(f"{src_id}_") and cur_p.name.startswith(f"{src_id}_") and not (repo_root / enq_p).exists()
+                if not can_jit_fallback: raise ValueError(f"[ORCH-BATCH-01] mission_path_drift_at_dequeue: mission {src_id} drifted from '{enq_paths[idx]}' to '{cur_rel}'.")
                 print(f"🔄 [JIT ID FALLBACK] Mission {src_id} resolved by unique prefix ({enq_paths[idx]} -> {cur_rel})")
             try: om_linter.lint_mission_file(src_path, preflight=True, spawn_depth=spawn_depth)
             except (ValueError, FileNotFoundError) as exc: raise ValueError(f"[ORCH-BATCH-01] om_lint_failed_at_dequeue: {exc}") from exc
-            cur_sha = hashlib.sha256(src_path.read_bytes()).hexdigest()
-            if idx < len(enq_shas) and enq_shas[idx] and cur_sha != enq_shas[idx]:
+            if idx < len(enq_shas) and enq_shas[idx] and (cur_sha := hashlib.sha256(src_path.read_bytes()).hexdigest()) != enq_shas[idx]:
                 print(f"🔄 [JIT REFRESH] Mission {src_id} reloaded from current HEAD ({enq_shas[idx][:8]} -> {cur_sha[:8]})")
         return queue
 
@@ -81,14 +59,7 @@ class BatchMaterializerMixin:
         """[ORCH-BATCH-01] Extracts model, runs, effort, target, om_targets, and timeout overrides from launch_command."""
         kv = {k: v.strip() for k, v in _LAUNCH_KV_RE.findall(str(launch_command or ""))}
         to_raw, ito_raw = kv.get("timeout"), kv.get("idle_timeout")
-        return {
-            "explicit_inv_model": (kv.get("inv_model") or "").strip() or None,
-            "explicit_run_model": (kv.get("run_model") or "").strip() or None,
-            "runs_str": kv.get("runs") or None, "effort": (kv.get("effort") or "").lower() or None,
-            "target": (kv.get("target") or "").strip() or None, "om_targets": kv["om_targets"] if "om_targets" in kv else None,
-            "timeout": AgySettingsMixin.resolve_batch_timeout("max", override=float(to_raw)) if to_raw else None,
-            "idle_timeout": AgySettingsMixin.resolve_batch_timeout("idle", override=float(ito_raw)) if ito_raw else None,
-        }
+        return {"explicit_inv_model": (kv.get("inv_model") or "").strip() or None, "explicit_run_model": (kv.get("run_model") or "").strip() or None, "runs_str": kv.get("runs") or None, "effort": (kv.get("effort") or "").lower() or None, "target": (kv.get("target") or "").strip() or None, "om_targets": kv["om_targets"] if "om_targets" in kv else None, "timeout": AgySettingsMixin.resolve_batch_timeout("max", override=float(to_raw)) if to_raw else None, "idle_timeout": AgySettingsMixin.resolve_batch_timeout("idle", override=float(ito_raw)) if ito_raw else None}
 
     def materialize_batch(self: Any, batch_ref: Any, live_build_id: Optional[str] = None, validate_dequeue: bool = True, update_queue: bool = True) -> Path:
         """[ORCH-BATCH-01] Materializes batch capsule artifacts, draft hydration, om_targets block, and run_batch.sh."""
@@ -97,19 +68,15 @@ class BatchMaterializerMixin:
         else:
             rows, ref_s = self.read_queue_rows(ensure_exists=True), str(batch_ref or "").strip()
             matched = next((r for r in rows if str(r.get("batch_id") or "") == ref_s), None)
-            q_row = dict(matched) if matched is not None else dict(self.resolve_batch_target(ref_s, rows=rows))
-        batch_id = str(q_row["batch_id"])
-        batch_dir, batch_path = repo_root / "data/batches" / batch_id, str(q_row.get("batch_path") or f"data/batches/{batch_id}")
+            q_row = dict(matched if matched is not None else self.resolve_batch_target(ref_s, rows=rows))
+        batch_id = str(q_row["batch_id"]); batch_dir, batch_path = repo_root / "data/batches" / batch_id, str(q_row.get("batch_path") or f"data/batches/{batch_id}")
         if all((batch_dir / fn).is_file() for fn in ("run_batch.sh", "batch_plan.yaml", "batch_state.parquet")):
             if update_queue and not bool(q_row.get("materialized", False)): self.mutate_queue_row(batch_id, updates={"materialized": True})
             return batch_dir
         try:
-            launch_cmd = str(q_row.get("launch_command") or "")
-            ov = self._parse_launch_overrides(launch_cmd)
-            t_spec = self.resolve_target_spec(repo_root, target_ref=ov["target"], orchestrator_root=orch_root)
-            t_root = Path(t_spec["root_dir"])
-            caller_ids = [t.strip() for t in str(q_row.get("mission_ids") or "").split(",") if t.strip()]
-            resolved_om_targets: List[Tuple[str, str, Path]] = self.resolve_om_targets(ov["om_targets"], target_root=t_root, exclude_ids=caller_ids) if ov["om_targets"] is not None else []
+            launch_cmd = str(q_row.get("launch_command") or ""); ov = self._parse_launch_overrides(launch_cmd)
+            t_spec = self.resolve_target_spec(repo_root, target_ref=ov["target"], orchestrator_root=orch_root); t_root = Path(t_spec["root_dir"])
+            resolved_om_targets: List[Tuple[str, str, Path]] = self.resolve_om_targets(ov["om_targets"], target_root=t_root, exclude_ids=[t.strip() for t in str(q_row.get("mission_ids") or "").split(",") if t.strip()]) if ov["om_targets"] is not None else []
             queue = self.validate_and_resolve_dequeue_missions(q_row) if validate_dequeue else self.resolve_mission_queue(str(q_row["mission_ids"]), target_root=t_root)
             c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(None, str(q_row.get("inv_model") or ""), str(q_row.get("run_model") or ""), ov["effort"])
             target_runs = self.resolve_target_runs(ov["runs_str"], target_spec=t_spec) if t_spec["supports_etl_replay"] else []
@@ -130,25 +97,14 @@ class BatchMaterializerMixin:
                 p_root, t_p_root = orch_root / "docs/prompts", t_root / "docs/prompts"
                 meta_src = (t_root / "meta_prompt.yaml") if (t_root / "meta_prompt.yaml").is_file() else (orch_root / "meta_prompt.yaml")
                 tpl_prompt = next((c for c in (t_root / "docs/ssot/prompt_initio.txt", resolved_ssot / "prompt_initio.txt", orch_root / "docs/ssot/prompt_initio.txt") if c.is_file()), resolved_ssot / "prompt_initio.txt")
-            build_id = str(live_build_id or q_row.get("build_id") or "").strip()
-            lot_num, lot_minor = int(q_row["lot"]), int(q_row.get("lot_minor") or 0)
+            build_id, lot_num, lot_minor = str(live_build_id or q_row.get("build_id") or "").strip(), int(q_row["lot"]), int(q_row.get("lot_minor") or 0)
             parent_lot, spawn_depth = int(q_row.get("parent_lot") or 0), int(q_row.get("spawn_depth") or 0)
             parent_batch_id, parent_report, parent_seq = str(q_row.get("parent_batch_id") or ""), str(q_row.get("parent_report") or ""), str(q_row.get("parent_seq") or "")
-            fail_fast_lot = bool(True if q_row.get("fail_fast_lot") is None else q_row.get("fail_fast_lot"))
-            now_iso = str(q_row.get("queued_at") or now_brussels().strftime("%Y-%m-%d %H:%M:%S"))
-            batch_dir.mkdir(parents=True, exist_ok=True)
-            tmp_cmd = batch_dir / f"batch_plan_command.txt.tmp.{os.getpid()}"
+            fail_fast_lot, now_iso = bool(True if q_row.get("fail_fast_lot") is None else q_row.get("fail_fast_lot")), str(q_row.get("queued_at") or now_brussels().strftime("%Y-%m-%d %H:%M:%S"))
+            batch_dir.mkdir(parents=True, exist_ok=True); tmp_cmd = batch_dir / f"batch_plan_command.txt.tmp.{os.getpid()}"
             tmp_cmd.write_text(launch_cmd + "\n", encoding="utf-8"); os.replace(tmp_cmd, batch_dir / "batch_plan_command.txt")
-            root_res, om_targets_ids = repo_root.resolve(), [mid for mid, _, _ in resolved_om_targets]
-            om_block = ""
-            if resolved_om_targets:
-                m_pref = str(t_spec["missions_rel"]).rstrip("/")
-                om_lines = [
-                    OM_TARGETS_START_MARKER, f"- Generic OM targets (`om_targets`): {', '.join(f'`{m}`' for m in om_targets_ids)}",
-                    *[f"- `{mpath.resolve().relative_to(root_res).as_posix() if mpath.resolve().is_relative_to(root_res) else f'{m_pref}/{mpath.name}'}` (ID `{mid}`, slug `{mslug}`)" for mid, mslug, mpath in resolved_om_targets],
-                    OM_TARGETS_END_MARKER,
-                ]
-                om_block = "\n".join(om_lines)
+            root_res, om_targets_ids, m_pref = repo_root.resolve(), [mid for mid, _, _ in resolved_om_targets], str(t_spec["missions_rel"]).rstrip("/")
+            om_block = "\n".join([OM_TARGETS_START_MARKER, f"- Generic OM targets (`om_targets`): {', '.join(f'`{m}`' for m in om_targets_ids)}", *[f"- `{mpath.resolve().relative_to(root_res).as_posix() if mpath.resolve().is_relative_to(root_res) else f'{m_pref}/{mpath.name}'}` (ID `{mid}`, slug `{mslug}`)" for mid, mslug, mpath in resolved_om_targets], OM_TARGETS_END_MARKER]) if resolved_om_targets else ""
             p_roots = (t_p_root, p_root) if t_p_root is not None else (p_root,)
             plan_missions: List[Dict[str, Any]] = []; state_rows: List[Dict[str, Any]] = []
             for seq, src_id, slug, src_path in queue:
@@ -170,36 +126,19 @@ class BatchMaterializerMixin:
                     shutil.copy2(src_f, step_dir / dst_n)
                 AgyPromptContractMixin.prepare_isolated_prompt_initio(tpl_prompt, step_dir / "prompt_initio.txt")
                 for log_n in STEP_LOG_FILES: (step_dir / log_n).write_text("", encoding="utf-8")
-                src_res = src_path.resolve()
-                src_rel = src_res.relative_to(root_res).as_posix() if src_res.is_relative_to(root_res) else f"docs/missions/{src_path.name}"
+                src_res = src_path.resolve(); src_rel = src_res.relative_to(root_res).as_posix() if src_res.is_relative_to(root_res) else f"docs/missions/{src_path.name}"
                 plan_missions.append({"seq": seq, "source_id": src_id, "slug": slug, "om_type": f"om-{m_sfx}", "step_dir": step_name, "source_file": src_rel, "prompt_file": f"{batch_path}/{step_name}/prompt_initio.txt", "report_file": f"{batch_path}/{step_name}/final_report.md", "draft_sha256": draft_sha})
                 state_rows.append({"seq": seq, "source_id": src_id, "slug": slug, "status": "PENDING", "inv_model": c_inv_m, "run_model": c_run_m, "started_at": "", "ended_at": "", "duration_s": 0.0, "commit_sha": "", "exit_code": 0, "batch_path": batch_path, "launch_command": launch_cmd})
-            plan_payload: Dict[str, Any] = {
-                "batch_id": batch_id, "build_id": build_id, "version": version, "lot": lot_num, "lot_minor": lot_minor,
-                "target": t_spec["name"], "target_root_rel": t_spec["root_rel"], "docker_container": t_spec["docker_container"],
-                "om_targets": om_targets_ids, "om_type": (",".join(dict.fromkeys(str(m["om_type"]) for m in plan_missions)) or "om-write"),
-                "batch_path": batch_path, "launch_command": launch_cmd, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m,
-                "explicit_inv_model": ov["explicit_inv_model"], "explicit_run_model": ov["explicit_run_model"],
-                "effort": c_inv_e, "explicit_effort": ov["effort"], "inv_effort": c_inv_e, "run_effort": c_run_e,
-                "timeout": ov["timeout"], "idle_timeout": ov["idle_timeout"], "created_at": now_iso, "spawn_depth": spawn_depth,
-                "fail_fast_lot": fail_fast_lot, "parent_batch_id": parent_batch_id, "parent_lot": parent_lot,
-                "parent_report": parent_report, "parent_seq": parent_seq, "target_runs": target_runs, "missions": plan_missions,
-            }
-            tmp_plan = batch_dir / f"batch_plan.yaml.tmp.{os.getpid()}"
-            tmp_plan.write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); os.replace(tmp_plan, batch_dir / "batch_plan.yaml")
-            (batch_dir / "batch_master.log").write_text("", encoding="utf-8")
-            self.write_state_parquet_atomic(batch_dir, state_rows)
+            plan_payload: Dict[str, Any] = {"batch_id": batch_id, "build_id": build_id, "version": version, "lot": lot_num, "lot_minor": lot_minor, "target": t_spec["name"], "target_root_rel": t_spec["root_rel"], "docker_container": t_spec["docker_container"], "om_targets": om_targets_ids, "om_type": (",".join(dict.fromkeys(str(m["om_type"]) for m in plan_missions)) or "om-write"), "batch_path": batch_path, "launch_command": launch_cmd, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m, "explicit_inv_model": ov["explicit_inv_model"], "explicit_run_model": ov["explicit_run_model"], "effort": c_inv_e, "explicit_effort": ov["effort"], "inv_effort": c_inv_e, "run_effort": c_run_e, "timeout": ov["timeout"], "idle_timeout": ov["idle_timeout"], "created_at": now_iso, "spawn_depth": spawn_depth, "fail_fast_lot": fail_fast_lot, "parent_batch_id": parent_batch_id, "parent_lot": parent_lot, "parent_report": parent_report, "parent_seq": parent_seq, "target_runs": target_runs, "missions": plan_missions}
+            (tmp_plan := batch_dir / f"batch_plan.yaml.tmp.{os.getpid()}").write_text(yaml.safe_dump(plan_payload, sort_keys=False, allow_unicode=True), encoding="utf-8"); os.replace(tmp_plan, batch_dir / "batch_plan.yaml")
+            (batch_dir / "batch_master.log").write_text("", encoding="utf-8"); self.write_state_parquet_atomic(batch_dir, state_rows)
             self.render_run_batch_script(batch_dir, version, queue, model=None, effort=ov["effort"], inv_model=c_inv_m, run_model=c_run_m, timeout=ov["timeout"], idle_timeout=ov["idle_timeout"], target_spec=t_spec)
             self.write_lot_context_md(batch_dir, plan_payload, parent_report_rel=parent_report)
         except (ValueError, FileNotFoundError, RuntimeError) as exc:
             if validate_dequeue and hasattr(self, "write_dequeue_failure_artifacts"):
                 self.write_dequeue_failure_artifacts(batch_id, {**q_row, "build_id": str(live_build_id or q_row.get("build_id") or "")}, exc)
                 self._dequeue_diag_done_id: Optional[str] = batch_id
-            exc_cls: Any = type(exc)
-            raise exc_cls(str(exc) if "[ORCH-BATCH-01]" in str(exc) else f"[ORCH-BATCH-01] {exc}") from exc
+            exc_cls: Any = type(exc); raise exc_cls(str(exc) if "[ORCH-BATCH-01]" in str(exc) else f"[ORCH-BATCH-01] {exc}") from exc
         (batch_dir / "dequeue_error.md").unlink(missing_ok=True); (batch_dir / "final_report.md").unlink(missing_ok=True)
-        if update_queue:
-            upd: Dict[str, Any] = {"materialized": True}
-            if build_id: upd["build_id"] = build_id
-            self.mutate_queue_row(batch_id, updates=upd)
+        if update_queue: self.mutate_queue_row(batch_id, updates={"materialized": True, **({"build_id": build_id} if build_id else {})})
         return batch_dir
