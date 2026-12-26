@@ -127,6 +127,8 @@ def parse_manifest_envelope(raw_block: str) -> Tuple[Dict[str, Any], bool]:
     if not isinstance(parsed, dict): raise ValueError("[ORCH-BATCH-01] Fail-Fast: AUTO_PLAN_MANIFEST root must be a YAML mapping.")
     top_mode = parsed.get("mode")
     if top_mode is None or str(top_mode).strip().upper() != "WRITE_COMMIT": raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: AUTO_PLAN_MANIFEST requires top-level mode: WRITE_COMMIT, got '{top_mode}'.")
+    for opt_m in ("inv_model", "run_model"):
+        if opt_m in parsed and (not isinstance(parsed[opt_m], str) or not parsed[opt_m].strip()): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: AUTO_PLAN_MANIFEST key '{opt_m}' must be a non-empty string.")
     raw_status, missions = str(parsed.get("status") or "").strip().upper(), parsed.get("missions")
     if raw_status == NO_OP_CLEAN_STATUS:
         if not isinstance(missions, list) or len(missions) != 0: raise ValueError("[ORCH-BATCH-01] Fail-Fast: NO_OP_CLEAN manifest must declare strictly empty 'missions: []'.")
@@ -146,7 +148,8 @@ def validate_manifest_mission_fields(idx: int, item: Any, seen_slugs: Set[str], 
     if not isinstance(slug, str) or not _SPAWN_SLUG_RE.match(slug): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} invalid slug '{slug}' (expected ^[a-z0-9_]+$).")
     if slug in seen_slugs: raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Duplicate mission slug '{slug}' in AUTO_PLAN_MANIFEST (mission #{idx}).")
     seen_slugs.add(slug)
-    if "target" in item and (not isinstance(item["target"], str) or not item["target"].strip()): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} key 'target' must be a non-empty string.")
+    for opt_k in ("target", "inv_model", "run_model"):
+        if opt_k in item and (not isinstance(item[opt_k], str) or not item[opt_k].strip()): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} key '{opt_k}' must be a non-empty string.")
     for str_k in ("title", "context_source", "validation_cmd"):
         if not isinstance(item[str_k], str) or not item[str_k].strip(): raise ValueError(f"[ORCH-BATCH-01] Fail-Fast: Mission #{idx} key '{str_k}' must be a non-empty string.")
     for list_k in ("objectives", "target_files", "ssot_specs"):

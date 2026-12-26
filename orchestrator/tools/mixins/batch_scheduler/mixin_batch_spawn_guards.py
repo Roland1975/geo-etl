@@ -10,6 +10,7 @@ import pyarrow.parquet as pq
 import yaml
 
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
+from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_target_scope import DEFAULT_TARGET_NAME
 
 MAX_SPAWN_DEPTH = 1
@@ -56,33 +57,50 @@ class BatchSpawnGuardsMixin:
 
     @staticmethod
     def resolve_spawn_parent_settings(
-        plan: Dict[str, Any], manifest: Dict[str, Any], q_row: Optional[Dict[str, Any]] = None
+        plan: Dict[str, Any],
+        manifest: Dict[str, Any],
+        q_row: Optional[Dict[str, Any]] = None,
+        mission_spec: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Optional[str], Optional[str], Optional[str], Any, Any]:
-        """[ORCH-BATCH-01] Resolves inherited model, effort, and timeout settings for spawned child batches."""
+        """[ORCH-BATCH-01] Resolves child model/effort/timeout with strict precedence: CLI > mission/manifest > INI."""
         q_src = q_row if isinstance(q_row, dict) else {}
-        parent_inv = str(q_src.get("inv_model") or plan.get("inv_model") or "").strip()
-        parent_run = str(q_src.get("run_model") or plan.get("run_model") or "").strip()
-        manifest_inv = str(manifest.get("inv_model") or "").strip()
-        manifest_run = str(manifest.get("run_model") or "").strip()
-        for field, parent_val, manifest_val in (("inv_model", parent_inv, manifest_inv), ("run_model", parent_run, manifest_run)):
-            if parent_val and manifest_val and manifest_val != parent_val:
-                print(f"⚠️ [AUTO-SPAWN] Ignoring manifest model override {field}={manifest_val}; inheriting parent {field}={parent_val}")
-        inv_model = parent_inv or manifest_inv or None
-        run_model = parent_run or manifest_run or None
+        m_src = mission_spec if isinstance(mission_spec, dict) else {}
+        ini_inv, _, ini_run, _ = AgySettingsMixin.resolve_phase_models()
+        norm_m: Any = lambda raw, default_m: AgySettingsMixin.resolve_model_and_effort(raw, None, default_m)[0] if raw else ""
+        resolved: Dict[str, Optional[str]] = {}
+        explicit_flags: List[bool] = []
+        for field, exp_key, ini_def in (("inv_model", "explicit_inv_model", ini_inv), ("run_model", "explicit_run_model", ini_run)):
+            q_val = norm_m(str(q_src.get(field) or "").strip(), ini_def)
+            p_val = norm_m(str(plan.get(field) or "").strip(), ini_def)
+            if exp_key in plan:
+                cli_val = norm_m(str(plan.get(exp_key) or "").strip(), ini_def)
+                if not cli_val and q_val and q_val != p_val:
+                    cli_val = q_val
+            else:
+                parent_val = q_val or p_val
+                cli_val = parent_val if (parent_val and parent_val != ini_def) else ""
+            raw_man = str(m_src.get(field) or manifest.get(field) or "").strip()
+            man_val = norm_m(raw_man, ini_def)
+            if cli_val and man_val and man_val != cli_val:
+                print(f"⚠️ [AUTO-SPAWN] Ignoring manifest model override {field}={man_val}; inheriting parent {field}={cli_val}")
+            resolved[field] = cli_val or man_val or None
+            explicit_flags.append(bool(cli_val))
+        inv_model, run_model = resolved["inv_model"], resolved["run_model"]
         manifest_eff = str(manifest.get("effort") or "").strip().lower()
-        has_parent_models = bool(parent_inv or parent_run)
+        has_parent_models = bool(inv_model or run_model or plan.get("inv_model") or plan.get("run_model"))
         effort: Optional[str] = None
         if "explicit_effort" in plan:
             raw_exp = str(plan.get("explicit_effort") or "").strip().lower()
-            effort = raw_exp or (None if has_parent_models else (manifest_eff or None))
+            effort = raw_exp or (None if any(explicit_flags) else (manifest_eff or None))
         else:
             m_eff = _LAUNCH_EFFORT_RE.search(str(plan.get("launch_command") or ""))
             if m_eff is not None:
                 effort = m_eff.group(1).strip().lower() or None
             elif has_parent_models:
-                inv_suf = inv_model.rsplit("-", 1)[-1].lower() if (inv_model and "-" in inv_model) else ""
-                run_suf = run_model.rsplit("-", 1)[-1].lower() if (run_model and "-" in run_model) else ""
-                if inv_suf not in VALID_EFFORT_LEVELS or run_suf not in VALID_EFFORT_LEVELS:
+                chk_inv, chk_run = inv_model or str(plan.get("inv_model") or "").strip(), run_model or str(plan.get("run_model") or "").strip()
+                inv_suf = chk_inv.rsplit("-", 1)[-1].lower() if (chk_inv and "-" in chk_inv) else ""
+                run_suf = chk_run.rsplit("-", 1)[-1].lower() if (chk_run and "-" in chk_run) else ""
+                if (chk_inv and inv_suf not in VALID_EFFORT_LEVELS) or (chk_run and run_suf not in VALID_EFFORT_LEVELS):
                     effort = str(plan.get("effort") or manifest_eff or "").strip().lower() or None
             else:
                 effort = str(plan.get("effort") or manifest_eff or "").strip().lower() or None

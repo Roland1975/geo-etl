@@ -17,7 +17,7 @@ specifications:
       télémétrie KV/PASSES Tier-1 EPERM / Tier-2 (kv_telemetry.json phases heal + repli turns / heal_attempt*.log).
       3) Backlog 5A/5B : HEAD_BEFORE et check-scope (5A), b{:04d}-lotY.Z (unicité monotone bNNNN via allocate_next_build_seq),
       colonne TARGET, fenêtre RUNNING-anchored <= 4 096 B (5B), résolution TYPE JIT multi-cibles (resolve_om_type()),
-      sélecteur om_targets="002,004|all" (JIT all sur 001..049), NO_OP_CLEAN et retry EPERM 1x.
+      sélecteur om_targets="002,004|all" (JIT all 001..049 avec auto-exclusion appelant, ciblage explicite autorisé), précédence run_model CLI > manifeste > INI ([batch] default_*_model), NO_OP_CLEAN et retry EPERM 1x.
       4) om-lint multi-blocs (OmBlockPolicyMixin, accolades/chevrons), fallback JIT 0XX et diagnostic JIT (dequeue_error.md,
       final_report.md, batch-export-reports).
       5) Catalogue générique post-cutover docs/missions/001..007_*.md (001 sync pre-flight, 001..005/007 READ_ONLY_PLAN/om_plan,

@@ -5,8 +5,8 @@
 import fcntl, os, re, subprocess, sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
-import pyarrow as pa, pyarrow.parquet as pq
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+import pyarrow as pa, pyarrow.parquet as pq, yaml
 
 from tools.base_tool import BaseCLITool, allocate_next_build_seq, format_ascii_table, format_build_id, now_brussels, parse_lot_from_name, resolve_orchestrator_root, resolve_repo_root
 from tools.batch_scheduler_cli import build_arg_parser, main
@@ -60,16 +60,18 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
             queue.append((f"{idx:02d}", src_id, m.group(2), matches[0]))
         return queue
 
-    def resolve_om_targets(self, om_targets_str: Optional[str], target_root: Optional[Path] = None) -> List[Tuple[str, str, Path]]:
+    def resolve_om_targets(self, om_targets_str: Optional[str], target_root: Optional[Path] = None, exclude_ids: Optional[Sequence[str]] = None) -> List[Tuple[str, str, Path]]:
         if om_targets_str is None: return []
         missions_dir = (Path(target_root) if target_root is not None else self.repo_root) / "docs/missions"
         if not missions_dir.is_dir(): raise FileNotFoundError(f"[ORCH-BATCH-01] Missions directory not found for om_targets: {missions_dir.as_posix()}")
         raw_parts = str(om_targets_str).split(","); resolved: List[Tuple[str, str, Path]] = []; seen: set[str] = set()
         if len(raw_parts) == 1 and raw_parts[0].strip().lower() == "all":
+            excluded = {f"{int(str(tok).strip()):03d}" for tok in (exclude_ids or ()) if str(tok).strip().isdigit()}
             for p in sorted(missions_dir.glob("*.md"), key=lambda x: x.name):
                 if not p.is_file() or (m := _MISSION_FILE_RE.match(p.name)) is None or not (1 <= int(m.group(1)) <= 49): continue
                 if (src_id := m.group(1)) in seen: raise ValueError(f"[ORCH-BATCH-01] Duplicate generic OM prefix '{src_id}' for om_targets='all' in {missions_dir.as_posix()}.")
-                seen.add(src_id); resolved.append((src_id, m.group(2), p))
+                seen.add(src_id)
+                if src_id not in excluded: resolved.append((src_id, m.group(2), p))
             if not resolved: raise ValueError(f"[ORCH-BATCH-01] om_targets='all' matched 0 generic OM files (001..049) in {missions_dir.as_posix()}.")
             return sorted(resolved, key=lambda item: (int(item[0]), item[2].name))
         if any(p.strip().lower() == "all" for p in raw_parts): raise ValueError(f"[ORCH-BATCH-01] Invalid om_targets '{om_targets_str}': 'all' cannot be combined with other tokens or IDs.")
@@ -100,14 +102,15 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
     def plan_batch(self, ids_str: str, lot_override: Optional[int] = None, model: Optional[str] = None, runs_str: Optional[str] = None, effort: Optional[str] = None, inv_model: Optional[str] = None, run_model: Optional[str] = None, bg: bool = True, auto_start: bool = True, spawn_depth: int = 0, fail_fast_lot: bool = True, parent_batch_id: str = "", lot_minor_override: Optional[int] = None, parent_report_rel: str = "", parent_seq: str = "", head: bool = False, after: Optional[str] = None, timeout: Optional[float] = None, idle_timeout: Optional[float] = None, materialize: bool = False, target: Optional[str] = None, om_targets: Optional[str] = None) -> Path:
         if head and bool(after and after.strip()): raise ValueError("[ORCH-BATCH-01] Fail-Fast: --head and --after are mutually exclusive.")
         t_spec = self.resolve_target_spec(self.repo_root, target_ref=target, orchestrator_root=self.orchestrator_root); t_root = Path(t_spec["root_dir"])
-        resolved_omt = self.resolve_om_targets(om_targets, target_root=t_root) if om_targets is not None else []
+        queue, target_runs = self.resolve_mission_queue(ids_str, target_root=t_root), (self.resolve_target_runs(runs_str, target_spec=t_spec) if t_spec["supports_etl_replay"] else [])
+        resolved_omt = self.resolve_om_targets(om_targets, target_root=t_root, exclude_ids=[s for _, s, _, _ in queue]) if om_targets is not None else []
         eff_to, eff_ito = (AgySettingsMixin.resolve_batch_timeout("max", override=timeout) if timeout is not None else None), (AgySettingsMixin.resolve_batch_timeout("idle", override=idle_timeout) if idle_timeout is not None else None)
         c_inv_m, _, c_run_m, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
-        queue, target_runs = self.resolve_mission_queue(ids_str, target_root=t_root), (self.resolve_target_runs(runs_str, target_spec=t_spec) if t_spec["supports_etl_replay"] else [])
+        exp_inv, exp_run = (c_inv_m if ((inv_model and inv_model.strip()) or (model and model.strip())) else None), (c_run_m if ((run_model and run_model.strip()) or (model and model.strip())) else None)
         om_linter = OmManagerTool(root_dir=t_root, ssot_dir=self.ssot_dir, target=t_spec["name"], orchestrator_root=self.orchestrator_root, repo_root=self.repo_root)
         for _, _, _, src_path in queue: om_linter.lint_mission_file(src_path, preflight=True, spawn_depth=int(spawn_depth))
         enq_paths, enq_sha = self.snapshot_enqueued_missions(queue); mission_ids = ",".join(s for _, s, _, _ in queue)
-        launch_cmd = self.build_batch_plan_command(mission_ids, c_inv_m, c_run_m, runs_str=(runs_str if t_spec["supports_etl_replay"] else None), target_runs=target_runs, effort=effort, timeout=eff_to, idle_timeout=eff_ito, target=t_spec["name"], om_targets=("all" if (om_targets is not None and str(om_targets).strip().lower() == "all") else ([m[0] for m in resolved_omt] or None)))
+        launch_cmd = self.build_batch_plan_command(mission_ids, exp_inv, exp_run, runs_str=(runs_str if t_spec["supports_etl_replay"] else None), target_runs=target_runs, effort=effort, timeout=eff_to, idle_timeout=eff_ito, target=t_spec["name"], om_targets=("all" if (om_targets is not None and str(om_targets).strip().lower() == "all") else ([m[0] for m in resolved_omt] or None)))
         batches_dir = self.repo_root / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
         lock_path, q_path, spawned_pid, worker_pid = batches_dir / "batch_queue.lock", batches_dir / "batch_queue.parquet", None, None
         with open(lock_path, "a+", encoding="utf-8") as lock_f:
@@ -176,16 +179,25 @@ class BatchSchedulerTool(AgyDockerExecMixin, AgyPromptContractMixin, AgyPtyFilte
         batch_dir, state_path = self.repo_root / "data/batches" / target_id, self.repo_root / "data/batches" / target_id / "batch_state.parquet"
         if is_mat and (not batch_dir.is_dir() or not (batch_dir / "run_batch.sh").is_file() or not state_path.is_file()): raise FileNotFoundError(f"[ORCH-BATCH-01] Invalid or incomplete batch directory: {batch_dir.as_posix()}")
         if any(bool(v and v.strip()) for v in (model, inv_model, run_model, effort)):
-            c_im, _, c_rm, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort)
+            c_im, _, c_rm, _ = AgySettingsMixin.resolve_phase_models(model, inv_model, run_model, effort); has_im, has_rm = bool((inv_model and inv_model.strip()) or (model and model.strip())), bool((run_model and run_model.strip()) or (model and model.strip()))
             if state_path.is_file():
                 s_rows = pq.read_table(state_path).to_pylist()
                 for r in s_rows:
                     r.setdefault("inv_model", DEFAULT_AGY_INV_MODEL); r.setdefault("run_model", DEFAULT_AGY_RUN_MODEL)
                     if r["status"] != "DONE":
-                        if inv_model or model: r["inv_model"] = c_im
-                        if run_model or model: r["run_model"] = c_rm
+                        if has_im: r["inv_model"] = c_im
+                        if has_rm: r["run_model"] = c_rm
                 self.write_state_parquet_atomic(batch_dir, s_rows)
-            if q_upd := {k: v for k, v, cond in (("inv_model", c_im, inv_model or model), ("run_model", c_rm, run_model or model)) if cond}: self.mutate_queue_row(target_id, updates=q_upd)
+            if (plan_p := batch_dir / "batch_plan.yaml").is_file() and (has_im or has_rm) and isinstance((plan_doc := yaml.safe_load(plan_p.read_text(encoding="utf-8"))), dict):
+                if has_im: plan_doc["inv_model"], plan_doc["explicit_inv_model"] = c_im, c_im
+                if has_rm: plan_doc["run_model"], plan_doc["explicit_run_model"] = c_rm, c_rm
+                (tmp_p := batch_dir / f"batch_plan.yaml.tmp.{os.getpid()}").write_text(yaml.safe_dump(plan_doc, sort_keys=False, allow_unicode=True), encoding="utf-8"); os.replace(tmp_p, plan_p)
+            q_upd: Dict[str, Any] = {k: v for k, v, cond in (("inv_model", c_im, has_im), ("run_model", c_rm, has_rm)) if cond}
+            if q_upd and not is_mat:
+                lc = str(target.get("launch_command") or "").strip()
+                for k, v in q_upd.items(): lc = re.sub(rf'\b{k}="[^"]*"', f'{k}="{v}"', lc) if re.search(rf'\b{k}="[^"]*"', lc) else f'{lc} {k}="{v}"'.strip()
+                q_upd["launch_command"] = lc
+            if q_upd: self.mutate_queue_row(target_id, updates=q_upd)
         if not bg: return self.run_worker_loop(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model, timeout=eff_to, idle_timeout=eff_ito)
         pid = self.spawn_detached_worker(start_batch_id=target_id, resume=True, reinv=reinv, model=model, effort=effort, inv_model=inv_model, run_model=run_model, timeout=eff_to, idle_timeout=eff_ito)
         print(f"🚀 [BATCH RESUMED BG] Target={target_id} | Worker PID={pid} | Follow: make batch-tail"); return 0

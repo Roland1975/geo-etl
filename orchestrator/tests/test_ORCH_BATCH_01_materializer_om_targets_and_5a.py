@@ -161,6 +161,8 @@ def test_om_targets_all_multitarget_fail_fast_and_dequeue_diag(tmp_path: Path) -
     tool = BatchSchedulerTool(orchestrator_root=orch, repo_root=repo)
     assert tool.resolve_om_targets(None, target_root=orch) == [] and [m[0] for m in tool.resolve_om_targets("005,001", target_root=orch)] == ["005", "001"]
     assert all([m[0] for m in tool.resolve_om_targets(tok, target_root=orch)] == ["001", "002", "005", "049"] for tok in ("all", "ALL", " all "))
+    assert [m[0] for m in tool.resolve_om_targets("all", target_root=orch, exclude_ids=["001"])] == ["002", "005", "049"]
+    assert [(m[0], m[1]) for m in tool.resolve_om_targets("001", target_root=orch, exclude_ids=["001"])] == [("001", "read_high_audit")]
     assert [m[0] for m in tool.resolve_om_targets("all", target_root=repo)] == ["001", "004"]
     assert [m[0] for m in tool.resolve_om_targets("ALL", target_root=repo / "modules/isfyou-builder")] == ["002", "006"]
     q_row = {"batch_id": "b0001-lot1.0__orchestrator__20261225_200000", "lot": 1, "mission_ids": "001"}
@@ -172,6 +174,13 @@ def test_om_targets_all_multitarget_fail_fast_and_dequeue_diag(tmp_path: Path) -
     (empty_m / "050_only_write.md").write_text(_om_content("docs/missions/050_only_write.md", "050"), encoding="utf-8")
     with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\].*matched 0 generic OM") as exc_e: tool.resolve_om_targets("all", target_root=empty_m.parents[1])
     assert tool.classify_dequeue_error(exc_e.value, q_row=q_row, repo_root=repo)["error_code"] == "om_targets_failed_at_dequeue"
+    (empty_m / "001_only_caller.md").write_text(_om_content("docs/missions/001_only_caller.md", "001", "READ_ONLY_PLAN"), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\].*matched 0 generic OM") as exc_ex: tool.resolve_om_targets("all", target_root=empty_m.parents[1], exclude_ids=["001"])
+    assert tool.classify_dequeue_error(exc_ex.value, q_row=q_row, repo_root=repo)["error_code"] == "om_targets_failed_at_dequeue"
+    (orch / "docs/missions/001_plan_dup.md").write_text(_om_content("docs/missions/001_plan_dup.md", "001", "READ_ONLY_PLAN"), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\].*Duplicate generic OM prefix '001'") as exc_d1: tool.resolve_om_targets("all", target_root=orch, exclude_ids=["001"])
+    assert tool.classify_dequeue_error(exc_d1.value, q_row=q_row, repo_root=repo)["error_code"] == "om_targets_failed_at_dequeue"
+    (orch / "docs/missions/001_plan_dup.md").unlink()
     (orch / "docs/missions/002_plan_dup.md").write_text(_om_content("docs/missions/002_plan_dup.md", "002", "READ_ONLY_PLAN"), encoding="utf-8")
     with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\].*Duplicate generic OM prefix '002'") as exc_d: tool.resolve_om_targets("all", target_root=orch)
     diag_d = tool.classify_dequeue_error(exc_d.value, q_row=q_row, repo_root=repo)
@@ -196,10 +205,11 @@ def test_om_targets_all_jit_head_kv_dequeue_fail_and_autospawn(tmp_path: Path, m
     (orch / "docs/missions/003_plan_added.md").write_text(_om_content("docs/missions/003_plan_added.md", "003", "READ_ONLY_PLAN"), encoding="utf-8")
     tool.materialize_batch(q_row, validate_dequeue=True, update_queue=True)
     plan_doc = yaml.safe_load((bdir / "batch_plan.yaml").read_text(encoding="utf-8"))
-    assert plan_doc["om_targets"] == ["001", "003", "005"] and 'om_targets="all"' in plan_doc["launch_command"] and "**om_targets**: `001,003,005`" in (bdir / "LOT_CONTEXT.md").read_text(encoding="utf-8")
+    assert plan_doc["om_targets"] == ["003", "005"] and 'om_targets="all"' in plan_doc["launch_command"] and "**om_targets**: `003,005`" in (bdir / "LOT_CONTEXT.md").read_text(encoding="utf-8")
     draft_p, plain_p = bdir / "01__001_read_high_audit/draft.md", tmp_path / "plain_001.md"
     draft_txt = draft_p.read_text(encoding="utf-8")
-    assert all(tok in draft_txt for tok in (OM_TARGETS_START_MARKER, OM_TARGETS_END_MARKER, "001_read_high_audit.md", "003_plan_added.md", "005_plan_high_sync.md"))
+    om_sec = draft_txt[draft_txt.index(OM_TARGETS_START_MARKER):draft_txt.index(OM_TARGETS_END_MARKER)]
+    assert "001_read_high_audit.md" not in om_sec and "003_plan_added.md" in om_sec and "005_plan_high_sync.md" in om_sec
     plain_p.write_text(_om_content("docs/missions/001_read_high_audit.md", "001", "READ_ONLY_PLAN"), encoding="utf-8")
     kw: Dict[str, Any] = dict(prompts_dir=orch / "docs/prompts", prompt_file_rel=f"data/batches/{bdir.name}/01__001_read_high_audit/prompt_initio.txt", report_file_rel=f"data/batches/{bdir.name}/01__001_read_high_audit/final_report.md", build_id=plan_doc["build_id"], root_dir=repo, contract_path=contract_p)
     h_fn = lambda dp: BatchKvTelemetryMixin.compute_prefix_fingerprint(AgyPromptContractMixin.build_consolidated_prompt("run", "ssot", "read_high_audit", f"data/batches/{bdir.name}/01__001_read_high_audit/run_thinking.log", draft_file=dp, **kw))[0]
@@ -213,6 +223,8 @@ def test_om_targets_all_jit_head_kv_dequeue_fail_and_autospawn(tmp_path: Path, m
     assert spawned is not None and spawned["spawn_depth"] == 1 and len(spawned["child_batch_ids"]) == 2
     child_rows = [r for r in tool.read_queue_rows() if r["batch_id"] in spawned["child_batch_ids"]]
     assert [(int(r["lot"]), int(r["lot_minor"])) for r in child_rows] == [(1, 1), (1, 2)] and all("__orchestrator__" in str(r["batch_id"]) and tool.resolve_om_type(repo / str(r["batch_path"]), row=r) == "om-write" for r in child_rows)
+    bdir_exp = tool.plan_batch("001", target="orchestrator", om_targets="001", materialize=True, auto_start=False)
+    assert yaml.safe_load((bdir_exp / "batch_plan.yaml").read_text(encoding="utf-8"))["om_targets"] == ["001"]
     bdir_dup = tool.plan_batch("001", target="orchestrator", om_targets="all", materialize=False, auto_start=False)
     (orch / "docs/missions/003_plan_dup.md").write_text(_om_content("docs/missions/003_plan_dup.md", "003", "READ_ONLY_PLAN"), encoding="utf-8")
     with pytest.raises(ValueError, match=r"\[ORCH-BATCH-01\].*Duplicate generic OM prefix '003'"): tool.materialize_batch(bdir_dup.name, validate_dequeue=True, update_queue=True)

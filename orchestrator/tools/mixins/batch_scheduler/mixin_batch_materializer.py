@@ -15,7 +15,7 @@ STEP_LOG_FILES = ("inv_raw.log", "inv_thinking.log", "run_raw.log", "run_thinkin
 DEQUEUE_GUARD_ERROR_CODES = ("missing_mission_at_dequeue", "mission_path_drift_at_dequeue", "om_lint_failed_at_dequeue")
 OM_TARGETS_START_MARKER = "<!-- >>> [OM_TARGETS_START] -->"
 OM_TARGETS_END_MARKER = "<!-- <<< [OM_TARGETS_END] -->"
-_LAUNCH_KV_RE = re.compile(r'\b(runs|effort|timeout|idle_timeout|target|om_targets)="([^"]*)"')
+_LAUNCH_KV_RE = re.compile(r'\b(inv_model|run_model|runs|effort|timeout|idle_timeout|target|om_targets)="([^"]*)"')
 
 
 class BatchMaterializerMixin:
@@ -45,7 +45,8 @@ class BatchMaterializerMixin:
         t_spec = self.resolve_target_spec(repo_root, target_ref=ov["target"], orchestrator_root=orch_root)
         t_root = Path(t_spec["root_dir"])
         if ov["om_targets"] is not None:
-            self.resolve_om_targets(ov["om_targets"], target_root=t_root)
+            caller_ids = [t.strip() for t in ids_str.split(",") if t.strip()]
+            self.resolve_om_targets(ov["om_targets"], target_root=t_root, exclude_ids=caller_ids)
         try:
             queue: List[Tuple[str, str, str, Path]] = self.resolve_mission_queue(ids_str, target_root=t_root)
         except (FileNotFoundError, ValueError) as exc:
@@ -77,10 +78,12 @@ class BatchMaterializerMixin:
 
     @staticmethod
     def _parse_launch_overrides(launch_command: str) -> Dict[str, Any]:
-        """[ORCH-BATCH-01] Extracts runs, effort, target, om_targets, and timeout overrides from launch_command."""
+        """[ORCH-BATCH-01] Extracts model, runs, effort, target, om_targets, and timeout overrides from launch_command."""
         kv = {k: v.strip() for k, v in _LAUNCH_KV_RE.findall(str(launch_command or ""))}
         to_raw, ito_raw = kv.get("timeout"), kv.get("idle_timeout")
         return {
+            "explicit_inv_model": (kv.get("inv_model") or "").strip() or None,
+            "explicit_run_model": (kv.get("run_model") or "").strip() or None,
             "runs_str": kv.get("runs") or None, "effort": (kv.get("effort") or "").lower() or None,
             "target": (kv.get("target") or "").strip() or None, "om_targets": kv["om_targets"] if "om_targets" in kv else None,
             "timeout": AgySettingsMixin.resolve_batch_timeout("max", override=float(to_raw)) if to_raw else None,
@@ -105,7 +108,8 @@ class BatchMaterializerMixin:
             ov = self._parse_launch_overrides(launch_cmd)
             t_spec = self.resolve_target_spec(repo_root, target_ref=ov["target"], orchestrator_root=orch_root)
             t_root = Path(t_spec["root_dir"])
-            resolved_om_targets: List[Tuple[str, str, Path]] = self.resolve_om_targets(ov["om_targets"], target_root=t_root) if ov["om_targets"] is not None else []
+            caller_ids = [t.strip() for t in str(q_row.get("mission_ids") or "").split(",") if t.strip()]
+            resolved_om_targets: List[Tuple[str, str, Path]] = self.resolve_om_targets(ov["om_targets"], target_root=t_root, exclude_ids=caller_ids) if ov["om_targets"] is not None else []
             queue = self.validate_and_resolve_dequeue_missions(q_row) if validate_dequeue else self.resolve_mission_queue(str(q_row["mission_ids"]), target_root=t_root)
             c_inv_m, c_inv_e, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(None, str(q_row.get("inv_model") or ""), str(q_row.get("run_model") or ""), ov["effort"])
             target_runs = self.resolve_target_runs(ov["runs_str"], target_spec=t_spec) if t_spec["supports_etl_replay"] else []
@@ -175,6 +179,7 @@ class BatchMaterializerMixin:
                 "target": t_spec["name"], "target_root_rel": t_spec["root_rel"], "docker_container": t_spec["docker_container"],
                 "om_targets": om_targets_ids, "om_type": (",".join(dict.fromkeys(str(m["om_type"]) for m in plan_missions)) or "om-write"),
                 "batch_path": batch_path, "launch_command": launch_cmd, "model": c_inv_m, "inv_model": c_inv_m, "run_model": c_run_m,
+                "explicit_inv_model": ov["explicit_inv_model"], "explicit_run_model": ov["explicit_run_model"],
                 "effort": c_inv_e, "explicit_effort": ov["effort"], "inv_effort": c_inv_e, "run_effort": c_run_e,
                 "timeout": ov["timeout"], "idle_timeout": ov["idle_timeout"], "created_at": now_iso, "spawn_depth": spawn_depth,
                 "fail_fast_lot": fail_fast_lot, "parent_batch_id": parent_batch_id, "parent_lot": parent_lot,

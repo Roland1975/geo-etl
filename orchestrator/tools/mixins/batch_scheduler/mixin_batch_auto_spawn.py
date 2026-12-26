@@ -129,7 +129,6 @@ class BatchAutoSpawnMixin:
         parent_report_rel = rep_abs.relative_to(root_abs).as_posix() if rep_abs.is_relative_to(root_abs) else rep_p.as_posix()
         raw_tr = plan.get("target_runs")
         runs_str = ",".join(str(r["run_id"]) for r in raw_tr if isinstance(r, dict) and r.get("run_id")) if isinstance(raw_tr, list) else None
-        inv_model, run_model, prop_effort, prop_to, prop_ito = self.resolve_spawn_parent_settings(plan, manifest, q_row=q_row)
         if dry_run:
             next_id_by_target: Dict[str, int] = {}; allocated_ids: List[str] = []; m_files: List[str] = []
             for m, c_spec in zip(missions, child_specs):
@@ -166,7 +165,8 @@ class BatchAutoSpawnMixin:
                             if (h_cmd := str(cs.get(hk) or "").strip()):
                                 h_res = run_hook(cs, h_cmd)
                                 if h_res.returncode != 0: raise RuntimeError(f"[ORCH-BATCH-01] Target hook '{hk}' failed for '{cs['name']}' (rc={h_res.returncode}): {(h_res.stderr or h_res.stdout).strip()}")
-                    for idx, (mid, c_spec) in enumerate(zip(allocated_ids, child_specs)):
+                    for idx, (mid, spec, c_spec) in enumerate(zip(allocated_ids, missions, child_specs)):
+                        inv_model, run_model, prop_effort, prop_to, prop_ito = self.resolve_spawn_parent_settings(plan, manifest, q_row=q_row, mission_spec=spec)
                         c_dir = self.plan_batch(mid, runs_str=(runs_str or None) if c_spec["supports_etl_replay"] else None, effort=prop_effort, inv_model=inv_model, run_model=run_model, auto_start=bool(auto_start and idx == len(allocated_ids) - 1), spawn_depth=parent_depth + 1, fail_fast_lot=True, parent_batch_id=parent_batch_id, parent_report_rel=parent_report_rel, parent_seq=seq, timeout=prop_to, idle_timeout=prop_ito, target=c_spec["name"])
                         created_child_dirs.append(c_dir); child_dirs.append(c_dir.as_posix()); child_ids.append(c_dir.name)
                     parent_slug = next((str(m.get("slug") or "").strip() for m in (plan.get("missions") or []) if isinstance(m, dict) and str(m.get("seq") or "") == str(seq)), "") or (step_dir.name if step_dir is not None else "")

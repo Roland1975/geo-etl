@@ -12,7 +12,6 @@ from config.settings import CONFIG
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import (
     DEFAULT_AGY_EFFORT,
     DEFAULT_AGY_INV_MODEL,
-    DEFAULT_AGY_RUN_MODEL,
     VALID_EFFORT_LEVELS,
 )
 
@@ -59,11 +58,23 @@ class AgySettingsMixin:
         inv_model: Optional[str] = None,
         run_model: Optional[str] = None,
         effort: Optional[str] = None,
+        config: Optional[Mapping[str, Any]] = None,
     ) -> Tuple[str, str, str, str]:
-        inv_raw = (inv_model or "").strip() or (model or "").strip() or DEFAULT_AGY_INV_MODEL
-        run_raw = (run_model or "").strip() or (model or "").strip() or DEFAULT_AGY_RUN_MODEL
-        c_inv_m, c_inv_e = AgySettingsMixin.resolve_model_and_effort(inv_raw, effort, DEFAULT_AGY_INV_MODEL)
-        c_run_m, c_run_e = AgySettingsMixin.resolve_model_and_effort(run_raw, effort, DEFAULT_AGY_RUN_MODEL)
+        active_cfg: Mapping[str, Any] = CONFIG if config is None else config
+        defaults: Dict[str, str] = {}
+        for ini_key in ("batch.default_inv_model", "batch.default_run_model"):
+            try:
+                raw_def = active_cfg[ini_key]
+            except KeyError as exc:
+                raise KeyError(f"[ORCH-AGY-01] Missing required configuration key '{ini_key}'.") from exc
+            if not isinstance(raw_def, str) or not raw_def.strip():
+                raise ValueError(f"[ORCH-AGY-01] Configuration key '{ini_key}' must be a non-empty string, got {raw_def!r}.")
+            defaults[ini_key] = raw_def.strip()
+        def_inv, def_run = defaults["batch.default_inv_model"], defaults["batch.default_run_model"]
+        inv_raw = (inv_model or "").strip() or (model or "").strip() or def_inv
+        run_raw = (run_model or "").strip() or (model or "").strip() or def_run
+        c_inv_m, c_inv_e = AgySettingsMixin.resolve_model_and_effort(inv_raw, effort, def_inv)
+        c_run_m, c_run_e = AgySettingsMixin.resolve_model_and_effort(run_raw, effort, def_run)
         return c_inv_m, c_inv_e, c_run_m, c_run_e
 
     @staticmethod

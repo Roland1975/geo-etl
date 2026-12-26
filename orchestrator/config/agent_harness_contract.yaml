@@ -47,6 +47,7 @@ auto_spawn_read_only_contract:
     # reason: "{no_op_reason}"
     missions:
       - slug: "{slug}"
+        # run_model: "gemini-4-neon-high"  # opt
         # target: "geo-etl"  # opt
         title: "{title}"
         context_source: "{context_source}"

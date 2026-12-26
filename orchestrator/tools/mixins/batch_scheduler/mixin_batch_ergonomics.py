@@ -125,13 +125,17 @@ class BatchErgonomicsMixin:
 
     @staticmethod
     def build_batch_plan_command(
-        ids_str: str, inv_model: str, run_model: str, runs_str: Optional[str] = None,
+        ids_str: str, inv_model: Optional[str] = None, run_model: Optional[str] = None, runs_str: Optional[str] = None,
         target_runs: Optional[List[Dict[str, str]]] = None, effort: Optional[str] = None,
         timeout: Optional[float] = None, idle_timeout: Optional[float] = None,
         target: Optional[str] = None, om_targets: Optional[Any] = None,
     ) -> str:
         ids_clean = ",".join(t.strip() for t in (ids_str or "").split(",") if t.strip())
-        cmd = f'make batch-plan ids="{ids_clean}" inv_model="{inv_model}" run_model="{run_model}"'
+        cmd = f'make batch-plan ids="{ids_clean}"'
+        if inv_model and str(inv_model).strip():
+            cmd += f' inv_model="{str(inv_model).strip()}"'
+        if run_model and str(run_model).strip():
+            cmd += f' run_model="{str(run_model).strip()}"'
         resolved_ids = [str(r["run_id"]).strip() for r in (target_runs or []) if isinstance(r, dict) and str(r.get("run_id") or "").strip()]
         if (runs_str and runs_str.strip()) or len(resolved_ids) > 1:
             runs_val = ",".join(resolved_ids) if resolved_ids else (runs_str or "").strip()
@@ -180,8 +184,8 @@ class BatchErgonomicsMixin:
             or ",".join(str(r.get("source_id") or "") for r in s_rows if r.get("source_id"))
             or ",".join(str(m.get("source_id") or "") for m in plan_missions if isinstance(m, dict) and m.get("source_id"))
         )
-        inv_m = str(row.get("inv_model") or plan.get("inv_model") or plan.get("model") or (s_rows[0].get("inv_model") if s_rows else "") or DEFAULT_AGY_INV_MODEL)
-        run_m = str(row.get("run_model") or plan.get("run_model") or plan.get("model") or (s_rows[0].get("run_model") if s_rows else "") or DEFAULT_AGY_RUN_MODEL)
+        inv_m: Optional[str] = (str(plan["explicit_inv_model"] or "").strip() or None) if "explicit_inv_model" in plan else str(row.get("inv_model") or plan.get("inv_model") or plan.get("model") or (s_rows[0].get("inv_model") if s_rows else "") or DEFAULT_AGY_INV_MODEL)
+        run_m: Optional[str] = (str(plan["explicit_run_model"] or "").strip() or None) if "explicit_run_model" in plan else str(row.get("run_model") or plan.get("run_model") or plan.get("model") or (s_rows[0].get("run_model") if s_rows else "") or DEFAULT_AGY_RUN_MODEL)
         raw_tr = plan.get("target_runs")
         t_runs: List[Dict[str, str]] = [r for r in raw_tr if isinstance(r, dict)] if isinstance(raw_tr, list) else []
         return self.build_batch_plan_command(
