@@ -8,6 +8,8 @@ import pytest
 from config.settings import load_config
 from core.base_builder import BaseBuilder
 from core.logic_build_portal import PortalBuilderProcessor
+from core.portal_guards import DATARADE_TEXT_SCAN_SUFFIXES, PUBLIC_TEXT_SCAN_SUFFIXES, validate_datarade_staged_file
+from tests.ip_guard_probes import DATARADE_AUDIT_REJECT_PROBES, LEGIT_EULA_S3_URI
 from tests.site_audit_helpers import assert_builder_confinement_and_traversal_guards
 from tools.build_portal import BuildPortalTool, main as build_portal_main
 from tools.publish_public import PublishPublicTool
@@ -212,43 +214,30 @@ def test_BUILDER_BUILD_03_datarade_kit_artifacts_and_manifest(builder_workspace:
 
 
 def test_BUILDER_BUILD_03_datarade_audit_fail_fast_guards(builder_workspace: Path) -> None:
-    """[BUILDER-BUILD-03] Verifies _audit_and_seal_datarade_kit rejects Parquet, PRIVATE_OFFER, S3 CLI, and secrets."""
-    cfg = load_config(builder_workspace)
-    proc = PortalBuilderProcessor(root_dir=builder_workspace, config=cfg)
+    """[BUILDER-BUILD-03] Verifies Datarade audit aligns with public IP guards, 12 text extensions, and EULA/manifest passes."""
+    proc = PortalBuilderProcessor(root_dir=builder_workspace, config=load_config(builder_workspace))
     ctx = proc.load_upstream_context()
     counts = {"listings_count": 1, "catalog_files_count": 1, "assets_count": 0, "sample_pages_count": 0, "legal_files_count": 0}
-    cases = (
-        ("leak.parquet", b"PAR1", r"Forbidden Parquet"),
-        ("s3_upload_manifest.json", b"{}", r"s3_upload_manifest"),
-        ("private/hidden.md", b"# Secret\n", r"Forbidden private path"),
-        ("listings/bad1.md", b"Offer mode: PRIVATE_OFFER\n", r"PRIVATE_OFFER"),
-        ("listings/bad2.md", b"SKU: V1_PROPTECH_RESIDENTIAL\n", r"vertical SKU"),
-        ("listings/bad3.md", ("Run: " + "aws" + " s3 sync data/ s3://bucket\n").encode("utf-8"), r"S3 CLI"),
-        ("listings/bad4.md", b"Legacy region: eu-west-1\n", r"eu-west-1"),
-        ("listings/bad5.md", b"Key: AKIAIOSFODNN7EXAMPLE\n", r"AWS key prefix"),
-        ("listings/bad6.md", b"Legacy CRS: WGS84\n", r"Banned legacy CRS"),
-        ("listings/bad7.md", b"Legacy CRS: WGS 84\n", r"Banned legacy CRS"),
-        ("samples/style.css", b".badge-private { color: #F59E0B; }\n", r"private badge CSS"),
-        ("listings/bad8.md", b"Host path: /home/alice/repo\n", r"host filesystem path"),
-        ("listings/bad9.md", b"Creds: .aws/credentials\n", r"AWS credentials"),
-    )
-    for rel, payload, err_pat in cases:
-        stage = builder_workspace / "stage_guard_check" / Path(rel).stem
-        stage.mkdir(parents=True, exist_ok=True)
+    assert DATARADE_TEXT_SCAN_SUFFIXES == PUBLIC_TEXT_SCAN_SUFFIXES and len(DATARADE_TEXT_SCAN_SUFFIXES) == 12
+    for idx, (rel, payload, err_pat) in enumerate(DATARADE_AUDIT_REJECT_PROBES):
+        stage = builder_workspace / "stage_guard_check" / f"case_{idx:02d}"
+        (stage / rel).parent.mkdir(parents=True, exist_ok=True)
         (stage / "ok.md").write_text("# Clean OGC:CRS84\n", encoding="utf-8")
-        target = stage / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(payload)
+        (stage / rel).write_bytes(payload)
         with pytest.raises(ValueError, match=rf"\[BUILDER-BUILD-03\].*{err_pat}"):
             proc._audit_and_seal_datarade_kit(ctx, stage, counts)
-    for sym_name, sym_target in (
-        ("sym_file.md", builder_workspace / "config/site_public_catalog.yaml"),
-        ("sym_broken.md", builder_workspace / "missing.md"),
-        ("sym_dir", builder_workspace / "config"),
-    ):
+    for sym_name, sym_target in (("sym_file.md", builder_workspace / "config/site_public_catalog.yaml"), ("sym_broken.md", builder_workspace / "missing.md"), ("sym_dir", builder_workspace / "config")):
         stage = builder_workspace / "stage_guard_check" / sym_name
         stage.mkdir(parents=True, exist_ok=True)
         (stage / "ok.md").write_text("# Clean OGC:CRS84\n", encoding="utf-8")
         (stage / sym_name).symlink_to(sym_target)
         with pytest.raises(ValueError, match=r"\[BUILDER-BUILD-03\].*Forbidden symlink"):
             proc._audit_and_seal_datarade_kit(ctx, stage, counts)
+    ok_stage = builder_workspace / "stage_guard_check" / "positive_parity"
+    (ok_stage / "legal").mkdir(parents=True, exist_ok=True)
+    eula_p, manifest_p = ok_stage / "legal/DIRECT_B2B_EULA_TEMPLATE.md", ok_stage / "datarade_editorial_manifest.json"
+    eula_p.write_text(f"# EULA\nDelivery bucket: {LEGIT_EULA_S3_URI}\nDocs: https://isfyou.com/app/overview\n", encoding="utf-8")
+    manifest_p.write_text('{"schema_version": "datarade_editorial_kit_v1", "crs": "OGC:CRS84"}\n', encoding="utf-8")
+    validate_datarade_staged_file(eula_p, ok_stage, proc.assert_text_hygiene)
+    validate_datarade_staged_file(manifest_p, ok_stage, proc.assert_text_hygiene)
+    assert proc._audit_and_seal_datarade_kit(ctx, ok_stage, counts)["guards_status"] == "PASS"

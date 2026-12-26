@@ -8,6 +8,9 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from core.portal_guards import LOGO_REL_PATH, audit_public_logo, parse_jpeg_dimensions
+from tests.ip_guard_probes import (
+    PUBLIC_BENIGN_PROBES, PUBLIC_CONTENT_LEAK_PROBES, PUBLIC_FILE_AND_LINK_PROBES, PUBLIC_FORBIDDEN_DEV_ARTIFACTS,
+)
 from tests.site_audit_helpers import assert_publish_dst_confinement_guards, build_synthetic_jpeg
 from tools.publish_public import PublishPublicTool, main as publish_public_main
 
@@ -67,11 +70,7 @@ def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(
     with pytest.raises(FileNotFoundError, match=r"\[BUILDER-PUB-04\]"):
         pub_tool.audit_public_dist(ws / "missing_public_dist")
 
-    for forb_rel in (
-        ".vscode/settings.json", ".git/HEAD", ".aws/config", "AGENTS.md", "meta_prompt.yaml",
-        "agent_harness_contract.yaml", "mypy.ini", "pytest.ini", "datarade_editorial_manifest.json",
-        "s3_upload_manifest.json", "ssot_manifest.json", "common_manifest.json", "release.json",
-    ):
+    for forb_rel in PUBLIC_FORBIDDEN_DEV_ARTIFACTS:
         probe_p = pub_dir / forb_rel
         top_p = pub_dir / Path(forb_rel).parts[0]
         probe_p.parent.mkdir(parents=True, exist_ok=True)
@@ -91,18 +90,7 @@ def test_BUILDER_PUB_04_audit_public_dist_ip_and_link_guards(
         finally:
             sym.unlink(missing_ok=True)
 
-    probe_cases: Tuple[Tuple[str, bytes, str], ...] = (
-        ("leak.parquet", b"PAR1", r"forbidden_extension:leak\.parquet"),
-        ("v1_proptech_offer.html", b'<!DOCTYPE html><html lang="en"><body>offer</body></html>', r"forbidden_private_leak:v1_proptech_offer\.html"),
-        ("broken_ref.html", b'<!DOCTYPE html><html lang="en"><body><a href="missing_page.html">x</a></body></html>', r"broken_link"),
-        ("abs_ref.html", b'<!DOCTYPE html><html lang="en"><body><a href="/datasets/index.html">x</a></body></html>', r"non_relative_link"),
-        ("escape_ref.html", b'<!DOCTYPE html><html lang="en"><body><a href="../../../etc/passwd">x</a></body></html>', r"escaped_link"),
-        ("bad_crs.txt", b"Projection EPSG:4326\n", r"banned_crs:bad_crs\.txt"),
-        ("bad_wgs84.txt", b"Projection WGS84\n", r"banned_crs:bad_wgs84\.txt"),
-        ("bad_wgs_84.html", b'<!DOCTYPE html><html lang="en"><body>Legacy WGS 84</body></html>\n', r"banned_crs:bad_wgs_84\.html"),
-        ("bad_violet.css", b"body { color: #CC79A7; }\n", r"banned_violet:bad_violet\.css"),
-    )
-    for fname, payload, err_pat in probe_cases:
+    for fname, payload, err_pat in PUBLIC_FILE_AND_LINK_PROBES:
         probe = pub_dir / fname
         probe.write_bytes(payload)
         try:
@@ -166,43 +154,15 @@ def test_BUILDER_PUB_04_content_scan_all_extensions_and_no_false_positives(
     assert "Private vertical cuts available on request" in (pub_dir / "index.html").read_text(encoding="utf-8")
     assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
 
-    benign_prose = pub_dir / "prose_check.txt"
-    benign_prose.write_text("Public regional note covering Asia and Asian trade corridors. Pre-signed AWS S3 delivery via HTTPS.\n", encoding="utf-8")
-    try:
-        assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
-    finally:
-        benign_prose.unlink(missing_ok=True)
+    for fname, benign_txt in PUBLIC_BENIGN_PROBES:
+        benign_probe = pub_dir / fname
+        benign_probe.write_text(benign_txt, encoding="utf-8")
+        try:
+            assert pub_tool.audit_public_dist(pub_dir)["status"] == "PASS"
+        finally:
+            benign_probe.unlink(missing_ok=True)
 
-    syn_akia, syn_asia = "AKIA" + "0123456789AB", "ASIA" + "9876543210CD"
-    cases: Tuple[Tuple[str, str, str], ...] = (
-        ("scan_probe.html", '<!DOCTYPE html><html lang="en"><body>PRIVATE_OFFER</body></html>', "forbidden_private_offer_content"),
-        ("scan_probe.md", "# Draft\nSKU V1_PROPTECH_TIER1\n", "forbidden_vertical_sku_content"),
-        ("scan_probe.txt", "Route V2_RETAIL\n", "forbidden_vertical_sku_content"),
-        ("scan_probe.svg", "<svg><title>V3_MOBILITY</title></svg>", "forbidden_vertical_sku_content"),
-        ("scan_probe.css", "/* V4_INSURANCE internal theme */\nbody {}\n", "forbidden_vertical_sku_content"),
-        ("scan_probe.js", "const sku = 'V5_INDUSTRY_LOGISTICS';\n", "forbidden_vertical_sku_content"),
-        ("scan_probe.xml", "<note>V5_LOGISTICS</note>", "forbidden_vertical_sku_content"),
-        ("scan_v6.txt", "V6_CROSSBORDER cut\n", "forbidden_vertical_sku_content"),
-        ("scan_akia.js", f"const k = '{syn_akia}';\n", "forbidden_aws_key_content"),
-        ("scan_asia.xml", f"<token>{syn_asia}</token>", "forbidden_aws_key_content"),
-        ("scan_s3_uri.md", "Mirror: s3://geo-etl-commercial-eu-west-1/drop/\n", "forbidden_legacy_s3_content"),
-        ("scan_region.css", "/* eu-west-1 endpoint */\n", "forbidden_legacy_s3_content"),
-        ("scan_aws_cli_sync.md", "Run: aws s3 sync ./out s3://drop-bucket/\n", "forbidden_aws_cli_content"),
-        ("scan_aws_cli_cp.txt", "Command: AWS S3 cp payload.bin s3://drop-bucket/\n", "forbidden_aws_cli_content"),
-        ("scan_aws_cli_sts.js", "// aws sts get-caller-identity\n", "forbidden_aws_cli_content"),
-        ("scan_badge.css", ".badge-private { color: #F59E0B; }\n", "forbidden_private_badge_css"),
-        ("scan_host.json", '{"p": "/home/alice/secret"}\n', "forbidden_host_path_content"),
-        ("scan_host.csv", "col\n/Users/bob/export\n", "forbidden_host_path_content"),
-        ("scan_host.geojson", '{"note": "/datadisk/vol/data"}\n', "forbidden_host_path_content"),
-        ("scan_host.yaml", "out: /site_out/index.html\n", "forbidden_host_path_content"),
-        ("scan_win.yml", "win: C:\\secret\\file\n", "forbidden_host_path_content"),
-        ("scan_aws_cred.json", '{"f": ".aws/credentials"}\n', "forbidden_aws_secret_content"),
-        ("scan_aws_cfg.yaml", "cfg: .aws/config\n", "forbidden_aws_secret_content"),
-        ("scan_aws_csv.csv", "file\naccessKeys.csv\n", "forbidden_aws_secret_content"),
-        ("scan_aws_sec.yml", "k: aws_secret_access_key\n", "forbidden_aws_secret_content"),
-        ("scan_aws_tok.geojson", '{"k": "aws_session_token"}\n', "forbidden_aws_secret_content"),
-    )
-    for fname, payload, expected_code in cases:
+    for fname, payload, expected_code in PUBLIC_CONTENT_LEAK_PROBES:
         probe = pub_dir / fname
         probe.write_text(payload, encoding="utf-8")
         try:

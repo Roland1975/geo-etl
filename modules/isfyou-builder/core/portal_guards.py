@@ -25,6 +25,7 @@ _VERTICAL_SKU_PAT = r"\bV[1-6]_(?:PROPTECH|RETAIL|MOBILITY|INSURANCE|INDUSTRY_LO
 _AWS_CLI_PAT = r"\baws\s+(?:s3\s+(?:sync|cp|mv|rm|ls|mb|rb|presign|website)|s3api|sts|iam|configure)\b"
 _HOST_PATH_PAT = r"(?:/(?:home|Users|datadisk)/|(?<![A-Za-z0-9._-])/site_out(?:/|\b)|\b[A-Za-z]:\\)"
 _AWS_SECRET_PAT = r"\.aws[/\\](?:credentials|config)\b|\b(?:accessKeys|aws_access_key_id|aws_secret_access_key|aws_session_token)\b"
+_CONTAINER_PATH_PAT = r"(?:(?<![A-Za-z0-9._-])/app/|(?i:\bdocker\.sock\b))"
 CANONICAL_CONTENT_GUARDS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
     ("forbidden_private_offer_content", "PRIVATE_OFFER content", re.compile(r"\bPRIVATE_OFFER\b", re.IGNORECASE)),
     ("forbidden_vertical_sku_content", "private vertical SKU", re.compile(_VERTICAL_SKU_PAT, re.IGNORECASE)),
@@ -34,8 +35,11 @@ CANONICAL_CONTENT_GUARDS: Tuple[Tuple[str, str, re.Pattern[str]], ...] = (
     ("forbidden_private_badge_css", "private badge CSS selector", re.compile(r"\.badge-private\b", re.IGNORECASE)),
     ("forbidden_host_path_content", "host filesystem path", re.compile(_HOST_PATH_PAT)),
     ("forbidden_aws_secret_content", "AWS credentials or secret token", re.compile(_AWS_SECRET_PAT, re.IGNORECASE)),
+    ("forbidden_pem_key_content", "PEM private key header", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----", re.IGNORECASE)),
+    ("forbidden_container_path_content", "container internal path", re.compile(_CONTAINER_PATH_PAT)),
 )
 FORBIDDEN_CONTENT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple((code, pat) for code, _lbl, pat in CANONICAL_CONTENT_GUARDS)
+FORBIDDEN_SECRET_FILENAME_RE = re.compile(r"(?:accesskeys|credentials).*\.csv$", re.IGNORECASE)
 PUBLIC_FORBIDDEN_PARTS: Tuple[str, ...] = (
     ".vscode", ".devcontainer", ".dockerignore", "Dockerfile", "docker-compose.yml",
     "Makefile", "makefiles", "missions", "isfyou-site.txt", "portal_build.ini", ".env",
@@ -43,6 +47,7 @@ PUBLIC_FORBIDDEN_PARTS: Tuple[str, ...] = (
     "mypy.ini", "pytest.ini", "datarade_editorial_manifest.json", "s3_upload_manifest.json",
     "ssot_manifest.json", "common_manifest.json", "release.json",
 )
+DATARADE_FORBIDDEN_PARTS: Tuple[str, ...] = tuple(p for p in PUBLIC_FORBIDDEN_PARTS if p != "datarade_editorial_manifest.json")
 PUBLIC_FORBIDDEN_EXTS: Tuple[str, ...] = (".parquet", ".geoparquet", ".gpkg", ".gz", ".db", ".sqlite", ".pem", ".key")
 PUBLIC_FORBIDDEN_PRIVATE_TOKENS: Tuple[str, ...] = (
     "private", "v1_proptech", "v2_retail", "v3_mobility", "v4_insurance", "v5_logistics", "v6_crossborder",
@@ -51,10 +56,10 @@ PUBLIC_TEXT_SCAN_SUFFIXES: Tuple[str, ...] = (
     ".html", ".css", ".js", ".xml", ".svg", ".txt", ".md",
     ".json", ".csv", ".geojson", ".yaml", ".yml",
 )
-DATARADE_TEXT_SCAN_SUFFIXES: Tuple[str, ...] = (".md", ".json", ".csv", ".geojson", ".html", ".txt", ".svg", ".css", ".js")
+DATARADE_TEXT_SCAN_SUFFIXES: Tuple[str, ...] = PUBLIC_TEXT_SCAN_SUFFIXES
 GENERAL_ASSET_PREFIXES: Tuple[str, ...] = ("01_", "02_", "03_", "04_", "06_")
 
-HTML_LINK_RE = re.compile(r'(?:href|src)="([^"]+)"', re.IGNORECASE)
+HTML_LINK_RE = re.compile(r"""(?<![A-Za-z0-9_-])(?:href|src)\s*=\s*(?:"([^"]+)"|'([^']+)')""", re.IGNORECASE)
 LOGO_REL_PATH = "assets/img/logo.jpeg"
 LOGO_MAX_BYTES = 100_000
 LOGO_MIN_WIDTH = 360
@@ -129,18 +134,25 @@ def assert_datarade_content_clean(content: str, rel: str) -> None:
 
 
 def validate_datarade_staged_file(fpath: Path, out_dir: Path, assert_hygiene: Callable[[str, str], None]) -> None:
-    """Validate path, extension, CRS/palette hygiene, and IP content of one staged Datarade file."""
+    """Validate path, extension, secret filename, CRS/palette hygiene, and IP content of one staged Datarade file."""
     rel_path = fpath.relative_to(out_dir)
     rel = rel_path.as_posix()
     if fpath.is_symlink():
         raise ValueError(f"[BUILDER-BUILD-03] Forbidden symlink in Datarade kit: '{rel}'.")
-    if fpath.suffix.lower() in (".parquet", ".geoparquet"):
+    parts_low = {p.lower() for p in rel_path.parts}
+    for forb in DATARADE_FORBIDDEN_PARTS:
+        if forb.lower() in parts_low:
+            raise ValueError(f"[BUILDER-BUILD-03] Forbidden {forb} in Datarade kit: '{rel}'.")
+    low_rel, suffix_low = rel.lower(), fpath.suffix.lower()
+    if suffix_low in (".parquet", ".geoparquet"):
         raise ValueError(f"[BUILDER-BUILD-03] Forbidden Parquet file in Datarade kit: '{rel}'.")
-    if fpath.name == "s3_upload_manifest.json":
-        raise ValueError(f"[BUILDER-BUILD-03] Forbidden s3_upload_manifest.json in Datarade kit: '{rel}'.")
-    if "private_offer" in rel.lower() or any(part.lower() == "private" for part in rel_path.parts):
+    if any(low_rel.endswith(ext) for ext in PUBLIC_FORBIDDEN_EXTS):
+        raise ValueError(f"[BUILDER-BUILD-03] Forbidden extension in Datarade kit: '{rel}'.")
+    if FORBIDDEN_SECRET_FILENAME_RE.search(fpath.name):
+        raise ValueError(f"[BUILDER-BUILD-03] Forbidden secret CSV filename in Datarade kit: '{rel}'.")
+    if any(tok in low_rel for tok in PUBLIC_FORBIDDEN_PRIVATE_TOKENS):
         raise ValueError(f"[BUILDER-BUILD-03] Forbidden private path in Datarade kit: '{rel}'.")
-    if fpath.suffix.lower() in DATARADE_TEXT_SCAN_SUFFIXES:
+    if suffix_low in DATARADE_TEXT_SCAN_SUFFIXES:
         txt = fpath.read_text(encoding="utf-8")
         assert_hygiene(txt, rel)
         assert_datarade_content_clean(txt, rel)
@@ -163,6 +175,8 @@ def audit_public_tree(src_dir: Path, required_files: Sequence[str], max_bytes: i
         low_rel, suffix_low = rel.lower(), item.suffix.lower()
         if any(low_rel.endswith(ext) for ext in PUBLIC_FORBIDDEN_EXTS):
             violations.append(f"forbidden_extension:{rel}")
+        if FORBIDDEN_SECRET_FILENAME_RE.search(item.name):
+            violations.append(f"forbidden_secret_filename:{rel}")
         if any(tok in low_rel for tok in PUBLIC_FORBIDDEN_PRIVATE_TOKENS):
             violations.append(f"forbidden_private_leak:{rel}")
         if (size_b := item.stat().st_size) > max_bytes:
@@ -179,8 +193,8 @@ def audit_public_tree(src_dir: Path, required_files: Sequence[str], max_bytes: i
 
     for html_p in html_files:
         html_rel = html_p.relative_to(src_dir).as_posix()
-        for raw_ref in HTML_LINK_RE.findall(html_p.read_text(encoding="utf-8")):
-            ref = raw_ref.strip()
+        for match in HTML_LINK_RE.finditer(html_p.read_text(encoding="utf-8")):
+            ref = (match.group(1) or match.group(2) or "").strip()
             if not ref or ref.startswith(("http://", "https://", "mailto:", "#", "data:")):
                 continue
             if not (clean_ref := ref.split("#", 1)[0].split("?", 1)[0]):
