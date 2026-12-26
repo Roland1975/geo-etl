@@ -11,20 +11,22 @@ specifications:
       config/agent_harness_contract.yaml (auto_spawn_read_only_contract, workspace_targets geo-etl/isfyou-builder/orchestrator,
       ssot_publication_contract) et hooks CLI par cible (qa_command, qa_stamp_command, tree_command, sync_headers_command, ssot_publish_command).
       2) Self-healing borné T1 déterministe -> T2 LLM headless -> Couche 3 Auto-Resume 1x (SAME_ERROR_STOP, anti-récursion,
-      confinement READ_ONLY/READ_ONLY_PLAN, 0 mutation sur workspace sale, journal JSONL self_heal_events.jsonl).
+      confinement READ_ONLY/READ_ONLY_PLAN, 0 mutation sur workspace sale, journal JSONL self_heal_events.jsonl) ;
+      étanchéité cible + fraîcheur mtime >= started_at (resume_context.md, tmp/last_error_report.txt, artefacts natifs prioritaires) ;
+      diagnostic failure_diagnosis.json (pre_boot_harness vs runtime_qa) + Fail-Fast strict au 1er FAILED (y compris garde dequeue) ;
+      télémétrie KV/PASSES Tier-1 EPERM / Tier-2 (kv_telemetry.json phases heal + repli turns / heal_attempt*.log).
       3) Backlog 5A/5B : HEAD_BEFORE et check-scope (5A), b{:04d}-lotY.Z (unicité monotone bNNNN via allocate_next_build_seq),
       colonne TARGET, fenêtre RUNNING-anchored <= 4 096 B (5B), résolution TYPE JIT multi-cibles (resolve_om_type()),
       sélecteur om_targets="002,004|all" (JIT all sur 001..049), NO_OP_CLEAN et retry EPERM 1x.
       4) om-lint multi-blocs (OmBlockPolicyMixin, accolades/chevrons), fallback JIT 0XX et diagnostic JIT (dequeue_error.md,
       final_report.md, batch-export-reports).
-      5) Catalogue générique post-cutover docs/missions/001..007_*.md (001 porte d'entrée sync pre-flight, 001..005/007
-      READ_ONLY_PLAN/om_plan, 006 READ_ONLY/om_read) aligné sur agent_harness_contract.yaml et verrouillé par om-lint.
+      5) Catalogue générique post-cutover docs/missions/001..007_*.md (001 sync pre-flight, 001..005/007 READ_ONLY_PLAN/om_plan,
+      006 READ_ONLY/om_read) aligné sur agent_harness_contract.yaml et verrouillé par om-lint.
     implementation: >-
-      config/agent_harness_contract.yaml, docs/missions/001..007_*.md, tools/base_tool.py,
-      tools/om_manager.py, tools/mixins/om_manager/*.py, tools/batch_scheduler.py,
-      tools/batch_spawn_plan.py, tools/batch_heal_helpers.py, tools/build_id_utils.py,
-      tools/mixins/batch_scheduler/mixin_batch_{admin,archive,auto_spawn,control,dequeue_diag,ergonomics,
-      exit_classifier,git_commit,hierarchy,materializer,queue,reports,resume_recovery,runs,
+      config/agent_harness_contract.yaml, docs/missions/001..007_*.md, tools/base_tool.py, tools/om_manager.py,
+      tools/mixins/om_manager/*.py, tools/batch_scheduler.py, tools/batch_spawn_plan.py, tools/batch_heal_helpers.py,
+      tools/build_id_utils.py, tools/mixins/batch_scheduler/mixin_batch_{admin,archive,auto_spawn,control,dequeue_diag,
+      ergonomics,exit_classifier,git_commit,hierarchy,kv_telemetry,materializer,queue,reports,resume_recovery,runs,
       self_heal_runner,spawn_guards,ssot_publish,target_scope,telemetry,worker}.py
     test_binding:
       - "test_ORCH_BATCH_01_om_manager_and_scope.py"

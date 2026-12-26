@@ -44,7 +44,7 @@ class BatchKvTelemetryMixin:
                     except OSError: continue
             fresh_entries = [e for e in all_dirs if e.name not in pre_ids] if pre_ids else []
             fallback_entries = [e for e in all_dirs if e.name in pre_ids] if pre_ids else all_dirs
-            log_tok, build_tok, matched_stats = f"LOG_FILE={log_rel}", (f"BUILD={build_id}" if build_id else ""), None
+            log_tok, build_tok, matched_stats = (log_rel if "=" in log_rel else f"LOG_FILE={log_rel}"), (f"BUILD={build_id}" if build_id else ""), None
             for pass_idx, pass_entries in ((0, fresh_entries), (1, fallback_entries)):
                 if not pass_entries: continue
                 if pass_idx == 1 and len(pass_entries) > _MAX_FALLBACK_SCAN_DIRS:
@@ -185,8 +185,9 @@ class BatchKvTelemetryMixin:
         lot_lbl = f"lot{parsed_lot[0]}.{parsed_lot[1]}" if parsed_lot is not None else batch_dir.name
         pfx_hash = next((str(d.get("pfx_hash") or "") for d in docs if str(d.get("pfx_hash") or "")), "-")
         if native_docs and total_in > 0:
+            extra_keys = sorted({str(k) for d in docs if isinstance(d.get("phases"), dict) for k in d["phases"] if str(k) not in ("inv", "run")})
             phase_parts: List[str] = []
-            for p_key in ("inv", "run"):
+            for p_key in ("inv", "run", *extra_keys):
                 p_c = sum(int(ph.get("cached_tok") or 0) for d in docs if isinstance(d.get("phases"), dict) and isinstance((ph := d["phases"].get(p_key)), dict) and ph.get("kv_src") == "agy_transcript")
                 p_u = sum(int(ph.get("uncached_tok") or 0) for d in docs if isinstance(d.get("phases"), dict) and isinstance((ph := d["phases"].get(p_key)), dict) and ph.get("kv_src") == "agy_transcript")
                 if (p_c + p_u) > 0: phase_parts.append(f"{p_key}={round(100.0 * p_c / (p_c + p_u))}%")

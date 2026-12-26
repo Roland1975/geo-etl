@@ -1,13 +1,14 @@
 # tools/mixins/batch_scheduler/mixin_batch_resume_recovery.py
 """[ORCH-BATCH-01] Worker-level bounded auto-resume eligibility and KV-safe resume context mixin."""
 
-import hashlib, json, math, os, re, subprocess, yaml
+import hashlib, json, math, os, re, subprocess
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 import pyarrow.parquet as pq
 
 from config.settings import CONFIG
 from tools.base_tool import now_brussels
+from tools.batch_heal_helpers import read_fresh_target_error_report, resolve_batch_target_root
 
 AUTO_RESUME_ACTIVE_ENV = "BATCH_AUTO_RESUME_ACTIVE"
 RESUME_CONTEXT_FILENAME = "resume_context.md"
@@ -78,13 +79,9 @@ class BatchResumeRecoveryMixin:
         mode_txts = [p.read_text(encoding="utf-8", errors="replace") for p in ((step_dir / "draft.md", step_dir / "prompt_initio.txt") if step_dir is not None else ()) if p.is_file()]
         mode = next((m_name for txt in mode_txts for rx, m_name in _MODE_RULES if rx.search(txt)), "WRITE_COMMIT")
         log_order = ("inv_thinking.log", "run_thinking.log") if mode in ("READ_ONLY", "READ_ONLY_PLAN") else ("run_thinking.log", "inv_thinking.log")
-        diag_parts: List[str] = []; t_root = repo_root
-        if (pp := bdir / "batch_plan.yaml").is_file():
-            try:
-                if isinstance((pd := yaml.safe_load(pp.read_text(encoding="utf-8", errors="replace"))), dict) and (t_rel := str(pd.get("target_root_rel") or "").strip()) and t_rel != ".": t_root = (repo_root / t_rel).resolve()
-            except (OSError, yaml.YAMLError): t_root = repo_root
-        qa_p = next((p for p in (t_root / "tmp/last_error_report.txt", repo_root / "tmp/last_error_report.txt") if p.is_file()), None)
-        if qa_p is not None and (qa_t := qa_p.read_text(encoding="utf-8", errors="replace").strip()): diag_parts.append(qa_t[:_MAX_ERROR_EXCERPT_CHARS])
+        diag_parts: List[str] = []
+        if (dq_p := bdir / "dequeue_error.md").is_file() and (dq_t := dq_p.read_text(encoding="utf-8", errors="replace").strip()):
+            diag_parts.append(dq_t[:_MAX_ERROR_EXCERPT_CHARS])
         for lp in (*([step_dir / fn for fn in log_order] if step_dir is not None else []), bdir / "batch_master.log"):
             if lp.is_file() and (body := lp.read_text(encoding="utf-8", errors="replace").rsplit("=================================\n", 1)[-1].strip()):
                 diag_parts.append(body[-_MAX_ERROR_EXCERPT_CHARS:])
@@ -95,6 +92,9 @@ class BatchResumeRecoveryMixin:
                 try:
                     if isinstance((parsed := json.loads(raw_ln)), dict): last_ev = parsed; break
                 except json.JSONDecodeError: continue
+        t_root = resolve_batch_target_root(bdir, q_row, repo_root, getattr(self, "resolve_target_spec", None), getattr(self, "orchestrator_root", None))
+        if (qa_t := read_fresh_target_error_report(t_root, bdir, q_row=q_row)):
+            diag_parts.append(qa_t[:_MAX_ERROR_EXCERPT_CHARS])
         last_ev_reason, err_r = str(last_ev.get("reason") or "").strip(), (error_reason or str(q_row.get("error_reason") or "")).strip()
         diag_txt = "\n".join(p for p in (*diag_parts, last_ev_reason, err_r) if p)
         low_diag, code = diag_txt.lower(), int(exit_code)
@@ -159,16 +159,20 @@ class BatchResumeRecoveryMixin:
                 if g_out.returncode == 0 and g_out.stdout.strip(): git_lines.extend(ln.rstrip() for ln in g_out.stdout.splitlines() if ln.strip())
             except OSError: break
         git_block = "\n".join(git_lines[:_MAX_GIT_LINES]) if git_lines else "(clean or non-git workspace)"
-        err_chunks: List[str] = []; t_root = repo_root
-        if (pp := bdir / "batch_plan.yaml").is_file():
-            try:
-                if isinstance((pd := yaml.safe_load(pp.read_text(encoding="utf-8", errors="replace"))), dict) and (t_rel := str(pd.get("target_root_rel") or "").strip()) and t_rel != ".": t_root = (repo_root / t_rel).resolve()
-            except (OSError, yaml.YAMLError): t_root = repo_root
-        qa_p = next((p for p in (t_root / "tmp/last_error_report.txt", repo_root / "tmp/last_error_report.txt") if p.is_file()), None)
-        if qa_p is not None and (qa_t := qa_p.read_text(encoding="utf-8", errors="replace").strip()): err_chunks.append(f"[tmp/last_error_report.txt]\n{qa_t[:_MAX_ERROR_EXCERPT_CHARS]}")
-        for lp in (step_dir / "run_thinking.log", step_dir / "inv_thinking.log", bdir / "batch_master.log"):
+        log_order = ("inv_thinking.log", "run_thinking.log") if mode in ("READ_ONLY", "READ_ONLY_PLAN") else ("run_thinking.log", "inv_thinking.log")
+        err_chunks: List[str] = []
+        if (dq_p := bdir / "dequeue_error.md").is_file() and (dq_t := dq_p.read_text(encoding="utf-8", errors="replace").strip()):
+            err_chunks.append(f"[dequeue_error.md]\n{dq_t[:_MAX_ERROR_EXCERPT_CHARS]}")
+        if (mst_p := bdir / "batch_master.log").is_file() and (mst_t := mst_p.read_text(encoding="utf-8", errors="replace").rsplit("=================================\n", 1)[-1].strip()):
+            err_chunks.append(f"[batch_master.log]\n{mst_t[-_MAX_ERROR_EXCERPT_CHARS:]}")
+        for lp in (step_dir / fn for fn in log_order):
             if lp.is_file() and (tail := lp.read_text(encoding="utf-8", errors="replace").rsplit("=================================\n", 1)[-1].strip()):
                 err_chunks.append(f"[{lp.name}]\n{tail[-_MAX_ERROR_EXCERPT_CHARS:]}"); break
+        if not err_chunks and ev_lines:
+            err_chunks.append("[self_heal_events.jsonl]\n" + "\n".join(ev_lines))
+        t_root = resolve_batch_target_root(bdir, q_row, repo_root, getattr(self, "resolve_target_spec", None), getattr(self, "orchestrator_root", None))
+        if (qa_t := read_fresh_target_error_report(t_root, bdir, q_row=q_row)):
+            err_chunks.append(f"[tmp/last_error_report.txt]\n{qa_t[:_MAX_ERROR_EXCERPT_CHARS]}")
         raw_excerpt = "\n".join(err_chunks).strip()[:_MAX_ERROR_EXCERPT_CHARS]
         directives = ["- Diagnose the failure below before editing; prefer a targeted in-place direct fix.", "- If out of scope, enqueue a corrective lot via `make batch-plan ids=\"...\" head=1` or `after=...`.", "- Never bypass QA/SSOT tollgates (`sync_headers`, `make tree`, `make budget`, `make check-q`)."]
         if mode in ("READ_ONLY", "READ_ONLY_PLAN"): directives.append(f"- STRICT {mode} CONFINEMENT: zero tracked-file mutations (`git status --porcelain` MUST stay empty).")

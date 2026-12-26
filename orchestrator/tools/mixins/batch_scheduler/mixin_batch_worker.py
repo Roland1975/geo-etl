@@ -8,6 +8,7 @@ import yaml
 
 from tools.agy_run_helpers import build_isolated_agy_env
 from tools.base_tool import format_build_id, now_brussels, parse_build_seq
+from tools.batch_heal_helpers import FAILURE_DIAGNOSIS_FILENAME, resolve_batch_target_root, write_failure_diagnosis
 from tools.mixins.batch_scheduler.mixin_agy_prompt_contract import VALID_EFFORT_LEVELS
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_materializer import DEQUEUE_GUARD_ERROR_CODES
@@ -65,7 +66,7 @@ class BatchWorkerMixin:
         if hasattr(signal, "SIGHUP"): signal.signal(signal.SIGHUP, signal.SIG_IGN)
         prev_sigterm = signal.getsignal(signal.SIGTERM); signal.signal(signal.SIGTERM, self._on_worker_signal)
         self._worker_abort, self._active_child_proc = False, None
-        repo_root = getattr(self, "repo_root", self.root_dir)
+        repo_root, orch_root = getattr(self, "repo_root", self.root_dir), getattr(self, "orchestrator_root", self.root_dir)
         batches_dir = repo_root / "data/batches"; batches_dir.mkdir(parents=True, exist_ok=True)
         wlock_path, active_pid_path = batches_dir / "batch_worker.lock", batches_dir / "batch_active.pid"
         wlock_f = open(wlock_path, "a+", encoding="utf-8")
@@ -99,6 +100,7 @@ class BatchWorkerMixin:
                     except RuntimeError as exc:
                         if hasattr(self, "write_dequeue_failure_artifacts"):
                             self.write_dequeue_failure_artifacts(batch_id, target, exc, error_code="preflight_failed_at_dequeue")
+                        write_failure_diagnosis(batch_dir, target, exit_code=1, error_reason="git_dirty", repo_root=repo_root, target_root=resolve_batch_target_root(batch_dir, target, repo_root, getattr(self, "resolve_target_spec", None), orch_root), raw_error=str(exc), started_at=str(target.get("started_at") or now_iso), ended_at=now_iso)
                         self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "git_dirty"})
                         final_rc = 1; break
                 rank_idx = next((i for i, r in enumerate(rows, start=1) if str(r["batch_id"]) == batch_id), 1)
@@ -108,16 +110,18 @@ class BatchWorkerMixin:
                     self._dequeue_diag_done_id: Optional[str] = None
                     try: self.materialize_batch(target, live_build_id=live_build_id)
                     except (ValueError, FileNotFoundError, RuntimeError) as exc:
+                        row_snap = {**target, "build_id": live_build_id}
                         if getattr(self, "_dequeue_diag_done_id", None) != batch_id and hasattr(self, "write_dequeue_failure_artifacts"):
-                            self.write_dequeue_failure_artifacts(batch_id, {**target, "build_id": live_build_id}, exc)
-                        err_code = next((c for c in DEQUEUE_GUARD_ERROR_CODES if c in str(exc)), "")
-                        self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": err_code or "materialize_failed"})
-                        final_rc = 1
-                        if err_code: continue
-                        break
+                            self.write_dequeue_failure_artifacts(batch_id, row_snap, exc)
+                        eff_err = next((c for c in DEQUEUE_GUARD_ERROR_CODES if c in str(exc)), "") or "materialize_failed"
+                        write_failure_diagnosis(batch_dir, row_snap, exit_code=1, error_reason=eff_err, repo_root=repo_root, target_root=resolve_batch_target_root(batch_dir, row_snap, repo_root, getattr(self, "resolve_target_spec", None), orch_root), raw_error=str(exc), started_at=str(target.get("started_at") or now_iso), ended_at=now_iso)
+                        self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": eff_err})
+                        final_rc = 1; break
                 if not script_path.is_file():
+                    row_snap, miss_err = {**target, "build_id": live_build_id}, f"[ORCH-BATCH-01] missing_run_script: {script_path.as_posix()}"
                     if hasattr(self, "write_dequeue_failure_artifacts"):
-                        self.write_dequeue_failure_artifacts(batch_id, {**target, "build_id": live_build_id}, FileNotFoundError(f"[ORCH-BATCH-01] missing_run_script: {script_path.as_posix()}"), error_code="preflight_failed_at_dequeue")
+                        self.write_dequeue_failure_artifacts(batch_id, row_snap, FileNotFoundError(miss_err), error_code="preflight_failed_at_dequeue")
+                    write_failure_diagnosis(batch_dir, row_snap, exit_code=1, error_reason="missing_run_script", repo_root=repo_root, target_root=resolve_batch_target_root(batch_dir, row_snap, repo_root, getattr(self, "resolve_target_spec", None), orch_root), raw_error=miss_err, started_at=str(target.get("started_at") or now_iso), ended_at=now_iso)
                     self.mutate_queue_row(batch_id, updates={"status": "FAILED", "started_at": target.get("started_at") or now_iso, "ended_at": now_iso, "pid": 0, "exit_code": 1, "error_reason": "missing_run_script"})
                     final_rc = 1; break
                 self.mutate_queue_row(batch_id, updates={"status": "RUNNING", "build_id": live_build_id, "started_at": now_iso, "ended_at": "", "duration_s": 0.0, "pid": my_pid, "exit_code": 0, "error_reason": ""})
@@ -166,7 +170,7 @@ class BatchWorkerMixin:
                     self.mutate_queue_row(batch_id, updates={"status": "ABORTED", "ended_at": ended_at, "pid": 0, "exit_code": abort_rc, "error_reason": "stopped_by_user"})
                     self.reconcile_aborted_batch_state(batch_dir, ended_at=ended_at, exit_code=abort_rc); final_rc = 130; break
                 if rc == 0:
-                    self.clear_resume_contexts(batch_dir)
+                    self.clear_resume_contexts(batch_dir); (batch_dir / FAILURE_DIAGNOSIS_FILENAME).unlink(missing_ok=True)
                     if cur_ar is not None:
                         self._append_self_heal_event(batch_dir, {"seq": cur_ar["seq"], "phase": "auto_resume", "mode": cur_ar["mode"], "tier": 3, "category": "recoverable_llm", "reason": cur_ar["reason"], "action": f"worker_auto_resume_attempt_{cur_ar['attempt']}", "attempt": cur_ar["attempt"], "max_attempts": cur_ar["max_attempts"], "duration_s": time.monotonic() - t_run_start, "verdict": "RECOVERED", "changes": []})
                     self.mutate_queue_row(batch_id, updates={"status": "DONE", "ended_at": ended_at, "pid": 0, "exit_code": 0, "error_reason": ""})
@@ -193,6 +197,8 @@ class BatchWorkerMixin:
                     ar_attempts[batch_id] = ar_attempts.get(batch_id, 0) + 1; ar_sigs[batch_id] = str(elig["failure_signature"])
                     pending_ar = {"batch_id": batch_id, "attempt": ar_attempts[batch_id], "max_attempts": int(elig["max_attempts"]), "seq": str(elig["seq"]), "mode": str(elig["mode"]), "reason": str(elig["reason"]), "exit_code": rc, "error_reason": "batch_script_failed"}
                     continue
+                row_snap = {**target, "build_id": live_build_id, "started_at": now_iso}
+                write_failure_diagnosis(batch_dir, row_snap, exit_code=rc, error_reason="batch_script_failed", repo_root=repo_root, target_root=resolve_batch_target_root(batch_dir, row_snap, repo_root, getattr(self, "resolve_target_spec", None), orch_root), started_at=now_iso, ended_at=ended_at)
                 self.mutate_queue_row(batch_id, updates={"status": "FAILED", "ended_at": ended_at, "pid": 0, "exit_code": rc, "error_reason": "batch_script_failed"})
                 (batch_dir / "batch.pid").unlink(missing_ok=True)
                 self.reconcile_aborted_batch_state(batch_dir, ended_at=ended_at, exit_code=rc, target_status="FAILED"); final_rc = rc; break

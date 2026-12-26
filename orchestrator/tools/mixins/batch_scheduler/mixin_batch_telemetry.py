@@ -1,9 +1,12 @@
 # tools/mixins/batch_scheduler/mixin_batch_telemetry.py
 """[ORCH-BATCH-01] On-the-fly AGY passes and estimated token telemetry scanner mixin."""
 
+import json
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
+
+from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import KV_TELEMETRY_FILENAME
 
 _RAN_BULLET_RE = re.compile(r"^\s*[●○•]\s+(Ran\b.*)$", re.MULTILINE)
 _PROMPT_END_SEP = "=================================\n"
@@ -64,9 +67,34 @@ class BatchTelemetryMixin:
                 has_data = True
                 total_passes += passes
                 total_chars += chars
+        est_tokens: Optional[int] = None
+        if total_passes == 0:
+            kv_p = step_dir / KV_TELEMETRY_FILENAME
+            if kv_p.is_file():
+                try:
+                    kv_doc = json.loads(kv_p.read_text(encoding="utf-8", errors="replace"))
+                    if isinstance(kv_doc, dict) and (kv_turns := int(kv_doc.get("turns") or 0)) > 0:
+                        total_passes = kv_turns
+                        if not has_data:
+                            has_data = True
+                            if total_chars == 0:
+                                est_tokens = sum(max(0, int(kv_doc.get(k) or 0)) for k in ("cached_tok", "uncached_tok", "output_tok"))
+                except (OSError, json.JSONDecodeError, ValueError, TypeError):
+                    pass
+            if total_passes == 0:
+                non_empty_heals = 0
+                for hp in heal_logs:
+                    try:
+                        if hp.is_file() and hp.stat().st_size > 0:
+                            non_empty_heals += 1
+                    except OSError:
+                        continue
+                if non_empty_heals > 0:
+                    total_passes = non_empty_heals
+                    has_data = True
         if not has_data:
             return (None, None)
-        return (total_passes, total_chars // 4)
+        return (total_passes, total_chars // 4 if est_tokens is None else est_tokens)
 
     def summarize_batch_telemetry(
         self: Any,

@@ -8,12 +8,13 @@ from typing import Any, Callable, Dict, List, Mapping, Optional
 from tools.base_tool import now_brussels, parse_lot_from_name
 from tools.batch_heal_helpers import (
     check_git_porcelain_dirty, collect_heal_diagnostics, format_timeout_log,
-    has_prior_tier1_spawn_event, lint_mission_report, run_agy_heal_pass,
-    run_target_qa_cmd, verify_run_deliverable_closed,
+    has_prior_tier1_spawn_event, lint_mission_report, read_fresh_target_error_report,
+    run_agy_heal_pass, run_target_qa_cmd, snapshot_brain_conv_ids, verify_run_deliverable_closed,
 )
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
 from tools.mixins.batch_scheduler.mixin_batch_exit_classifier import SELF_HEAL_ACTIVE_ENV, SELF_HEAL_EVENTS_FILENAME
+from tools.mixins.batch_scheduler.mixin_batch_kv_telemetry import BatchKvTelemetryMixin
 from tools.mixins.batch_scheduler.mixin_batch_target_scope import DEFAULT_TARGET_NAME
 
 _MAX_STDERR_CHARS, _MAX_REPORT_CHARS = 2000, 4000
@@ -36,9 +37,7 @@ class BatchSelfHealRunnerMixin:
         step_rel = s_res.as_posix() if (not t_is_def and target_spec is not None and not str(target_spec["docker_container"] or "").strip()) else (s_res.relative_to(r_res).as_posix() if s_res.is_relative_to(r_res) else step_dir.as_posix())
         raw_err, raw_rep = (stderr_text or "").strip(), (error_report_text or "").strip()
         if not raw_rep and phase_norm == "qa":
-            qa_rep = next((p for p in (t_root / "tmp/last_error_report.txt", root_dir / "tmp/last_error_report.txt") if p.is_file()), None)
-            if qa_rep is not None:
-                raw_rep = qa_rep.read_text(encoding="utf-8", errors="replace").strip()
+            raw_rep = read_fresh_target_error_report(t_root, bdir)
         err_excerpt = (raw_err[: _MAX_STDERR_CHARS - 16] + "\n...[truncated]") if len(raw_err) > _MAX_STDERR_CHARS else raw_err
         rep_excerpt = (raw_rep[: _MAX_REPORT_CHARS - 16] + "\n...[truncated]") if len(raw_rep) > _MAX_REPORT_CHARS else raw_rep
         qa_parts = [str(target_spec[k]).strip() for k in ("sync_headers_command", "tree_command", "qa_command", "smoke_command") if target_spec is not None and str(target_spec.get(k) or "").strip()]
@@ -120,7 +119,9 @@ class BatchSelfHealRunnerMixin:
         matched = sorted(d for d in bdir.glob(f"{seq}__*") if d.is_dir()) if bdir.is_dir() else []
         step_dir = matched[0] if matched else (bdir / f"{seq}__{slug}")
         rep_target = (target_path if target_path.is_absolute() else (repo_root / target_path)) if target_path is not None else (step_dir / "final_report.md")
-        rep_res, t_root_res, root_res = rep_target.resolve(), t_root.resolve(), repo_root.resolve()
+        rep_res, t_root_res, root_res, s_res = rep_target.resolve(), t_root.resolve(), repo_root.resolve(), step_dir.resolve()
+        step_rel = s_res.as_posix() if (not t_is_def and not t_container) else (s_res.relative_to(root_res).as_posix() if s_res.is_relative_to(root_res) else step_dir.as_posix())
+        p_bid = str(p_doc.get("build_id") or "") if isinstance(p_doc, dict) else ""
         rel_t = rep_res.relative_to(t_root_res).as_posix() if rep_res.is_relative_to(t_root_res) else (rep_res.relative_to(root_res).as_posix() if rep_res.is_relative_to(root_res) else rep_target.as_posix())
         ssot_dir, tool_settings = getattr(self, "ssot_dir", None), getattr(self, "config", None)
         eff_max = self.resolve_self_heal_max_attempts(override=max_attempts, config=tool_settings)
@@ -140,8 +141,10 @@ class BatchSelfHealRunnerMixin:
                         rem_t1 = max(1.0, eff_to - (time.monotonic() - start_wall))
                         step_dir.mkdir(parents=True, exist_ok=True); eperm_log = step_dir / "heal_attempt1.log"
                         p_txt = self.build_self_heal_prompt(phase=phase_norm, mode=mode_norm, seq=seq, slug=slug, batch_dir=bdir, exit_code=exit_code, attempt=1, max_attempts=1, stderr_text=err_txt, error_report_text=rep_err, root_dir=repo_root, target_spec=t_spec)
+                        pre_ids, pass_start_epoch = snapshot_brain_conv_ids(), time.time()
                         try: t1_rc = run_agy_heal_pass(p_txt, eperm_log, rem_t1, 1, eff_max, run_model=c_run_m, run_effort=c_run_e, target_root=t_root, target_pythonpath=t_pypath, target_container=t_container, tier2_runner=tier2_runner)
                         except (TimeoutError, subprocess.TimeoutExpired) as exc: t1_rc = 124; eperm_log.write_text(format_timeout_log(exc, "Tier-1 EPERM retry", rem_t1), encoding="utf-8")
+                        BatchKvTelemetryMixin.capture_phase_kv_telemetry(step_dir, "heal_t1", p_txt, f"step_dir={step_rel}", build_id=p_bid, model=c_run_m, session_start_epoch=pass_start_epoch, pre_existing_ids=pre_ids)
                         if mode_norm in ("READ_ONLY", "READ_ONLY_PLAN") and (dirty := check_git_porcelain_dirty(repo_root)):
                             self._append_self_heal_event(bdir, {"seq": seq, "phase": phase_norm, "mode": mode_norm, "tier": 1, "category": "fatal", "reason": "read_only_plan_confinement_breach", "action": "abort_confinement_breach", "attempt": 1, "max_attempts": 1, "duration_s": time.monotonic() - start_wall, "verdict": "FATAL", "changes": dirty}); return 1
                         if verify_run_deliverable_closed(rep_target, step_dir, eperm_log, mode_norm, t1_rc, repo_root=repo_root, eff_target=eff_target, orch_root=orch_root, extract_manifest_fn=self.extract_auto_plan_manifest)[0]:
@@ -149,8 +152,7 @@ class BatchSelfHealRunnerMixin:
                     elif phase_norm == "qa":
                         qa_p = run_target_qa_cmd(qa_only_cmd, t_root, t_pypath, t_container)
                         if qa_p.returncode == 0: return 0
-                        qa_rep_p = (t_root / "tmp/last_error_report.txt") if (t_root / "tmp/last_error_report.txt").is_file() else (repo_root / "tmp/last_error_report.txt")
-                        err_txt, rep_err = (qa_p.stderr or qa_p.stdout), (qa_rep_p.read_text(encoding="utf-8", errors="replace") if qa_rep_p.is_file() else rep_err)
+                        err_txt, rep_err = (qa_p.stderr or qa_p.stdout), (read_fresh_target_error_report(t_root, bdir, p_doc=p_doc) or rep_err)
                     elif phase_norm == "spawn":
                         try: self.spawn_plan_from_report(batch_dir=bdir, seq=seq, report_path=rep_target, auto_start=False); return 0
                         except (ValueError, RuntimeError) as exc: err_txt = str(exc)
@@ -170,8 +172,10 @@ class BatchSelfHealRunnerMixin:
                 print(f"🩹 [AUTO-HEAL TIER-2] phase={phase_norm} seq={seq} attempt={attempt}/{eff_max} verdict=EXHAUSTED"); return 1
             t_att, prompt_txt = time.monotonic(), self.build_self_heal_prompt(phase=phase_norm, mode=mode_norm, seq=seq, slug=slug, batch_dir=bdir, exit_code=exit_code, attempt=attempt, max_attempts=eff_max, stderr_text=err_txt, error_report_text=rep_err, root_dir=repo_root, target_spec=t_spec)
             step_dir.mkdir(parents=True, exist_ok=True); heal_log = step_dir / f"heal_attempt{attempt}.log"
+            pre_ids, pass_start_epoch = snapshot_brain_conv_ids(), time.time()
             try: t2_rc = run_agy_heal_pass(prompt_txt, heal_log, rem_to, attempt, eff_max, run_model=c_run_m, run_effort=c_run_e, target_root=t_root, target_pythonpath=t_pypath, target_container=t_container, tier2_runner=tier2_runner)
             except (TimeoutError, subprocess.TimeoutExpired) as exc: t2_rc = 124; heal_log.write_text(format_timeout_log(exc, f"Tier-2 self-heal attempt {attempt}", rem_to), encoding="utf-8")
+            BatchKvTelemetryMixin.capture_phase_kv_telemetry(step_dir, f"heal_t2_{attempt}", prompt_txt, f"step_dir={step_rel}", build_id=p_bid, model=c_run_m, session_start_epoch=pass_start_epoch, pre_existing_ids=pre_ids)
             if mode_norm in ("READ_ONLY", "READ_ONLY_PLAN") and (dirty := check_git_porcelain_dirty(repo_root)):
                 self._append_self_heal_event(bdir, {"seq": seq, "phase": phase_norm, "mode": mode_norm, "tier": 2, "category": "fatal", "reason": "read_only_plan_confinement_breach", "action": "abort_confinement_breach", "attempt": attempt, "max_attempts": eff_max, "duration_s": time.monotonic() - t_att, "verdict": "FATAL", "changes": dirty})
                 print(f"❌ [AUTO-HEAL FATAL] phase={phase_norm} seq={seq} reason=read_only_plan_confinement_breach"); return 1
@@ -184,8 +188,7 @@ class BatchSelfHealRunnerMixin:
             if phase_norm == "qa":
                 qa_p = run_target_qa_cmd(qa_full_cmd, t_root, t_pypath, t_container); gate_ok = qa_p.returncode == 0
                 if not gate_ok:
-                    qa_rep_p = (t_root / "tmp/last_error_report.txt") if (t_root / "tmp/last_error_report.txt").is_file() else (repo_root / "tmp/last_error_report.txt")
-                    err_txt, rep_err = (qa_p.stderr or qa_p.stdout), (qa_rep_p.read_text(encoding="utf-8", errors="replace") if qa_rep_p.is_file() else rep_err)
+                    err_txt, rep_err = (qa_p.stderr or qa_p.stdout), (read_fresh_target_error_report(t_root, bdir, p_doc=p_doc) or rep_err)
             elif phase_norm == "spawn":
                 try: self.spawn_plan_from_report(batch_dir=bdir, seq=seq, report_path=rep_target, auto_start=False); gate_ok = True
                 except (ValueError, RuntimeError) as exc: err_txt, gate_ok = str(exc), False
