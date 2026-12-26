@@ -19,6 +19,7 @@ _SYS_PATH_MUTATORS: FrozenSet[str] = frozenset({"insert", "append", "extend", "p
 _SUBPROC_BANNED: FrozenSet[str] = frozenset({"call", "check_call", "check_output"})
 _ORCH_TAG_RE, _INLINE_INI_COMMENT_RE, _STATIC_VAR_RE = re.compile(r"\[(ORCH-[A-Z0-9-]+)\]"), re.compile(r"\s[;#]"), re.compile(r"\{[A-Za-z0-9_]+\}")
 _FORBIDDEN_AWS_REF_RE = re.compile(r"(?i)(?:~/\.aws|\.aws/(?:credentials|config)|(?:accessKeys|credentials)[A-Za-z0-9_.-]*\.csv|\baws\s+(?:s3|s3api|sts|iam|ec2|configure|secretsmanager)\b)")
+_AGENTS_DOUBLE_READ_RE = re.compile(r"(?i)\b(?:lis|lire|relis|relire|read)\b[^\n]*AGENTS\.md")
 _BANNED_ETL_TOKENS: Tuple[str, ...] = ("make iso-activate", "make etl", "make infra", "make overture", "make exports", "valhalla-stop", "valhalla-restart")
 _OM_SECTIONS: Tuple[str, ...] = ("## Contexte", "## Faits & Mesures", "## Rapports Sources", "## Objectif & Invariants", "## Pistes d'Exploration", "## Validation")
 _PROMPT_PLACEHOLDERS: Dict[str, Tuple[str, ...]] = {"inv_read.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{DRAFT_CONTENT}"), "inv_write.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{DRAFT_CONTENT}"), "inv_plan.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}", "{DRAFT_CONTENT}"), "run_read.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}"), "run_plan.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}", "{AUTO_PLAN_BLOCK}"), "run_write.txt": ("{BUILD_ID}", "{OM_SLUG}", "{LOG_FILE}", "{PROMPT_FILE}", "{REPORT_FILE}")}
@@ -203,7 +204,7 @@ def test_governance_ceilings_and_ssot_orch_bijection() -> None:
     assert found_tags <= known_spec_ids and active_spec_ids <= found_tags
 
 def test_prompt_initio_and_prompts_integrity_and_kv_cache() -> None:
-    """[ORCH-ARC-01] Verifies prompt_initio markers, 3 OM templates, and 6 KV-cache (>85%) inv/run prompts."""
+    """[ORCH-ARC-01] Verifies prompt_initio markers, 3 OM templates, 6 KV-cache (>85%) inv/run prompts, and anti-double-read AGENTS.md guard."""
     pi_raw = (ORCH_ROOT / "docs/ssot/prompt_initio.txt").read_text(encoding="utf-8")
     start_m, end_m = ">>> [ DÉBUT ZONE CUSTOM : MISSION BRIEF ]", "<<< [ FIN ZONE CUSTOM : MISSION BRIEF ]"
     assert len(pi_raw.encode("utf-8")) < 2_500 and pi_raw.splitlines()[0] == "# docs/ssot/prompt_initio.txt" and start_m in pi_raw and end_m in pi_raw and pi_raw.index(start_m) < pi_raw.index(end_m)
@@ -217,5 +218,11 @@ def test_prompt_initio_and_prompts_integrity_and_kv_cache() -> None:
         assert len(txt.encode("utf-8")) < 2_500 and txt.startswith("[TÉLÉMÉTRIE DÉBUT]") and "\n- BUILD=" in txt
         assert all(tok in txt for tok in ("START_TS", "END_TS", "[TÉLÉMÉTRIE FIN]", "Single-Writer", "tmp/repo_tree.txt", "orchestrator"))
         assert all(banned not in txt.lower() for banned in _BANNED_ETL_TOKENS)
+        assert _AGENTS_DOUBLE_READ_RE.search(txt) is None, f"[ORCH-ARC-01] Redundant AGENTS.md read directive in '{fname}'"
         static_prefix, dynamic_suffix = txt.split("\n- BUILD=", 1)
         assert _STATIC_VAR_RE.findall(static_prefix) == [] and (len(static_prefix) / len(txt)) > 0.85 and all(var in ("- BUILD=" + dynamic_suffix) for var in req_vars)
+    assert "Respecte `AGENTS.md`" in (prompts_dir / "run_write.txt").read_text(encoding="utf-8"), "[ORCH-ARC-01] Missing normative AGENTS.md reminder in run_write.txt"
+    for bad_line in ("O(1) : lis `AGENTS.md`, `meta_prompt.yaml`", "Relis `AGENTS.md` si besoin", "Please read AGENTS.md first"):
+        assert _AGENTS_DOUBLE_READ_RE.search(bad_line) is not None, f"[ORCH-ARC-01] Anti-double-read probe missed: {bad_line}"
+    for ok_line in ("1. Respecte `AGENTS.md` et `meta_prompt.yaml` : bilinguisme.", "AGENTS.md is auto-injected by AGY CLI."):
+        assert _AGENTS_DOUBLE_READ_RE.search(ok_line) is None, f"[ORCH-ARC-01] Anti-double-read false positive on: {ok_line}"

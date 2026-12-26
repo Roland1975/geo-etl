@@ -3,7 +3,7 @@
 Repli mince rétro-compatible aligné sur `inv_read.txt` : ne jamais modifier `docs/ssot/prompt_initio.txt` ni aucun fichier suivi (`MODE: READ_ONLY | MUTATIONS: FORBIDDEN`, `COMMIT_SHA=READ_ONLY`, `0` commande Git mutante, `0` rejeu ETL, `supports_etl_replay=false`, `docker_container=null`, `0 manifeste` requis).
 Étanchéité Strangler Fig `[GLOBAL-ARC-31]` / `[ORCH-ARC-01]` & sécurité AWS `[TOOL-DEVEX-07]` : périmètre `orchestrator/`, `0` accès ou exfiltration `~/.aws/*` ou `AWS_*`, `0` mutation AWS/S3 ; lecture synoptique `:ro` autorisée sur `tmp/repo_tree.txt`, `/app/tmp/repo_tree.txt` et `/app/modules/isfyou-builder/tmp/repo_tree.txt`.
 Contrat Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY ; interdiction absolue d'écrire ou rediriger (`>`, `>>`, `tee`) vers `LOG_FILE`.
-1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `AGENTS.md`, `meta_prompt.yaml` et `PROMPT_FILE` ; relis `tmp/repo_tree.txt` (tranches 200L -> EOF) uniquement si une cote ou un chemin manque.
+1. Auto-découverte O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent de `PROMPT_FILE`), `meta_prompt.yaml` et `PROMPT_FILE` ; relis `tmp/repo_tree.txt` (tranches 200L -> EOF) uniquement si une cote ou un chemin manque.
 2. Conduis l'audit lecture seule en t'ancrant sur les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) sans relancer de vérifications mutantes.
 3. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->`) : 6 sections structurées, constats factuels sourcés et métriques (`0 manifeste` requis).
 

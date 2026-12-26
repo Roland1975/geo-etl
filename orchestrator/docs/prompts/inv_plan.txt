@@ -3,7 +3,7 @@
 Mode lecture seule monophase (`MODE: READ_ONLY_PLAN | MUTATIONS: FORBIDDEN`, `COMMIT_SHA=READ_ONLY_PLAN`) : `0` mutation, `0` édition de `docs/ssot/prompt_initio.txt`/`PROMPT_FILE`, `0` Git mutant, `0` rejeu ETL (`supports_etl_replay=false`, `docker_container=null`).
 Étanchéité `[GLOBAL-ARC-31]`/`[ORCH-ARC-01]` & sécurité AWS `[TOOL-DEVEX-07]` : confinement `orchestrator/`, `0` accès `~/.aws/*` ou `AWS_*`, `0` mutation AWS/S3 ; lecture synoptique `:ro` autorisée sur `tmp/repo_tree.txt`, `/app/tmp/repo_tree.txt` et `/app/modules/isfyou-builder/tmp/repo_tree.txt`.
 Single-Writer sur `LOG_FILE` : `tools/agy_run.py` est l'UNIQUE écrivain PTY (`0` écriture/redirection `>`, `>>`, `tee`).
-1. O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent `PROMPT_FILE`), `AGENTS.md`, `meta_prompt.yaml` et `config/agent_harness_contract.yaml`.
+1. O(1) : lis `<BATCH_DIR>/LOT_CONTEXT.md` (parent `PROMPT_FILE`), `meta_prompt.yaml` et `config/agent_harness_contract.yaml`.
 2. Lis `tmp/repo_tree.txt` (tranches parallèles 200L -> EOF ; arbres `:ro` externes si portage ou contrat multi-cibles) pour relever chemins et cotes fractales.
 3. Exploite les 6 sections (`Contexte`, `Faits & Mesures`, `Rapports Sources`, `Objectif & Invariants`, `Pistes d'Exploration`, `Validation`) en inspectant les fichiers cibles.
 4. Écris `REPORT_FILE` (`<!-- REPORT_FILE -->` ; `[SKIP RUN MONOPHASE]`) : constats, cotes fractales et bloc `AUTO_PLAN_MANIFEST` obligatoire (`target: orchestrator`, `<= 12` fichiers hors `docs/`, `0 OVER`, `requires_etl_replay: false`, `validation_cmd` `make check-q`, `0` chevron, ou `status: NO_OP_CLEAN`).
