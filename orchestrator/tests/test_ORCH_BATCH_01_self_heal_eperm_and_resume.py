@@ -84,17 +84,22 @@ def test_eperm_1x_agy_flags_order_confinement_and_summary(tmp_path: Path, monkey
 
     def _dirty_ro(**_kw: Any) -> int:
         (orch / "docs/missions/050_sample.md").write_text("dirty\n", encoding="utf-8"); return 0
-
     assert tool.run_self_heal_recovery(bdir, "02", "plan_bad", "run", "READ_ONLY_PLAN", 1, stderr_text="missing closure", tier2_runner=_dirty_ro, target="orchestrator") == 1
     assert [json.loads(ln) for ln in (bdir / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()][-1]["reason"] == "read_only_plan_confinement_breach"
     subprocess.run(["git", "checkout", "--", "."], cwd=str(repo), check=True)
-
     def _out_of_scope(**_kw: Any) -> int:
         (repo / "outside_root.txt").write_text("breach\n", encoding="utf-8"); return 0
-
     assert tool.run_self_heal_recovery(bdir, "03", "wc_bad", "run", "WRITE_COMMIT", 1, stderr_text="missing closure", tier2_runner=_out_of_scope, target="orchestrator") == 1
     assert [json.loads(ln) for ln in (bdir / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines() if ln.strip()][-1]["reason"] == "target_scope_confinement_breach"
     (repo / "outside_root.txt").unlink(missing_ok=True)
+    s4 = bdir / "04__050_t1_bad"; s4.mkdir(parents=True); t1_calls = {"n": 0}
+    def _t1_out(prompt: str, log_path: Path, **_kw: Any) -> int:
+        _ = prompt; t1_calls["n"] += 1; (repo / "outside_t1_eperm.txt").write_text("x\n", encoding="utf-8"); (s4 / "final_report.md").write_text("# R\n", encoding="utf-8"); log_path.write_text("=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8"); return 0
+    try:
+        assert tool.run_self_heal_recovery(bdir, "04", "t1_bad", "run", "WRITE_COMMIT", 1, stderr_text=EPERM_FORK_EXEC_TOKEN, tier2_runner=_t1_out, target="orchestrator") == 1 and t1_calls["n"] == 1
+        ev4 = json.loads((bdir / SELF_HEAL_EVENTS_FILENAME).read_text(encoding="utf-8").splitlines()[-1])
+        assert (ev4["tier"], ev4["verdict"], ev4["reason"], ev4["action"]) == (1, "FATAL", "target_scope_confinement_breach", "abort_scope_confinement_breach")
+    finally: (repo / "outside_t1_eperm.txt").unlink(missing_ok=True)
     summary = BatchSelfHealRunnerMixin.summarize_batch_self_heal(bdir)
     assert summary is not None and summary.startswith("🔧 [SELF-HEAL] lot340.1: T1=") and "T2=" in summary
 
@@ -165,6 +170,15 @@ def test_cross_block_isolation_freshness_and_native_resume_priority(tmp_path: Pa
     assert read_fresh_target_error_report(orch, bdir, q_row=q_row) == "FRESH_ORCH_QA_ERR"
     ctx_fresh = (tool.prepare_resume_context(bdir, q_row, exit_code=1) or sdir / RESUME_CONTEXT_FILENAME).read_text(encoding="utf-8")
     assert ctx_fresh.index("INV_NATIVE_ERR") < ctx_fresh.index("FRESH_ORCH_QA_ERR") and "GEO_ETL_CHANGED_LEAK" not in ctx_fresh
+    ak, sk, st = "AKIA" + "1234567890ABCDEF", "superSecretVal99", "sessTokVal88"; raw_t = (ak, sk, st); leak = f"{ak} aws_secret_access_key={sk} aws_session_token={st}"
+    orch_rep.write_text(f"FRESH_QA {leak}\n" + ("x" * 1400) + f" {ak}\n", encoding="utf-8"); os.utime(orch_rep, (now_ep + 90, now_ep + 90))
+    ctx_red = (tool.prepare_resume_context(bdir, q_row, exit_code=1, error_reason=f"fail {leak}") or sdir / RESUME_CONTEXT_FILENAME).read_text(encoding="utf-8")
+    assert len(ctx_red) <= 2500 and "### Recovery Directives" in ctx_red and "[REDACTED_AWS_ACCESS_KEY_ID]" in ctx_red and "[REDACTED_AWS_SECRET]" in ctx_red and "AKIA" not in ctx_red and all(t not in ctx_red for t in raw_t)
+    p_dir = BatchSelfHealRunnerMixin.build_self_heal_prompt("run", "WRITE_COMMIT", "01", "sample", bdir, 1, stderr_text=f"e {ak}", error_report_text=f"aws_secret_access_key={sk}", root_dir=repo, target_spec=t_spec)
+    p_qa = BatchSelfHealRunnerMixin.build_self_heal_prompt("qa", "WRITE_COMMIT", "01", "sample", bdir, 1, root_dir=repo, target_spec=t_spec)
+    assert all("[REDACTED_AWS_ACCESS_KEY_ID]" in p and "[REDACTED_AWS_SECRET]" in p and all(t not in p for t in raw_t) for p in (p_dir, p_qa))
+    ev_red = json.loads(BatchSelfHealRunnerMixin._append_self_heal_event(bdir, {"seq": "01", "phase": "run", "mode": "WRITE_COMMIT", "tier": 2, "reason": f"r {ak}", "action": f"aws_secret_access_key={sk}", "changes": [f"aws_session_token={st}"]}).read_text(encoding="utf-8").splitlines()[-1])
+    assert "[REDACTED_AWS_ACCESS_KEY_ID]" in ev_red["reason"] and "[REDACTED_AWS_SECRET]" in ev_red["action"] and "[REDACTED_AWS_SECRET]" in ev_red["changes"][0] and all(t not in json.dumps(ev_red) for t in raw_t)
     isf_bdir = repo / "data/batches/b0009-lot9.0__isfyou-builder__20261226_010000"; isf_bdir.mkdir(parents=True)
     assert "GEO_ETL_CHANGED_LEAK" not in str(write_failure_diagnosis(isf_bdir, {"batch_id": isf_bdir.name, "lot": 9}, exit_code=1, error_reason="om_lint_failed_at_dequeue", repo_root=repo)["excerpt"])
 
@@ -214,7 +228,6 @@ def test_tier1_tier2_kv_telemetry_capture_and_passes_fallback(tmp_path: Path, mo
     (bdir / "batch_plan.yaml").write_text(yaml.safe_dump({"target": "orchestrator", "build_id": "b0005-lot389.1"}), encoding="utf-8")
     (sdir / "run_thinking.log").write_text("ORIG\n", encoding="utf-8")
     call_n = {"i": 0}
-
     def _runner(prompt: str, log_path: Path, **_kw: Any) -> int:
         call_n["i"] += 1; idx = call_n["i"]
         log_path.write_text("heal output without ran bullet\n=== RAPPORT DE CLÔTURE ===\n", encoding="utf-8")
@@ -224,7 +237,6 @@ def test_tier1_tier2_kv_telemetry_capture_and_passes_fallback(tmp_path: Path, mo
             (cdir / "transcript_full.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8"); (cdir / "transcript.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
         if idx == 2: (sdir / "final_report.md").write_text("# Closed\n", encoding="utf-8")
         return 0
-
     assert tool.run_self_heal_recovery(bdir, "01", "sample", "run", "WRITE_COMMIT", 1, stderr_text=EPERM_FORK_EXEC_TOKEN, tier2_runner=_runner, target="orchestrator") == 0
     assert (sdir / "run_thinking.log").read_text(encoding="utf-8") == "ORIG\n"
     kv_doc = json.loads((sdir / KV_TELEMETRY_FILENAME).read_text(encoding="utf-8"))

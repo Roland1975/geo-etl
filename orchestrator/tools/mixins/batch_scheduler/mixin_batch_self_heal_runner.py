@@ -5,12 +5,9 @@ import fcntl, json, os, subprocess, time, yaml
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from tools.agy_run_helpers import redact_aws_secrets
 from tools.base_tool import now_brussels, parse_lot_from_name
-from tools.batch_heal_helpers import (
-    check_git_porcelain_dirty, collect_heal_diagnostics, format_timeout_log,
-    has_prior_tier1_spawn_event, lint_mission_report, read_fresh_target_error_report,
-    run_agy_heal_pass, run_target_qa_cmd, snapshot_brain_conv_ids, verify_run_deliverable_closed,
-)
+from tools.batch_heal_helpers import check_git_porcelain_dirty, collect_heal_diagnostics, format_timeout_log, has_prior_tier1_spawn_event, lint_mission_report, read_fresh_target_error_report, run_agy_heal_pass, run_target_qa_cmd, snapshot_brain_conv_ids, verify_run_deliverable_closed
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 from tools.mixins.batch_scheduler.mixin_batch_auto_spawn import AUTO_PLAN_END_MARKER, AUTO_PLAN_START_MARKER
 from tools.mixins.batch_scheduler.mixin_batch_exit_classifier import SELF_HEAL_ACTIVE_ENV, SELF_HEAL_EVENTS_FILENAME
@@ -35,9 +32,8 @@ class BatchSelfHealRunnerMixin:
         step_dir = matched[0] if matched else (bdir / f"{seq}__{slug}")
         s_res, r_res = step_dir.resolve(), root_dir.resolve()
         step_rel = s_res.as_posix() if (not t_is_def and target_spec is not None and not str(target_spec["docker_container"] or "").strip()) else (s_res.relative_to(r_res).as_posix() if s_res.is_relative_to(r_res) else step_dir.as_posix())
-        raw_err, raw_rep = (stderr_text or "").strip(), (error_report_text or "").strip()
-        if not raw_rep and phase_norm == "qa":
-            raw_rep = read_fresh_target_error_report(t_root, bdir)
+        raw_err = redact_aws_secrets((stderr_text or "").strip())
+        raw_rep = redact_aws_secrets((error_report_text or "").strip() or (read_fresh_target_error_report(t_root, bdir) if phase_norm == "qa" else ""))
         err_excerpt = (raw_err[: _MAX_STDERR_CHARS - 16] + "\n...[truncated]") if len(raw_err) > _MAX_STDERR_CHARS else raw_err
         rep_excerpt = (raw_rep[: _MAX_REPORT_CHARS - 16] + "\n...[truncated]") if len(raw_rep) > _MAX_REPORT_CHARS else raw_rep
         qa_parts = [str(target_spec[k]).strip() for k in ("sync_headers_command", "tree_command", "qa_command", "smoke_command") if target_spec is not None and str(target_spec.get(k) or "").strip()]
@@ -60,7 +56,7 @@ class BatchSelfHealRunnerMixin:
             lines.append(f"STRICT CONFINEMENT ({mode_norm}): ZERO mutations allowed on any Git-tracked file ('git status --porcelain' MUST remain empty). Only editing '{step_rel}/final_report.md' is permitted.")
         if err_excerpt: lines.extend(["", "=== STDERR / FAILURE DIAGNOSTIC ===", err_excerpt])
         if rep_excerpt: lines.extend(["", f"=== {'tmp/last_error_report.txt' if phase_norm == 'qa' else 'ERROR DIAGNOSTIC'} ===", rep_excerpt])
-        return "\n".join(lines) + "\n"
+        return redact_aws_secrets("\n".join(lines) + "\n")
 
     @staticmethod
     def _append_self_heal_event(batch_dir: Path, event: Mapping[str, Any]) -> Path:
@@ -70,10 +66,10 @@ class BatchSelfHealRunnerMixin:
             "ts_brussels": str(event.get("ts_brussels") or now_brussels().strftime("%Y-%m-%d %H:%M:%S")),
             "seq": str(event.get("seq") or ""), "phase": str(event.get("phase") or "").strip().lower(),
             "mode": str(event.get("mode") or "").strip().upper(), "tier": int(event.get("tier") or 0),
-            "category": str(event.get("category") or "fatal"), "reason": str(event.get("reason") or ""),
-            "action": str(event.get("action") or "noop"), "attempt": int(event.get("attempt") or 0),
+            "category": str(event.get("category") or "fatal"), "reason": redact_aws_secrets(str(event.get("reason") or "")),
+            "action": redact_aws_secrets(str(event.get("action") or "noop")), "attempt": int(event.get("attempt") or 0),
             "max_attempts": int(event.get("max_attempts") or 0), "duration_s": round(max(0.0, float(event.get("duration_s") or 0.0)), 4),
-            "verdict": str(event.get("verdict") or "FATAL"), "changes": list(event.get("changes") or []),
+            "verdict": str(event.get("verdict") or "FATAL"), "changes": [redact_aws_secrets(str(c)) for c in (event.get("changes") or [])],
         }
         with open(events_path, "a", encoding="utf-8") as fh:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
@@ -130,6 +126,7 @@ class BatchSelfHealRunnerMixin:
             self._append_self_heal_event(bdir, {"seq": seq, "phase": phase_norm, "mode": mode_norm, "tier": 0, "category": "fatal", "reason": "self_heal_recursion_guard", "action": "abort_recursion", "attempt": 0, "max_attempts": eff_max, "duration_s": time.monotonic() - start_wall, "verdict": "FATAL", "changes": []})
             print(f"❌ [AUTO-HEAL FATAL] phase={phase_norm} seq={seq} reason=self_heal_recursion_guard"); return 1
         git_dirty = bool(mode_norm in ("READ_ONLY", "READ_ONLY_PLAN") and check_git_porcelain_dirty(repo_root))
+        check_wc_scope = mode_norm == "WRITE_COMMIT" and (repo_root / ".git").exists() and (not t_is_def or bool(t_spec["allowed_git_prefixes"]) or (orch_root / "config/agent_harness_contract.yaml").is_file() or any((repo_root / fp.rstrip("/")).exists() for fp in t_spec["forbidden_git_prefixes"]))
         err_txt, rep_err = collect_heal_diagnostics(phase_norm=phase_norm, mode_norm=mode_norm, stderr_text=stderr_text, error_report_text=error_report_text, bdir=bdir, step_dir=step_dir, rep_target=rep_target, rel_target=rel_t, t_root=t_root, repo_root=repo_root, orch_root=orch_root, ssot_dir=ssot_dir, eff_target=eff_target, p_doc=p_doc, max_stderr_chars=_MAX_STDERR_CHARS, extract_manifest_fn=self.extract_auto_plan_manifest, read_queue_rows_fn=getattr(self, "read_queue_rows", None))
         _, _, c_run_m, c_run_e = AgySettingsMixin.resolve_phase_models(run_model=run_model, effort=effort)
         cls_info = self.classify_premature_exit(phase=phase_norm, mode=mode_norm, exit_code=exit_code, stderr_text=err_txt, error_report_text=rep_err, git_dirty=git_dirty, attempt=0, max_attempts=eff_max)
@@ -147,6 +144,11 @@ class BatchSelfHealRunnerMixin:
                         BatchKvTelemetryMixin.capture_phase_kv_telemetry(step_dir, "heal_t1", p_txt, f"step_dir={step_rel}", build_id=p_bid, model=c_run_m, session_start_epoch=pass_start_epoch, pre_existing_ids=pre_ids)
                         if mode_norm in ("READ_ONLY", "READ_ONLY_PLAN") and (dirty := check_git_porcelain_dirty(repo_root)):
                             self._append_self_heal_event(bdir, {"seq": seq, "phase": phase_norm, "mode": mode_norm, "tier": 1, "category": "fatal", "reason": "read_only_plan_confinement_breach", "action": "abort_confinement_breach", "attempt": 1, "max_attempts": 1, "duration_s": time.monotonic() - start_wall, "verdict": "FATAL", "changes": dirty}); return 1
+                        if check_wc_scope:
+                            try: self.assert_git_scope_confinement(repo_root, t_spec)
+                            except ValueError as scope_exc:
+                                self._append_self_heal_event(bdir, {"seq": seq, "phase": phase_norm, "mode": mode_norm, "tier": 1, "category": "fatal", "reason": "target_scope_confinement_breach", "action": "abort_scope_confinement_breach", "attempt": 1, "max_attempts": 1, "duration_s": time.monotonic() - start_wall, "verdict": "FATAL", "changes": [str(scope_exc)]})
+                                print(f"❌ [AUTO-HEAL FATAL] phase={phase_norm} seq={seq} reason=target_scope_confinement_breach"); return 1
                         if verify_run_deliverable_closed(rep_target, step_dir, eperm_log, mode_norm, t1_rc, repo_root=repo_root, eff_target=eff_target, orch_root=orch_root, extract_manifest_fn=self.extract_auto_plan_manifest)[0]:
                             return 0
                     elif phase_norm == "qa":
@@ -179,7 +181,7 @@ class BatchSelfHealRunnerMixin:
             if mode_norm in ("READ_ONLY", "READ_ONLY_PLAN") and (dirty := check_git_porcelain_dirty(repo_root)):
                 self._append_self_heal_event(bdir, {"seq": seq, "phase": phase_norm, "mode": mode_norm, "tier": 2, "category": "fatal", "reason": "read_only_plan_confinement_breach", "action": "abort_confinement_breach", "attempt": attempt, "max_attempts": eff_max, "duration_s": time.monotonic() - t_att, "verdict": "FATAL", "changes": dirty})
                 print(f"❌ [AUTO-HEAL FATAL] phase={phase_norm} seq={seq} reason=read_only_plan_confinement_breach"); return 1
-            if mode_norm == "WRITE_COMMIT" and (repo_root / ".git").exists() and (not t_is_def or bool(t_spec["allowed_git_prefixes"]) or (orch_root / "config/agent_harness_contract.yaml").is_file() or any((repo_root / fp.rstrip("/")).exists() for fp in t_spec["forbidden_git_prefixes"])):
+            if check_wc_scope:
                 try: self.assert_git_scope_confinement(repo_root, t_spec)
                 except ValueError as scope_exc:
                     self._append_self_heal_event(bdir, {"seq": seq, "phase": phase_norm, "mode": mode_norm, "tier": 2, "category": "fatal", "reason": "target_scope_confinement_breach", "action": "abort_scope_confinement_breach", "attempt": attempt, "max_attempts": eff_max, "duration_s": time.monotonic() - t_att, "verdict": "FATAL", "changes": [str(scope_exc)]})

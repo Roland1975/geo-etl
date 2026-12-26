@@ -7,6 +7,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 import pyarrow.parquet as pq
 
 from config.settings import CONFIG
+from tools.agy_run_helpers import redact_aws_secrets
 from tools.base_tool import now_brussels
 from tools.batch_heal_helpers import read_fresh_target_error_report, resolve_batch_target_root
 
@@ -173,14 +174,14 @@ class BatchResumeRecoveryMixin:
         t_root = resolve_batch_target_root(bdir, q_row, repo_root, getattr(self, "resolve_target_spec", None), getattr(self, "orchestrator_root", None))
         if (qa_t := read_fresh_target_error_report(t_root, bdir, q_row=q_row)):
             err_chunks.append(f"[tmp/last_error_report.txt]\n{qa_t[:_MAX_ERROR_EXCERPT_CHARS]}")
-        raw_excerpt = "\n".join(err_chunks).strip()[:_MAX_ERROR_EXCERPT_CHARS]
+        raw_excerpt = redact_aws_secrets("\n".join(err_chunks).strip())[:_MAX_ERROR_EXCERPT_CHARS]
         directives = ["- Diagnose the failure below before editing; prefer a targeted in-place direct fix.", "- If out of scope, enqueue a corrective lot via `make batch-plan ids=\"...\" head=1` or `after=...`.", "- Never bypass QA/SSOT tollgates (`sync_headers`, `make tree`, `make budget`, `make check-q`)."]
         if mode in ("READ_ONLY", "READ_ONLY_PLAN"): directives.append(f"- STRICT {mode} CONFINEMENT: zero tracked-file mutations (`git status --porcelain` MUST stay empty).")
-        header = f"## [RESUME CONTEXT — {attempt_label}]\n- batch_id={batch_id} | lot={lot_lbl} | seq={seq} | status={q_row.get('status', 'UNKNOWN')} | exit_code={int(exit_code)} | error_reason={err_r} | mode={mode} | ts={now_brussels().strftime('%Y-%m-%d %H:%M:%S')}\n### Recent Self-Heal Events\n" + ("\n".join(ev_lines) if ev_lines else "- none") + f"\n### Git Workspace\n{git_block}\n"
+        header = redact_aws_secrets(f"## [RESUME CONTEXT — {attempt_label}]\n- batch_id={batch_id} | lot={lot_lbl} | seq={seq} | status={q_row.get('status', 'UNKNOWN')} | exit_code={int(exit_code)} | error_reason={err_r} | mode={mode} | ts={now_brussels().strftime('%Y-%m-%d %H:%M:%S')}\n### Recent Self-Heal Events\n" + ("\n".join(ev_lines) if ev_lines else "- none") + f"\n### Git Workspace\n{git_block}\n")
         footer, err_hdr = "\n### Recovery Directives\n" + "\n".join(directives) + "\n", "### Failure Excerpt\n"
         avail = max(0, _MAX_RESUME_CONTEXT_CHARS - len(header) - len(footer) - len(err_hdr))
         body_excerpt = (raw_excerpt[: max(0, avail - 15)] + "\n...[truncated]") if len(raw_excerpt) > avail else raw_excerpt
-        content = (header + err_hdr + (body_excerpt or "(no error excerpt)") + footer)[:_MAX_RESUME_CONTEXT_CHARS]
+        content = redact_aws_secrets(header + err_hdr + (body_excerpt or "(no error excerpt)") + footer)[:_MAX_RESUME_CONTEXT_CHARS]
         out_p, tmp_p = step_dir / RESUME_CONTEXT_FILENAME, step_dir / f".{RESUME_CONTEXT_FILENAME}.tmp.{os.getpid()}"
         tmp_p.write_text(content, encoding="utf-8"); os.replace(tmp_p, out_p)
         return out_p

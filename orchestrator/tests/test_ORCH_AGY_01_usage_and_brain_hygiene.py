@@ -15,7 +15,6 @@ from tools.mixins.batch_scheduler import AgySettingsMixin, AgyUsageHygieneMixin,
 
 ORCH_ROOT: Path = resolve_orchestrator_root()
 
-
 def _make_store(base: Path, conv_stems: List[str], brain_dirs: List[str]) -> Tuple[Path, Path]:
     conv_dir, brain_dir = base / "conversations", base / "brain"
     conv_dir.mkdir(parents=True, exist_ok=True); brain_dir.mkdir(parents=True, exist_ok=True)
@@ -23,14 +22,12 @@ def _make_store(base: Path, conv_stems: List[str], brain_dirs: List[str]) -> Tup
     for name in brain_dirs: (brain_dir / name).mkdir(exist_ok=True)
     return conv_dir, brain_dir
 
-
 def _make_mini_repo(base: Path) -> Tuple[Path, Path]:
     repo, orch = base / "repo", base / "repo/orchestrator"
     (orch / "config/ini").mkdir(parents=True, exist_ok=True)
     shutil.copy2(ORCH_ROOT / "config/agent_harness_contract.yaml", orch / "config/agent_harness_contract.yaml")
     shutil.copy2(ORCH_ROOT / "config/ini/orchestrator.ini", orch / "config/ini/orchestrator.ini")
     return repo, orch
-
 
 def test_resolve_brain_hygiene_config_defaults_and_fail_fast() -> None:
     """[ORCH-AGY-01] Verifies INI defaults, 0.0 min_age boundary, missing-key KeyError, and invalid-value ValueError."""
@@ -235,3 +232,23 @@ def test_batch_kv_telemetry_mixin_extract_capture_and_summarize(tmp_path: Path) 
     assert kv_m.summarize_batch_kv_telemetry(batch_pfx) == "PFX" and kv_m.summarize_batch_kv_telemetry(batch_pfx, step_row={"seq": "01", "source_id": "115", "slug": "proxy"}) == "PFX"
     pfx_det = kv_m.summarize_batch_kv_telemetry(batch_pfx, detail=True)
     assert pfx_det == f"⚡ [KV CACHE] lot43.0: KV%=PFX | src=proxy_pfx | pfx={doc_pfx['pfx_hash']} (static={round(doc_pfx['pfx_ratio_pct'])}%)"
+
+def test_run_conversations_hygiene_aws_redaction_all_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[ORCH-AGY-01] Verifies AWS redaction across OK, UNSUPPORTED_AGY_VERSION, rc!=0, and TimeoutExpired paths."""
+    ak, sk, st = "AKIA" + "9876543210FEDCBA", "hygieneSecret77", "hygieneSess66"; raw_t = (ak, sk, st)
+    outcomes: List[Any] = [
+        subprocess.CompletedProcess(["/fake/agy"], 0, stdout=f"ok {ak}", stderr=f"warn aws_secret_access_key={sk}"),
+        subprocess.CompletedProcess(["/fake/agy"], 2, stdout=f"out {ak}", stderr=f"unknown subcommand aws_session_token={st}"),
+        subprocess.CompletedProcess(["/fake/agy"], 1, stdout=f"err {ak}", stderr=f"fail aws_secret_access_key={sk}"),
+        subprocess.TimeoutExpired(["/fake/agy", ak, f"aws_session_token={st}"], 5.0),
+    ]
+    def _fake_run(_c: List[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        if isinstance((item := outcomes.pop(0)), BaseException): raise item
+        return item
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    for exp_st in ("OK", "UNSUPPORTED_AGY_VERSION"):
+        res = AgyUsageHygieneMixin.run_conversations_hygiene(agy_bin="/fake/agy"); blob = f"{res['stdout']}\n{res['stderr']}"
+        assert res["status"] == exp_st and "[REDACTED_AWS_ACCESS_KEY_ID]" in blob and "[REDACTED_AWS_SECRET]" in blob and all(t not in blob for t in raw_t)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match=r"\[ORCH-AGY-01\]") as ei: AgyUsageHygieneMixin.run_conversations_hygiene(agy_bin="/fake/agy")
+        assert "[REDACTED_AWS_ACCESS_KEY_ID]" in str(ei.value) and "[REDACTED_AWS_SECRET]" in str(ei.value) and all(t not in str(ei.value) for t in raw_t)

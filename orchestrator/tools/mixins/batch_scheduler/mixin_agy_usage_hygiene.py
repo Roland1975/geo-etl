@@ -14,7 +14,7 @@ from tools.agy_hygiene_helpers import (
     is_worker_pid_alive,
     prune_orphan_brain_dirs,
 )
-from tools.agy_run_helpers import build_isolated_agy_env
+from tools.agy_run_helpers import build_isolated_agy_env, redact_aws_secrets
 from tools.mixins.batch_scheduler.mixin_agy_settings import AgySettingsMixin
 
 DEFAULT_CONVERSATIONS_KEEP_RECENT: int = 100
@@ -139,13 +139,13 @@ class AgyUsageHygieneMixin:
             try:
                 res = subprocess.run(cmd, capture_output=True, text=True, timeout=float(timeout_s), check=False, env=hyg_env)
             except (subprocess.TimeoutExpired, OSError) as exc:
-                raise RuntimeError(f"[ORCH-AGY-01] Failed to execute '{' '.join(cmd)}': {exc}") from exc
+                raise RuntimeError(redact_aws_secrets(f"[ORCH-AGY-01] Failed to execute '{' '.join(cmd)}': {exc}")) from exc
             if res.stdout:
-                out_chunks.append(res.stdout.strip())
+                out_chunks.append(redact_aws_secrets(res.stdout.strip()))
             if res.stderr:
-                err_chunks.append(res.stderr.strip())
+                err_chunks.append(redact_aws_secrets(res.stderr.strip()))
             if res.returncode != 0:
-                combined = f"{res.stdout or ''}\n{res.stderr or ''}".strip()
+                combined = redact_aws_secrets(f"{res.stdout or ''}\n{res.stderr or ''}".strip())
                 if _UNSUPPORTED_CONV_RE.search(combined):
                     return {
                         **base, "status": "UNSUPPORTED_AGY_VERSION", "supported": False,
